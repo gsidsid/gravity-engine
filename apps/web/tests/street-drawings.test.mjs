@@ -55,6 +55,56 @@ test('one live worker reproduces ordered facades, surveyed paving and terminal e
   }
 })
 
+test('current walls outrank predicted orders and replace the profile on the next complete survey', t => {
+  const before = globalThis.Worker, requests = []
+  globalThis.Worker = class {
+    postMessage(order) { requests.push({ order, reply: this.onmessage }) }
+    terminate() {}
+  }
+  const engine = new NullEngine(), scene = new Scene(engine)
+  scene.activeCamera = new FreeCamera('flight', Vector3.Zero(), scene)
+  const root = new TransformNode('capital', scene)
+  const streets = new Streets(root, { material: new StandardMaterial('port', scene) })
+  t.after(() => {
+    scene.dispose()
+    engine.dispose()
+    if (before === undefined) delete globalThis.Worker
+    else globalThis.Worker = before
+  })
+  const shell = g => { g.box(0x998877, [0, 5, 0], [5, 10, 8]) }
+  const profile = streets.part('profile', shell)
+  finish(streets.load(profile))
+  const local = () => assert.fail('unexpected foreground drawing')
+  const future = streets.part('future facade', local), current = streets.part('current facade', local)
+  future.street = { ...wall, family: 16 }
+  current.street = { ...wall, family: 17 }
+  function visit(x) {
+    assert(streets.begin({ x, y: 0, z: 0 }))
+    streets.request(future, 1820)
+    streets.stand(streets.request(current, 520) ? current : profile, 0, 0, 320, 1, 0)
+    streets.end()
+    streets.stream()
+  }
+  visit(0)
+  visit(10)
+  assert.equal(requests.length, 1, 'same current order stays in flight')
+  assert.equal(requests[0].order, current.street)
+  assert.equal(profile.mesh.thinInstanceCount, 1)
+  assert(profile.mesh.isVisible)
+  const works = new Works()
+  shell(works)
+  requests[0].reply({ data: finish(prepareWorks(works, false, true)) })
+  streets.stream()
+  assert(profile.mesh.isVisible, 'publishing a mesh does not withdraw the current drawing')
+  assert.equal(current.mesh.isVisible, false)
+  visit(20)
+  assert.equal(profile.mesh.isVisible, false)
+  assert(current.mesh.isVisible)
+  assert.equal(current.mesh.thinInstanceCount, 1)
+  assert.equal(requests.length, 2)
+  assert.equal(requests[1].order, future.street)
+})
+
 test('a turn cancels an unneeded worker, and root disposal releases an unclaimed drawing', t => {
   const before = globalThis.Worker, requests = []
   globalThis.Worker = class {

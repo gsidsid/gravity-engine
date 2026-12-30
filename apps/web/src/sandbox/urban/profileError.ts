@@ -4,6 +4,7 @@ import { faceColumns, faceRows, size } from './daylight/elevations'
 import { count, heightOffset, margin, n, side } from './daylight/relief'
 import { reach } from '../view/detail'
 import { forms } from '../view/forms'
+import { wallReach } from './wallDemand.ts'
 
 /** Estimate the change in outline, in metres, once per design. Compare its
  * fitted terrace boxes to the same height atlas the roof shader samples.
@@ -63,7 +64,7 @@ export function streetLens() {
     const fitted = error <= .1 * size
     // The near builder measures from the closest point on the building.
     // Our distance is from its foot, so include the entire bounding radius.
-    const close = Math.min(954, 396 + 2.4 * size) + 1.25 * size
+    const close = wallReach(size) + 1.25 * size
     const start = fitted ? Math.max(close, size + focus * error / 1.5) : Math.max(1640, size + focus * error)
     return Math.min(limit, start * (1 + phase * .2 + (surveyed ? 0 : .06)))
   }

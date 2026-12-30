@@ -62,7 +62,7 @@ for (const theme of requested.length ? requested : themes) {
   const fixed = {}, admitted = {}, groups = {}
   for (const [id, design] of [...wallPlans(theme)].entries()) {
     const cost = measure(design, id)
-    const kind = 'section' in design ? design.section : 'basin' in design ? 'basins' : 'walls'
+    const kind = 'section' in design ? design.section : 'basin' in design ? 'basins' : design.level ? 'walls' : 'profiles'
     add(groups[kind] ??= {}, cost)
     add(fixed, cost)
     if (fixed.bytes <= wallBytes) add(admitted, cost)

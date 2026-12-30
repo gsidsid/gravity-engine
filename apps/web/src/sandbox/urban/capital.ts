@@ -9,7 +9,7 @@ import {command} from './admiralty/mount'
 import {motorways} from './motorways'
 import {deliveries} from './galleries/traffic'
 import {exchangers} from './exchangers'
-import type {Vector3} from '@babylonjs/core/Maths/math.vector'
+import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {galleries} from './galleries'
 import {surveyConnections,openSills} from '../citykit/connectors/survey'
 import {connectorDraw} from '../citykit/connectors/install'
@@ -29,8 +29,9 @@ import { Streets,type Prototype,place } from './batches'
 import { Placements, residency } from './placements'
 import { facades } from './facades'
 import { profileError, streetLens } from './profileError'
+import { sharedWall, wallApproach, wallDistance, wallReach } from './wallDemand'
 import { drawStreet } from '../view/streetModels'
-import { bayCover } from '../view/citySight'
+import { bayCover, streetMotion } from '../view/citySight'
 import { docks } from './docks'
 import { farPodium,farFoundation,podium,foundation } from './podium'
 import {crossings} from './viaducts/spans'
@@ -82,6 +83,12 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   }
   const book=addressBook(count)
   const stakes=book.rows
+  const camera=root.getScene().activeCamera
+  camera?.getViewMatrix()
+  const arrival=camera&&Vector3.TransformCoordinates(camera.globalPosition,root.computeWorldMatrix(true).clone().invert())
+  const occupied=new Set<number>(),middle:Prototype[]=[]
+  const wallFor=(type:number)=>middle[type]??=asset(type>>2,type&3,1)
+  const lead=wallApproach()
   const shared=sky&&facades(root,hardware.material,templates,book.matrix,slots,horizon)
   const horizonBase=new Placements(streets.part('distant street',g=>horizonBench(g,theme)),bases(wards),new Uint32Array(wards.length))
   const tallest=new Float32Array(wards.length)
@@ -93,6 +100,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const foundations=[0,1,2,3].map(i=>streets.part('footing '+i,g=>farFoundation(g,i,theme)))
   for(let j=0;j<wards.length;j++){
     const w=wards[j],[x,z,u,v,y,d,c,s,start,n]=w
+    const nearby=arrival&&(arrival.x-x)**2+(arrival.z-z)**2<(1640+streetMotion)**2
     const plaza=plazas.at.get(w)
     if(plaza)tallest[j]=plaza.y-y
     place(blocks,j*32,x,y,z,c,s,u/168,1,v/102)
@@ -123,6 +131,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       }
       if(!horizon[type])landmarks[j]=1
       book.record(i,lot)
+      if(arrival&&nearby&&sharedWall(f,k)&&!occupied.has(type)&&
+        wallDistance(stakes,i,arrival,width,depth,h)<wallReach(h)+streetMotion)occupied.add(type)
     }
     const sector=sectors.at(x,y,z,d,tallest[j])
     sector.streets.push(j)
@@ -154,13 +164,9 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const streetLife=furnishings(streets,frontage,theme)
   yield
   const upper=levels(streets,city,theme,blocks,masks,roadsBelow)
-  // These are the occupied street elevations, used in hundreds of
-  // different streets. Preload the shared middle distance drawing so
-  // arrival never shows an unarticulated aerial plan next to the craft.
-  for(let f=16;f<76;f++){
-    if(f<46||f>=52)asset(f,0,1)
-    if((f&7)===7)yield
-  }
+  // Keep all profiles. Only assemble the heavier wall designs in reach
+  // of this arrival, including behind the pilot for an immediate turn.
+  for(const type of [...occupied].sort((a,b)=>a-b))wallFor(type)
   const express=yield* motorways(root,city,theme,hardware,streets)
   yield* streets.prepare()
   const errors:number[]=[]
@@ -178,10 +184,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const walkers=yield* promenade(root,frontage,theme,hardware,streets)
   const signs=yield* beacons(root,streets,frontage,theme)
   const media=yield* cityMedia(root.getScene(),root,skylineLots,theme,city,hardware.material,halls.sites)
-  const near=(i:number,distance:number)=>{
-    const [,,,,h,f]=address(city,i,frontageRow),k=templates[i]&3
+  const near=(i:number,distance:number,h:number)=>{
+    const type=templates[i],f=type>>2,k=type&3
     const use=(level:number)=>{
-      const mesh=asset(f,k,level)
+      const mesh=level===1?wallFor(type):asset(f,k,level)
       if(!streets.request(mesh,distance+(level===2?3:0)))return false
       streets.house(mesh,book.matrix,i)
       return true
@@ -220,7 +226,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       streets.add((t?foundations:podiums)[use],blocks,offset)
     }
   }
-  function populate(eye:Eye,covered?:ReturnType<typeof bayCover>){
+  function populate(eye:Eye,covered?:ReturnType<typeof bayCover>,ahead?:Eye){
     if(streets.newView){
       previous.fill(0)
       horizonBase.clear()
@@ -269,23 +275,29 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         for(let j=start;j<start+count;j++){
           if(plaza&&retired(plaza,j))continue
           const type=templates[j],far=horizon[type],p=j*stride
+          let distant=false
           if(far){
             // Keep every footprint, even below two pixels. A projected-size
             // transition replaces just the wall model with its surveyed roof.
             const range=wall(sizes[type],errors[type]??Infinity,j,!!slots[j])
-            const distant=(eye.x-stakes[p])**2+(eye.z-stakes[p+2])**2+(eye.y-stakes[p+1])**2>range*range
+            distant=(eye.x-stakes[p])**2+(eye.z-stakes[p+2])**2+(eye.y-stakes[p+1])**2>range*range
             far.set(j,distant)
-            if(distant)continue
           }
           if(r2<1640**2){
-            const [,,u,v,h]=address(city,j,frontageRow)
-            const a=eye.x-stakes[p],b=eye.z-stakes[p+2],level=eye.y-stakes[p+1]
-            const dx=Math.max(0,Math.abs(stakes[p+3]*a-stakes[p+4]*b)-u)
-            const dz=Math.max(0,Math.abs(stakes[p+4]*a+stakes[p+3]*b)-v)
-            const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
-            if(dist<Math.min(954,396+2.4*h)&&near(j,dist))continue
+            const arriving=ahead&&sharedWall(type>>2,type&3)&&!middle[type]?.mesh
+            if(distant&&!arriving)continue
+            const [,,u,v,h]=address(city,j,frontageRow),reach=wallReach(h)
+            if(!distant){
+              const dist=wallDistance(stakes,j,eye,u,v,h)
+              if(dist<reach&&near(j,dist,h))continue
+            }
+            if(arriving&&ahead){
+              const next=wallDistance(stakes,j,ahead,u,v,h)
+              // An approaching wall never outranks a current close drawing.
+              if(next<reach)streets.request(wallFor(type),1640+next)
+            }
           }
-          streets.house(mass[type],book.matrix,j)
+          if(!distant)streets.house(mass[type],book.matrix,j)
         }
       }
     }
@@ -324,7 +336,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       const cover=installed?bayCover(theme,dock.position.y,eye):undefined
       if(streets.begin(eye,installed,!!cover)){
         heat.begin(eye)
-        populate(eye,cover)
+        populate(eye,cover,lead(eye,time,streets.newView))
         heat.publish()
         streets.end()
       }

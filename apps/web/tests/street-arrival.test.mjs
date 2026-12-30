@@ -133,7 +133,10 @@ test('the fixed catalogue runs across a stalled event loop and keeps finished or
   const { workers } = setup(t, 6)
   primeStreets('ice')
   const worker = workers[0], { part } = block('first')
-  assert(worker.sent.length > 54, 'the terminal, basins and street walls are queued before any reply')
+  const stock = worker.sent.map(job => job.request.design).filter(d => 'family' in d)
+  assert.equal(stock.length, 54)
+  assert(stock.every(d => d.level === 0), 'keep every shared profile, reserve walls only at the actual arrival')
+  assert.equal(new Set(stock.map(d => d.family)).size, stock.length)
   for (const [i, { request }] of worker.sent.entries()) {
     assert.equal(request.id, i)
     assert.equal(request.limit, 96 * 1024 * 1024)

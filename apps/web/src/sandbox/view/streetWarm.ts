@@ -3,6 +3,7 @@ import type { Prepared } from '../port/prepared'
 import basins from '../urban/basins.json' with { type: 'json' }
 import { dimensions } from '../urban/chart'
 import { roofStudy } from '../urban/daylight/relief'
+import { sharedWall } from '../urban/wallDemand'
 import type { StreetModel } from './streetModels'
 
 export type Drawing = StreetModel | { theme: PortTheme, section: 'command' | 'apron' }
@@ -20,12 +21,14 @@ export function* wallPlans(theme: PortTheme): Generator<Drawing> {
     yield { theme, basin, layer: 0 }
     yield { theme, basin, layer: 2 }
   }
+  // Every occupied type needs its profile for the first city view. Its
+  // heavier wall is specific to the camera's arrival or a later approach.
   for (let family = 16; family < 76; family++) {
-    if (family >= 46 && family < 52) continue
+    if (!sharedWall(family, 0)) continue
     const size = dimensions(family, 0)
     if (!size) continue
     const roof = roofStudy(family, 0, size[0], size[1], size[2])
-    yield { theme, family, variant: 0, level: 1, roof }
+    yield { theme, family, variant: 0, level: 0, roof }
   }
 }
 
