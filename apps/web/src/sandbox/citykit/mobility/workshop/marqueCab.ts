@@ -58,7 +58,10 @@ function lowered(b:Car,p:Hole){
 
 export function canopy(b:Car,id:number,body:Body){
   const opening=id===11&&b.theme==='alpine'?{hand:-1,index:3,draw:lowered}:undefined
-  glasshouse(id===11?{...b,ink:chalk}:b,body.frame,body.posts,body.blind,opening)
+  // The long Vesper light and shorter Nami hatch have different draw.
+  // The near-upright D7 door retains its ordinary single-bend laminate.
+  const bow=id===10?.0145:id===11?.011:0
+  glasshouse(id===11?{...b,ink:chalk}:b,body.frame,body.posts,body.blind,opening,undefined,undefined,bow,id===11?.007:0)
 }
 
 // Match the physical shell exposed by through-vision to the same seat
