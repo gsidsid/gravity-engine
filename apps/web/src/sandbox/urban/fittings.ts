@@ -1,3 +1,5 @@
+import { backlots } from '../citykit/landscape/backlots'
+import { plantBacklots } from '../citykit/landscape/plan'
 import { arcadeLinks } from '../citykit/access/frostArches'
 import { walkWidth } from '../citykit/access/frostWalks'
 import { registerWinterSeats } from '../citykit/access/frostSites'
@@ -237,6 +239,7 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   const repairs = repairStock(theme, entries)
   return {
     theme,
+    landscape: backlots(theme),
     street: streetInventory(entries),
     layers,
     courts,
@@ -657,6 +660,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
   // and the two lateral approaches are already clear of fixtures.
   bookRepair(w, shoulder, kit.repairs, ground)
   streetServices(kit.theme, kit.street, c, w, shoulder, cross, seats, ground)
+  plantBacklots(kit.theme,c,w,kit.landscape,lots,vacant,doors,ground)
   return seats
 }
 
@@ -670,7 +674,7 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme, g
   const available: Visible[] = []
   const hall = city.gate ? boardingFixtures(theme) : []
   const remote = new Map<Piece, Prototype>()
-  for (const p of [kit.lighting, ...kit.lobbies, ...kit.shelters, ...kit.flags]) {
+  for (const p of [kit.lighting, ...kit.lobbies, ...kit.shelters, ...kit.flags, ...kit.landscape]) {
     if (p.far) remote.set(p, streets.part('civic silhouette ' + (p.model??p.id), p.far))
   }
   const outlines = new Map<Piece, Prototype>()

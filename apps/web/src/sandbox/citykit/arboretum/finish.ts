@@ -3,6 +3,9 @@
 // and glazing paths retain their existing material interpretation.
 const tagged = `vDiffuseUV.x>.049&&vDiffuseUV.x<.951&&
     ((vDiffuseUV.y< -61.&&vDiffuseUV.y> -62.)||(vDiffuseUV.y< -65.&&vDiffuseUV.y> -70.))`
+// Projected planter surfaces only. v stores a metre-scale coordinate
+// about one of three well-separated centres. No screen-space hash.
+const earthTag = 'vDiffuseUV.x>.1&&vDiffuseUV.x<.9&&vDiffuseUV.y< -102.5&&vDiffuseUV.y> -105.5'
 const fittings = 'defined(THIN_INSTANCES) && defined(DIFFUSE) && !defined(CITY_SHAPES) && !defined(MOTOR_TRACTION) && !defined(INTERCITY_TRACK)'
 
 // The leaf is a folded solid. Both of its faces have the same chart,
@@ -75,8 +78,46 @@ const botany = String.raw`
 export const botanicalSubstrate = String.raw`
 #if defined(CITY_COVER) && ${fittings}
       if(${tagged})finishMix=.018;
+      else if(${earthTag})finishMix=.247;
 #endif
 `
+// Break up bare fill with mineral lenses, sheltered lichen and small
+// irregular clumps of vegetation. Filter each octave by the projected
+// pixel size, including the long axis when looking down the street.
+const alluvium = String.raw`
+    float kind=floor(.5-vDiffuseUV.y);
+    bool cold=kind==104.,dune=kind==105.;
+    vec2 st=vec2(vDiffuseUV.x-.5,vDiffuseUV.y+kind)*vec2(128.,-64.);
+    vec2 dx=duv*vec2(128.,-64.),dy=duw*vec2(128.,-64.);
+    float px=max(.0001,max(length(dx),length(dy)));
+    float lens=siteBand(st*vec2(.267,.548),.548*px);
+    float drift=siteBand(st*vec2(.128,1.21)+lens*.72,px*1.21);
+    float mat=siteBand(st*vec2(1.62,2.95)+lens*2.9,2.95*px);
+    float soak=smoothstep(.28,.77,.44*mat+.36*lens+.2*drift);
+    float pebble=0.,clod=0.;
+    vec2 tip=vec2(0.);
+    if(px<.16){
+      vec2 patch=st*vec2(7.65,9.21)+2.13*drift;
+      float stone=siteNoise(patch);
+      float fade=1.-smoothstep(.021,.132,px);
+      clod=(stone-.5)*fade;
+      pebble=smoothstep(.29,.44,clod);
+      vec2 roughPair=vec2(siteNoise(patch+vec2(.336,0.)),siteNoise(patch+vec2(0.,.336)));
+      tip=(stone-roughPair)*fade;
+    }
+    float grit=siteBand(st*vec2(33.,42.),px*42.)-.5;
+    vec3 mineral=cold?vec3(.875,.945,1.152):dune?vec3(1.245,.929,.752):vec3(.871,1.064,.716);
+    albedo*=mix(vec3(1.194,1.067,.852),mineral*.751,soak)
+      *clamp(.98+.62*grit+.643*clod+.318*pebble+.52*(drift-.5)+.479*(mat-.5),.315,1.97);
+    albedo+=vec3(.017,.015,.011)*pebble;
+    rough=clamp(.902-.214*soak+.08*clod,.57,.972);
+    ao*=.982-.126*soak;
+    metal=0.;
+    float det=dx.x*dy.y-dx.y*dy.x;
+    vec3 u=(dpx*dy.y-dpy*dx.y),v=(dpy*dx.x-dpx*dy.x);
+    bump+=sign(det)*.29*(u*tip.x/max(1e-10,length(u))+v*tip.y/max(1e-10,length(v)));
+`
+
 export const botanicalFinish = String.raw`
 #if defined(CITY_COVER) && ${fittings}
   if(stock==74&&${tagged}){
@@ -88,6 +129,8 @@ export const botanicalFinish = String.raw`
     metal=0.;
     albedo*=pigment;
     rough=clamp(stockRough+glossShift,.42,.971);
+  }else if(stock==74&&${earthTag}){
+    ${alluvium}
   }
 #endif
 `
