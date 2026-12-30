@@ -1,4 +1,5 @@
 import { compact } from './compact.wgsl.ts'
+import { depthTest } from '../../raysynapse/occlusion.wgsl.ts'
 
 // Each address owns a row in the survey. Classify all placements against
 // this camera's opaque depth. Stable compaction preserves the order of
@@ -25,6 +26,7 @@ struct Block { bits: u32, start: u32 }
 @group(0) @binding(6) var<storage, read_write> args: array<u32>;
 @group(0) @binding(7) var<storage, read_write> placements: array<mat4x4f>;
 @group(0) @binding(8) var<storage, read_write> drawings: array<f32>;
+${depthTest}
 
 fn visible(i: u32) -> bool {
   let box = bounds[u32(forms[i] + .5)];
@@ -68,7 +70,11 @@ fn visible(i: u32) -> bool {
   if (any(hi < lo)) { return false; }
   let size = hi-lo+1;
   let nearest = ndc.z - span.z - .000002;
-  if (nearest <= 0. || size.x * size.y > 96) { return true; }
+  if (nearest <= 0.) { return true; }
+  // Keep precise pixel tests on distant silhouettes. Large boxes used
+  // to bypass occlusion entirely. The hierarchy covers the whole box
+  // with nine or fewer reads and can only overestimate visibility.
+  if (size.x * size.y > 96) { return !hidden(lo,hi,nearest); }
   for (var y = lo.y; y <= hi.y; y++) {
     for (var x = lo.x; x <= hi.x; x++) {
       if (textureLoad(depth, vec2i(x,y), 0) >= nearest) { return true; }

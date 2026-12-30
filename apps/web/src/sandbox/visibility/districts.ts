@@ -4,6 +4,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { compute } from '../../gpu/commands.ts'
 import { gpu } from '../../gpu/device.ts'
 import { reserveVertices } from '../../gpu/vertices.ts'
+import { createPyramid, preparePyramid } from '../../raysynapse/occlusion.ts'
 import { fall } from '../land/curve.ts'
 import { DispatchSlots, lightView } from '../light/dispatch.ts'
 import { weatherHorizon, type ViewAir } from './weather.ts'
@@ -19,11 +20,16 @@ async function prepare(device: GPUDevice) {
     ...[1, 2, 3].map(binding => ({ binding, visibility, buffer: { type: 'read-only-storage' as const } })),
     { binding: 4, visibility, texture: { sampleType: 'depth' } },
     ...[5, 6, 7, 8].map(binding => ({ binding, visibility, buffer: { type: 'storage' as const } })),
+    { binding: 9, visibility, buffer: { type: 'uniform' } },
+    { binding: 10, visibility, buffer: { type: 'read-only-storage' } },
   ] })
   const layout = device.createPipelineLayout({ label, bindGroupLayouts: [bindings] })
-  const stages = await Promise.all(['classify', 'scan', 'scatter'].map(entryPoint =>
-    device.createComputePipelineAsync({ label: label + ' • ' + entryPoint, layout, compute: { module, entryPoint } })))
-  return { bindings, stages }
+  const [pyramid, stages] = await Promise.all([
+    preparePyramid(device),
+    Promise.all(['classify', 'scan', 'scatter'].map(entryPoint =>
+      device.createComputePipelineAsync({ label: label + ' • ' + entryPoint, layout, compute: { module, entryPoint } }))),
+  ])
+  return { bindings, stages, pyramid }
 }
 
 type Programs = Awaited<ReturnType<typeof prepare>>
@@ -79,6 +85,7 @@ export function districtBatches(meshes: Mesh[], bounds: Float32Array, light: { r
   const prepared = prepareDistrictVisibility(device)
   void prepared.then(p => { kernels = p }, cause => { failure = Error(label + ': ' + cause, { cause }) })
   let pending = false
+  let hierarchy: ReturnType<typeof createPyramid> | undefined
 
   function clear() {
     pending = false
@@ -119,7 +126,13 @@ export function districtBatches(meshes: Mesh[], bounds: Float32Array, light: { r
     const eye = scene.activeCamera!.globalPosition
     const air = weatherHorizon(light.frame, eye.y)
     const { bindings, stages } = kernels
+    if (hierarchy?.depth !== depth) {
+      hierarchy?.dispose()
+      hierarchy = createPyramid(engine, kernels.pyramid, depth)
+    }
+    const pyramid = hierarchy
     compute(engine, { label }, pass => {
+      pyramid.encode(pass)
       for (const batch of batches) {
         if (!batch.active) continue
         const { mesh, slots } = batch, sub = mesh.subMeshes[0], count = mesh.thinInstanceCount
@@ -143,10 +156,12 @@ export function districtBatches(meshes: Mesh[], bounds: Float32Array, light: { r
         data[39] = air?.below ?? 0
         device.queue.writeBuffer(slot.uniforms, 0, data)
         // Streets replaces both inputs together when the survey grows.
-        const binding = slots.find(slot, houses, depth, () => device.createBindGroup({ label, layout: bindings, entries: [
+        const binding = slots.find(slot, houses, pyramid, () => device.createBindGroup({ label, layout: bindings, entries: [
           ...[slot.uniforms, houses, forms, boxes.underlyingResource].map((buffer, binding) => ({ binding, resource: { buffer } })),
           { binding: 4, resource: lightView(depth) },
           ...dest.buffers.map((buffer, i) => ({ binding: 5 + i, resource: { buffer } })),
+          { binding: 9, resource: pyramid.frame },
+          { binding: 10, resource: pyramid.pixels },
         ] }))
         pass.setBindGroup(0, binding)
         for (let i = 0; i < stages.length; i++) {
@@ -182,6 +197,7 @@ export function districtBatches(meshes: Mesh[], bounds: Float32Array, light: { r
         b.slots.dispose()
       }
       engine._bufferManager.releaseBuffer(boxes)
+      hierarchy?.dispose()
     },
   }
 }

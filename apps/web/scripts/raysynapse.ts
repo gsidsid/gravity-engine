@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, join } from 'node:path'
 import type { Plugin } from 'vite'
+import { unpack } from 'raysynapse/dist/shaders.js'
 
 // Gravity's browser port of RaySynapse v0.1.0-alpha.14 (db56dccc).
 // Keep a small reviewable fork against the released Emscripten build. No
@@ -67,12 +68,26 @@ export function flightSource(file: string, source: string) {
 }
 
 export function raySynapse(): Plugin {
-  const pkg = dirname(createRequire(import.meta.url).resolve('raysynapse/package.json'))
+  const require = createRequire(import.meta.url)
+  const pkg = dirname(require.resolve('raysynapse/package.json'))
   const dist = join(pkg, 'dist')
+  const pyramid = 'virtual:raysynapse-depth'
   return {
     name: 'flight:raysynapse',
     enforce: 'pre',
+    resolveId(id) {
+      if (id === pyramid) return '\0' + pyramid
+    },
     load(id) {
+      if (id === '\0' + pyramid) {
+        // Use the installed Slang output verbatim. Do not ship a second
+        // copy of the base pack just to unpack these two compute stages.
+        const pack = (file: string) => JSON.parse(readFileSync(join(dist, 'shaders', file + '.json'), 'utf8'))
+        const programs = new Map(unpack(pack('hidden'), pack('base')))
+        const first = programs.get('depth-pyramid.wgsl'), reduce = programs.get('depth-pyramid-reduce.wgsl')
+        if (!first || !reduce) throw Error('Review the RaySynapse visibility shader pack')
+        return 'export const first = ' + JSON.stringify(first) + ', reduce = ' + JSON.stringify(reduce)
+      }
       const path = id.split('?', 1)[0]
       if (dirname(path) === dist && Object.hasOwn(files, basename(path)))
         return flightSource(basename(path), readFileSync(path, 'utf8'))
@@ -81,7 +96,8 @@ export function raySynapse(): Plugin {
       const notices = ['LICENSE', 'NOTICES.md', ...readdirSync(join(pkg, 'licenses')).sort().map(name => 'licenses/' + name)]
       this.emitFile({
         type: 'asset', fileName: 'raysynapse-notices.txt',
-        source: notices.map(name => name + '\n\n' + readFileSync(join(pkg, name), 'utf8')).join('\n\n'),
+        source: notices.map(name => name + '\n\n' + readFileSync(join(pkg, name), 'utf8')).join('\n\n') +
+          '\n\nmeshoptimizer\n\n' + readFileSync(join(dirname(require.resolve('meshoptimizer')), 'LICENSE.md'), 'utf8'),
       })
     },
   }
