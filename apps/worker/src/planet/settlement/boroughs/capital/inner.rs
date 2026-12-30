@@ -6,7 +6,7 @@
 use super::super::{airfield, apron};
 use super::{
     Grid, Land, Plan, Point, Rect, Site, SiteFit, Stream, Theme, Town, WorldKey, frame,
-    leases::{Fronts, Library, StockPlan, add},
+    leases::{Fronts, Library, StockPlan, add, frontage_home},
     ramp,
 };
 use serde::Deserialize;
@@ -703,13 +703,16 @@ impl Street {
                         house
                     } else {
                         let word = t.capital.frontage[i - t.capital.houses.len()];
-                        let family = (word >> 21) as usize;
-                        let [u, v, h] = street.stock[family].size;
+                        let id = (word >> 21) as usize;
+                        let model = frontage_home(lib, id).unwrap_or_else(|| StockPlan {
+                            size: street.stock[id].size, family: id as i32, variant: 0,
+                        });
+                        let [u, v, h] = model.size;
                         if u == 0 {
                             continue;
                         }
                         [((word >> 9) & 1023) as i32 - 512, (word & 511) as i32 - 256,
-                            u, v, h, family as i32, 0, ((word >> 19) & 3) as i32]
+                            u, v, h, model.family, model.variant, ((word >> 19) & 3) as i32]
                     };
                     let (a, b) = (a + dx.round() as i32, b + dz.round() as i32);
                     if a.abs() <= q.u as i32 + u.max(v) + 62 && b.abs() <= q.v as i32 + u.max(v) + 62 {

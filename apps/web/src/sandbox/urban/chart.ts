@@ -72,14 +72,21 @@ export function dimensions(f:number,k:number) {
 // Continuation of the address book. The survey uses a 9-bit local south
 // coordinate and 10-bit east, two quarter-turn bits, then the catalogue
 // index. The relief workers never receive individual frontages.
+// IDs 172..180 are transport codes, never additional model slots. Decode
+// them back to the same small dwellings as the original hand-sited leases.
+// Keep these fixed if the ordinary commission catalogue grows.
+const firstHome=172
+const shortHomes=stock.slice(0,3).flatMap(({half,heights},f)=>
+  heights.map((h,k)=>[half[0],half[1],Math.ceil(h),f,k] as const))
 const frontX=(word:number)=>((word>>>9)&1023)-512
 const frontZ=(word:number)=>(word&511)-256
 const frontTurn=(word:number)=>(word>>>19)&3
 /** Validate a continuation without unpacking a disposable address or
  * looking up the same catalogue entry again for its dimensions. */
 export function fitsFrontage(word:number,u:number,v:number){
-  if(!Number.isInteger(word)||word<16*2**21||word>=familyLimit*2**21)return false
-  const size=dimensions(word>>>21,0)
+  if(!Number.isInteger(word)||word<16*2**21||word>=(firstHome+shortHomes.length)*2**21)return false
+  const code=word>>>21
+  const size=code>=firstHome?shortHomes[code-firstHome]:code<familyLimit?dimensions(code,0):undefined
   if(!size)return false
   const side=frontTurn(word)&1
   return Math.abs(frontX(word))+size[side]<=u&&Math.abs(frontZ(word))+size[1-side]<=v
@@ -89,11 +96,13 @@ export function fitsFrontage(word:number,u:number,v:number){
 export function address(city:Capital,j:number,into?:Address):Address {
   if(j<city.houses.length)return city.houses[j]
   const word=city.frontage![j-city.houses.length]
-  const family=word>>>21
-  const [u,v,h]=dimensions(family,0)!
-  if(!into)return [frontX(word),frontZ(word),u,v,h,family,0,frontTurn(word)]
+  const code=word>>>21
+  const home=code>=firstHome?shortHomes[code-firstHome]:undefined
+  const family=home?home[3]:code,variant=home?home[4]:0
+  const [u,v,h]=home??dimensions(family,0)!
+  if(!into)return [frontX(word),frontZ(word),u,v,h,family,variant,frontTurn(word)]
   into[0]=frontX(word);into[1]=frontZ(word);into[2]=u;into[3]=v
-  into[4]=h;into[5]=family;into[6]=0;into[7]=frontTurn(word)
+  into[4]=h;into[5]=family;into[6]=variant;into[7]=frontTurn(word)
   return into
 }
 export function validBasin([,,,d,,,id,a,b,depth]:Basin){
