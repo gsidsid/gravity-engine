@@ -41,11 +41,23 @@ function recovery(w:Wall){
   grille(w,3.593,6.322,2.37,.681,6,frost)
   for(const d of [4.126,5.187]){
     pad(gun,3.512,3.747,d-.521,d+.521,.278,2.343)
-    pad(frost,3.469,3.539,d-.49,d+.49,.303,2.302)
+    // Fold the sheet over its core. The two horizontal pressed beads
+    // stiffen the unsupported span, with narrow drain slots underneath.
+    b.t.loft(frost,[[-3.539,.998,.492,0],[-3.491,.998,.492,0],[-3.468,.975,.469,0]],p(0,1.302,d))
+    for(const y of [.614,2.041]){
+      b.t.loft(steel,[[-3.48,.045,.391,0],[-3.444,.023,.381,0]],p(0,y,d))
+      pad(frost,3.437,3.451,d-.365,d+.366,y-.013,y+.02)
+    }
+    for(const a of [d-.181,d+.023])pad(seal,3.455,3.473,a,a+.146,.421,.442)
     const e=d+(d<4.5?.362:-.362)
     pad(iron,3.448,3.495,e-.056,e+.056,1.256,1.897)
-    pad(steel,3.423,3.462,e-.019,e+.019,1.381,1.787)
-    for(const h of [.474,2.126])pad(nickel,3.455,3.486,2*d-e-.047,2*d-e+.047,h,h+.091)
+    pad(steel,3.411,3.438,e-.019,e+.019,1.324,1.832)
+    for(const h of [1.357,1.793])pad(nickel,3.419,3.461,e-.028,e+.028,h-.021,h+.021)
+    for(const h of [.474,2.126]){
+      const pivot=2*d-e+(d<4.5?-.092:.092)
+      pad(gun,3.447,3.521,pivot-.048,pivot+.048,h-.014,h+.097)
+      b.t.pipe(nickel,p(3.445,h-.026,pivot),p(3.445,h+.113,pivot),.026,8)
+    }
   }
   pad(iron,3.498,3.762,5.732,6.336,.247,.529)
   b.t.pipe(frost,p(3.593,.492,6.035),p(3.593,2.443,6.035),.107,14)
@@ -67,17 +79,18 @@ function collector(w:Wall){
   const ducts=[[3.956,.111],[4.509,.076],[5.955,.145]]
   for(const [d,r] of ducts){
     b.t.pipe(zinc,p(3.574,1.359,d),p(3.574,2.812,d),r,12)
-    if(!b.fine)continue
     for(const h of [1.521,2.578]){
       b.t.pipe(gun,p(3.574,h-.083,d),p(3.574,h+.083,d),r+.019,10)
       pad(steel,3.55,3.752,d-.037,d+.037,h-.054,h+.054)
     }
   }
   grille(w,4.782,5.592,1.435,1.306,9,zinc)
-  if(!b.fine)return
   for(const d of [3.834,6.048]){
-    spindle(gun,3.41,3.506,.813,d,.126,12)
-    spindle(bronze,3.393,3.445,.813,d,.086,8)
+    // Removable sediment caps have a turned rim and a square drive.
+    b.t.turn(gun,p(0,.813,d),[[-3.498,.124],[-3.437,.124],[-3.421,.108],[-3.421,.083],[-3.454,.083]],14)
+    spindle(bronze,3.439,3.488,.813,d,.09,14)
+    pad(steel,3.409,3.459,d-.038,d+.038,.775,.851)
+    pad(iron,3.405,3.417,d-.025,d+.025,.789,.837)
   }
   pad(seal,3.461,3.502,4.311,5.59,.624,.938)
   for(let i=0;i<12;i++){
@@ -96,7 +109,15 @@ function hopper(w:Wall){
     const k=d<5?1.422:1.219
     pad(seal,3.635,3.755,d,d+k,1.156,2.703)
     pad(oxide,3.498,3.74,d+.022,d+k-.023,.42,1.135)
-    pad(bronze,3.455,3.525,d+.089,d+k-.09,.491,.72)
+    // Discharge chutes have a pitched lower fold and a sacrificial
+    // cutting edge. Toggle clamps pick up each drawer on both sides.
+    b.t.loft(bronze,[[-3.524,.152,k*.5-.081,0],[-3.447,.061,k*.5-.12,0,-.051]],p(0,.609,d+k*.5))
+    pad(gun,3.421,3.489,d+.099,d+k-.099,.491,.555)
+    for(const a of [d+.107,d+k-.107]){
+      pad(iron,3.454,3.525,a-.047,a+.047,.74,1.091)
+      pad(nickel,3.416,3.471,a-.031,a+.031,.821,1.063)
+      w.spindle(gun,3.405,3.434,.863,a,.028,6)
+    }
     const n=8
     for(let i=0;i<n;i++){
       const a=d+.105+i*(k-.187)/n
@@ -111,18 +132,29 @@ function hopper(w:Wall){
 function breaker(w:Wall){
   const {p,pad,spindle,colour,b}=w
   pad(iron,3.544,3.755,6.412,7.735,.27,3.126)
-  pad(colour,3.453,3.561,6.45,7.683,.307,2.141)
+  b.t.loft(colour,[[-3.572,.918,.615,0],[-3.525,.918,.615,0],[-3.504,.897,.594,0]],p(0,1.224,7.066))
   pad(b.skin,3.493,3.572,6.475,7.712,2.191,3.066)
-  pad(seal,3.435,3.476,6.637,7.466,1.226,1.854)
-  if(!b.fine)return
-  // Recessed isolator behind the pull and two protected latch barrels.
-  spindle(steel,3.412,3.463,1.522,6.915,.169,16)
-  spindle(iron,3.397,3.426,1.522,6.915,.124,12)
-  b.t.beam(nickel,p(3.396,1.459,6.864),p(3.396,1.606,6.99),.05,.025)
-  for(const y of [.553,1.721]){
-    spindle(zinc,3.423,3.474,y,7.599,.039)
-    spindle(seal,3.409,3.434,y,7.599,.018,6)
+  // Pressed recess, nickel guard and the two lands of a gloved rotary
+  // handle. The lower hasp accepts a lock from the aisle side.
+  b.t.loft(gun,[[-3.522,.313,.284,0],[-3.481,.299,.269,0]],p(0,1.531,6.911))
+  pad(seal,3.469,3.491,6.677,7.146,1.276,1.781)
+  b.t.turn(zinc,p(0,1.514,6.911),[[-3.482,.159],[-3.454,.159],[-3.441,.146],[-3.441,.108],[-3.461,.108]],16)
+  spindle(iron,3.432,3.475,1.514,6.911,.113,14)
+  pad(oxide,3.411,3.446,6.87,6.951,1.406,1.617)
+  pad(nickel,3.397,3.419,6.881,6.942,1.463,1.684)
+  pad(gun,3.391,3.42,6.89,6.933,1.485,1.66)
+  for(const a of [6.732,7.089])pad(steel,3.455,3.475,a-.019,a+.019,1.502,1.526)
+  pad(zinc,3.428,3.476,6.86,6.962,1.299,1.384)
+  spindle(iron,3.421,3.439,1.341,6.911,.026,8)
+  for(const y of [.534,1.828]){
+    spindle(zinc,3.464,3.517,y,7.574,.042)
+    spindle(seal,3.451,3.482,y,7.574,.019,6)
   }
+  // Hinged pull and two hinge straps above the kick.
+  pad(iron,3.467,3.519,7.29,7.429,1.063,1.692)
+  pad(steel,3.423,3.454,7.331,7.384,1.125,1.624)
+  for(const y of [1.168,1.579])pad(zinc,3.438,3.487,7.321,7.402,y-.023,y+.023)
+  for(const y of [.692,1.748])pad(zinc,3.473,3.534,6.439,6.523,y,y+.217)
   for(const y of [2.348,2.503,2.658,2.813])pad(gun,3.472,3.52,6.664,7.515,y,y+.054)
 }
 

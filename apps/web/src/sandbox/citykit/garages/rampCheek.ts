@@ -19,10 +19,7 @@ function liners(b:Yard,edge:number){
     box(iron,edge+.041,top-h*.5,z,.143,h,step-.026)
     box(finish,edge+.114,top-h*.5-.007,z,.118,h-.125,step-.088)
     if(!fine)continue
-    // A return at each opening protects cables behind the replacement
-    // shield. The worn rub surface is separate from the concrete wall.
-    box(skid,edge+.162,floor+1.519,z,.092,.451,step-.18)
-    box(steel,edge+.201,floor+1.531,z,.068,.172,step-.246)
+    // The continuous grade-following rub strip seats behind the cover.
     const p=z+.5*step-.116
     box(b.frame,edge+.179,top-h*.5,p,.101,h-.156,.103)
     for(const y of [floor+1.832,3.977]){
