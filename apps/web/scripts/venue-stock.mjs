@@ -7,9 +7,10 @@ import { registerHooks } from 'node:module'
 import { cpus, totalmem } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gzipSync, gunzipSync } from 'node:zlib'
+import { attributes, pack } from './venue-buffer.mjs'
 
 const root = new URL('../', import.meta.url)
-const inputs = new Set(['scripts/venue-stock.mjs', 'package-lock.json'])
+const inputs = new Set(['scripts/venue-stock.mjs', 'scripts/venue-buffer.mjs', 'package-lock.json'])
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
@@ -28,7 +29,7 @@ const { stockKey, unpack } = await import(from + 'stock.ts')
 hooks.deregister()
 
 const release = process.argv[2] === '--release'
-const streams = ['pos', 'norm', 'color', 'uv', 'uv2', 'idx']
+const streams = [...Object.keys(attributes), 'idx']
 const climates = ['badlands', 'alpine', 'ice']
 function bake() {
   const stock = {}
@@ -37,14 +38,21 @@ function bake() {
     const buildMs = performance.now() - start
     if (release && !form) return parts
     const bytes = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength)
-    const raw = Buffer.concat(streams.map(key => bytes(parts[key])))
-    const compressed = gzipSync(raw, { level: 3 })
+    const raw = form ? pack(parts) : Buffer.concat(streams.map(key => bytes(parts[key])))
+    const compressed = gzipSync(raw, { level: 9 })
     const read = performance.now(), copy = gunzipSync(compressed)
     const inflateMs = performance.now() - read
     assert(raw.equals(copy))
     if (form) {
       const restored = unpack(venue, copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.length))
-      for (const key of streams) assert(bytes(parts[key]).equals(bytes(restored[key])), key)
+      assert.equal(restored.idx.length, parts.idx.length)
+      for (const [key, width] of Object.entries(attributes)) {
+        const bits = a => new Uint32Array(a.buffer, a.byteOffset, a.length)
+        const old = bits(parts[key]), now = bits(restored[key])
+        for (let i = 0; i < parts.idx.length; i++)
+          for (let k = 0; k < width; k++)
+            assert.equal(now[restored.idx[i] * width + k], old[parts.idx[i] * width + k], key)
+      }
       stock[stockKey(venue, weather, form)] = compressed.toString('base64')
     }
     if (!release) console.log(JSON.stringify({ weather, venue, form, triangles: parts.idx.length / 3,

@@ -1,12 +1,14 @@
-// node apps/web/tests/streetscape.test.mjs [--gpu]
+// node apps/web/tests/streetscape.test.mjs [--gpu] [--stock]
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gzipSync } from 'node:zlib'
+import { execFileSync } from 'node:child_process'
+import { gzipSync, gunzipSync } from 'node:zlib'
 import { registerHooks } from 'node:module'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { pack } from '../scripts/venue-buffer.mjs'
 
 const install = () => registerHooks({
   resolve(name, ctx, next) {
@@ -281,6 +283,52 @@ test('one venue order per visible form across sites, reversals and lens changes'
   }
 })
 
+const widths = { pos: 3, norm: 3, color: 4, uv: 2, uv2: 2 }
+function sameCorners(actual, flat) {
+  assert.equal(actual.venue, flat.venue)
+  assert.equal(actual.idx.length, flat.idx.length)
+  for (const [key, width] of Object.entries(widths)) {
+    const bits = a => new Uint32Array(a.buffer, a.byteOffset, a.length)
+    const src = bits(flat[key]), out = bits(actual[key])
+    assert.equal(out.length, actual.pos.length / 3 * width)
+    for (let i = 0; i < flat.idx.length; i++)
+      for (let k = 0; k < width; k++)
+        assert.equal(out[actual.idx[i] * width + k], src[flat.idx[i] * width + k], key + ' at corner ' + i)
+  }
+}
+
+test('every attribute and signed zero distinguish otherwise identical venue vertices', () => {
+  for (const [key, width] of Object.entries(widths)) {
+    const parts = { venue: 'bar', idx: new Uint32Array([0, 1, 2, 3, 2, 1]) }
+    for (const [name, size] of Object.entries(widths)) parts[name] = new Float32Array(4 * size)
+    parts[key][2 * width - 1] = -0
+    parts[key][3 * width - 1] = .5
+    const restored = unpack(parts.venue, Uint8Array.from(pack(parts)).buffer)
+    assert.deepEqual([...restored.idx], [0, 1, 2, 0, 2, 1], key)
+    sameCorners(restored, parts)
+  }
+})
+
+if (process.argv.includes('--stock')) {
+  test('each published venue restores every indexed corner of its source bit for bit', () => {
+    const stock = JSON.parse(execFileSync(process.execPath, ['scripts/venue-stock.mjs', '--release'], {
+      cwd: new URL('../', import.meta.url), maxBuffer: 16 * 1024 * 1024,
+    }))
+    for (const weather of ['badlands', 'alpine', 'ice']) {
+      for (const piece of weather === 'alpine' ? ['garden', 'porch', 'bar'] : ['garden', 'porch']) {
+        const body = fabricate(piece, weather)
+        for (let form = 1; form < furniture.forms.length; form++) {
+          const key = stockKey(piece, weather, form)
+          const data = gunzipSync(Buffer.from(stock[key], 'base64'))
+          sameCorners(unpack(piece, Uint8Array.from(data).buffer), reduce(body, form))
+          delete stock[key]
+        }
+      }
+    }
+    assert.deepEqual(Object.keys(stock), [])
+  })
+}
+
 test('far forms of a porch are cheap, stand in its place and keep its paint', async (t) => {
   const previous = globalThis.self
   let reply
@@ -316,12 +364,17 @@ test('far forms of a porch are cheap, stand in its place and keep its paint', as
       count = far.idx.length / 3
     assert.ok(count > 100 && count < before / share, `${count} triangles after ${before}`)
     before = count
-    const streams = ['pos', 'norm', 'color', 'uv', 'uv2', 'idx']
-    const raw = Buffer.concat(streams.map(key => Buffer.from(far[key].buffer)))
+    const streams = [...Object.keys(widths), 'idx']
+    const raw = pack(far)
     const url = 'data:application/octet-stream;base64,' + gzipSync(raw).toString('base64')
     await self.onmessage({ data: { piece: 'porch', weather: 'alpine', form, url } })
     assert.equal(reply.form, form)
-    assert.deepEqual(reply.parts, far)
+    sameCorners(reply.parts, far)
+    assert.ok(reply.parts.pos.length < far.pos.length)
+    const broken = Uint8Array.from(raw)
+    new Uint32Array(broken.buffer, reply.parts.idx.byteOffset)[0] = 0xffffffff
+    assert.throws(() => unpack('porch', broken.buffer), /Invalid venue index/)
+    assert.throws(() => unpack('porch', broken.buffer.slice(0, -4)), /Incomplete venue/)
     assert.equal(new Set(streams.map(k => reply.parts[k].buffer)).size, 1, 'release decoded by worker')
     if (form === 2) {
       // Even the failure path must return the requested representation.
