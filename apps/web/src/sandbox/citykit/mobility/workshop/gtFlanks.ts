@@ -115,11 +115,26 @@ export function flanks(b:Car,s:number,panelsOnly:boolean){
   // coincident sample next to the forward jamb rather than double it.
   const stops=stations(b).filter(z=>!b.mid||z<.862||z>1.067)
   if(b.mid)stops.push(-.640,.884,.953,1.004)
+  // Back the leading shear of the lid at the same station as the
+  // production stamping. The wide profile carries no separate lid.
+  if(s<0&&b.mid&&!b.fine)stops.push(-.793)
   stops.sort((a,c)=>a-c)
   const rows=stops.map(z=>{
     const d=Math.min(...b.axles.map(a=>Math.abs(z-a)))
     const y=spring+(d>=archRadius-1e-8?0:Math.sqrt(archRadius*archRadius-d*d))
-    const row=sideRow(b,atZ(z),s,y)
+    const rail=atZ(z),row=sideRow(b,rail,s,y)
+    if(s<0&&b.mid&&z> -1.08&&z<-.68){
+      // Terminate the door crease on the hinge shoulder. A straight
+      // generator through the wing lets a flush cover lift away from
+      // its seat without having to flex across the character line.
+      // The matched rocker, quarterlight rail and wheel stay untouched.
+      const u=ease((z+1.08)/.086)*ease((-.68-z)/.111)
+      const a=footing(rail,.529,s)[0],c=footing(rail,.679,s)[0]
+      for(const v of row){
+        const h=v[1],w=u*ease((h-.397)/.128)*ease((.766-h)/.074)
+        if(w>0)v[0]+=(a+(c-a)*(h-.529)/.15-v[0])*w
+      }
+    }
     // Form the pocket in the actual steel before the seals, handle and
     // outlet are seated on its triangles. Leave the sill and shoulder
     // alone so both toe and header still finish flush with the wing.

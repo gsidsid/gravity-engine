@@ -53,7 +53,44 @@ export function shop(g:Works,theme:PortTheme,lod:number,s:number,curve?:Bend,eve
     const d=exposed?1:-1
     captive(edge,x,y,z-d*.008,z+d*.014,r)
   }
-  return {t,theme,lod,s,curve,event,mid:lod!==0,fine:lod===2,ice:theme==='ice',dry:theme==='badlands',
+  // A replaceable prism cartridge sits just inside a moulded return.
+  // The clear aperture is the original four points. Its top shoulder
+  // breaks the highlight and keys into the shield. The buried back of
+  // the wedge stays open in its receiver, including on a curved rail.
+  type Pane=[base:number,code:number]
+  let panes:Pane[]|undefined
+  function cassette(face:Coating,land:Coating,crown:Coating,outer:boolean,
+      l:V,r:V,lt:V,rt:V,back:number,normal:V){
+    if(!panes){
+      const batch:Pane[]=[]
+      panes=batch
+      const prior=g.chartStock
+      g.chartStock=(p,f)=>{
+        prior?.(p,f)
+        for(const [base,id] of batch){
+          for(let j=0;j<4;j++){
+            const v=4*(base+j)
+            if(f[v]||f[v+1]||f[v+2]!==77)continue
+            f[v]=id+(j<2?-.32:.32)
+            f[v+1]=-140+(j===0||j===3?-1:1)
+          }
+        }
+      }
+    }
+    const family=theme==='ice'?234:theme==='badlands'?236:232
+    panes.push([t.pos.length/3,family+(outer?1:0)])
+    t.face([l,r,rt,lt],face,normal)
+    const rim=(p:V):V=>[p[0],p[1]+.0043,p[2]+s*(outer?.0046:-.0046)]
+    const a=rim(lt),b=rim(rt),u=side(a[0],a[1],back),v=side(b[0],b[1],back)
+    const c=side(l[0],l[1],back),d=side(r[0],r[1],back)
+    t.face([l,r,d,c],mill,[0,-1,0])
+    t.face([lt,rt,b,a],land,[0,1,0])
+    t.face([a,b,v,u],crown,[0,1,0])
+    const right=Math.sign(r[0]-l[0])
+    t.face([l,lt,a,u,c],mill,[-right,0,0])
+    t.face([r,rt,b,v,d],mill,[ right,0,0])
+  }
+  return {t,cassette,theme,lod,s,curve,event,mid:lod!==0,fine:lod===2,ice:theme==='ice',dry:theme==='badlands',
     p:stock[theme],out,inside,side,line,inlay,press,die,bolt,captive}
 }
 export type Shop=ReturnType<typeof shop>

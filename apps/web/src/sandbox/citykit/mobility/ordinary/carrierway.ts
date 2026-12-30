@@ -116,7 +116,9 @@ function signal(a:Shop,x:number){
   // Hooded passive reflector. A dark optical pocket remains legible
   // during the day, with no additional light or illuminated material.
   t.box(boot,side(x,.637,.303),[.409,.139,.102])
-  t.box(ice?tape:amber,side(x,.637,.357),[.311,.066,.019])
+  a.cassette(ice?tape:amber,ice?staple:dry?wick:edge,ice?shale:dry?scale:mill,false,
+    side(x-.1555,.604,.3665),side(x+.1555,.604,.3665),
+    side(x-.1555,.67,.3665),side(x+.1555,.67,.3665),.3475,a.out)
   t.box(ice?shale:dry?scale:manganese,side(x,.704,.331),[.43,.024,.084])
   if(!fine)return
   for(const k of [-1,1]){
