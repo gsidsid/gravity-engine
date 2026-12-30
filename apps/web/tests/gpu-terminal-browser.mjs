@@ -37,11 +37,11 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
   const kit = finish(sheets(scene))
   const ink = inkTextures(scene, kit.marking)
   const span = 128
-  const { maps, generator } = surfaceFixture(scene, 0, span, true, 'flight')
+  const { maps, generator } = surfaceFixture(scene, 0, span, 'flight')
   while (!generator.ready()) await new Promise((done) => setTimeout(done, 10))
   const count = Object.keys(layers).length
   engine.beginFrame()
-  for (let i = 0; i < count; i++) generator.draw(i, 0, span, i === count - 1)
+  for (let i = 0; i < count; i++) generator.draw(i, 0, span)
   engine.endFrame()
   const material = new TerminalMaterial(scene, field, light, {
     map: kit.map,

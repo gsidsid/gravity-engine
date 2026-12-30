@@ -6,7 +6,7 @@ import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
 
 const count = await withGPU(async phases => {
   const { scene, engine, fragment, read, Matrix, RawTexture, Constants } = window.fixture
-  const { smoothShader } = await import('/src/sandbox/light/passes.ts')
+  const { smoothShader } = await import('/tests/lighting-control-browser.mjs')
   const { Wavelet } = await import('/src/sandbox/light/wavelet.ts')
   const wavelet = new Wavelet(engine)
   const maps = ['surfaceBase', 'bounceMap', 'mirrorMap', 'guideMap', 'countMap']
@@ -26,7 +26,7 @@ const count = await withGPU(async phases => {
     const centre = (x, y) => x === stride && y === stride
     const pixel = { x: stride, y: stride, width: 1, height: 1 }
     const fx = await fragment({
-      name: 'Mirror footprint', source: smoothShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+      name: 'Mirror footprint', source: smoothShader, shaderLanguage: window.fixture.ShaderLanguage.WGSL,
       width, height: width, outputs: ['rgba8unorm', 'rgba8unorm'], samplers: maps,
       uniforms: ['lens', 'observer', 'stride', 'level', 'full', 'pathCorner'],
     })

@@ -33,11 +33,11 @@ export async function aprons(fixture, { size = 112, preview } = {}) {
   const masks = surfaceTarget(engine, target)
   engine.asynchronousPipelineCreation = false
   const span = 128
-  const { maps, generator } = surfaceFixture(scene, 0, span, true, 'flight')
+  const { maps, generator } = surfaceFixture(scene, 0, span, 'flight')
   while (!generator.ready()) await new Promise((r) => setTimeout(r, 12))
   const count = Object.keys(layers).length
   engine.beginFrame()
-  for (let layer = 0; layer < count; layer++) generator.draw(layer, 0, span, layer === count - 1)
+  for (let layer = 0; layer < count; layer++) generator.draw(layer, 0, span)
   engine.endFrame()
   scene.apronLibrary = { grain: maps[0], finish: maps[1] }
   const sunward = new Vector3(0, 1, 0)

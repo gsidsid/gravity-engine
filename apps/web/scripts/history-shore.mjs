@@ -6,7 +6,7 @@ import { withGPU } from '../tests/gpu-fixture.mjs'
 
 async function probe() {
   const { engine, scene, fragment, read, Matrix, RawTexture, Constants } = window.fixture
-  const { resolveShader } = await import('/src/sandbox/light/passes.ts')
+  const { resolveShader } = await import('/tests/temporal-control-browser.mjs')
   const { Temporal } = await import('/src/sandbox/light/temporal.ts')
   const groups = [
     // The sign distinguishes a moving hull from the ground. Sky has no depth.
@@ -22,10 +22,10 @@ async function probe() {
   // are exact on both. Changing colour must never change either result.
   const tagged = (value, z) => value === z || (z === 24 && value === 24 - 2 ** -6)
   const fx = await fragment({
-    name: 'Shore resolve', source: resolveShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+    name: 'Shore resolve', source: resolveShader, shaderLanguage: window.fixture.ShaderLanguage.WGSL,
     width, height, outputs: ['rgba16float'],
     samplers: ['lit', 'past', 'surfaceMeta', 'depthMap', 'emission', 'cloudLight', 'cloudAway'],
-    uniforms: ['observer', 'lens', 'clip', 'siteBefore', 'shipBefore', 'full', 'target', 'jitter',
+    uniforms: ['observer', 'lens', 'clip', 'siteBefore', 'shipBefore', 'full', 'outputSize', 'jitter',
       'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
   })
   const temporal = new Temporal(engine)
@@ -106,7 +106,7 @@ async function probe() {
         fx.draw(e => {
           e.setMatrix('observer', observer).setMatrix('siteBefore', siteBefore).setMatrix('shipBefore', shipBefore)
           e.setFloat4('lens', ...lens).setFloat2('jitter', ...jitter).setFloat2('clip', clipNear, clipFar)
-          e.setFloat2('target', width, height).setFloat2('full', size.width, size.height)
+          e.setFloat2('outputSize', width, height).setFloat2('full', size.width, size.height)
           e.setFloat('age', age).setFloat('moving', Number(moving)).setFloat('gale', gale)
           e.setFloat('shipDepth', 0).setFloat('bodies', 0).setFloat('cloudy', 0)
           for (const [name, input] of Object.entries(inputs)) e.setTexture(name, input)

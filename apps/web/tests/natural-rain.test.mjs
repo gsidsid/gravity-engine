@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
-import { GroundRain, rainReceiver, rainReceiverWGSL } from '../src/sandbox/renderer/rainGround.ts'
+import { GroundRain, rainReceiverWGSL } from '../src/sandbox/renderer/rainGround.ts'
 import { climate } from '../src/sandbox/light/climate.ts'
 import { liquids } from '../src/sandbox/light/matter.ts'
 
@@ -19,7 +19,7 @@ const hooks = registerHooks({
   },
 })
 const { calmWeather, soakShader } = await import('../src/sandbox/light/rain.ts')
-const { resolveShader } = await import('../src/sandbox/light/passes.ts')
+const { temporalShader } = await import('../src/sandbox/light/temporal.wgsl.ts')
 const { Pipeline } = await import('../src/sandbox/light/pipeline.ts')
 hooks.deregister()
 
@@ -101,9 +101,9 @@ test('primary terrain and leaves see one snapshot, captures and warmups cannot i
   assert.deepEqual(draw().moisture, dry)
   stage.drawing = true
   assert.deepEqual(draw().moisture, valid)
-  assert.ok(soakShader.includes(rainReceiverWGSL) && resolveShader.includes(rainReceiver))
+  assert.ok(soakShader.includes(rainReceiverWGSL) && temporalShader.includes(rainReceiverWGSL))
   assert.ok(soakShader.indexOf('rainReceiver(&raw.material)') > 0)
-  assert.ok(resolveShader.includes('rainReceiver(material);'))
+  assert.ok(temporalShader.includes('rainReceiver(&material);'))
 })
 
 test('an active receiver cannot take a clipped prewarm or fall back to raw metal', () => {

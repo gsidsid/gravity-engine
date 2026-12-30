@@ -2,9 +2,9 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Geometry } from '../src/gpu/draw.ts'
 import { districtBatches, prepareDistricts } from '../src/sandbox/port/districts.ts'
 import { cityOutline } from '../src/sandbox/view/cityOutline.ts'
-import { portCoverage } from '../src/sandbox/light/glsl.ts'
+import { portCoverage } from '../src/sandbox/light/shelter.wgsl.ts'
 
-export async function exercise({ device, scene, read, fragment }) {
+export async function exercise({ device, scene, read, fragment, ShaderLanguage }) {
   const geometry = new Geometry(device)
   prepareDistricts(geometry)
   const chart = new TransformNode('survey', scene)
@@ -18,9 +18,12 @@ export async function exercise({ device, scene, read, fragment }) {
   const width = 96, height = 64
   const mask = await fragment({
     name: 'Commissioned port coverage', width, height, uniforms: ['portShare'],
-    source: `precision highp float;
+    shaderLanguage: ShaderLanguage.WGSL,
+    source: `uniform portShare: f32;
       ${portCoverage}
-      void main() { gl_FragColor = vec4(commissioned(gl_FragCoord.xy) ? 1. : 0.); }`,
+      @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
+        fragmentOutputs.color = vec4f(f32(portAt(input.position.xy, uniforms.portShare)));
+      }`,
   })
   mask.draw(effect => effect.setFloat('portShare', .5))
   const commissioned = await mask.read()

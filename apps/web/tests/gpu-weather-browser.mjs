@@ -130,7 +130,7 @@ export async function weather(fixture, receivers = false) {
 }
 
 export async function checkReceivers({ scene, RawTexture, fragment, EffectWrapper, engine, ShaderLanguage }) {
-  const { rainReceiver, rainReceiverWGSL } = await import('../src/sandbox/renderer/rainGround.ts')
+  const { rainReceiverWGSL } = await import('../src/sandbox/renderer/rainGround.ts')
   const { blades, tufts, debris } = await import('../src/sandbox/genesis/lawn.wgsl.ts')
   const { plants, trees, floor } = await import('../src/sandbox/land/understorey.wgsl.ts')
   for (const { vertexSource, fragmentSource } of [blades, tufts, debris, plants, trees, floor]) {
@@ -142,21 +142,8 @@ export async function checkReceivers({ scene, RawTexture, fragment, EffectWrappe
   const grid = new Uint8Array(256*256*4)
   for (let i=0; i<grid.length/4; i++) grid.set([i & 255, 33, 196, i >> 8], 4*i)
   const raw = RawTexture.CreateRGBATexture(grid, 256, 256, scene, false, false, 1)
-  const glsl = {
-    width: 256, height: 256, samplers:['raw'],
-    source: `precision highp float;
-      precision highp int;
-      uniform sampler2D raw;
-      ${rainReceiver}
-      void main() {
-        vec4 decoded = texelFetch(raw, ivec2(gl_FragCoord.xy), 0);
-        int tag = rainReceiver(decoded);
-        decoded.g = float(tag + 127) / 255.;
-        gl_FragColor = decoded;
-      }`,
-  }
   const wgsl = {
-    ...glsl, shaderLanguage: ShaderLanguage.WGSL,
+    width: 256, height: 256, samplers: ['raw'], shaderLanguage: ShaderLanguage.WGSL,
     source: `var raw: texture_2d<f32>;
       ${rainReceiverWGSL}
       @fragment
@@ -167,13 +154,11 @@ export async function checkReceivers({ scene, RawTexture, fragment, EffectWrappe
         fragmentOutputs.color = decoded;
       }`,
   }
-  for (const options of [glsl,wgsl]) {
-    const decoder = await fragment(options)
-    decoder.draw(effect => effect.setTexture('raw',raw))
-    const decoded = await decoder.read()
-    decoder.dispose()
-    verify(decoded)
-  }
+  const decoder = await fragment(wgsl)
+  decoder.draw(effect => effect.setTexture('raw',raw))
+  const decoded = await decoder.read()
+  decoder.dispose()
+  verify(decoded)
   raw.dispose()
 }
 

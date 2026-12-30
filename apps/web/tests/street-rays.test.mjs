@@ -17,8 +17,7 @@ const loader = registerHooks({
   },
 })
 const { openWeb } = await import('../src/sandbox/light/web.ts')
-const { Pipeline } = await import('../src/sandbox/light/pipeline.ts')
-const { traversal, viewTraversal } = await import('../src/sandbox/light/trace.ts').finally(() => loader.deregister())
+const { Pipeline } = await import('../src/sandbox/light/pipeline.ts').finally(() => loader.deregister())
 
 function settlement(t, base = 180, vehicles = false) {
   const engine = new NullEngine(), scene = new Scene(engine), web = openWeb(scene)
@@ -105,56 +104,72 @@ if (process.argv.includes('--gpu'))
     // Send the packed static tree and the occupied parts of the moving rows.
     const data = Array.from(web.data.subarray(2048 * 8 * 4))
     const live = [0, 4].map(row => Array.from(web.data.subarray(row * 8192, row * 8192 + 32)))
-    const hits = await withGPU(async ({ data, live, traversal, viewTraversal, u }) => {
-      const { scene, fragment, RawTexture, Texture, Constants, Matrix } = window.fixture
+    const hits = await withGPU(async ({ data, live, u }) => {
+      const { device, Matrix } = window.fixture
+      const { rayFields, viewRays } = await import('/src/sandbox/light/rays.wgsl.ts')
+      const { rayFloats, writeRayFields } = await import('/src/sandbox/light/rays.ts')
       const rows = new Float32Array(2048 * 8 * 4 + data.length)
       rows.set(data, 2048 * 8 * 4)
       rows.set(live[0])
       rows.set(live[1], 2048 * 4 * 4)
-      const web = new RawTexture(rows, 2048, rows.length / (2048 * 4), Constants.TEXTUREFORMAT_RGBA,
-        scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
-      async function draw(camera, rise) {
-        const source = 'precision highp float;precision highp int;\n' + (camera ? viewTraversal : traversal) + `
-          void main(){
-            int i=int(gl_FragCoord.x);
-            float x=i<2?0.:i==2?4.:i==4?30.:10000.;
-            // 6–7 ignore static surfaces during the survey handoff. 8–10
-            // visit both trees, including overlapping faces in both orders.
-            traceStatic=i!=6&&i!=7;
-            if(i>=6)x=i==7?0.:i>=9?4.4:8.;
-            bool up=i==1||i==10;
-            vec3 o=vec3(x+.25,up?0.:16.,.25),d=vec3(0.,up?1.:-1.,0.);
-            #ifdef VIEW_RAYS
-              // The street vertex drops in the picture. The ship never does.
-              if(i==3)o.y-=dot(o.xz,o.xz)*chartBend;
-              o=rayOrigin(o,o,i==5?9:1);
-            #endif
-            Hit h=castRay(o,d,20.);
-            gl_FragColor=vec4(h.solid>=0?h.t/255.:1.,blocked(o,d,2.5)?1.:0.,blocked(o,d,8.)?1.:0.,1.);
-          }`
-        const fx = await fragment({
-          source, width: 11, height: 1, samplers: ['web'],
-          uniforms: ['roots', 'toSite', ...(camera ? ['streetRise', 'chartBend', 'terminalLow', 'terminalHigh'] : [])],
-        })
-        fx.draw(effect => {
-          effect.setTexture('web', web)
-          effect.setFloat4('roots', ...u.roots)
-          effect.setMatrix('toSite', Matrix.Identity())
-          if (camera) {
-            effect.setFloat('streetRise', rise)
-            effect.setFloat('chartBend', u.chartBend)
-            effect.setFloat3('terminalLow', ...u.terminalLow)
-            effect.setFloat3('terminalHigh', ...u.terminalHigh)
-          }
-        })
-        const out = await fx.read()
-        fx.dispose()
-        return Array.from({ length: 11 }, (_, i) => Array.from(out.subarray(i * 4, i * 4 + 3)))
+      const size = [2048, rows.length / 8192]
+      const web = device.createTexture({ size, format: 'rgba32float',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
+      device.queue.writeTexture({ texture: web }, rows, { bytesPerRow: 2048 * 16 }, size)
+      const module = device.createShaderModule({ code: `
+        struct Camera { ${rayFields} }
+        @group(0) @binding(0) var<uniform> camera: Camera;
+        @group(0) @binding(1) var web: texture_2d<f32>;
+        @group(0) @binding(2) var<storage, read_write> hits: array<vec4f>;
+        @group(0) @binding(3) var roof: texture_2d<f32>;
+        @group(0) @binding(4) var sunMap: texture_2d<f32>;
+        ${viewRays}
+        @compute @workgroup_size(11)
+        fn probe(@builtin(global_invocation_id) id: vec3u) {
+          let i = id.x;
+          // 6–7 skip the town during handoff. 8–10 visit overlapping faces in both orders.
+          let x = array<f32,11>(0.,0.,4.,10000.,30.,10000.,8.,0.,8.,4.4,4.4)[i];
+          let fixed = i != 6 && i != 7;
+          let up = i == 1 || i == 10;
+          var p = vec3f(x + .25, select(16., 0., up), .25);
+          let d = vec3f(0., select(-1., 1., up), 0.);
+          if (i == 3) { p.y -= dot(p.xz, p.xz) * camera.chartBend; }
+          let o = rayOrigin(p, p, select(1, 9, i == 5), fixed);
+          let h = castRay(o, d, 20., fixed);
+          hits[i] = vec4f(select(255., h.t, h.solid >= 0),
+            255. * f32(blocked(o, d, 2.5, fixed)), 255. * f32(blocked(o, d, 8., fixed)), 1.);
+        }` })
+      const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'probe' } })
+      const uniforms = device.createBuffer({ size: rayFloats * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.UNIFORM })
+      const out = device.createBuffer({ size: 11 * 16, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.STORAGE })
+      const copy = device.createBuffer({ size: out.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+      const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: { buffer: uniforms } }, { binding: 1, resource: web.createView() },
+        { binding: 2, resource: { buffer: out } },
+      ] })
+      async function draw(chartBend, streetRise) {
+        const info = new Float32Array(rayFloats)
+        writeRayFields(info, 0, { ...u, toSite: Matrix.Identity(), plan: [0, 0, 1, 1],
+          terminalBounds: [...u.terminalLow, ...u.terminalHigh], portShare: 1, streetRise, chartBend })
+        device.queue.writeBuffer(uniforms, 0, info)
+        const commands = device.createCommandEncoder()
+        const pass = commands.beginComputePass()
+        pass.setPipeline(pipeline)
+        pass.setBindGroup(0, group)
+        pass.dispatchWorkgroups(1)
+        pass.end()
+        commands.copyBufferToBuffer(out, 0, copy, 0, out.size)
+        device.queue.submit([commands.finish()])
+        await copy.mapAsync(GPUMapMode.READ)
+        const values = new Float32Array(copy.getMappedRange())
+        const hits = Array.from({ length: 11 }, (_, i) => Array.from(values.subarray(i * 4, i * 4 + 3), Math.round))
+        copy.unmap()
+        return hits
       }
-      const hits = [await draw(false, u.streetRise), await draw(true, 0), await draw(true, u.streetRise)]
-      web.dispose()
+      const hits = [await draw(0, 0), await draw(u.chartBend, 0), await draw(u.chartBend, u.streetRise)]
+      for (const r of [uniforms, out, copy, web]) r.destroy()
       return hits
-    }, { data, live, traversal, viewTraversal, u })
+    }, { data, live, u })
     const movers = [[9, 0, 0], [255, 0, 0], [9, 0, 0], [2, 255, 255], [5, 0, 255]]
     const ordinary = [[13, 0, 0], [2, 255, 255], [11, 0, 0], [14, 0, 0], [255, 0, 0], [14, 0, 0], ...movers]
     assert.deepEqual(hits[0], ordinary, 'the physical map ignores the view displacement')

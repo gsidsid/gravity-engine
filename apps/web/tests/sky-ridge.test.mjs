@@ -5,16 +5,17 @@ import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { smooth } from '../src/sandbox/view/navigation.ts'
 import { pilotDepth } from '../src/sandbox/view/pilotDepth.ts'
 
-// Read the two actual GLSL cutoffs so a test of projected depths cannot
+// Read the two actual WGSL cutoffs so a test of projected depths cannot
 // keep passing after either shader reintroduces an epsilon.
-const passes = readFileSync(new URL('../src/sandbox/light/passes.ts', import.meta.url), 'utf8')
+const paths = readFileSync(new URL('../src/sandbox/light/trace.wgsl.ts', import.meta.url), 'utf8')
+const history = readFileSync(new URL('../src/sandbox/light/temporal.wgsl.ts', import.meta.url), 'utf8')
 const ground = readFileSync(new URL('../src/sandbox/land/appearance.wgsl.ts', import.meta.url), 'utf8')
 const f = Math.fround
-const trace = f(passes.match(/if\(z>=([\d.]+)\|\|kind==0\)return;/)[1])
-const resolve = f(passes.match(/bool sky=nearest>=([\d.]+),ship=/)[1])
+const trace = f(paths.match(/if \(z >= ([\d.]+) \|\| kind == 0\)/)[1])
+const resolve = f(history.match(/var sky = s\.nearest >= ([\d.]+);/)[1])
 
 test('The clear depth stays sky even with stale metadata, down to a single written tap', () => {
-  assert.match(passes, /float mark=texelFetch\(emission,q,0\)\.a;\s*if\(mark>\.5\)return;/)
+  assert.match(paths, /let mark = textureLoad\(emission, q, 0\)\.a;\s*if \(mark > \.5\)/)
   const gap = 2 ** -24 // FP32 spacing immediately below 1
   const sky = Array(9).fill(1)
   const ray = (z, code, alpha) => z < trace && (code & 7) !== 0 && alpha <= .5
@@ -63,8 +64,8 @@ test('The emitter and the resolve agree across the range where adjacent slopes s
   const [, cutoff, encode, lower] = ground.match(
     /if \(fragmentInputs\.position\.z > ([\d.]+)\) \{ mark\.a = -([\d.]+) \/ max\(fragmentInputs\.position\.w,([\de.-]+)\);/,
   )
-  const [, at] = passes.match(/float mark=nearest>([\d.]+)&&nearest<1\.\?texelFetch\(emission,front,0\)\.a:0\.;/)
-  const [, decode] = passes.match(/return mark<0\.\?-([\d.]+)\*mark:metres\(z\);/)
+  const [, at] = history.match(/let mark = s\.nearest > ([\d.]+) && s\.nearest < 1\.;/)
+  const [, decode] = history.match(/if \(terrain < 0\.\) \{ depth = -([\d.]+) \* terrain;/)
   assert.equal(f(+cutoff), f(+at))
   const half = value => {
     const unit = 2 ** (Math.floor(Math.log2(Math.abs(value))) - 10)

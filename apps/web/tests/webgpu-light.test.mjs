@@ -12,7 +12,7 @@ import { withGPU } from './gpu-fixture.mjs'
 if (process.argv.includes('--dist'))
   test('the production build contains compute lighting and strips comparison shaders', () => {
     const assets = join(process.argv[process.argv.indexOf('--dist') + 1], 'assets')
-    const present = new Set(['denoise paths', 'bloom and exposure', 'temporal resolve', 'fn temporal(@builtin(workgroup_id)',
+    const present = new Set(['Light • visibility', 'bloom and exposure', 'temporal resolve', 'fn temporal(@builtin(workgroup_id)',
       'Surface recipes', 'override ground: bool;', 'fn paint(@builtin(workgroup_id)'])
     const controls = [
       'uniform vec2 full,pathCorner;', 'layout(location=0) out vec4 resolved;',
@@ -21,6 +21,7 @@ if (process.argv.includes('--dist'))
       'vec3 inner=at(vec2(-1.,-1.))', 'vec3 band(float y)', 'uniform sampler2D source,below;', 'uniform sampler2D glare;',
       'uniform float layer,size,seed,range;', 'S learnt(vec2 p)', 'uint mixBits(uvec3 v)',
       'layout(std140,set=0,binding=0) uniform Material', 'CELL_COVERAGE', 'atomicAdd(&errors[8]',
+      'fn bake(@builtin(position) pixel', 'fn band(p: vec2f,y: f32)', 'fn neighbourhood(id: vec2i) -> Samples',
     ]
     const leaked = []
     for (const file of readdirSync(assets, { recursive: true })) {
@@ -131,12 +132,12 @@ if (process.argv.includes('--gpu'))
       const { WaveletCheck } = await import('/src/sandbox/light/waveletCheck.ts')
       const { Bloom } = await import('/src/sandbox/light/bloom.ts')
       const { glarePyramid } = await import('/src/sandbox/light/images.ts')
-      const { smoothShader, shrinkShader, growShader, meterShader } = await import('/src/sandbox/light/passes.ts')
+      const { smoothShader, shrinkShader, growShader, meterShader } = await import('/tests/lighting-control-browser.mjs')
       const wavelet = new Wavelet(engine), check = new WaveletCheck(engine)
       const quad = new EffectRenderer(engine)
       const reference = new EffectWrapper({
         name: 'WebGPU light control', engine,
-        fragmentShader: smoothShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+        fragmentShader: smoothShader, shaderLanguage: window.fixture.ShaderLanguage.WGSL,
         uniformNames: ['observer', 'lens', 'clip', 'full', 'pathCorner', 'stride', 'level'],
         samplerNames: ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase'],
       })
@@ -320,7 +321,7 @@ if (process.argv.includes('--gpu'))
       for (const resource of [reference, wavelet, check]) resource.dispose()
       const bloom = new Bloom(engine)
       const make = (fragmentShader, uniformNames, samplerNames) => new EffectWrapper({
-        engine, uniformNames, samplerNames, fragmentShader: fragmentShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+        engine, uniformNames, samplerNames, fragmentShader, shaderLanguage: window.fixture.ShaderLanguage.WGSL,
       })
       const shrink = make(shrinkShader, ['pitch', 'first'], ['source', 'lamps'])
       const grow = make(growShader, ['pitch', 'spread'], ['source', 'below'])
@@ -433,12 +434,12 @@ if (process.argv.includes('--gpu'))
       if (resolve) {
         const { scene, RawTexture, Vector4 } = window.fixture
         const { Temporal } = await import('/src/sandbox/light/temporal.ts')
-        const { resolveShader } = await import('/src/sandbox/light/passes.ts')
+        const { resolveShader } = await import('/tests/temporal-control-browser.mjs')
         const { bodyLimit } = await import('/src/sandbox/light/motion.ts')
         const program = new Temporal(engine)
         const check = new WaveletCheck(engine, true)
         const control = make(resolveShader, [
-          'observer', 'lens', 'clip', 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving',
+          'observer', 'lens', 'clip', 'siteBefore', 'shipBefore', 'full', 'outputSize', 'jitter', 'age', 'moving',
           'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet',
         ], ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway', 'emission'])
         await Promise.all([control.effect.whenCompiledAsync(), program.prepared])
@@ -506,7 +507,7 @@ if (process.argv.includes('--gpu'))
             e.setFloat4('lens', ...f.lens)
             e.setFloat2('clip', near, far)
             e.setFloat2('jitter', ...f.jitter)
-            e.setFloat2('target', width, height)
+            e.setFloat2('outputSize', width, height)
             e.setFloat2('full', w, h)
             e.setFloat('age', f.age)
             e.setFloat('moving', Number(f.moving))
@@ -621,14 +622,15 @@ if (process.argv.includes('--gpu'))
             }
             return create.call(this, descriptor)
           }
-          try { return surfaceFixture(window.fixture.scene, ground, size, true, mode) }
+          try { return surfaceFixture(window.fixture.scene, ground, size, mode) }
           finally { GPUDevice.prototype.createComputePipelineAsync = create }
         }
         async function studyMaterials(ground, size, timing, mode = 'all') {
           const name = size + 'x' + size + (ground ? ' ground' : mode === 'flight' ? ' flight port' : ' port') + ' layers'
           const n = ground ? grounds.length : Object.keys(mode === 'flight' ? flightLayers : studyLayers).length
           const levels = Math.log2(size) + 1
-          const ref = surfaceFixture(window.fixture.scene, ground, size, false, mode)
+          const { rasterLibrary } = await import('/tests/surface-control-browser.mjs')
+          const ref = rasterLibrary(window.fixture, ground, size, mode)
           const actual = nativeLibrary(ground, size, mode)
           for (const map of actual.maps)
             if (map.getInternalTexture()._hardwareTexture.underlyingResource.depthOrArrayLayers !== n)
@@ -637,7 +639,7 @@ if (process.argv.includes('--gpu'))
           // at shipping resolution. It never substitutes for the strict
           // pixel-by-pixel test of the two implementations of coverage.
           const changed = ground ? ['soil', 'sand', 'alpine'].map(name => grounds.indexOf(name)) : [studyLayers.gravel]
-          const old = size === 1024 && surfaceFixture(window.fixture.scene, ground, size, false, 'original')
+          const old = size === 1024 && rasterLibrary(window.fixture, ground, size, 'original')
           const until = performance.now() + 30000
           while (!ref.generator.ready() || !actual.generator.ready() || (old && !old.generator.ready())) {
             if (performance.now() > until) throw new Error('Material compiler timed out')
