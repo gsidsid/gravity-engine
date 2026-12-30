@@ -9,17 +9,17 @@ const drain = metal.elastic(0x252a2b)
 const stone = metal.grit(0x797467)
 const cedar = metal.grit(0x715241)
 const frost = metal.glass(0x394c55)
-type Door = { g: Works; v: number; h: number; ice: boolean; dry: boolean; variant: number }
+type Door = { g: Works; v: number; h: number; ice: boolean; dry: boolean; variant: number; alternate: boolean }
 
 // Secondary entrance fittings fit between the installed door returns and
 // the measured canopy lip. The jambs remain clear all the way to the street.
 export function dooryard(p: Door, family: number, door: number) {
   const {g: {g:t}, v, h, dry, ice, variant} = p
-  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', family, variant)
+  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', family, variant, p.alternate)
   const edge = v - (dry ? .17 : ice ? .89 : .48)
   const first = door + .842, stop = edge - .192
   const depth = stop - first, centre = (first + stop) * .5
-  const hand = variant === 1 ? -1 : 1
+  const hand = (variant === 1) !== p.alternate ? -1 : 1
   const box = (mat: Coating, x: number, y: number, z: number, width: number, high: number, deep: number) =>
     t.box(mat, [x, y, z], [width, high, deep])
   // Hook the rolled drip onto the existing lintel. The zinc edge covers
@@ -173,9 +173,9 @@ export function dooryard(p: Door, family: number, door: number) {
 // cupboard. The clear passage stays between these walls and the piers.
 export function courtyardLobby(p: Door & { u: number; detail: boolean }, door: number, height: number) {
   const {g, variant, dry, ice, detail} = p, t = g.g
-  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', 2, variant)
+  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', 2, variant, p.alternate)
   const front: V = [0, 0, 1], down: V = [0, -1, 0]
-  const post = variant === 1 ? -1 : 1
+  const post = (variant === 1) !== p.alternate ? -1 : 1
   const span = p.u - 2.78
   for (const s of [-1, 1]) {
     const mail = s === post
