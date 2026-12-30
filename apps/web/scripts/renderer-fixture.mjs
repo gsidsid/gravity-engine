@@ -144,7 +144,7 @@ ${draw}`)
           const missing=[]
           for(let k=0;k<4;k++){
             const name=nameOf(under.level-1, 2*under.x+(k&1),2*under.z+(k>>1))
-            const piece=nodes.get(name)
+            const piece=lookup(under.level-1, 2*under.x+(k&1),2*under.z+(k>>1))
             if(!piece?.mesh)missing.push([name,piece?.asked?'waiting':'unqueued'])
           }
           shortage={target:under.name,source:part?.name,missing,top:under.high,

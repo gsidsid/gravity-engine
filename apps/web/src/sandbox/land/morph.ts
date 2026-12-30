@@ -1,6 +1,6 @@
 import { fitPreview, type Focus } from './preview.ts'
 import { fall } from './curve.ts'
-import { cell, corners, coverage, finest, fraction, quads, spacing, skirt, top, type TileKey } from './tile.ts'
+import { cell, corners, coverage, finest, fraction, quads, spacing, skirt, top, type Lookup, type TileKey } from './tile.ts'
 
 const side = quads + 1,
   count = side * side
@@ -279,12 +279,12 @@ export function transitions<T extends Block>(limit = top, animate?: (tile: T) =>
   const changed = new Set<T>()
   const fit=fitPreview<T,Goal<T>>()
   let anchor:Focus<T>|undefined
-  function choose(tiles: T[], focus?: Focus<T>, preparing = false) {
+  function choose(tiles: T[], focus?: Focus<T>, preparing = false, chart?: Lookup<T>) {
     if (!fold && focus===anchor && goals.size === tiles.length && tiles.every((t) => goals.has(t))) return
     fold = false
     anchor=focus
     const base = new Map<T, Goal<T>>()
-    const target = coverage(tiles, limit).at
+    const target = chart ?? coverage(tiles, limit).at
     for (const t of tiles.slice().sort(coarseFirst))
       base.set(t, stitch(t, target, limit, base, goals.get(t)))
     const next=fit(base,focus)
@@ -352,6 +352,7 @@ export function transitions<T extends Block>(limit = top, animate?: (tile: T) =>
     shown = visible
     moving = active
     goals = base
+    return { target, old }
   }
   /** A replacement scan may be centred kilometres ahead on the same chart.
    * Never throw away a finer triangle under the pilot or its immediate rim.

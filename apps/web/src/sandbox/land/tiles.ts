@@ -23,9 +23,9 @@ import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
 import type { Sounding } from '../visibility/coast.ts'
 import {
-  besideCoarser,
   cell,
   coarsened,
+  coverage,
   midpointLoss,
   corners,
   detail,
@@ -34,11 +34,14 @@ import {
   spacing,
   skirt,
   stepped,
+  tileAddress,
   tileIndices,
   tileLattice,
   tilePositions,
   surveyLevel,
+  touchesCoarser,
   type Covers,
+  type Lookup,
   type TileData,
   type TileKey,
 } from './tile'
@@ -67,7 +70,8 @@ const closeFamilies = 20
 const traversal = 3000
 /** Seconds in which new ground goes over from the coarser tile that it replaces. */
 const settle = 0.7
-type Corner = { now: number; aim: number }
+type Corner = { frame: number; now: number; aim: number }
+type Address = ReturnType<typeof tileAddress>
 function weight({ now }: Corner) {
   return now * now * (3 - 2 * now)
 }
@@ -124,7 +128,7 @@ export function createTiles(
   const tileBytes = (surfaceBytes + (grid ? 0 : positionBytes)) * corners
   let gpuBytes = indices.byteLength + (grid ? corners * positionBytes : 0) + (stream?.byteLength ?? 0), resident = 0
   let index = engine.createIndexBuffer(indices)
-  const nodes = new Map<string, Node>()
+  const nodes = new Map<Address, Node>()
   const morph = transitions<Node>(top, ledger?.animated ? n => !n.position && !!n.drawn?.source : undefined)
   // The slot token changes on release and on context restoration.
   let sounded: WeakMap<NonNullable<Drawn['source']>, Sounding> | undefined
@@ -145,7 +149,7 @@ export function createTiles(
     lastGaze = new Vector3()
   // How much of the coarser tile each corner in view still shows, and where that
   // is to end. Tiles that share a corner share its value, so no border shows.
-  const eases = new Map<string, Corner>()
+  const eases = new Map<Address, Corner>()
   let easing = false,
     clock = 0
   function ease(eye: Vector3) {
@@ -169,29 +173,38 @@ export function createTiles(
       easing ||= c.now !== c.aim
     }
   }
-  function border(before: Set<Node>, target: Node[], preparing: boolean) {
-    // A retreat retains the fine triangles while their heights settle.
-    // Fade their covers to the intended parent during that same interval.
-    const corners_ = besideCoarser(shown, target, top),
-      were = preparing ? corners_ : besideCoarser(shown, before, top)
-    for (const name of eases.keys()) if (!corners_.has(name)) eases.delete(name)
-    for (const [name, coarse] of corners_) {
-      const aim = coarse ? 1 : 0,
-        c = eases.get(name)
-      if (c) {
+  // Share the actual old and target charts used by the height transitions.
+  // Each new corner starts on the drawn cover. Existing ones keep their
+  // current weight, even across an interrupted zoom or a retiring family.
+  function border(before: Set<Node>, target: Lookup, old?: Lookup) {
+    function corner(level: number, i: number, j: number, c?: Corner) {
+      const key = tileAddress(level, i, j)
+      c ??= eases.get(key)
+      if (c?.frame === frame) return c
+      const size = 2 ** level, x = i * size, z = j * size
+      const aim = touchesCoarser(target, level, x, z) ? 1 : 0
+      if (!c) {
+        const now = old ? Number(touchesCoarser(old, level, x, z)) : aim
+        eases.set(key, c = { frame, now, aim })
+      } else {
+        c.frame = frame
         c.aim = aim
-        if (preparing) c.now = aim
-      } else eases.set(name, { now: were.get(name) ? 1 : 0, aim })
+        if (!old) c.now = aim
+      }
+      return c
     }
-    // Hold the shared corners only while visible. Avoid string keys and
-    // map lookups in the draw call for every visible tile on every frame.
     for (const n of before) if (!shown.has(n)) n.border = undefined
     for (const n of shown) {
-      if (n.border) continue
-      const at = (x: number, z: number) => eases.get(nameOf(n.level, n.x + x, n.z + z))!
-      n.border = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]
+      const { level, x, z, border } = n
+      if (!border) {
+        n.border = [corner(level, x, z), corner(level, x + 1, z),
+          corner(level, x, z + 1), corner(level, x + 1, z + 1)]
+      } else for (let k = 0; k < 4; k++) {
+        if (border[k].frame !== frame) corner(level, x + (k & 1), z + (k >> 1), border[k])
+      }
     }
-    easing = !preparing
+    for (const [key, c] of eases) if (c.frame !== frame) eases.delete(key)
+    easing = !!old
   }
   const byMesh = new Map<unknown, Node>()
   const bind = (selected: Material) => (mesh: unknown) => {
@@ -209,21 +222,21 @@ export function createTiles(
   let bound = material.onBindObservable.add(bind(material))
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`
   function node(level: number, x: number, z: number, parent?: Node) {
-    const name = nameOf(level, x, z)
-    let n = nodes.get(name)
+    const key = tileAddress(level, x, z)
+    let n = nodes.get(key)
     if (!n) {
       n = {
         level,
         x,
         z,
-        name,
+        name: nameOf(level, x, z),
         size: quads * cell * 2 ** level,
         low: parent?.low ?? 0,
         high: parent?.high ?? 3000,
         asked: false,
         used: frame,
       }
-      nodes.set(name, n)
+      nodes.set(key, n)
     }
     n.used = frame
     return n
@@ -266,7 +279,7 @@ export function createTiles(
 
   /** Gives the contact heights when a tile of the finest level comes in. */
   function receive(key: TileKey, d: TileData): ((x: number, z: number) => number) | undefined {
-    const n = nodes.get(nameOf(key.level, key.x, key.z))
+    const n = lookup(key.level, key.x, key.z)
     if (!n?.asked || n.mesh) return
     n.asked = false
     waiting--
@@ -278,11 +291,11 @@ export function createTiles(
     // Brief pull-ups can push the nearest grid outside the refinement
     // radius for one frame. A reply still on the flight line is useful.
     const family = n.used < frame && horizon > 1 && n.level < 0
-      ? nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1)) : undefined
+      ? lookup(n.level + 1, n.x >> 1, n.z >> 1) : undefined
     if (n.used < frame && !(family && crossing(family, 0, 2) <= -.2)) {
       // The camera has left this ground. The CPU cache can retain the
       // result, but there is no reason to allocate GPU buffers now.
-      nodes.delete(n.name)
+      nodes.delete(tileAddress(n.level, n.x, n.z))
       dispatch()
       return
     }
@@ -409,7 +422,7 @@ export function createTiles(
       fields(far)
     }
     // Excavated vertices use the interpolated attributes above.
-    const coarse = hole || n.provisional ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
+    const coarse = hole || n.provisional ? undefined : lookup(n.level + 1, n.x >> 1, n.z >> 1)?.covers
     fade(coarse)
     // Several threads make the tiles, so a fine one can come before the coarse one.
     if (!coarse && !hole && !n.provisional && n.level < top)
@@ -421,7 +434,7 @@ export function createTiles(
       const { normal, pasture, arid, climate, state } = d
       n.covers = { normal, pasture, arid, climate, state }
       for (let k = 0; k < 4; k++)
-        nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))?.join?.(n.covers)
+        lookup(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1))?.join?.(n.covers)
     }
     if (hole) shape.setIndices(hole.indices, count)
     else {
@@ -464,7 +477,7 @@ export function createTiles(
     n.mesh?.dispose()
     if (n.drawn) ledger?.release(n.drawn)
     if (n.provisional) provisional.delete(n.name)
-    else nodes.delete(n.name)
+    else nodes.delete(tileAddress(n.level, n.x, n.z))
   }
 
   // At a low launch the first complete cover can still be 256–512 m
@@ -575,7 +588,7 @@ export function createTiles(
     let extra=0
     for(const p of runway) {
       if(extra+4>reserve)break
-      const parent=nodes.get(nameOf(p.level,p.x,p.z))
+      const parent=lookup(p.level,p.x,p.z)
       // Leave the near contact ring (-.149 to -.147) ahead of the
       // projected view if the pilot can still bank in any direction.
       const rank = !survey.port && poised && horizon ? openingRank : Math.min(flank,-.345+.000011*Math.max(0,p.rank))
@@ -737,7 +750,7 @@ export function createTiles(
     }
     plan.push({ n, rank, priority })
     for (let k = 0; k < 4; k++) {
-      const child = nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
+      const child = lookup(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1))
       if (child?.mesh) foresee(child, rank)
     }
   }
@@ -790,7 +803,7 @@ export function createTiles(
     if (!inView(n, .75, .71)) return false
     let error = 0
     for (let k = 0; k < 4; k++) {
-      const child = nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
+      const child = lookup(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1))
       if (!child?.heights || morph.shown.get(child)?.goal.tile !== child) return false
       error = Math.max(error, residual(child))
     }
@@ -842,7 +855,7 @@ export function createTiles(
   }
 
   function lookup(level: number, x: number, z: number) {
-    return nodes.get(nameOf(level, x, z))
+    return nodes.get(tileAddress(level, x, z))
   }
 
   // Order complete sibling groups behind the flight corridor and the
@@ -876,7 +889,7 @@ export function createTiles(
       if (second?.mesh || second?.asked) return -1.64 + .03 * relative
     }
     if (lowPass && lensReady && n.level >= 0 && n.level <= 1 && relative <= 1.6 && inView(n, .62, 1)) {
-      const first = nodes.get(nameOf(n.level - 1, 2 * n.x, 2 * n.z))
+      const first = lookup(n.level - 1, 2 * n.x, 2 * n.z)
       if (first?.mesh || first?.asked) return (n.level ? -.29 : -.28) + .016 * relative
       if (!n.level) {
         // A chase camera looking back across a bank can see the 4 m
@@ -993,7 +1006,7 @@ export function createTiles(
       if (n.level > 0) {
         const at = out.length
         for (let k = 0; k < 4; k++) {
-          const child = nodes.get(nameOf(n.level-1, 2*n.x+(k&1), 2*n.z+(k>>1)))
+          const child = lookup(n.level-1, 2*n.x+(k&1), 2*n.z+(k>>1))
           if (!child?.mesh) {
             out.length = at
             return false
@@ -1030,7 +1043,7 @@ export function createTiles(
     // shoulder already permits this step.
     const side = quads * spacing(-1)
     const x = Math.floor(eye.x / side), z = Math.floor(eye.z / side)
-    const centre = strict ? nodes.get(nameOf(-1, x, z)) : undefined
+    const centre = strict ? lookup(-1, x, z) : undefined
     const close = centre?.mesh && distance(centre, eye) <= two && supported(-1, x, z, !!survey?.port)
     const supports = (n: Node) => close && !n.level &&
       n.x >= (x - 1) >> 1 && n.x <= (x + 1) >> 1 && n.z >= (z - 1) >> 1 && n.z <= (z + 1) >> 1
@@ -1131,7 +1144,7 @@ export function createTiles(
       let complete = true
       let cost = 4
       for (let k = 0; k < 4; k++) {
-        const existing = nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
+        const existing = lookup(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1))
         if (existing && shown.has(existing)) cost--
       }
       if (cost && room < cost) continue
@@ -1356,10 +1369,12 @@ export function createTiles(
     const fast = Math.hypot(speed, course.y) > cell * quads
     // The orbital backdrop must never be replaced by a partial world.
     const stitched = arriving || sprint || horizon > 1
-    const out = covered ? stepped(refine(found, eye, !stitched && !fast), (level,x,z)=>{
-      const n=nodes.get(nameOf(level,x,z))
+    const desired = covered ? refine(found, eye, !stitched && !fast) : []
+    const chart = desired.length ? coverage(desired, top) : undefined
+    const out = chart ? stepped(desired, (level,x,z)=>{
+      const n=lookup(level,x,z)
       return n?.mesh?n:undefined
-    }, top, stitched, fast) : []
+    }, top, stitched, fast, chart) : desired
     const under = out.find(
       (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )
@@ -1400,10 +1415,12 @@ export function createTiles(
       (n) => Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z,
     )
     const focus = focused ? undefined : ahead || current
-    morph.choose(visual, preview?.(focus, ahead ? x : eye.x, ahead ? z : eye.z,
-      focus?.provisional && under ? cell << under.level : undefined), preparing)
+    // A temporary survey can replace a coarse parent after balancing.
+    // Only that path needs another index for the actual target.
+    const charts = morph.choose(visual, preview?.(focus, ahead ? x : eye.x, ahead ? z : eye.z,
+      focus?.provisional && under ? cell << under.level : undefined), preparing, visual === out ? chart?.at : undefined)
     flush()
-    const next = new Set(morph.shown.keys())
+    const next = charts ? new Set(morph.shown.keys()) : shown
     // A retreat retains the old fine mesh until its last vertex lies on
     // the coarser triangle. Reserve those slots before looking ahead.
     four = two = metres = 0
@@ -1431,13 +1448,15 @@ export function createTiles(
         )
       }
     }
-    for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
-    for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
-    const same = next.size === shown.size && [...next].every((n) => shown.has(n))
-    if (!same) ledger?.show([...next].map((n) => n.drawn!))
-    const before = shown
-    shown = next
-    if (!same || changed) border(before, visual, preparing)
+    if (charts) {
+      let same = true
+      for (const n of shown) if (!next.has(n)) { n.mesh?.setEnabled(false); same = false }
+      for (const n of next) if (!shown.has(n)) { n.mesh?.setEnabled(true); same = false }
+      if (!same) ledger?.show([...next].map((n) => n.drawn!))
+      const before = shown
+      shown = next
+      if (!same || changed) border(before, charts.target, charts.old)
+    }
     if (provisional.size) {
       for (const n of provisional.values()) if (!next.has(n)) drop(n)
       // A true descendant has taken over. Retreats must never reintroduce
@@ -1458,7 +1477,7 @@ export function createTiles(
         const x = Math.floor((eye.x + rank * course.x) / size)
         const z = Math.floor((eye.z + rank * course.z) / size)
         if (!supported(0, x, z, !!survey?.port)) continue
-        const n = nodes.get(nameOf(0, x, z))
+        const n = lookup(0, x, z)
         if (n && n !== previous) plan.push({ n, rank, priority: 6 })
         previous = n
       }
@@ -1494,7 +1513,7 @@ export function createTiles(
     dispatch(completed < 4)
     // Old empty requests must never evict a finished tile.
     if (nodes.size > keep / 2)
-      for (const n of nodes.values()) if (n.used < frame && !n.mesh && !n.asked) nodes.delete(n.name)
+      for (const n of nodes.values()) if (n.used < frame && !n.mesh && !n.asked) nodes.delete(tileAddress(n.level, n.x, n.z))
     // Unsent keys have no GPU buffers. Only a resident mesh or a packet
     // in flight needs space. Keep warm neighbours until those slots fill.
     if (resident + waiting > keep || gpuBytes > budget) {
@@ -1511,7 +1530,7 @@ export function createTiles(
   function ground(x: number, z: number) {
     for (let level = 0; level <= top; level++) {
       const size = quads * cell * 2 ** level
-      const n = nodes.get(nameOf(level, Math.floor(x / size), Math.floor(z / size)))
+      const n = lookup(level, Math.floor(x / size), Math.floor(z / size))
       if (n?.heights) return within(n, n.heights, x, z)
     }
     return 0
@@ -1533,7 +1552,7 @@ export function createTiles(
   function fine(x: number, z: number) {
     for (let level = lens ? finest : 0; level <= 0; level++) {
       const size = quads * spacing(level)
-      const n = nodes.get(nameOf(level, Math.floor(x / size), Math.floor(z / size)))
+      const n = lookup(level, Math.floor(x / size), Math.floor(z / size))
       if (n && shown.has(n)) return true
     }
     return false
@@ -1541,7 +1560,7 @@ export function createTiles(
   /** Contact height from the finest tiles, or nothing where none is loaded. */
   function height(x: number, z: number) {
     const size = quads * cell
-    const n = nodes.get(nameOf(0, Math.floor(x / size), Math.floor(z / size)))
+    const n = lookup(0, Math.floor(x / size), Math.floor(z / size))
     if (!n?.heights) return
     return within(n, n.heights, x, z)
   }
@@ -1553,7 +1572,7 @@ export function createTiles(
     let last: Node | undefined
     return (x: number, z: number) => {
       const i = Math.floor(x / size), j = Math.floor(z / size)
-      if (!last || last.x !== i || last.z !== j) last = nodes.get(nameOf(0, i, j))
+      if (!last || last.x !== i || last.z !== j) last = lookup(0, i, j)
       if (last?.heights) return within(last, last.heights, x, z)
     }
   }
@@ -1735,8 +1754,8 @@ export function createTiles(
     displayedHeight(x: number, z: number) {
       for (let level = lens ? finest : 0; level <= top; level++) {
         const size = quads * cell * 2 ** level
-        const name = nameOf(level, Math.floor(x / size), Math.floor(z / size))
-        const n = provisional.get(name) ?? nodes.get(name)
+        const i = Math.floor(x / size), j = Math.floor(z / size)
+        const n = (provisional.size ? provisional.get(nameOf(level, i, j)) : undefined) ?? lookup(level, i, j)
         if (n?.drawn && shown.has(n)) return within(n, n.drawn.heights, x, z)
       }
     },

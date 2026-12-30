@@ -5,7 +5,9 @@ import { bend, curve, fall } from './curve.ts'
 import { globe, goTo, older } from '../simulation/body.ts'
 import { grain } from '../simulation/survey.ts'
 import {
-  besideCoarser,
+  coverage,
+  tileAddress,
+  touchesCoarser,
   coarsened,
   cell,
   detail,
@@ -325,6 +327,27 @@ test('a skirt reaches past the worst step between two levels', () => {
   const { position } = decode(packed(), { level: 3, x: 0, z: 0 }, () => 0)
   const down = position[1] - position[3 * side * side + 1]
   assert.ok(Math.abs(down - skirt * 64) < 1e-3 && skirt > 3.96)
+})
+
+function besideCoarser(tiles, others = tiles, limit = top) {
+  const {at} = coverage(others, limit), seen = new Map()
+  for (const {level,x,z} of tiles) for (let k=0; k<4; k++) {
+    const i=x+(k&1), j=z+(k>>1), span=2**level
+    seen.set(`${level}:${i}:${j}`,touchesCoarser(at,level,i*span,j*span))
+  }
+  return seen
+}
+
+test('tile addresses distinguish signed port corners, adjacent levels and outlying predictions', () => {
+  const keys = new Set()
+  for (let level=-2; level<=8; level++) {
+    const limits = [-6144,-2049,-2048,-1024,-1,0,1,1024,2047,2048,4096,6144]
+    for (const x of limits) for (const z of limits) {
+      const key = tileAddress(level,x,z)
+      assert.ok(!keys.has(key), JSON.stringify({level,x,z}))
+      keys.add(key)
+    }
+  }
 })
 
 test('corners know whether a coarser tile touches them', () => {

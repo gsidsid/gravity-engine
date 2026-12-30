@@ -1375,6 +1375,55 @@ test('new siblings begin with their parent covers and ease together at a shared 
   assert.ok(values().flat().includes(1), 'corners adjacent to coarse terrain stay coupled')
 })
 
+test('interrupted zooms from contact to the horizon keep one shared weight per corner', t => {
+  let clock = 1000, pixel
+  t.mock.method(performance, 'now', () => clock)
+  const terrain = key => decode(packed[Math.max(0, key.level)], key, () => 0)
+  const { eye, tiles, queue, answer } = replay(t, [], 'atlas', terrain, undefined, () => pixel)
+  // Independently compare the target rectangles, including all four
+  // diagonals. Track live corners across reversals, not just at rest.
+  let previous = new Map(), retiring = 0, shared = 0, nearest = Infinity, widest = 0
+  function inspect() {
+    const drawn = tiles.handoff.shown
+    const target = [...new Set([...drawn.values()].map(p => p.goal.tile))]
+    const corners = new Map()
+    for (const [n,p] of drawn) {
+      if (p.goal.tile !== n) retiring++
+      nearest = Math.min(nearest, n.level)
+      if (Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z)
+        widest = Math.max(widest, p.goal.tile.level)
+      for (let k=0; k<4; k++) {
+        const x = (n.x + (k&1)) * n.size, z = (n.z + (k>>1)) * n.size
+        const c = n.border[k], key = [n.level,x,z].join(':')
+        if (corners.has(key)) {
+          shared++
+          assert.equal(corners.get(key).corner,c)
+          continue
+        }
+        const coarse = target.some(t => t.level > n.level &&
+          x >= t.x*t.size && x <= (t.x+1)*t.size && z >= t.z*t.size && z <= (t.z+1)*t.size)
+        assert.equal(c.aim, Number(coarse), key + ' at ' + clock)
+        if (previous.has(key)) assert.ok(Math.abs(previous.get(key).now - c.now) <= .1/.7 + 1e-10)
+        corners.set(key,{corner:c,now:c.now})
+      }
+    }
+    previous = corners
+  }
+  for (const [far,frames] of [[false,95],[true,4],[false,7],[true,40],[false,26]]) {
+    pixel = far ? 2*Math.tan(.9)/180 : 2*Math.tan(.06)/4320
+    eye.set(-132, far ? 70000 : 216, 92)
+    for (let i=0; i<frames; i++) {
+      clock += 40
+      tiles.update(eye)
+      inspect()
+      queue.slice().reverse().forEach(answer)
+    }
+  }
+  assert.equal(nearest,-2)
+  assert.equal(widest,top)
+  assert.ok(retiring && shared)
+})
+
 test('slow workers and repeated changes of course cannot grow a trail of empty nodes', (t) => {
   const { tiles, queue, eye, scene, answer } = replay(t)
   for (let frame = 0; frame < 60; frame++) {
