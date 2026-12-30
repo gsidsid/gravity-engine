@@ -38,7 +38,7 @@ test('Throttle cut releases pressure first. Old drops, bubbles and world positio
   const wake = run()
   const pressure = measure(wake).mass,
     bubbles = measure(wake, 1).mass
-  const first = wake.launch.slice(0, 16)
+  const first = wake.launch.slice(0, 4)
   wake.update(frame(1.5), [], [])
   assert.equal(wake.emitted, false)
   assert.equal(wake.mist, true)
@@ -46,7 +46,7 @@ test('Throttle cut releases pressure first. Old drops, bubbles and world positio
   close(measure(wake, 1).mass / bubbles, Math.exp(-0.5 / foamLife), 0.004)
   wake.update(frame(1.6, [16, -4]), [drive], [])
   assert.equal(wake.emitted, true)
-  assert.deepEqual(wake.launch.slice(0, 16), first)
+  assert.deepEqual(wake.launch.slice(0, 4), first)
   assert.ok(measure(wake).x > 0 && measure(wake).x < 16)
   for (let i = 2; i <= 6; i++) wake.update(frame(i), [], [])
   assert.equal(wake.mist, false)
@@ -56,7 +56,7 @@ test('Throttle cut releases pressure first. Old drops, bubbles and world positio
   assert.equal(measure(wake, 1).mass, 0)
   wake.update(frame(100.1), [drive], [])
   assert.ok(wake.mist)
-  assert.equal(wake.impulse[200 * 16 + 1], 0, 'spent particles remain disabled')
+  assert.equal(wake.impulse[200 * 4 + 1], 0, 'spent particles remain disabled')
 })
 
 test('Gust reversals carry airborne drops farther than bubbles. Recentring copies only whole water cells.', () => {
@@ -102,7 +102,10 @@ test('Emission, drift, pressure and bubble decay stay stable across frame rates.
   assert.deepEqual(low.launch, high.launch)
   const w = run([{ ...drive, force: 1 }])
   for (let i = 2; i <= 16; i++) w.update(frame(i), [{ ...drive, force: 1 }], [])
-  assert.equal(w.launch.length, 16 * particles)
+  assert.equal(w.launch.length, 4 * particles)
+  assert.equal(w.impulse.length, 4 * particles)
+  assert.equal(w.carried.length, 2 * particles)
+  assert.equal(w.count, particles)
   assert.ok(w.launch.every((x, i) => i % 4 !== 3 || x >= 12))
 })
 
@@ -266,7 +269,7 @@ test('liquid surfaces and spray consume the spray history after lift cuts, inclu
       assert.match(water.shaderPath.fragmentSource, /stays\(\.8\/2\.3,dist\)/)
       assert.match(water.shaderPath.vertexSource, /marks\(plane\)/)
       assert.match(water.shaderPath.fragmentSource, /marks\(p\)/)
-      assert.match(spray.material.shaderPath.fragmentSource, /textureLod\(washMap,/)
+      assert.match(spray.material.shaderPath.fragmentSource, /textureSampleLevel\(washMap,washMapSampler,/)
       let pixels
       const upload = map.update.bind(map)
       map.update = (bytes) => {
@@ -290,10 +293,13 @@ test('liquid surfaces and spray consume the spray history after lift cuts, inclu
       advance(0.25, 0.8)
       assert.ok(spray.isEnabled())
       const before = { pixels, east: 0, south: 0 }
-      const drops = spray.getVerticesData('launch').slice()
+      assert.equal(spray.getTotalVertices(),4)
+      assert.ok(spray.forcedInstanceCount > 0 && spray.forcedInstanceCount < particles)
+      assert.ok(spray.getVertexBuffer('launch').getIsInstanced())
+      const drops = spray.getVertexBuffer('launch').getData().slice()
       advance(0.75, 0)
       assert.ok(spray.isEnabled())
-      assert.deepEqual(spray.getVerticesData('launch'), drops)
+      assert.deepEqual(spray.getVertexBuffer('launch').getData(), drops)
       const after = { pixels, east: 0, south: 0 }
       close(measure(after).mass / measure(before).mass, Math.exp(-0.5 / 0.49), 0.008)
       close(measure(after, 1).mass / measure(before, 1).mass, Math.exp(-0.5 / (3 * sea.foams)), 0.008)
