@@ -1,4 +1,4 @@
-name: Capital kerbcadence30 study
+name: Capital kerbtarnish30 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,39 +45,35 @@ jobs:
           run-id: 52578821441
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: streetPulse
+      - name: Browser
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/streetPulse.mjs seatplan/live.json 2>&1 | tee streetPulse.txt
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: streetHeadroom
+      - name: Floor
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          FULL=1 SWEEP=1 THEMES=$name node tools/capital/dispatch/streetHeadroom.mjs seatplan/live.json 2>&1 | tee streetHeadroom.txt
-      - name: streetMargins
+          node tools/capital/dispatch/lipTest.mjs 2>&1 | tee canopy.txt
+      - name: Contact
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/streetMargins.mjs seatplan/live.json 2>&1 | tee streetMargins.txt
-      - name: streetLens
+          node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
+      - name: Bounce
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/streetLens.mjs seatplan/live.json 2>&1 | tee streetLens.txt
+          node tools/capital/dispatch/dryLamp.mjs seatplan/live.json 2>&1|tee alley.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcadence30-${{ matrix.mission }}
+          name: kerbtarnish30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
