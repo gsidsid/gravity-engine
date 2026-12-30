@@ -518,7 +518,10 @@ export function* stands(
     if (branchMaterial) approach.push({ material: branchMaterial, triangle: branchTriangle })
     prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle, approach)
   } else if (shelf && data.theme === 'badlands') prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle)
-  else if (shelf && trees) prepareGroves(root, data, patches, groveMeshes)
+  else if (shelf) {
+    if (turf) groveMeshes.heads = { source: shelf.meshes[3], triangle: seedHeadTriangle }
+    prepareGroves(root, data, patches, groveMeshes)
+  }
   inherited = undefined
   if (wild) {
     laden.push(painted!.mat)
