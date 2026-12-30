@@ -5,7 +5,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { grown, natives, spread } from '../src/sandbox/genesis/natives.ts'
-import { ahead, frameEdges, glance, groups, order, passage, reedSpan, shrubSpan } from '../src/sandbox/genesis/order.ts'
+import { ahead, frameEdges, glance, groups, order, passage, reedSpan, shrubSpan } from './canopy-reference.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -16,7 +16,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { woods } = await import('../src/sandbox/genesis/woods.ts')
+const { woods } = await import('./canopy-fixture.mjs')
 const { crowns } = await import('../src/sandbox/genesis/farview.ts')
 const { cards } = await import('../src/sandbox/light/growth.ts')
 const foliage = await import('../src/sandbox/land/foliage.ts')
@@ -111,20 +111,11 @@ test('ordered and immediate views omit only fully clipped reeds after zoom, roll
   assert.ok(rejected > 1000)
 })
 
-test('a stale worker reply cannot undo a close approach or a turn while the new order is pending', t => {
+test('the effective reed radius follows a turn and a rapid approach', t => {
   const engine = new NullEngine(), scene = new Scene(engine), canopy = new Mesh('Canopy', scene)
   engine.createRawTexture2DArray = (data, w, h, layers, ...options) => engine.createRawTexture(data, w, h, ...options)
-  const previous = globalThis.Worker, requests = []
-  let sorter, records
-  globalThis.Worker = class {
-    constructor(url) { if (url.pathname.endsWith('/order.worker.ts')) sorter = this }
-    postMessage(job) {
-      if (this !== sorter) return
-      if (job.trees) records = job
-      if (job.eye) requests.push(job.eye)
-    }
-    terminate() {}
-  }
+  const previous = globalThis.Worker
+  globalThis.Worker = class { postMessage() {} terminate() {} }
   t.after(() => {
     scene.dispose()
     engine.dispose()
@@ -138,24 +129,13 @@ test('a stale worker reply cannot undo a close approach or a turn while the new 
   const mat = { setTexture() { return this } }
   const view = woods(scene, patches, canopy, mat, () => mat, 4101)
   const move = (z, facing) => view.update(0, 0, z, { x: 0, y: 0, z: facing }, .65)
-  const reply = () => {
-    const data = order(records.trees, requests.shift(), records.far, records.spans)
-    sorter.onmessage({ data })
-    return data.length
-  }
   move(0, 1)
   assert.equal(canopy.forcedInstanceCount, 1)
   move(750, 1)
   assert.equal(canopy.forcedInstanceCount, 2)
-  assert.equal(reply(), 1)
-  assert.equal(canopy.forcedInstanceCount, 2)
   move(750, -1)
   assert.equal(canopy.forcedInstanceCount, 1)
-  assert.equal(reply(), 2)
-  assert.equal(canopy.forcedInstanceCount, 1)
   move(-750, -1)
-  assert.equal(reply(), 1)
   assert.equal(canopy.forcedInstanceCount, 2)
-  assert.equal(reply(), 2)
   view.dispose()
 })

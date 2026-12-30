@@ -11,7 +11,6 @@ import { across, burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts
 import { natives } from '../src/sandbox/genesis/natives.ts'
 import { plantFrames, shrubReach } from '../src/sandbox/genesis/kinds.ts'
 import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
-import { order } from '../src/sandbox/genesis/order.ts'
 import { depth, side } from '../src/sandbox/genesis/sprigs.ts'
 import { sprays } from '../src/sandbox/genesis/spray.ts'
 import { vertexSource, fragmentSource } from '../src/sandbox/land/foliage.ts'
@@ -26,7 +25,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { woods } = await import('../src/sandbox/genesis/woods.ts')
+const { woods } = await import('./canopy-fixture.mjs')
 const { grove } = await import('../src/sandbox/genesis/grove.ts')
 // A separate visit for the shared sheet. The other tests deliberately
 // keep their drawing worker pending to exercise asynchronous arrivals.
@@ -145,7 +144,7 @@ test('moving crowns stay complete until their sheet uploads, then share ten fram
   assert.equal(uploads, 1)
 })
 
-test('cuts reject late lists and never load the whole forest while waiting for sorted trees', (t) => {
+test('camera cuts update crowns immediately and branch residency exchanges only live records', (t) => {
   const { engine, scene, mesh, material, texture } = chart(t)
   const workers = new Map()
   const original = globalThis.Worker
@@ -176,27 +175,20 @@ test('cuts reject late lists and never load the whole forest while waiting for s
     }
     if (tex === texture.get('roots').getInternalTexture()) roots += data.byteLength
   }
-  const sorter = workers.get('order.worker.ts')
+  assert.ok(!workers.has('order.worker.ts'))
   const prepare = workers.get('far.worker.ts')
   const sprigs = texture.get('sprigs').getInternalTexture()
   assert.ok(sprigs.is2DArray)
   assert.deepEqual([sprigs.width, sprigs.height, sprigs.depth], [side, side, depth])
   assert.deepEqual(workers.get('sprigs.worker.ts').sent, [0])
-  const { trees: places, far } = sorter.sent.shift()
-  const sort = () => sorter.onmessage({ data: order(places, sorter.sent.shift().eye, far) })
   const face = (x) => trees.update(0, 6, 0, { x, y: 0, z: 0 }, 0.8)
 
   assert.equal(mesh.forcedInstanceCount, 1)
   face(1)
   face(-1)
   assert.deepEqual(cards, [[0, 1], [0, 2, 3]])
-  sort()
-  assert.equal(cards.length, 2, 'the late forward reply must not replace the westward preview')
-  assert.equal(sorter.sent.length, 1, 'the current view goes straight to the worker')
-  sort()
-  assert.deepEqual(cards.at(-1), [0, 2, 3])
   face(1)
-  sort()
+  assert.deepEqual(cards.at(-1), [0, 1])
   assert.equal(flags[1], 0, 'the nearby palm uses its card until another form is actually shown')
   trees.close([0])
   face(1)
@@ -261,9 +253,6 @@ test('a bank or zoom immediately replaces a stale forest list even with a statio
   t.after(() => forest.dispose())
   const eye = new FreeCamera('Eye', Vector3.Zero(), scene)
   scene.activeCamera = eye
-  const sorter = workers.get('order.worker.ts')
-  const { trees, spans, far } = sorter.sent.shift()
-  const reply = () => sorter.onmessage({ data: order(trees, sorter.sent.shift().eye, far, spans) })
   const cards = []
   engine.updateDynamicVertexBuffer = (_, data) => { if (data instanceof Float32Array) cards.push([...data]) }
   const face = (roll, fov) => {
@@ -276,19 +265,10 @@ test('a bank or zoom immediately replaces a stale forest list even with a statio
   face(0, 0.8)
   assert.ok(!cards.at(-1).includes(0))
   face(Math.PI / 2, 0.8)
-  const bank = cards.length
-  reply()
-  assert.equal(cards.length, bank, 'old roll must not replace the current preview')
-  assert.equal(sorter.sent.length, 1)
+  assert.ok(!cards.at(-1).includes(2), 'a roll removes the tree outside the narrower axis')
   face(Math.PI / 2, 0.05)
-  assert.ok(cards.at(-1).includes(0), 'zoom must bring back the distant shrub before sorting')
-  const close = cards.length
-  reply()
-  assert.equal(cards.length, close, 'the old pixel size is stale')
-  reply()
-  assert.deepEqual(cards.at(-1), [0, 1])
-  face(Math.PI / 2, 0.05)
-  assert.equal(sorter.sent.length, 0, 'a settled camera should need no more sorting')
+  assert.deepEqual(cards.at(-1), [0, 1], 'zoom immediately restores the distant shrub')
+  assert.ok(!workers.has('order.worker.ts'), 'no asynchronous sort can overwrite the new zoom')
 })
 
 // The CPU fixture supplies Babylon buffer handles. The native allocation,

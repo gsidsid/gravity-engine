@@ -5,7 +5,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { frameEdges, groups, order, passage, shrubSpan } from '../src/sandbox/genesis/order.ts'
+import { frameEdges, groups, order, passage, shrubSpan } from './canopy-reference.ts'
 import { pack } from '../src/sandbox/genesis/far.ts'
 import { passingGround } from '../src/sandbox/land/motionDetail.ts'
 
@@ -18,7 +18,7 @@ const hook = registerHooks({
     return next(name, context)
   },
 })
-const { woods } = await import('../src/sandbox/genesis/woods.ts')
+const { woods } = await import('./canopy-fixture.mjs')
 hook.deregister()
 
 const gaze = { x: 0, y: 0, z: 1 }, pixel = 2 * Math.tan(0.4) / 720

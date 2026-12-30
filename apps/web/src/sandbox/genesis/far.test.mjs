@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { boughs, habits, held, levels, most, pack, person, pieces, sides } from './far.ts'
 import { grow } from './grow.ts'
 import { natives } from './natives.ts'
-import { ahead, frameEdges, glance, groups, inFrame, order, shrubSpan } from './order.ts'
+import { ahead, frameEdges, glance, groups, inFrame, order, shrubSpan } from '../../../tests/canopy-reference.ts'
 import { variety } from './variety.ts'
 
 const world = 4101

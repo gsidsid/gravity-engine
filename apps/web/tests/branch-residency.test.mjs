@@ -6,7 +6,6 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { branchSurvey } from '../src/sandbox/genesis/branchSurvey.ts'
 import { pack } from '../src/sandbox/genesis/far.ts'
-import { order } from '../src/sandbox/genesis/order.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -17,7 +16,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { woods } = await import('../src/sandbox/genesis/woods.ts')
+const { woods } = await import('./canopy-fixture.mjs')
 hooks.deregister()
 
 const root = (z, h = 16) => [0, 0, z, h, 0, 0, .5, 1]
@@ -52,7 +51,7 @@ function fixture(t) {
     const view = woods(scene, stands, new Mesh('Trees', scene), mat, () => mat, 4101, undefined, undefined, prior?.stands)
     views.push(view)
     const sort = workers.get('order.worker.ts'), grow = workers.get('far.worker.ts')
-    const spec = sort.jobs.shift()
+    const spec = sort?.jobs.shift()
     const advance = (age, z = 1, arrival = age / 32) => {
       frame = 47 + age
       view.update(0, 0, 0, { x: 0, y: 0, z }, .8, arrival, age)
@@ -61,7 +60,6 @@ function fixture(t) {
       const { eye } = sort.jobs.shift()
       const selection = branchSurvey(spec.trees, { ...spec.survey, limbs })(eye)
       sort.onmessage({ data: selection })
-      sort.onmessage({ data: order(spec.trees, eye, spec.far) })
       return selection
     }
     const requests = () => grow.jobs.flatMap(job => job.trees.map(t => t.id))
@@ -132,18 +130,17 @@ test('body-only trees stay out of free limb slots and a turn invalidates a defer
   assert.deepEqual(f.requests(), [])
 })
 
-test('the last rank matures between the two replies of a stationary order', t => {
+test('the last rank matures without a second request from a stationary camera', t => {
   const trees = new Float32Array(8 * 4097)
   trees.set(root(200))
   const f = fixture(t)(trees, { added: 0 })
   f.advance(0)
   const { eye } = f.sort.jobs.shift()
-  const { trees: places, survey, far } = f.spec
+  const { trees: places, survey } = f.spec
   f.sort.onmessage({ data: branchSurvey(places, survey)(eye) })
   assert.deepEqual(f.finish(), [0])
   f.advance(32)
   assert.deepEqual(f.finish(), [0])
-  f.sort.onmessage({ data: order(places, eye, far) })
   f.advance(32)
   assert.equal(f.view.stats.branches, 1)
   assert.equal(f.sort.jobs.length, 0)
