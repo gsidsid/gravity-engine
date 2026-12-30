@@ -1,4 +1,4 @@
-name: Capital kerbforged0830 study
+name: Capital kerbrolling0839 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,41 +38,78 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: coachbodies
+      - name: macadam
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 10 2>&1 | tee coachbodies.txt
-      - name: vesperFit
+          PLATES=1 THEMES=$name node tools/capital/dispatch/macadam.mjs 2>&1 | tee macadam.txt
+      - name: rollerForward
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/vesperFit.mjs 2>&1 | tee vesperFit.txt
-      - name: heelpieceSwage
+          SHEET=1 THEMES=$name node tools/capital/dispatch/rollerForward.mjs 2>&1 | tee rollerForward.txt
+      - name: rollerLight
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/heelpieceSwage.mjs 2>&1 | tee heelpieceSwage.txt
-      - name: machinedFit
+          TILE=512 PLATES=1 THEMES=$name node tools/capital/dispatch/rollerLight.mjs 2>&1 | tee rollerLight.txt
+      - name: rollerFaces
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/machinedFit.mjs 2>&1 | tee machinedFit.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/rollerFaces.mjs 2>&1 | tee rollerFaces.txt
+      - name: curbs
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/curbs.mjs 2>&1 | tee curbs.txt
+      - name: scuffs
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/scuffs.mjs seatplan/live.json 2>&1 | tee scuffs.txt
+      - name: carrierwayCamber
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/carrierwayCamber.mjs seatplan/live.json 2>&1 | tee carrierwayCamber.txt
+      - name: masticFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/masticFit.mjs 2>&1 | tee masticFit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbforged0830-${{ matrix.mission }}
+          name: kerbrolling0839-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             *.jpg
             *.json
+            *.png
