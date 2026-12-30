@@ -47,6 +47,7 @@ import { ViewImages } from './images'
 import { RaySynapse } from '../../raysynapse/index.ts'
 import { cloudsOverShader } from '../sky/overlay.wgsl.ts'
 import { shadeStage } from './shade.wgsl.ts'
+import { bindStreet, streetCoat } from '../citykit/roadlights/streetscape.ts'
 import { coatingDepth, fittedCoat, mantle, uncovered } from './climate'
 import { calmWeather, copyWeather, rainPoints, weatherSurfaces, type Weather } from './rain'
 import { frostShader, grainShader } from './crystals.wgsl.ts'
@@ -142,6 +143,7 @@ export class Pipeline {
   private readonly budget = frameBudget()
   private projected = 0
   private departureAt = 1
+  private warmStreet = true
   /** Count completed lighting passes, never elapsed time under the panel. */
   /** Advances only after the last full-screen draw has been submitted. */
   get filmSubmissions() { return this.projected }
@@ -166,7 +168,7 @@ export class Pipeline {
   private readonly visibility?: Visibility
   private readonly ray: RaySynapse
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'soak' | 'grain' | 'fern' | 'settle' | 'shade',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'soak' | 'grain' | 'fern' | 'settle' | 'shade' | 'street',
     EffectWrapper
   >
   private readonly images: ViewImages
@@ -312,6 +314,12 @@ export class Pipeline {
         name: 'Light • shading',
         shaderLanguage: ShaderLanguage.WGSL,
         ...shadeStage(traced),
+      }),
+      street: new EffectWrapper({
+        engine: this.engine,
+        name: 'Light • street finish',
+        shaderLanguage: ShaderLanguage.WGSL,
+        ...shadeStage(traced, true),
       }),
     }
     this.hook()
@@ -983,7 +991,20 @@ export class Pipeline {
       }
     }
 
-    effect = this.bind('shade', t.lit)
+    const coats = this.scene.metadata?.portCapture ? undefined : streetCoat(this.scene, this.portShare)
+    // Link the alternate attachment layout under the launch cover. The
+    // next complete draw always uses the live survey before presentation.
+    const alternate = this.warmStreet && canvas?.dataset.launch === 'preparing'
+    if (alternate) {
+      this.warmStreet = false
+      this.departureAt = Math.max(this.departureAt, this.projected + 2)
+    }
+    const street = alternate ? !coats : !!coats
+    effect = this.bind(street ? 'street' : 'shade', t.lit)
+    if (street) {
+      if (coats) bindStreet(effect, coats, this.portShare)
+      else effect.setFloat4('blockField', 0, 0, 0, 123).setFloat('blockShare', 0)
+    }
     this.surfaces(effect)
     this.see(effect)
     if (from) bindAll(['bounceMap', 'mirrorMap'], from)

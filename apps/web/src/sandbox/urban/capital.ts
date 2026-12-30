@@ -1,6 +1,7 @@
 import type { Air } from '../citykit/effluent/ports'
 import { plantGlass } from '../citykit/garages/plantGlass'
 import { returnPanes } from '../citykit/tenants/returnsFilm'
+import { streetMirrors } from '../citykit/roadlights/streetscape'
 import { roofStudy } from './daylight/relief'
 import { elevations } from '../view/elevations'
 import type { Study } from './daylight/roofs'
@@ -218,6 +219,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   root.onDisposeObservable.addOnce(release)
   const aerial=yield* cableways(root,city,outward,theme,hardware,streets)
   const glazing=returnPanes(root,theme,city,i=>!!(stakes[i*stride+3]||stakes[i*stride+4]))
+  const mirrors=streetMirrors(root,theme,glazing.nearby)
   const booth=plantGlass(city,theme)
   const streetLife=furnishings(streets,frontage,theme,glazing)
   yield
@@ -509,6 +511,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       walkers.update(time,eye)
       media.update(time,eye,sun)
       glazing.update(eye,sun)
+      mirrors.update(eye)
       signs.update(time,eye,sun)
     },
     dispose(){
@@ -522,6 +525,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       aerial.dispose()
       walkers.dispose()
       glazing.dispose()
+      mirrors.dispose()
       media.dispose()
       signs.dispose()
     }

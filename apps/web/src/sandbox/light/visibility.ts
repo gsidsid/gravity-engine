@@ -2,12 +2,13 @@ import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture.js'
 import { compute } from '../../gpu/commands.ts'
 import { DispatchSlots, lightView } from './dispatch.ts'
+import { receiverOrigin } from './rays.wgsl.ts'
 import { pathCamera, pathMath, pathFloats, writePathCamera, type PathCamera } from './pathBindings.ts'
 
 /** Direct lighting uses one guide for translucent intersections, contact
  * and roof shade. The material shader evaluates the sky and the specular
  * lobe at the actual pixel normal. No radiance history or ray traversal. */
-const visibility = pathCamera + pathMath + /* wgsl */ `
+const visibility = pathCamera + pathMath + receiverOrigin + /* wgsl */ `
 @group(0) @binding(1) var sceneDepth: texture_depth_2d;
 @group(0) @binding(2) var emission: texture_2d<f32>;
 @group(0) @binding(3) var surfaceNormal: texture_2d<f32>;
@@ -95,8 +96,7 @@ fn visibility(@builtin(global_invocation_id) id: vec3u) {
   var light = 1.f;
   if (camera.portShare > 0. && (camera.sunMapped > 0. || textureDimensions(roof).x > 1u)) {
     let point = worldAt((vec2f(q) + .5) / camera.full, depth);
-    var site = (camera.toSite * vec4f(point, 1.)).xyz;
-    if (code < 8) { site.y += dot(point.xz, point.xz) * camera.chartBend; }
+    let site = rayOrigin(point, point, code, true);
     let bytes = floor(textureLoad(surfaceNormal, q, 0) * 255. + .5);
     let n = octDecode((bytes.xy * 256. + bytes.zw) / 65535. * 2. - 1.);
     let local = (camera.toSite * vec4f(n, 0.)).xyz;

@@ -40,7 +40,10 @@ fn vehicle(paint: vec3f, n: vec3f, uv: vec2f, width: vec2f, eye: vec3f) -> Finis
     s.base = vec3f(.012,.016,.018);
     s.kind = 2.;
     s.rough = .035;
-    s.light = vec3f(.02,.024,.026)*smoothstep(.1,.6,q.y);
+    // The cabin is lit through the glass. At night the street lamps
+    // remain exposed independently of the dimming daylight inside.
+    let cabin = .033+.967*smoothstep(-.065,.18,uniforms.sun.y);
+    s.light = vec3f(.02,.024,.026)*smoothstep(.1,.6,q.y)*cabin;
     if (window) {
       let detail = 1.-smoothstep(.021,.13,px);
       let seal = smoothstep(.005,.024+px,seam);
@@ -49,14 +52,22 @@ fn vehicle(paint: vec3f, n: vec3f, uv: vec2f, width: vec2f, eye: vec3f) -> Finis
       // coarse pane retains its integrated tint and specular highlight.
       var view = 1.;
       if (detail > 0.) {
-        let offset = q.x + dot(eye,cross(n,vec3f(0.,1.,0.)))*.23;
-        let head = abs(vec2f(fract(offset*2.)-.5,(q.y-.58)*2.));
-        let seat = (1.-smoothstep(.20,.25+px,head.x))*(1.-smoothstep(.19,.25+px,head.y));
-        view -= .73*seat*detail*facing;
+        // A side light looks past a single backrest. On a screen there
+        // are two. Translate the pair together under parallax without
+        // wrapping another seat around the edge of the glass.
+        let flank = uv.x<0.;
+        let offset = q.x-.5+dot(eye,cross(n,vec3f(0.,1.,0.)))*.28;
+        let x = select(2.*abs(abs(offset)-.235),abs(offset),flank);
+        let y = q.y+.13*eye.y;
+        let blur = .023+1.32*px;
+        let head = length(max(vec2f(x,abs(y-.544))-vec2f(.086,.054),vec2f(0.)))-.067;
+        let shoulder = length(max(vec2f(x-.135,.817-y),vec2f(0.)))-.138;
+        let seat = 1.-smoothstep(-blur,blur,min(head,shoulder));
+        view -= .56*seat*detail*facing*smoothstep(.27,.48,y);
       }
       let sky = .3+.7*smoothstep(.05,.87,q.y);
       s.base = vec3f(.016,.024,.028)*mix(.64,view,sky);
-      s.light = vec3f(.027,.036,.041)*sky*view*seal;
+      s.light = vec3f(.027,.036,.041)*sky*view*seal*cabin;
       s.rough = mix(.64,.058,seal);
       return s;
     }

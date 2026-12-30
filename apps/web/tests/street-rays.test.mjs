@@ -124,24 +124,26 @@ if (process.argv.includes('--gpu'))
         @group(0) @binding(3) var roof: texture_2d<f32>;
         @group(0) @binding(4) var sunMap: texture_2d<f32>;
         ${viewRays}
-        @compute @workgroup_size(11)
+        @compute @workgroup_size(13)
         fn probe(@builtin(global_invocation_id) id: vec3u) {
           let i = id.x;
           // 6–7 skip the town during handoff. 8–10 visit overlapping faces in both orders.
-          let x = array<f32,11>(0.,0.,4.,10000.,30.,10000.,8.,0.,8.,4.4,4.4)[i];
+          // 11–12 are the body and glass on a curved street 10 km out.
+          let x = array<f32,13>(0.,0.,4.,10000.,30.,10000.,8.,0.,8.,4.4,4.4,10000.,10000.)[i];
           let fixed = i != 6 && i != 7;
           let up = i == 1 || i == 10;
           var p = vec3f(x + .25, select(16., 0., up), .25);
           let d = vec3f(0., select(-1., 1., up), 0.);
-          if (i == 3) { p.y -= dot(p.xz, p.xz) * camera.chartBend; }
-          let o = rayOrigin(p, p, select(1, 9, i == 5), fixed);
+          if (i == 3 || i >= 11) { p.y -= dot(p.xz, p.xz) * camera.chartBend; }
+          let code = select(select(1, 9, i == 5), 249 + i32(i) - 11, i >= 11);
+          let o = rayOrigin(p, p, code, fixed);
           let h = castRay(o, d, 20., fixed);
           hits[i] = vec4f(select(255., h.t, h.solid >= 0),
             255. * f32(blocked(o, d, 2.5, fixed)), 255. * f32(blocked(o, d, 8., fixed)), 1.);
         }` })
       const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'probe' } })
       const uniforms = device.createBuffer({ size: rayFloats * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.UNIFORM })
-      const out = device.createBuffer({ size: 11 * 16, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.STORAGE })
+      const out = device.createBuffer({ size: 13 * 16, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.STORAGE })
       const copy = device.createBuffer({ size: out.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
       const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
         { binding: 0, resource: { buffer: uniforms } }, { binding: 1, resource: web.createView() },
@@ -162,7 +164,7 @@ if (process.argv.includes('--gpu'))
         device.queue.submit([commands.finish()])
         await copy.mapAsync(GPUMapMode.READ)
         const values = new Float32Array(copy.getMappedRange())
-        const hits = Array.from({ length: 11 }, (_, i) => Array.from(values.subarray(i * 4, i * 4 + 3), Math.round))
+        const hits = Array.from({ length: 13 }, (_, i) => Array.from(values.subarray(i * 4, i * 4 + 3), Math.round))
         copy.unmap()
         return hits
       }
@@ -171,8 +173,8 @@ if (process.argv.includes('--gpu'))
       return hits
     }, { data, live, u })
     const movers = [[9, 0, 0], [255, 0, 0], [9, 0, 0], [2, 255, 255], [5, 0, 255]]
-    const ordinary = [[13, 0, 0], [2, 255, 255], [11, 0, 0], [14, 0, 0], [255, 0, 0], [14, 0, 0], ...movers]
+    const ordinary = [[13, 0, 0], [2, 255, 255], [11, 0, 0], [14, 0, 0], [255, 0, 0], [14, 0, 0], ...movers, [14, 0, 0], [14, 0, 0]]
     assert.deepEqual(hits[0], ordinary, 'the physical map ignores the view displacement')
     assert.deepEqual(hits[1], ordinary)
-    assert.deepEqual(hits[2], [[6, 0, 255], [3, 0, 255], [11, 0, 0], [6, 0, 255], [255, 0, 0], [6, 0, 255], ...movers])
+    assert.deepEqual(hits[2], [[6, 0, 255], [3, 0, 255], [11, 0, 0], [6, 0, 255], [255, 0, 0], [6, 0, 255], ...movers, [6, 0, 255], [6, 0, 255]])
   })

@@ -1,4 +1,5 @@
 import { roofCoverage } from './shelter.wgsl.ts'
+import { restless } from './motion.ts'
 
 // Interpolate into a camera uniform at a 16-byte boundary. rays.ts owns
 // the matching host layout. Texture bindings belong to the calling pass.
@@ -125,14 +126,20 @@ fn walk(root: i32, o: vec3f, d: vec3f, closest: Hit, layer: f32, cut: bool, obje
 }
 `
 
-export const viewRays = /* wgsl */ `${rayWalk}
-${roofCoverage}
-fn commissioned(pixel: vec2f) -> bool { return portAt(pixel, camera.portShare); }
+// The instanced motor fleet has a separate motion owner, but its
+// vertices fall with the road. Both light guides query the flat survey.
+export const receiverOrigin = /* wgsl */ `
 fn rayOrigin(p: vec3f, lifted: vec3f, code: i32, traceStatic: bool) -> vec3f {
   var o = (camera.toSite * vec4f(lifted, 1.)).xyz;
-  if (traceStatic && code < 8) { o.y += dot(p.xz, p.xz) * camera.chartBend; }
+  if (traceStatic && (code < 8 || code / 8 == ${restless})) { o.y += dot(p.xz, p.xz) * camera.chartBend; }
   return o;
 }
+`
+
+export const viewRays = /* wgsl */ `${rayWalk}
+${roofCoverage}
+${receiverOrigin}
+fn commissioned(pixel: vec2f) -> bool { return portAt(pixel, camera.portShare); }
 
 // The fixed dock can sink while the town stays on the physical survey.
 // Only visit both origins when a ray can reach the dropped dock. Shadow

@@ -6,11 +6,13 @@ import { atmosphere } from './atmosphere.wgsl.ts'
 import { environment, pathLighting, probeLighting } from './indirect.wgsl.ts'
 import { lighting } from './lighting.wgsl.ts'
 import { drifting } from './creep.wgsl.ts'
+import { streetFacing } from '../citykit/roadlights/streetscape.wgsl.ts'
+import { restless } from './motion.ts'
 
 /** Opaque shading shares one surface and light contract across the two
  * indirect-light sources. Only traced views need the extra radiance pair
  * or a derivative of the reconstructed terrain. */
-export const shadeShader = (traced: boolean) => /* wgsl */ `
+export const shadeShader = (traced: boolean, street = false) => /* wgsl */ `
 uniform full: vec2f;
 uniform sunward: vec3f;
 uniform sunLight: vec3f;
@@ -38,6 +40,7 @@ ${atmosphere}
 ${traced ? pathLighting : probeLighting}
 ${lighting}
 ${drifting}
+${street ? streetFacing : ''}
 
 // Finished sky and unlit overlays own only the first attachment. A stale
 // surface underneath a completed pixel must never start a lighting path.
@@ -95,6 +98,28 @@ fn illuminate(q: vec2i) -> vec4f {
   let body = albedo*(1.-metal);
   let s = Surface(p,n,v,body,f0,depth,rough,metal,nv,kind,ship);
   var indirectLight = indirect(q,s${traced ? ',plain' : ''});
+  ${street ? `
+  // Use the authored body and window normals, never the frame's
+  // stochastic path direction. Widen the lobe on curved panel edges.
+  if ((code==${8 * restless + 1} || code==${8 * restless + 2}) && distanceM<39. && rough<.50 && nv>.046) {
+    let end = vec2i(uniforms.full)-1;
+    let dx = normalOf(textureLoad(surfaceNormal,min(end,q+vec2i(1,0)),0))-n;
+    let dy = normalOf(textureLoad(surfaceNormal,min(end,q+vec2i(0,1)),0))-n;
+    let width = min(.147,sqrt(max(dot(dx,dx),dot(dy,dy))));
+    let sigma = clamp(.77*rough,.075,.3);
+    let cone = sqrt(sigma*sigma+1.26*width);
+    ${traced ? `
+    // Reject an occluder only when measured on this receiver. A
+    // neighbouring ship or road pixel cannot eclipse a thin mullion.
+    let zGuide = textureLoad(guideMap,q/2,0).z;
+    let reach = select(123.,textureLoad(mirrorMap,q/2,0).a,abs(zGuide-depth)<.035*depth);
+    ` : 'let reach = 123.;'}
+    let coat = streetElevation(p+.014*n,reflect(-v,n),cone,reach);
+    let share = coat.a*uniforms.blockShare*(1.-smoothstep(21.,39.,distanceM))
+        *(1.-smoothstep(.30,.50,rough))*(1.-.55*smoothstep(.198,.423,cone));
+    indirectLight.specular = mix(indirectLight.specular,coat.rgb,share*select(.82,.93,kind==2));
+  }
+  ` : ''}
   // A nearly black probe can erase the ship against a lit settlement.
   // Bound the incoming light, before applying material, occlusion or fog.
   // Keep the cockpit, daylight and orbital background on measured light.
@@ -156,10 +181,11 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
 /** A single declaration of the resources used by both gameplay and the
  * inspection cameras. Babylon appends its scale uniform to each new list. */
-export function shadeStage(traced: boolean) {
+export function shadeStage(traced: boolean, street = false) {
   return {
-    fragmentShader: shadeShader(traced),
+    fragmentShader: shadeShader(traced, street),
     uniformNames: [
+      ...(street ? ['blockFrame', 'blockRow', 'blockField', 'blockShare'] : []),
       'lens', 'clip', 'observer', 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown',
       'kindled', 'pooled', 'fogDensity', 'airMass', 'overview', 'dust', 'dustTone', 'fogBank',
       'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampPair',
