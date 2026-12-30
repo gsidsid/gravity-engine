@@ -19,11 +19,27 @@ const least = 2
 /** Reads the records of `scatter`: east, height, south, height of the plant,
  * two places in pictures, shape and species, for each plant. */
 export function treesOf(patches: readonly { trees: Float32Array }[], spread: readonly number[]) {
-  const out: number[] = []
+  // The flight worker needs a contiguous snapshot on the reveal frame.
+  // Count before packing so a whole forest never goes through a growing
+  // array of doubles, and no space for understory crosses the boundary.
+  let n = 0
   for (const { trees: t } of patches)
-    for (let k = 0; k < t.length; k += 8)
-      if (t[k + 3] >= least) out.push(t[k], t[k + 2], t[k + 3] * spread[t[k + 7]], t[k + 1] + t[k + 3], t[k + 7], t[k + 3], t[k + 6])
-  return new Float32Array(out)
+    for (let k = 3; k < t.length; k += 8) if (t[k] >= least) n++
+  const out = new Float32Array(n * row)
+  let i = 0
+  for (const { trees: t } of patches)
+    for (let k = 0; k < t.length; k += 8) {
+      const height = t[k + 3], kind = t[k + 7]
+      if (!(height >= least)) continue
+      out[i++] = t[k]
+      out[i++] = t[k + 2]
+      out[i++] = height * spread[kind]
+      out[i++] = t[k + 1] + height
+      out[i++] = kind
+      out[i++] = height
+      out[i++] = t[k + 6]
+    }
+  return out
 }
 
 /** Those within `reach` metres of a place: the first four numbers of each. */
