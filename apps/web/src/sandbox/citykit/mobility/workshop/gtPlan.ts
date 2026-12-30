@@ -114,6 +114,12 @@ export function rolled(p:Landing,q:number,u:number):V{
 export const shoulderCuts=(b:Car)=>b.fine?[.132,.265,.42,.619,.823,1]:
   b.mid?[.218,.426,.71,1]:[.19,.42,1]
 
+// Both sides of the spring parting use the same two die datums. The
+// lower land rolls just 3 mm into the door, with a single shallow
+// draw up to the crease. A deep step here reads as a hooked shut line
+// behind the window even with an exactly vertical hinge in side view.
+export const sillCrown=.8595, toe=.8565
+
 export function sideRow(b:Car,p:Landing,q:number,lo:number){
   const f=b.fine?[0,.18,.327,.494,.659,.814,.928,1]:b.mid?[0,.357,.59,.839,1]:[0,.525,1]
   // A nearly vertical lower door turns out to a tight ridge before
@@ -121,8 +127,8 @@ export function sideRow(b:Car,p:Landing,q:number,lo:number){
   // then blends back under the lock. Measure from the road, not the
   // window sill, so the highlight stays straight across the door gap.
   const form=b.fine?
-    [[spring,.812],[.394,.815],[.539,.856],[.589,.884],[.601,.888],[.619,.878],[.677,.875]]:
-    b.mid?[[spring,.812],[.531,.853],[.6,.888],[.629,.876]]:[[spring,.812],[.599,.888]]
+    [[spring,toe],[.394,.8585],[.539,.874],[.589,.885],[.601,.887],[.619,.881],[.677,.8785]]:
+    b.mid?[[spring,toe],[.531,.873],[.6,.887],[.629,.88]]:[[spring,toe],[.599,.887]]
   const weight=fluteLand(p[0])
   const skin=f.map((t,i)=>{
     const y=lerp(lo,tangent(p),t)

@@ -4,7 +4,7 @@ import { metal } from '../../../port/metalwork'
 import { type Landing, press } from '../motor/pressingDie'
 import { sheet, black } from '../motor/die'
 import { doorStock } from './gtJoint'
-import { atZ, archRadius, ease, footing, fluteLand, lowerX, sideRow, spring, stations } from './gtPlan'
+import { atZ, archRadius, ease, footing, fluteLand, lowerX, sideRow, sillCrown, spring, stations, toe } from './gtPlan'
 
 const wellX=(b:Car)=>b.track-b.halfTyre-.53*b.r
 // The first row sits under the folded sill. Spend the intervening
@@ -27,7 +27,7 @@ function bottom(b:Car,p:Landing,s:number){
   // A low, hemmed step under the shut line feeds the rear brake inlet.
   // The outer land returns through the kick at 265 mm. Its top touches
   // the upper stamping exactly at the spring-line station.
-  const land=b.fine?[0,.843,.853,.821,.812]:b.mid?[0,.853,.812]:[0,.812]
+  const land=b.fine?[0,.852,sillCrown,.8575,toe]:b.mid?[0,sillCrown,toe]:[0,toe]
   const row=body.map((y,i)=>{
     const pt=footing(atZ(heel(b,z,y)),y,s)
     if(i>0&&weight)pt[0]+=weight*(s*(land[i]+.47*(p[1]-.89))-pt[0])
@@ -155,7 +155,7 @@ export function flanks(b:Car,s:number,panelsOnly:boolean){
       const h=.642*w+(a[1]+.31*(c[1]-a[1]))*(1-w)
       const k=(h-a[1])/(c[1]-a[1])
       const x=a[0]+k*(c[0]-a[0])
-      const step:V=[x+w*(s*(.875+.47*(atZ(z)[1]-.89))-x),h,z]
+      const step:V=[x+w*(s*(.88+.47*(atZ(z)[1]-.89))-x),h,z]
       return [r[0],a,step,...r.slice(2)]
     })
     stock.stamp(rows.slice(0,first+1))
@@ -173,7 +173,7 @@ export function flanks(b:Car,s:number,panelsOnly:boolean){
         const a=section[2],c=section[3],w=fluteLand(z)
         const u=(.265-a[1])/(c[1]-a[1])
         const x=a[0]+u*(c[0]-a[0])
-        section.splice(3,0,[x+w*(s*(.853+.47*(p[1]-.89))-x),.265,a[2]+u*(c[2]-a[2])])
+        section.splice(3,0,[x+w*(s*(sillCrown+.47*(p[1]-.89))-x),.265,a[2]+u*(c[2]-a[2])])
       }
       return section
     })
