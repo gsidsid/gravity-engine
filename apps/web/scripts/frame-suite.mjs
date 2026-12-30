@@ -30,11 +30,11 @@ function pictureSizes(job, frames) {
   return sizes
 }
 
-// renderer-motion samples host counters in Node every 250 ms. Check the
-// same interval as routeCpu, including the leading and trailing edges.
-// A gap says nothing about *why* the browser did or didn't submit frames.
-function cpuCoverage({ cpu, frames }) {
-  const start = frames?.find(f => f.at >= 0)?.frameBeganMs, end = frames?.at(-1)?.ms
+// Both runners sample the guest in Node every 250 ms. Include gaps at
+// each edge of the window, even while the browser is unresponsive.
+function cpuCoverage({ cpu, frames, sample } = {}) {
+  const start = sample ? sample.start : frames?.find(f => f.at >= 0)?.frameBeganMs
+  const end = sample ? start + sample.elapsed : frames?.at(-1)?.ms
   if (!Array.isArray(cpu) || !(end > start)) return { status: 'unavailable' }
   const ticks = cpu.map(c => c?.ms).filter(t => Number.isFinite(t) && t >= start && t <= end)
   let previous = start, fromMs = start, gapMs = 0
@@ -189,7 +189,7 @@ export function measurement(job, data, visual = false) {
     flightCpuPercent: r?.flightCpuPercent, errors, warnings: [] }
   try {
     if (!visual) {
-      row.cpuCoverage = isLive ? { status: 'unavailable' } : cpuCoverage(r)
+      row.cpuCoverage = cpuCoverage(r)
       if (row.cpuCoverage.status === 'incomplete')
         row.warnings.push('CPU sampler gap of ' + Math.round(row.cpuCoverage.gapMs) + ' ms')
     }

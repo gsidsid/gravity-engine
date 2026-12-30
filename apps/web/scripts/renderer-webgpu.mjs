@@ -39,6 +39,10 @@ export function cpuBusy(start, end = cpuMeter()) {
 export function routeCpu(frames, counters, origin) {
   const start = frames.find(f => f.at >= 0)?.frameBeganMs
   const end = frames.at(-1)?.ms
+  return cpuWindow(counters, origin, start, end)
+}
+
+export function cpuWindow(counters, origin, start, end) {
   const cpu = counters.filter(c => c.ms >= origin + start && c.ms <= origin + end)
     .map(c => ({ ms: c.ms - origin, v: c.v }))
   const flightCpuPercent = cpu.length < 2 ? null : cpuBusy(cpu[0].v, cpu.at(-1).v)

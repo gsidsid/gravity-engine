@@ -179,6 +179,22 @@ test('a host sampler interruption disqualifies either side without rewriting the
   assert.match(pair(row, row).excluded, /baseline and candidate/)
 })
 
+test('live flights check CPU samples inside the browser interval, excluding loading and serialization', () => {
+  const report = launch()
+  const [flight] = report.results
+  flight.sample.start = 32000
+  flight.cpu = Array.from({ length: 23 }, (_, i) => ({ ms: 31750 + i * 250 }))
+  const full = measurement(port, report)
+  assert.equal(full.cpuCoverage.status, 'covered')
+  assert.equal(full.cpuCoverage.samples, 21)
+  flight.cpu.splice(1, 4)
+  const missing = measurement(port, report)
+  assert.equal(missing.cpuCoverage.status, 'incomplete')
+  assert.equal(missing.cpuCoverage.gapMs, 1000)
+  assert.deepEqual(missing.cadence, full.cadence)
+  assert.ok(pair(full, missing).excluded)
+})
+
 test('CPU sampler coverage includes measured edges and distinguishes an absent recording', () => {
   const d = replay()
   const legacy = measurement(forest, d)

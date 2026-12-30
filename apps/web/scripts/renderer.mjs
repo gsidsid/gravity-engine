@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { parseArgs } from 'node:util'
 import { loadavg } from 'node:os'
-import { cpuBusy, cpuMeter, machine, observeCanvas, rendererDevice, watchRenderer } from './renderer-webgpu.mjs'
+import { cpuBusy, cpuMeter, cpuWindow, machine, observeCanvas, rendererDevice, watchRenderer } from './renderer-webgpu.mjs'
 import { mkdirSync, writeFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -115,7 +115,7 @@ function sample(ms) {
       const pictures=frames.slice(offset)
       for(const {size} of pictures) sizes[size]=(sizes[size]??0)+1
       const intervals=pictures.slice(1).map(({t},i)=>t-pictures[i].t)
-      done({intervals,callbacks,start,firstSubmission:pictures[0]?.t,ticks,tasks:long?tasks:null,
+      done({intervals,callbacks,start,origin:performance.timeOrigin,firstSubmission:pictures[0]?.t,ticks,tasks:long?tasks:null,
         plot:plot && { completed:plot.slice(chartStart), interrupted, size:[radar.width,radar.height] },
         submitted:pictures.length,sizes,begin,end:Number(root.dataset.clock),
         status:root.dataset.status,elapsed:t-start,setup:canvas.dataset.graphics})
@@ -235,9 +235,16 @@ async function run(build, flight, round) {
       if(flight.includes('stand='))await page.getByRole('button',{name:'Auto-land',exact:true}).click()
       else if(result.start.status==='Paused')await page.keyboard.press('KeyP')
       await until(()=>Number(document.querySelector('main').dataset.clock)>.5)
-      const before=cpuMeter()
-      result.sample=await page.evaluate(sample,duration)
-      result.flightCpuPercent=cpuBusy(before)
+      // Sample in Node so a browser stall stays inside the observed interval.
+      const counters=[]
+      const meter=setInterval(()=>counters.push({ms:Date.now(),v:cpuMeter()}),250)
+      try {
+        result.sample=await page.evaluate(sample,duration)
+      } finally {
+        clearInterval(meter)
+      }
+      const {origin,start,elapsed}=result.sample
+      Object.assign(result,cpuWindow(counters,origin,start,start+elapsed))
       const {submitted,intervals,callbacks}=result.sample
       assert.equal(result.sample.setup,'webgpu')
       if(plot){
@@ -252,7 +259,7 @@ async function run(build, flight, round) {
           metric:'submitted flight canvas images per wall second'}
       }
       result.animationCallbacks=summary(callbacks)
-      const {begin,end,elapsed}=result.sample
+      const {begin,end}=result.sample
       result.clockRate=+((end-begin)*1000/elapsed).toFixed(3)
       console.log(key,result.chart??result.frames,result.sample.sizes,'clock',result.clockRate)
       assert(end>begin,'Simulation did not advance')
