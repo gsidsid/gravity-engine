@@ -28,8 +28,8 @@ export function createTerrain(scene: Scene) {
     },
     dispose() {
       root.dispose()
-      ground.dispose(false, true)
-      deck.dispose(false, true)
+      ground.dispose()
+      deck.dispose()
       structures.dispose()
       cues.material.dispose()
     },

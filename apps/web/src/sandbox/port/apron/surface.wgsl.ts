@@ -4,6 +4,7 @@ import { heatedFloorKind } from '../../light/glsl.ts'
 import { encodeNormal } from '../../light/normal.wgsl.ts'
 import { layers, metresPerTile, slopeRange } from '../../light/substance.ts'
 import { lettering } from '../exterior/ink.wgsl.ts'
+import { inspectionLight } from '../inspection.wgsl.ts'
 import { sites } from './sites.wgsl.ts'
 
 const varyings = /* wgsl */ `
@@ -102,10 +103,8 @@ var grainMapSampler: sampler;
 var finishMap: texture_2d_array<f32>;
 var finishMapSampler: sampler;
 #else
-uniform sunward: vec3f;
-uniform sunColour: vec3f;
-uniform skyColour: vec3f;
-uniform haze: vec4f;
+uniform sun: vec3f;
+${inspectionLight}
 #endif
 
 fn hash(p:vec2f)->f32 {
@@ -297,14 +296,7 @@ fn main(input:FragmentInputs)->FragmentOutputs {
   let luma=dot(base,vec3f(.3,.6,.1));
   base+=(1.-metal)*.015*(1.-smoothstep(0.,.061,luma))*mix(vec3f(1.),base/max(.002,luma),.5);
 #ifdef INSPECTION
-  let diffuse=uniforms.skyColour*ao+uniforms.sunColour*max(0.,dot(n,uniforms.sunward));
-  let reflected=reflect(-view,n);
-  let spec=pow(saturate(dot(reflected,uniforms.sunward)),mix(75.,12.,rough));
-  let sky=mix(vec3f(.059,.048,.036),vec3f(.29,.44,.67),smoothstep(-.1,.45,reflected.y));
-  let film=sky*(.03+.18*pow(1.-saturate(dot(n,view)),4.))+.067*spec*uniforms.sunColour;
-  let shaded=pow(max(base*diffuse+glow+film,vec3f(0.)),vec3f(1./2.2));
-  let fog=1.-exp(-length(input.eye)*uniforms.haze.w);
-  fragmentOutputs.color=vec4f(mix(shaded,uniforms.haze.rgb,fog),1.);
+  fragmentOutputs.color=display(base,n,glow,rough,metal,1.,ao,false);
 #else
 #ifdef HEATED
   let code=select(1.,${heatedFloorKind}.,input.heated<-.5);

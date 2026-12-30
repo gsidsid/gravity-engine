@@ -13,6 +13,12 @@ export const varyings = /* wgsl */ `
 varying eye: vec3f;
 varying normalWS: vec3f;
 varying site: vec3f;
+#ifdef INSPECTION
+varying siteNormal: vec3f;
+#ifdef SURVEYED_PARTS
+varying component: vec3f;
+#endif
+#endif
 varying paint: vec3f;
 varying uv: vec2f;
 #ifndef CITY_SHAPES
@@ -200,6 +206,12 @@ fn main(input: VertexInputs) -> FragmentInputs {
   vertexOutputs.local = p*scale;
   vertexOutputs.body = n/scale;
   vertexOutputs.normalWS = frame*(n/(scale*scale));
+#ifdef INSPECTION
+  vertexOutputs.siteNormal = basis*(n/(scale*scale));
+#ifdef SURVEYED_PARTS
+  vertexOutputs.component = p;
+#endif
+#endif
   vertexOutputs.uv = uv;
   vertexOutputs.paint = input.color.rgb;
 #ifdef PORT_FACE

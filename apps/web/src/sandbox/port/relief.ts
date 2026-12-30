@@ -55,34 +55,3 @@ export function transfer(mesh:AbstractMesh,bounds:Relief){
   reliefs.set(mesh,{texture,bounds})
   mesh.onDisposeObservable.addOnce(()=>{texture.dispose();reliefs.delete(mesh)})
 }
-export const transferShader=String.raw`
-#ifdef SURVEYED_PARTS
-  uniform highp sampler2D portHeights;
-  float crest(vec2 coord){
-    vec2 z=texture2D(portHeights,coord).rg;
-    return mix(partSpan.z,partSpan.w,dot(z,vec2(.99610895,.00389105)));
-  }
-  vec3 relief(vec3 p,float px) {
-    vec2 uv=p.xy/partSpan.xy+vec2(.5,0.);
-    float hollow=0., polished=0.;
-    // Compare at both the width of a bead and a little beyond the width
-    // of a mounting rail. Neighbouring parts shade each other. Exposed
-    // lips lose enamel first. A return visible from an acute angle must
-    // not be mistaken for an exposed front panel.
-    float inFront=1.-smoothstep(.015,.22,crest(uv)-p.z);
-    for(int i=0;i<4;i++){
-      vec2 n=i==0?vec2(1.,0.):i==1?vec2(0.,1.):i==2?vec2(-1.,0.):vec2(0.,-1.);
-      vec2 stepM=n/partSpan.xy;
-      float edge=crest(uv+.013*stepM)-p.z;
-      float join=crest(uv+.048*stepM)-p.z;
-      float pocket=crest(uv+.139*stepM)-p.z;
-      hollow+=smoothstep(.005,.025,edge)+.66*smoothstep(.031,.094,join)+.42*smoothstep(.057,.16,pocket);
-      polished+=smoothstep(.006,.033,-edge);
-    }
-    vec2 runoff=vec2(.0012,.12)/partSpan.xy;
-    float drip=smoothstep(.024,.114,crest(uv+runoff)-p.z);
-    float weight=1.-smoothstep(.006,.027,px);
-    return vec3(min(.784,(.054+inFront*.211)*hollow),min(1.,polished)*inFront,drip*inFront)*weight;
-  }
-#endif
-`

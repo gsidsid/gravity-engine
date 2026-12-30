@@ -1,13 +1,6 @@
 import type { Scene } from '@babylonjs/core/scene'
-import { inkGLSL } from '../light/ink'
 import { inkTextures, Marking } from '../light/marks'
 import { label } from './legends'
-
-/** The reader of the plates. Fittings also carry signs of their own, whose
- * names it must not share. */
-export const legendGLSL=
-  'uniform highp sampler2D legendMap;uniform sampler2D legendFar;'+
-  inkGLSL.replace(/\bink(?=[A-Z])/g,'legend')
 
 /** Every plate is kept as outlines, its backing included. */
 export function plates(scene:Scene,station:string){

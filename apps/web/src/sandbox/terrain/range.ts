@@ -1,55 +1,16 @@
 import type { Scene } from '@babylonjs/core/scene'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { PortFinish, portMaterial } from '../port/finish'
+import { Apron } from '../port/apron/material.ts'
 import type { Flux } from '../port/irradiance'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { scatterBasalt, span, occlusion } from './talus'
 import { basin } from './pad'
-import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { blend, sample } from './height'
 import { landingRange } from '../simulation/relief'
 
 export { heightAt, noise } from './height'
-
-// Cast the baked sunlight through the same oxidised bedrock and fine
-// windblown sand that coat the basin. All coordinates are metres measured
-// from the test pad so the details survive changes to the scene origin.
-const rock = String.raw`
-{
-  vec3 p=siteP;
-  float footprint=max(.01,length(fwidth(p)));
-  float distanceM=distance(vEyePosition.xyz,vPositionW);
-  vec2 q=mat2(.851,.526,-.526,.851)*p.xz;
-  float ridge=siteNoise(q*vec2(.00329,.00848));
-  float dirt=siteNoise(q*.079+ridge*5.91);
-  float fracture=siteNoise(p.xz*.286+3.1*dirt);
-  float grit=siteNoise(p.xz*2.171+fracture);
-  float dry=siteNoise(q*.026+vec2(fracture,dirt));
-  float sunward=clamp(dot(normalW,normalize(vec3(.55,.68,-.48))),0.,1.);
-  float height=p.y+33.*ridge+21.*dry+8.*dirt;
-  float grade=smoothstep(.025,.286,1.-abs(normalW.y));
-  float seam=siteNoise(vec2(.036*q.x,.108*height)+ridge);
-  float cleft=smoothstep(.51,.92,seam)*grade;
-  float shelf=siteNoise(vec2(.00281*q.y,.021*height));
-  float scarp=mix(.91,1.14,shelf)-.42*cleft;
-  vec3 dust=mix(vec3(.774,.713,.657),vec3(1.057,.976,.871),dry);
-  vec3 mineral=mix(vec3(.584,.713,.763),vec3(.861,.904,.953),ridge);
-  vec2 yard=abs(p.xz)-vec2(97.,91.);
-  float margin=length(max(yard,vec2(0.)))+min(max(yard.x,yard.y),0.)-26.;
-  float shoulder=max(abs(p.x)-17.,abs(p.z)-656.);
-  float verge=1.-smoothstep(-6.,13.+11.*dry,min(margin,shoulder)+4.77*dirt+3.51*fracture);
-  float gravel=.186*(dirt-.51)+.231*(fracture-.49)+.18*(grit-.5);
-  float traces=siteNoise(q*vec2(.037,.019)+vec2(.39*ridge,.14*dry))-.5;
-  float erosion=siteNoise(p.xz*.0048+ridge*vec2(-1.7,2.8));
-  color.rgb*=mix(dust,mineral,grade)*scarp;
-  color.rgb*=1.+gravel*(1.-smoothstep(.31,1.8,footprint))+.17*traces+.27*(erosion-.5);
-  color.rgb*=.69+.28*sunward;
-  color.rgb*=mix(vec3(1.),vec3(.636,.735,.87),verge*(.613+.344*grit));
-  float haze=1.-exp(-distanceM*(.000106+.000048*ridge));
-  color.rgb=mix(color.rgb,vec3(.657,.676,.704),haze);
-}`
 
 const sediment = [0.677, 0.56, 0.454, 1]
 export function range(scene: Scene, root: TransformNode, flux: Flux) {
@@ -109,15 +70,13 @@ export function range(scene: Scene, root: TransformNode, flux: Flux) {
   earth.setVerticesData('color', colors)
   earth.setIndices(tri)
   earth.setVerticesData('uv', uv)
-  const ground = portMaterial('Range • iron-rich soil', scene)
   const basalt = scatterBasalt()
   const mask = occlusion(basalt.anchors)
   const contacts = RawTexture.CreateRGBATexture(mask.pixels, mask.n, mask.n, scene, true, false)
   contacts.name = 'Caldera • basin contact'
   contacts.wrapU = contacts.wrapV = Texture.CLAMP_ADDRESSMODE
-  ground.diffuseTexture = contacts
-  new PortFinish(ground, 'deck', { ...flux, site: { ...flux.site!, deck: rock } })
-  ground.specularColor = new Color3(0.018, 0.012, 0.009)
+  const ground = new Apron('Range • iron-rich soil',scene,flux,contacts,{kind:'BASALT'})
+  ground.onDisposeObservable.addOnce(()=>contacts.dispose())
   earth.material = ground
   earth.parent = root
   earth.isPickable = false

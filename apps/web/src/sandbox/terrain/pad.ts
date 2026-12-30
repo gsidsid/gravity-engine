@@ -3,10 +3,9 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { PortFinish, portMaterial } from '../port/finish'
+import { Apron } from '../port/apron/material.ts'
 import type { Flux } from '../port/irradiance'
-import { InkPaint, Marking } from '../light/marks'
+import { Marking } from '../light/marks'
 import { noise } from './height'
 
 const tau = 2 * Math.PI
@@ -366,47 +365,6 @@ function pavement(scene: Scene) {
   return { texture, marking }
 }
 
-// A combination of broad thermal discolouration, pavement grain, worn
-// reflective paint and white retroreflectors under the approach lights.
-export const finish = String.raw`
-{
-  vec2 p=siteP.xz;
-  float d=length(p);
-  float edge=max(.001,length(fwidth(p)));
-  float primary=siteNoise(p*.41);
-  float buff=siteNoise(p*.095+vec2(.137,.331));
-  float fine=siteNoise(p*3.41+primary*.34);
-  float sand=siteHash(floor(p*12.9));
-  float chip=(.56*fine+.32*primary+.12*sand);
-  float dust=(.44*primary+.43*buff+.13*fine);
-  color.rgb*=.83+.35*dust+(.258*(fine-.51)+.16*(sand-.5))*(1.-smoothstep(.047,.226,edge));
-  if(abs(p.y)>=127.97){
-    float x=abs(p.x);
-    float side=max(.6*fwidth(p.x),.004);
-    float line=max(1.-smoothstep(.33-side,.33+side,x),1.-smoothstep(.19-side,.19+side,abs(x-15.46)));
-    line*=step(12.,x)+step(x,12.)*step(5.,mod(abs(p.y)-1.,12.));
-    float shoulder=smoothstep(15.,17.,x);
-    float rubber=smoothstep(2.88,3.46,x)*(1.-smoothstep(5.49,6.78,x));
-    vec3 asphalt=mix(vec3(.211,.222,.229),vec3(.328,.315,.281),shoulder);
-    asphalt*=.871+.288*dust-.139*rubber;
-    asphalt=mix(asphalt,vec3(.743,.739,.69),line);
-    vec3 strip=asphalt*(.194+dot(diffuseBase.rgb,vec3(.262,.524,.214))*.687);
-    color.rgb=mix(color.rgb,strip,smoothstep(128.,135.,abs(p.y)));
-  }else{
-    float enamel=smoothstep(.56,.75,baseColor.r);
-    float loss=1.-smoothstep(.091,.386,chip+.062*buff);
-    color.rgb*=1.-.51*loss*(.18+.82*enamel);
-    float warm=1.-smoothstep(11.,35.,d);
-    color.rgb*=1.-.27*warm*smoothstep(.44,.77,dust);
-    float retro=pow(clamp(dot(viewDirectionW,normalW),0.,1.),5.);
-    color.rgb+=enamel*(1.-loss)*(.03+.111*retro)*vec3(1.,.91,.674);
-    float scuff=pow(1.-clamp(abs(dot(viewDirectionW,normalW)),0.,1.),4.);
-    color.rgb+=vec3(.028,.031,.035)*scuff*(1.-chip);
-    color.rgb*=1.-.13*(1.-smoothstep(.04,.22,abs(mod(d+2.43,4.91)-2.43)))*(1.-smoothstep(35.,40.,d));
-  }
-}
-`
-
 export function pad(scene: Scene, root: TransformNode, flux: Flux) {
   const mesh = new Mesh('Caldera • V3 datum', scene)
   const { positions, indices, uv, normals } = hardstand()
@@ -414,13 +372,9 @@ export function pad(scene: Scene, root: TransformNode, flux: Flux) {
   mesh.setVerticesData('normal', normals)
   mesh.setVerticesData('uv', uv)
   mesh.setIndices(indices)
-  const material = portMaterial('Caldera • vitrified deck', scene)
-  new PortFinish(material, 'deck', flux)
   const { texture, marking } = pavement(scene)
-  material.diffuseTexture = texture
-  new InkPaint(material, scene, marking, 0.5)
-  material.specularColor = new Color3(0.042, 0.046, 0.048)
-  material.specularPower = 53
+  const material = new Apron('Caldera • vitrified deck',scene,flux,texture,{kind:'PAD',marking,shade:.5})
+  material.onDisposeObservable.addOnce(()=>texture.dispose())
   mesh.parent = root
   mesh.material = material
   mesh.isPickable = false

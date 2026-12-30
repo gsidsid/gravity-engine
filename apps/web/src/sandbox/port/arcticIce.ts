@@ -1,8 +1,7 @@
-import { polarFloor } from './workFloor'
 import { webOf } from '../light/web'
 import { Marking } from '../light/marks'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
-import { brine, rime } from './arcticSnow'
+import { brine } from './arcticSnow'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -16,189 +15,11 @@ import { sides } from './arcticSkin'
 import { arcticBounds } from './arcticPlan'
 import { pressing } from '../berths/pressing'
 
-const deck = String.raw`
-  {
-    vec2 p=siteP.xz, a=abs(p);
-    float pixel=length(fwidth(p));
-    vec2 w=siteWind(p);
-    vec2 salt=vec2(.5);
-    float shale=.5, granular=.5;
-    #ifdef DETAIL
-      salt=texture2D(detailSampler,p/vec2(11.31,12.461)).rb;
-      shale=texture2D(detailSampler,siteWind(p.yx)/36.491).b;
-      granular=texture2D(detailSampler,p/vec2(359.31,283.787)).r;
-    #endif
-    float swell=siteNoise(w*vec2(.0038,.0079));
-    float floe=siteBand(p*.016+swell,pixel*.016);
-    float crust=siteBand(w*vec2(.021,.078)+1.38*floe,pixel*.078);
-    float ridge=siteBand(w*vec2(.12,.54)+crust,pixel*.54);
-    float grit=siteBand(p*1.75,pixel*1.75);
-    float seeds=.373*salt.g+.348*shale+.279*granular;
-    float fresh=.211*swell+.196*floe+.236*crust+.189*ridge+.108*grit+.29*seeds-.122;
-    float shine=pow(1.-clamp(dot(normalW,viewDirectionW),0.,1.),4.);
-    // The true exposed edges are the launch bed, gallery and lock
-    // approaches. Keep the clearance under the raised rail unpaved.
-    float lee=siteBand(w*vec2(.0019,.0027)+floe*.136,pixel*.0027);
-    float scarp=siteBand(p*.00271+1.9*lee+.272*swell,pixel*.00271);
-    float verge=apronEdge.y*max(0.,1.-apronEdge.x);
-    float crustEdge=apronEdge.x+.31*(ridge-.5)+.22*(lee-.5)+.16*(grit-.5);
-    // In LUMEN the material light pass is disabled. Its diffuseBase
-    // stays zero. Supply snow and pavement albedo to the deferred pass.
-    #ifdef LUMEN
-      vec3 brineLight=vec3(1.);
-      color.rgb*=1.31;
-    #else
-      vec3 brineLight=min(vec3(1.071),diffuseBase);
-    #endif
-
-    float crossing=abs(fract((p.y+207.)/414.)-.5)*414.;
-    float centreline=abs(a.x-116.);
-    float express=abs(322.-length(max(a-vec2(1718.,1338.),vec2(.0))));
-    float road=min(centreline,min(crossing,express));
-    float taxi=1.-smoothstep(8.5,31.,crossing);
-    float ridgeY=.89+3.11*crust+1.51*ridge+1.141*(seeds-.5);
-    float boundary=edgeFade(abs(a.x-54.-1.7*floe),ridgeY+1.12);
-    float pressure=edgeFade(abs(a.x-72.-ridge),1.06+ridgeY);
-    float r=length(p);
-    float traffic=edgeFade(abs(centreline-20.),7.36)*(1.-smoothstep(1451.,1480.,a.y));
-    float dockShift=min(abs(p.y+851.),min(abs(p.y+28.),abs(p.y-796.)));
-    float sealTable=(1.-smoothstep(7.,9.,abs(a.x-136.)))*(1.-smoothstep(12.,23.,dockShift));
-    float sledTrack=1.-smoothstep(6.,12.,express);
-    float shoulder=1.-smoothstep(39.6,49.,a.x);
-    float hard=shoulder*(1.-smoothstep(1470.,1528.,a.y));
-    float core=1.-smoothstep(45.,51.,r);
-    float clearance=max(max(taxi*(1.-smoothstep(312.,716.,a.x)),core),max(hard,max(sledTrack,traffic)));
-    // Leave the threshold charts intact. Inside the working courts
-    // use a cold, sintered surface with longer streaks of brine running
-    // into the transfer aisles. Only mark actual approaches to the doors.
-    if(a.x>162.||a.y>1550.){
-      float roadReach=1.-smoothstep(362.,486.,a.x);
-      float asphalt=(1.-smoothstep(12.,14.,road))*roadReach;
-      float breakup=.523+.103*(swell-.5)+.076*(grit-.5)-.152*asphalt;
-      color.rgb=vec3(.837,.914,.953)*brineLight*breakup;
-      float cut=edgeFade(abs(road-11.),.31+.16*pixel)*(1.-smoothstep(.33,3.2,pixel));
-      color.rgb+=vec3(.391,.246,.112)*cut*roadReach;
-    }
-    float bank=max(boundary*(1.-taxi)*(.421+.86*floe),max(.390*pressure,.62*edgeFade(abs(centreline-29.),ridgeY)));
-    float gate=abs(a.x-197.);
-    float loading=1.-smoothstep(38.,64.,crossing);
-    clearance=max(clearance,loading*(1.-smoothstep(163.,241.,gate)));
-    float awning=(1.-smoothstep(9.,32.,gate))*(1.-smoothstep(119.,169.,crossing));
-    clearance=max(clearance,.420*awning);
-    float leeward=smoothstep(-22.,47.,express)*(1.-smoothstep(27.,122.,express));
-    float shelter=leeward*(.52+swell*.9)*(.32+.58*max(sign(p.x),.0));
-    bank=max(bank,shelter);
-    // Brushed metal grates in the fuel transfer strip, and worn chevron
-    // barriers leading up to the individual berth airlocks.
-    if(a.x>48.&&a.x<194.){
-      float caution=edgeFade(abs(a.x-150.4),1.56)*step(.54,fract((p.y+a.x*.7)*.32));
-      caution*=1.-smoothstep(.21,1.43,pixel);
-      color.rgb+=vec3(.384,.198,.014)*caution*(1.-taxi);
-    }
-    float plowed=fresh+.37*bank-.41*clearance;
-    float packed=smoothstep(.451,.693,plowed);
-    float swellSalt=clamp(1.+.73*(salt.r-.5)+.64*(seeds-.5),.671,1.289);
-    float fine=1.-smoothstep(.021,.217,pixel);
-    float chip=siteHash(floor(p*73.317))*fine;
-    color.rgb*=swellSalt+.173*(chip-.5*fine);
-    float fold=smoothstep(.21,.77,lee+.191*crust-.19*granular);
-    float windFetch=smoothstep(185.,1971.,a.x+131.*(floe-.53));
-    float windward=max(smoothstep(.05,.94,crustEdge),
-                       (.24*apronEdge.z+.416*windFetch)*(.41+.58*fold+.26*scarp));
-    windward*=1.-.96*clearance;
-    packed=mix(packed,.991,clamp(windward,0.,1.));
-    // Small residual grooves, plus wind-scoured grains interrupting the
-    // oil film on the sheltered side of each bank.
-    float wheel=abs(abs(centreline-20.)-1.37);
-    float melt=edgeFade(abs(plowed-.524),.089)*.187;
-    melt+=edgeFade(wheel,.32+.39*pixel)*traffic*.37*(1.-smoothstep(.27,2.1,pixel));
-    float trackTread=fract(5.117*p.y+abs(centreline-20.)*1.81+salt.r*.216);
-    melt+=.163*edgeFade(wheel,.206)*edgeFade(abs(trackTread-.5),.169)*traffic*fine;
-    float rut=edgeFade(abs(a.x-7.4),2.167)*hard*smoothstep(280.,650.,a.y);
-    color.rgb*=1.-melt-.24*rut-.164*(crust-.5)+.134*(grit-.5);
-    color.rgb+=vec3(.161,.219,.255)*shine*(.41+.79*crust);
-    vec3 powder=sitePowder(brineLight,.33*grit+.43*ridge+.24*floe);
-    #ifdef LUMEN
-      powder=mix(vec3(.75,.824,.882),vec3(.949,.966,.972),.39*swell+.61*floe);
-    #endif
-    powder*=.781+.177*crust+.161*ridge+.084*floe;
-    powder*=.93*swellSalt+.07+.144*(granular-.5);
-    float slush=edgeFade(abs(verge-1.71-.67*ridge),.62+pixel*.31)*step(4.,apronEdge.y);
-    powder*=1.-.111*slush*(1.-smoothstep(.13,3.4,pixel))-.204*melt;
-    powder=mix(powder,powder*vec3(.659,.642,.619),.78*awning);
-    powder=mix(powder,powder*vec3(1.068,1.,.958),windward);
-    color.rgb=mix(color.rgb,powder,packed*.97);
-    // The express braces shelter a second, smaller lane. A sintered
-    // strip feeds under each shed and the service chase is frost-dark.
-    float camber=length(max(a-vec2(1718.,1338.),vec2(.0)))-322.;
-    float beneath=1.-smoothstep(17.,54.,abs(camber));
-    float service=abs(camber+49.);
-    float thaw=(1.-smoothstep(7.,14.,service+5.*(crust-.5)))*(.496+.388*floe);
-    float stable=1.-smoothstep(76.,278.,abs(camber));
-    float excavated=1.-smoothstep(.272,.697,.61*scarp+.39*swell);
-    color.rgb*=1.-.342*beneath-.114*stable*excavated-.23*thaw;
-    float trackMarks=edgeFade(abs(service-4.673),1.38+.41*pixel);
-    color.rgb*=1.-.176*trackMarks*thaw*(1.-smoothstep(1.,8.,pixel));
-    float bright=edgeFade(abs(camber+63.+9.*floe),5.84+2.31*crust);
-    color.rgb+=.083*powder*bright;
-    // Flush light wells, shields and the high-mast lighting circuit.
-    float closest=round(p.y/158.)*158.;
-    vec3 light=vec3(85.-a.x,23.,closest-p.y);
-    float spotlight=siteLight(light,siteN,12.78)*(1.-smoothstep(1420.,1460.,abs(closest)));
-    color.rgb+=vec3(.345,.219,.083)*spotlight;
-    float az=atan(p.x,p.y)*7.63943727;
-    float ring=exp(-1.81*pow(abs(r-45.47),2.)-32.*pow(abs(fract(az+.5)-.5),2.));
-    float embers=exp(-1.37*pow(abs(a.x-40.69),2.)-66.*pow(abs(fract(a.y/23.+.5)-.5),2.));
-    color.rgb+=vec3(.392,.178,.031)*(ring+embers*hard);
-    if(sealTable>.001){
-       float treads=abs(abs(a.x-136.)-1.278);
-       float scuff=1.-smoothstep(.23,.961,treads);
-       color.rgb*=1.-sealTable*scuff*(.18+.21*floe+.19*granular);
-       float inset=abs(abs(a.x-136.)-5.473);
-       color.rgb+=vec3(.263,.341,.384)*sealTable*edgeFade(inset,.617);
-    }
-    ${polarFloor}
-  }`
-
-const wash = String.raw`
-  {
-    // Glass on the pressure halls catches the horizon of the other bank.
-    #ifdef DIFFUSE
-    vec2 cell=floor(vDiffuseUV*vec2(4.,8.));
-    float type=4.*cell.y+cell.x;
-    if(type==3.||type==11.||type==18.||type==19.||type==27.){
-      float skyline=.057+.028*sin(14.*R.x)+.021*sin(21.*R.z);
-      float atmo=smoothstep(skyline-.075,skyline+.162,R.y);
-      vec3 surface=mix(vec3(.128,.191,.245),vec3(.549,.693,.785),atmo);
-      float rimWeight=pow(max(.0,1.-abs(dot(normalW,viewDirectionW))),4.);
-      color.rgb=mix(color.rgb,surface,.105+.287*rimWeight);
-    }
-    #endif
-    if(abs(siteP.x)<511.&&abs(siteP.x)>149.&&siteP.y<84.){
-      vec3 p=vec3(abs(siteP.x)-177.,siteP.y,siteP.z);
-      p.z-=round(p.z/414.)*414.;
-      float opening=1.-smoothstep(47.,78.,abs(p.z));
-      float canopy=smoothstep(-26.,21.,p.x)*(1.-smoothstep(.0,59.,p.y));
-      color.rgb*=1.-.38*opening*canopy;
-      float arc=siteLight(vec3(-9.,39.,32.*sign(p.z))-p,localNormal,12.);
-      color.rgb+=vec3(1.,.568,.253)*.718*arc;
-      if(siteP.y<5.){
-        vec3 task=vec3(abs(siteP.x)-164.71,siteP.y-2.86,p.z+36.*sign(siteP.x));
-        float hood=siteLight(-task,localNormal,3.39)*(1.-smoothstep(3.11,6.,abs(task.z)));
-        color.rgb+=vec3(.21,.131,.068)*hood*opening;
-      }
-    }
-    ${polarFloor}
-  }`
-
 export const frostFinish: Site = {
   name: 'FROST',
   workshop: ['AIRLOCK', 'GANTRY', 'REFIT', 'DEICING'],
   code: '72',
   extent: [2190, 1860, 600],
-  deck,
-  wash,
-  roof: rime,
   // The overhead train and the two arches are hollow. Only a narrow
   // volume above each occupied platform receives structural occlusion.
   obstacles: arcticBounds

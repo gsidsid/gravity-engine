@@ -1,12 +1,8 @@
-import type { Material } from '@babylonjs/core/Materials/material'
-import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase'
-import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import type { Scene } from '@babylonjs/core/scene'
-import { Ink, bar, bare, inkGLSL, letters, ring, type Bounds, type Shape } from './ink'
+import { Ink, bar, bare, letters, ring, type Bounds, type Shape } from './ink'
 
 type Point = [number, number]
 type Six = [number, number, number, number, number, number]
@@ -388,7 +384,7 @@ export class Marking {
 }
 
 type Four = [number, number, number, number]
-/** What inkGLSL reads: the outlines, the small picture and two uniforms. */
+/** The outlines, the reduced image and the two corresponding address vectors. */
 export function inkTextures(scene: Scene, { ink, far }: Marking) {
   const { data, width, height, listAt, shapeAt } = ink.pack()
   const map = RawTexture.CreateRGBATexture(
@@ -420,96 +416,4 @@ export function inkTextures(scene: Scene, { ink, far }: Marking) {
   const place: Four = [listAt, shapeAt, ink.cell, ink.margin],
     grid: Four = [ink.bounds[0], ink.bounds[1], ink.columns, ink.rows]
   return { map, small, place, grid }
-}
-
-/** Lays recorded paint over the diffuse colour of a flat ground material whose
- * mesh is drawn in site metres. ground: the usual shade of the bare surface as
- * a display value, so that soot on the bitmap also darkens the paint.
- * sheet: the marking is a sheet of signs of this size, found by its texture
- * coordinates. Signs are printed, so they keep their whole coat. */
-export class InkPaint extends MaterialPluginBase {
-  private readonly map: RawTexture
-  private readonly small: RawTexture
-  private readonly place: Four
-  private readonly grid: Four
-  private readonly sheet: readonly [number, number] | undefined
-  constructor(
-    material: Material,
-    scene: Scene,
-    marking: Marking | ReturnType<typeof inkTextures>,
-    ground = 0.33,
-    sheet?: readonly [number, number],
-  ) {
-    super(material, 'Ink', 129, { INK: true, INK_SHEET: false }, true, true)
-    this.sheet = sheet
-    const { map, small, place, grid } = 'map' in marking ? marking : inkTextures(scene, marking)
-    this.map = map
-    this.small = small
-    this.place = place
-    this.grid = grid
-    this.ground = ground
-  }
-  private readonly ground: number
-  override getClassName() {
-    return 'InkPaint'
-  }
-  override prepareDefines(defines: MaterialDefines) {
-    defines.INK = true
-    defines.INK_SHEET = !!this.sheet
-  }
-  override getSamplers(samplers: string[]) {
-    samplers.push('inkMap', 'inkFar')
-  }
-  override getUniforms() {
-    return {
-      ubo: [
-        { name: 'inkGrid', size: 4, type: 'vec4' },
-        { name: 'inkPlace', size: 4, type: 'vec4' },
-        { name: 'inkGround', size: 1, type: 'float' },
-      ],
-      fragment: 'uniform vec4 inkGrid,inkPlace;uniform float inkGround;',
-    }
-  }
-  override bindForSubMesh(ubo: UniformBuffer) {
-    ubo.updateFloat4('inkGrid', ...this.grid)
-    ubo.updateFloat4('inkPlace', ...this.place)
-    ubo.updateFloat('inkGround', this.ground)
-    ubo.setTexture('inkMap', this.map)
-    ubo.setTexture('inkFar', this.small)
-  }
-  override dispose() {
-    this.map.dispose()
-    this.small.dispose()
-  }
-  override getCustomCode(stage: string): Record<string, string> {
-    if (stage === 'vertex')
-      return this.sheet
-        ? {}
-        : {
-            CUSTOM_VERTEX_DEFINITIONS: 'varying vec2 inkAt;',
-            CUSTOM_VERTEX_MAIN_END: 'inkAt=position.xz;',
-          }
-    const samplers = 'uniform highp sampler2D inkMap;\nuniform sampler2D inkFar;\n' + inkGLSL
-    if (this.sheet)
-      return {
-        CUSTOM_FRAGMENT_DEFINITIONS: samplers,
-        CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `{
-        vec4 coat=inkFor(vDiffuseUV*vec2(${this.sheet.map((n) => n.toFixed(1)).join()}),vDiffuseUV,true);
-        baseColor.rgb=pow(pow(max(baseColor.rgb,vec3(0.)),vec3(2.2))*(1.-coat.a)+coat.rgb,vec3(1./2.2));
-      }`,
-      }
-    return {
-      CUSTOM_FRAGMENT_DEFINITIONS: 'varying vec2 inkAt;\n' + samplers,
-      CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `{
-        vec4 coat=inkPaint(inkAt,vDiffuseUV);
-        if(coat.a>.002){
-          vec3 below=pow(max(baseColor.rgb,vec3(0.)),vec3(2.2)),tone=coat.rgb/coat.a;
-          float soot=clamp(dot(baseColor.rgb,vec3(.299,.587,.114))/inkGround,.35,1.08);
-          tone*=mix(1.,soot,.75);
-          float left=coat.a*inkWear(inkAt,.5*(length(dFdx(inkAt))+length(dFdy(inkAt))));
-          baseColor.rgb=pow(mix(below,tone,left),vec3(1./2.2));
-        }
-      }`,
-    }
-  }
 }

@@ -1,9 +1,8 @@
 import { pipelineOf } from '../light/pipeline'
-import { InkPaint, inkTextures, Marking } from '../light/marks'
+import { inkTextures, Marking } from '../light/marks'
 import { substances } from '../light/substance'
 import { TerminalMaterial } from './exterior/material.ts'
 import type { Flux, Site } from './irradiance'
-import { PortFinish, portMaterial } from './finish'
 import { Apron } from './apron/material.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -400,115 +399,11 @@ export function* sheets(scene: Scene, site?: Site) {
   for (const lit of [tile.windows, tile.offices, tile.ribbon, tile.transit])
     cellMean[lit * 4 + 3] = 0.25
   yield
-  // Flight reads the diffuse sheet and computes surface response directly.
-  // Only the independent inspection material needs two extra textures.
-  map.wrapU = map.wrapV = Texture.CLAMP_ADDRESSMODE
-  map.anisotropicFilteringLevel = 4
-  if (pipelineOf(scene)) return { map, lights: null, finish: null, marking }
-  const emission = new Uint8Array((n * n) / 2),
-    specular = new Uint8Array(emission.length)
-  for (let z = 0; z < n / 2; z++)
-    for (let x = 0; x < n / 4; x++) {
-      const value = (x >> 6) + 4 * (z >> 6),
-        k = (x + (z * n) / 4) * 4
-      const t = (z * n + x) * 4 * 4
-      const pane =
-        value === tile.glazing ||
-        value === tile.windows ||
-        value === tile.offices ||
-        value === tile.ribbon ||
-        value === tile.transit
-      const practical =
-        value === tile.terminal ||
-        value === tile.sector ||
-        value === tile.equipment ||
-        value === tile.grid
-      const e =
-        value === tile.light || value >= tile.orange
-          ? 0.861
-          : pane
-            ? albedo[t] > 161
-              ? 0.93
-              : 0.273
-            : practical && albedo[t] > 176
-              ? 0.82
-              : 0
-      const gloss = pane ? 0.94 : value === tile.roof ? 0.455 : value === tile.door ? 0.362 : 0.258
-      const strength = pane ? 0.51 : value === 0 ? 0.139 : value === tile.roof ? 0.245 : 0.092
-      const loss = value === 0 ? 1 : 0.487 + (0.513 * albedo[t]) / 255
-      for (let i = 0; i < 3; i++) {
-        emission[k + i] = albedo[t + i] * e
-        specular[k + i] = 255 * strength * loss * (0.93 + rng() * 0.07)
-      }
-      emission[k + 3] = 255
-      specular[k + 3] = 255 * gloss
-    }
-  yield
-  const lights = RawTexture.CreateRGBATexture(emission, n / 4, n / 2, scene, true, false)
-  lights.name = 'Terminal • interior practicals'
-  const finish = RawTexture.CreateRGBATexture(specular, n / 4, n / 2, scene, true, false)
-  finish.name = 'Terminal • enamel, steel and glass'
-  for (const t of [lights, finish]) {
-    t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE
-    t.anisotropicFilteringLevel = 4
-  }
-  return { map, lights, finish, marking }
+  map.wrapU=map.wrapV=Texture.CLAMP_ADDRESSMODE
+  map.anisotropicFilteringLevel=4
+  return {map,marking}
 }
 
-// World-sized rolled-zinc and weathering detail. Frequency varies by axis:
-// tall runnels on siding, fine pits at lap joints, broader washed patches in
-// the paint. The alpha and green channels tilt the local highlight.
-function* rolledSteel(scene: Scene) {
-  const n = 512,
-    rng = random(2147)
-  const pixel = new Uint8ClampedArray(n * n * 4)
-  const height = new Float32Array(n * n)
-  const layer = (nx: number, ny: number, gain: number) => {
-    const p = Float32Array.from({ length: nx * ny }, () => rng() - 0.5)
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) {
-        const u = (i * nx) / n,
-          v = (j * ny) / n,
-          a = Math.floor(u),
-          b = Math.floor(v),
-          f = u - a,
-          t = v - b
-        const c = (a + 1) % nx,
-          d = (b + 1) % ny
-        height[j * n + i] +=
-          gain *
-          ((1 - t) * ((1 - f) * p[b * nx + a] + f * p[b * nx + c]) +
-            t * ((1 - f) * p[d * nx + a] + f * p[d * nx + c]))
-      }
-  }
-  layer(7, 6, 23)
-  yield
-  layer(25, 18, 22)
-  yield
-  layer(127, 10, 26)
-  yield
-  layer(256, 91, 17)
-  yield
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      const id = i + j * n
-      const h = height[id],
-        base = 4 * id
-      pixel[base] = 128 + h + (rng() - 0.5) * 20
-      pixel[base + 1] = 128 + (height[i + ((j + 1) % n) * n] - h) * 1.57 + (rng() - 0.5) * 10
-      pixel[base + 2] = 128
-      pixel[base + 3] = 128 + (height[((i + 1) % n) + j * n] - h) * 1.57 + (rng() - 0.5) * 10
-    }
-  yield
-  const map = RawTexture.CreateRGBATexture(new Uint8Array(pixel.buffer), n, n, scene, true, false)
-  map.name = 'Terminal • galvanized finish and wicking'
-  map.wrapU = map.wrapV = Texture.WRAP_ADDRESSMODE
-  map.coordinatesIndex = 1
-  map.anisotropicFilteringLevel = 4
-  return map
-}
-
-/** Average colour and light of each sheet cell, for rays that meet it. */
 export const cellMean = new Float32Array(32 * 4)
 /** What rays see of a port mesh: its construction colour or the mean of its
  * sheet cell, with the light it gives off. */
@@ -571,30 +466,12 @@ export function architecture(scene: Scene, flux: Flux) {
 }
 /** The same, piece by piece. */
 export function* fitting(scene: Scene, flux: Flux) {
-  const { map, lights, finish, marking } = yield* sheets(scene, flux.site)
-  const pipeline = pipelineOf(scene)
-  const forward = !pipeline
-  const relief = forward ? yield* rolledSteel(scene) : null
-  const ink = inkTextures(scene, marking)
-  const scale = [marking.ink.bounds[2], marking.ink.bounds[3]] as const
-  const create = () => {
-    const m = portMaterial('Terminal • shell and glazing',scene)
-    new PortFinish(m,'metal',flux)
-    m.diffuseTexture = map
-    new InkPaint(m,scene,ink,1,scale)
-    m.emissiveTexture = lights
-    m.specularTexture = finish
-    m.useGlossinessFromSpecularMapAlpha = true
-    m.specularPower = 102
-    m.detailMap.texture = relief
-    m.detailMap.isEnabled = true
-    m.detailMap.diffuseBlendLevel = .34
-    m.detailMap.bumpLevel = .24
-    return m
-  }
-  const m = pipeline
-    ? new TerminalMaterial(scene,flux,pipeline,{map,ink,scale,...substances(scene)})
-    : create()
+  const {map,marking}=yield* sheets(scene,flux.site)
+  const pipeline=pipelineOf(scene)
+  const ink=inkTextures(scene,marking)
+  const scale=[marking.ink.bounds[2],marking.ink.bounds[3]] as const
+  const source={map,ink,scale}
+  const material=pipeline?new TerminalMaterial(scene,flux,pipeline,{...source,...substances(scene)}):new TerminalMaterial(scene,flux,undefined,source)
   const lane=(name:string,depth:number)=>{
     const material=new Apron(name,scene,flux,map,{kind:'LANES',ink,scale})
     material.zOffset=-.65*depth
@@ -604,20 +481,17 @@ export function* fitting(scene: Scene, flux: Flux) {
   const apron=lane('Terminal • earthworks',1)
   const street=lane('Terminal • transverse lanes',2)
   return {
-    material: m,
+    material,
     apron,
     street,
-    forward,
+    forward: !pipeline,
     dispose() {
-      m.dispose()
+      material.dispose()
       apron.dispose()
       street.dispose()
       ink.map.dispose()
       ink.small.dispose()
       map.dispose()
-      lights?.dispose()
-      finish?.dispose()
-      relief?.dispose()
     },
   }
 }

@@ -3,17 +3,19 @@ import { heatedFloorKind } from '../../light/glsl.ts'
 import { lettering } from './ink.wgsl.ts'
 import { windows } from './glass.wgsl.ts'
 
-const list = (n: readonly number[]) => n.map(v => v.toFixed(3)).join(',')
+const list = (n: readonly number[]) => n.map((v) => v.toFixed(3)).join(',')
 
 /** Pay for the textures belonging to the visible surface. A shape whose
  * paint is specified by stock number never needs the sheet underneath it. */
 export const finishes = /* wgsl */ `
 var sheet: texture_2d<f32>;
 var sheetSampler: sampler;
+#ifndef INSPECTION
 var grainMap: texture_2d_array<f32>;
 var grainMapSampler: sampler;
 var finishMap: texture_2d_array<f32>;
 var finishMapSampler: sampler;
+#endif
 ${lettering}
 ${windows}
 
@@ -212,8 +214,21 @@ fn detail(eye: vec3f, n: vec3f, panel: vec4f, dx: vec3f, dy: vec3f,
   let relief = array<f32,8>(${list(slopeRange)});
   let k = 1./(metres[layer]*scale);
   let d = at*k;
+#ifdef INSPECTION
+  // The standalone camera does not build a planet-sized surface library.
+  // The same substrate lengths control its close-up rolled and pitted finish.
+  let rolled = noise(d*vec2f(74.,6.))-.5;
+  let etch = noise(d*41.+.37*rolled)-.5;
+  let wideGrain = noise(d*3.7);
+  let grade = 1.-smoothstep(.014,.055,wide*k);
+  let fleck = (.36*rolled+.43*etch)*grade + .27*(wideGrain-.5);
+  let grain = vec4f(vec3f(.5+.43*fleck),.5+fleck);
+  let polish = select(.69,.34,layer==${L.enamel} || layer==${L.steel});
+  let skin = vec4f(.5+.43*rolled*grade,.5+.36*etch*grade,polish+.28*fleck,s.metal);
+#else
   let grain = textureSampleGrad(grainMap,grainMapSampler,d,layer,mx*k,my*k);
   let skin = textureSampleGrad(finishMap,finishMapSampler,d,layer,mx*k,my*k);
+#endif
   let blend = noise(d*.067+3.);
   let tint = grain.rgb*(1.72+.56*blend);
   s.base *= mix(vec3f(1.),tint,strength);

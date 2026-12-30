@@ -5,6 +5,7 @@ import { vertexSource, varyings } from './vertex.wgsl.ts'
 import { finishes } from './finish.wgsl.ts'
 import { city } from './city.wgsl.ts'
 import { lights } from './lights.wgsl.ts'
+import { inspectionLight, taskLight, contactLight } from '../inspection.wgsl.ts'
 
 const fragmentSource = /* wgsl */ `
 ${varyings}
@@ -16,6 +17,13 @@ uniform portShare: f32;
 #endif
 ${encodeNormal}
 ${facadeDetails}
+#ifdef INSPECTION
+${inspectionLight}
+${taskLight}
+#ifdef SURVEYED_PARTS
+${contactLight}
+#endif
+#endif
 
 struct Finish {
   base: vec3f, normal: vec3f, light: vec3f,
@@ -99,12 +107,24 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #endif
 #endif
 #ifdef MOTOR_TRACTION
-  s.kind += ${8*restless}.;
+  s.kind += ${8 * restless}.;
 #endif
+#ifdef INSPECTION
+#ifdef SURVEYED_PARTS
+  let contact = relief(input.component,.5*(length(dx)+length(dy)));
+  s.base *= 1.+.35*contact.y-.18*contact.z-.59*contact.x;
+  s.rough -= .24*contact.y;
+  s.sky *= 1.-.71*contact.x;
+  s.sun *= 1.-.42*contact.x;
+#endif
+  s.light += taskLights(input.site,normalize(input.siteNormal),s.base,clamp(1.37-s.rough,.14,1.19));
+  fragmentOutputs.color = display(s.base,s.normal,s.light,s.rough,s.metal,s.sun,s.sky,s.kind%8.==2.);
+#else
   fragmentOutputs.fragData0 = vec4f(pow(max(s.light,vec3f(0.)),vec3f(1./2.2)),0.);
   fragmentOutputs.fragData1 = encodeNormal(s.normal);
   fragmentOutputs.fragData2 = vec4f(sqrt(saturate(s.base)),clamp(s.rough,.035,1.));
   fragmentOutputs.fragData3 = vec4f(s.metal,s.sun,s.sky,s.kind/255.);
+#endif
 }
 `
 

@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
-import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
-import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
-import '@babylonjs/core/Meshes/thinInstanceMesh.js'
-import { Scene } from '@babylonjs/core/scene.js'
-import { SiteMaterial } from '../src/sandbox/renderer/terminal.ts'
+import { terminal } from './terminal-fixture.mjs'
 
-// For the preview and paving materials observe matrix and visibility from
-// Mesh.transferToEffect calls. Each pair compares against the stock path.
+// Check direct effect writes against Babylon's ordinary mesh transfer.
 function program(){
   const state={writes:0}
   state.context={
@@ -29,46 +23,27 @@ function program(){
 }
 
 function fixture(t){
-  const engine=new NullEngine(),scene=new Scene(engine)
-  const camera=scene.activeCamera=new FreeCamera('flight',Vector3.Zero(),scene)
-  engine.currentRenderPassId=camera.renderPassId
-  const material=new SiteMaterial('terminal',scene)
-  t.after(()=>{scene.dispose();engine.dispose()})
-  const meshes=Array.from({length:5},(_,i)=>{
-    const mesh=new Mesh('tower '+i,scene)
-    mesh.material=material
-    mesh.setVerticesData('position',[0,0,0,1,0,0,0,1,0])
-    mesh.setIndices([0,1,2])
-    mesh.thinInstanceSetBuffer('matrix',Float32Array.from(Matrix.Identity().m),16,false)
-    return mesh
-  })
+  const {engine,scene,camera,wall}=terminal(t,{inspection:true})
+  const facades=Array.from({length:5},wall)
+  const meshes=facades.map(f=>f.mesh)
   const pair=()=>({stock:program(),trial:program()})
   const transfer=(p,world,mesh)=>{
     mesh.getMeshUniformBuffer().bindToEffect(p.context,'Mesh')
     mesh.transferToEffect(world)
   }
-  let bound,expected
-  // Observe exactly the world, mesh and submesh forwarded to the base
-  // material. Its other inputs are exercised by terminal-ready.test.mjs.
-  t.mock.method(StandardMaterial.prototype,'bindForSubMesh',function(world,mesh,part){
-    assert.equal(this,material)
-    assert.equal(mesh,expected.mesh)
-    assert.equal(part,mesh.subMeshes[0])
-    assert.equal(bound,undefined)
-    bound=world
-    transfer(expected.trial,world,mesh)
-  })
   function draw(p,world,mesh=meshes[0]){
     const before=new Uint32Array(world.m.buffer,world.m.byteOffset,16).slice()
     const flag=world.updateFlag
     transfer(p.stock,world,mesh)
-    bound=undefined
-    expected={mesh,trial:p.trial}
-    material.bindForSubMesh(world,mesh,mesh.subMeshes[0])
-    assert.ok(bound)
+    const facade=facades[meshes.indexOf(mesh)]
+    assert.ok(facade.check(mesh.hasThinInstances))
+    const uniforms=facade.bind(world)
+    const [bound]=uniforms.get('world')
+    p.trial.context.setMatrix('world',bound)
+    p.trial.context.setFloat('visibility',...uniforms.get('portShare'))
     assert.deepEqual(p.stock.bits,before)
     assert.deepEqual(p.trial.bits,p.stock.bits)
-    assert.equal(p.trial.visibility,mesh.visibility)
+    assert.equal(p.trial.visibility,Math.min(mesh.metadata?.cityEntry?.share??1,mesh.visibility))
     assert.equal(p.stock.visibility,mesh.visibility)
     assert.equal(world.updateFlag,flag)
     assert.deepEqual(new Uint32Array(world.m.buffer,world.m.byteOffset,16),before)

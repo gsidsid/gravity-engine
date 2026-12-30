@@ -1,4 +1,3 @@
-import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture.js'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
@@ -13,6 +12,7 @@ import { pipelineOf } from '../../light/pipeline.ts'
 import { substances } from '../../light/substance.ts'
 import { RADIUS } from '../../simulation/body.ts'
 import { lampGrid, type Flux } from '../irradiance.ts'
+import { inspectionSky, inspectionUniforms } from '../inspection.ts'
 import { apronSurface } from './surface.wgsl.ts'
 
 type Bed =
@@ -47,14 +47,14 @@ export class Apron extends ShaderMaterial {
     ]
     if (!view) {
       defines.push('INSPECTION')
-      uniforms.push('sunward', 'sunColour', 'skyColour', 'haze')
+      uniforms.push('sun', ...inspectionUniforms)
     }
     super(name, scene, apronSurface, {
       shaderLanguage: ShaderLanguage.WGSL,
       attributes,
       uniforms,
       defines,
-      samplers: ['portFlux', 'guideways'],
+      samplers: view ? ['portFlux', 'guideways'] : ['portFlux', 'guideways', 'portScene'],
     })
     this.fogEnabled = false
     this.setTexture('surfaceMap', map)
@@ -88,7 +88,10 @@ export class Apron extends ShaderMaterial {
     let version = -1
     this.onBindObservable.add((mesh) => {
       const e = this.getEffect()!
-      e.setFloat('portShare', Math.min(view?.portShare ?? 1, mesh?.metadata?.cityEntry?.share ?? 1))
+      e.setFloat(
+        'portShare',
+        Math.min(view?.portShare ?? mesh?.visibility ?? 1, mesh?.metadata?.cityEntry?.share ?? 1),
+      )
       e.setFloat('climate', field.climate)
       if (field.texture) e.setTexture('portFlux', field.texture)
       else e._bindTexture('portFlux', engine.emptyTexture3D)
@@ -102,29 +105,7 @@ export class Apron extends ShaderMaterial {
       if (guide) e.setTexture('guideways', guide)
       else e._bindTexture('guideways', engine.emptyTexture)
       e.setFloat('hasRoads', guide ? 1 : 0)
-      if (!view) {
-        const lamp = scene.getLightByName('Sun') as DirectionalLight | null
-        const d = lamp?.direction
-        e.setFloat3('sunward', -(d?.x ?? 0), -(d?.y ?? -1), -(d?.z ?? 0))
-        const strength = lamp?.intensity ?? 1,
-          colour = lamp?.diffuse
-        e.setFloat3(
-          'sunColour',
-          strength * (colour?.r ?? 1),
-          strength * (colour?.g ?? 1),
-          strength * (colour?.b ?? 1),
-        )
-        const sky = scene.ambientColor
-        e.setFloat3('skyColour', 0.23 + sky.r, 0.26 + sky.g, 0.31 + sky.b)
-        const mist = scene.fogColor
-        e.setFloat4(
-          'haze',
-          mist.r,
-          mist.g,
-          mist.b,
-          scene.fogEnabled && scene.fogMode ? scene.fogDensity : 0,
-        )
-      }
+      if (!view) inspectionSky(e, scene)
     })
   }
 

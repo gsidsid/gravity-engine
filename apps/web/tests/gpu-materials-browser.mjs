@@ -1,10 +1,28 @@
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
+import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js'
 import { attach } from './gpu-fixture-browser.mjs'
 
 const shell = 'Terminal • shell and glazing'
+
+// Keep an isolated procedural host in this cross-device regression test.
+// Actual flight runways are native WGSL and covered by gpu-apron.
+class TestAttribute extends MaterialPluginBase {
+  constructor(m){super(m,'TestAttribute',128,{},true,true)}
+  getClassName(){return 'TestAttribute'}
+  getAttributes(names){names.push('testPaint')}
+  getCustomCode(stage){
+    return stage==='vertex'?{
+      CUSTOM_VERTEX_DEFINITIONS:'attribute vec3 testPaint; varying vec3 testTint;',
+      CUSTOM_VERTEX_MAIN_END:'testTint=testPaint;'
+    }:{
+      CUSTOM_FRAGMENT_DEFINITIONS:'varying vec3 testTint;',
+      CUSTOM_FRAGMENT_BEFORE_FOG:'color.rgb=testTint;'
+    }
+  }
+}
 
 function check(material, language, plugin) {
   if (!material || material.shaderLanguage !== language ||
@@ -35,13 +53,12 @@ async function open(flight) {
     ? { canvas, engine: await (await import('../src/sandbox/view/scene.ts')).flightEngine(canvas) }
     : await (await import('../src/presentation/babylon.ts')).displayBackend(canvas)
   const { engine, scene, device, FreeCamera, Vector3, finish } = attach(backend)
-  const { portMaterial } = flight ? await import('../src/sandbox/port/finish.ts') : {}
   scene.useRightHandedSystem = true
   scene.activeCamera = new FreeCamera('observer', new Vector3(0, 0, 3), scene)
   scene.activeCamera.setTarget(Vector3.Zero())
   scene.clearColor.set(0, 0, 0, 1)
   const box = CreateBox('sample', { size: 1 }, scene)
-  if (flight) box.setVerticesData('vergeProfile', new Float32Array(3 * box.getTotalVertices()), false, 3)
+  if (flight) box.setVerticesData('testPaint', Float32Array.from({length:3*box.getTotalVertices()},(_,i)=>+(i%3===1)),false,3)
 
   async function sample() {
     // Create fresh materials after every lifetime change. Reusing old ones
@@ -50,15 +67,14 @@ async function open(flight) {
     check(plain, ShaderLanguage.WGSL)
     check(new PBRMaterial('native', scene), ShaderLanguage.WGSL)
     if (plain.pluginManager?.getPlugin('Glazing')) throw Error('Unexpected global terminal plugin')
-    const material = flight ? portMaterial('Apron', scene) : plain
+    const material = flight ? new StandardMaterial('Fixture',scene,true) : plain
     if (flight) {
-      const { Shoulder } = await import('../src/sandbox/berths/shoulder.ts')
-      new Shoulder(material)
-      check(material, ShaderLanguage.GLSL, 'ApronShoulder')
+      new TestAttribute(material)
+      check(material, ShaderLanguage.GLSL, 'TestAttribute')
     }
     material.disableLighting = true
     material.diffuseColor.setAll(0)
-    material.emissiveColor.set(...(flight ? [0, 1, 0] : [1, 0, 1]))
+    material.emissiveColor.set(1, 0, 1)
     box.material = material
     await scene.whenReadyAsync()
     engine.beginFrame()

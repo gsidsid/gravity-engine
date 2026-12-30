@@ -23,10 +23,11 @@ export { shellLayout, shellProgram }
 
 // Exercise real Babylon per-pass draw wrappers. Record the parameter writes
 // at the effect boundary. gpu-terminal.test.mjs renders their actual pixels.
-export function terminal(t) {
+export function terminal(t, {inspection=false}={}) {
   const engine = new NullEngine(),
     scene = new Scene(engine)
   Object.defineProperty(engine, 'emptyTexture3D', { value: {} })
+  Object.defineProperty(engine, 'emptyCubeTexture', { value: {} })
   t.after(() => {
     scene.dispose()
     engine.dispose()
@@ -88,7 +89,7 @@ export function terminal(t) {
     scale: [12, 16],
     ink: { map: {}, small: {}, grid: [1, 2, 3, 4], place: [5, 6, 7, 8] },
   }
-  const material = new TerminalMaterial(scene, field, view, sheets)
+  const material = new TerminalMaterial(scene, field, inspection?undefined:view, sheets)
   function wall() {
     const mesh = new Mesh('building', scene)
     mesh.material = material

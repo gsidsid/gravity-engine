@@ -15,17 +15,19 @@ import { wallView } from '../../renderer/walls.ts'
 import { RADIUS } from '../../simulation/schema.ts'
 import type { Daylight } from '../../urban/daylight.ts'
 import { lampGrid, type Flux } from '../irradiance.ts'
+import { inspectionUniforms, inspectionSky, inspectionLamps, taskUniforms } from '../inspection.ts'
+import { reliefs } from '../relief.ts'
 import { plates } from '../plates.ts'
 import { exteriorSurface } from './surface.wgsl.ts'
 
 type Print = ReturnType<typeof inkTextures>
-type Sheets = {
+type Labels = {
   map: BaseTexture
   ink: Print
   scale: readonly [number, number]
-  grain: BaseTexture
-  finish: BaseTexture
 }
+type TexturePair = { grain: BaseTexture; finish: BaseTexture }
+type Sheets = Labels & TexturePair
 type View = { portShare: number; frame: Pick<LightFrame, 'sunward' | 'weather'> }
 
 const instances = 1,
@@ -36,14 +38,19 @@ const instances = 1,
 const fitted = 32,
   panes = 64,
   vertical = 128,
-  traffic = 256
+  traffic = 256,
+  inspection = 512,
+  surveyed = 1024
 
 /** A late survey or an arriving preview can change without dirtying the
  * mesh. Derive the variant directly from the published streams and state. */
-export function shellLayout(mesh: AbstractMesh, copies: boolean) {
+export function shellLayout(mesh: AbstractMesh, copies: boolean, inspect = false) {
   const meta = mesh.metadata
   let key = copies ? instances | (mesh.hasThinInstances ? thin : 0) : 0
-  if (meta?.daylight) {
+  if (inspect) {
+    key |= inspection
+    if (reliefs.has(mesh)) key |= surveyed
+  } else if (meta?.daylight) {
     key |= daylight
     if (meta.streetInstances && !meta.cityEntry) key |= opaque
     if (meta.cityShapes && copies) return key | skyline
@@ -78,7 +85,16 @@ function contract(key: number) {
   } else {
     attributes.push('position', 'color', 'uv')
     uniformsNames.push('fluxScale', 'fluxOrigin', 'inkGrid', 'inkPlace', 'inkScale')
-    samplers.push('sheet', 'grainMap', 'finishMap', 'inkMap', 'inkFar', 'portFlux')
+    samplers.push('sheet')
+    if (key & inspection) {
+      uniformsNames.push(...inspectionUniforms, ...taskUniforms)
+      samplers.push('portScene')
+      if (key & surveyed) {
+        uniformsNames.push('partSpan')
+        samplers.push('portHeights')
+      }
+    } else samplers.push('grainMap', 'finishMap')
+    samplers.push('inkMap', 'inkFar', 'portFlux')
     if (key & fitted) {
       attributes.push('portFace')
       uniformsNames.push('legendGrid', 'legendPlace')
@@ -110,6 +126,8 @@ function contract(key: number) {
     'PANES',
     'PROFILE_PANES',
     'MOTOR_TRACTION',
+    'INSPECTION',
+    'SURVEYED_PARTS',
   ]
   const defines = names
     .filter((_, i) => key & (1 << i))
@@ -137,22 +155,29 @@ export class TerminalMaterial extends PushMaterial {
   private lastSurvey?: Daylight
   private transform = -1
   private readonly field: Flux
-  private readonly view: View
-  private readonly sheets: Sheets
+  readonly inspection: boolean
+  private readonly view?: View
+  private readonly sheets: Labels
+  private readonly textures?: TexturePair
 
-  constructor(scene: Scene, field: Flux, view: View, sheets: Sheets) {
+  constructor(scene: Scene, field: Flux, view: View, sheets: Sheets)
+  constructor(scene: Scene, field: Flux, view: undefined, sheets: Labels)
+  constructor(scene: Scene, field: Flux, view: View | undefined, sheets: Sheets | Labels) {
     super('Terminal • shell and glazing', scene)
     this.field = field
     this.view = view
     this.sheets = sheets
+    this.inspection = !view
+    if (view && 'grain' in sheets) this.textures = sheets
     this._shaderLanguage = ShaderLanguage.WGSL
     this.grid = lampGrid(field.site)
     this.fogEnabled = false
-    surfaceMaterial(this, (part) => {
-      const key = part?.effect && this.layouts.get(part.effect)
-      if (key == null) throw Error('Terminal shell was registered without a surface layout')
-      return shellProgram(key).phase
-    })
+    if (view)
+      surfaceMaterial(this, (part) => {
+        const key = part?.effect && this.layouts.get(part.effect)
+        if (key == null) throw Error('Terminal shell was registered without a surface layout')
+        return shellProgram(key).phase
+      })
     this.onDisposeObservable.addOnce(() => {
       this.signs?.map.dispose()
       this.signs?.small.dispose()
@@ -160,7 +185,7 @@ export class TerminalMaterial extends PushMaterial {
   }
 
   override isReadyForSubMesh(mesh: AbstractMesh, part: SubMesh, copies = false) {
-    const key = shellLayout(mesh, copies)
+    const key = shellLayout(mesh, copies, this.inspection)
     let effect = part.effect
     if (!effect || effect.isDisposed || this.layouts.get(effect) !== key) {
       const scene = this.getScene(),
@@ -210,12 +235,20 @@ export class TerminalMaterial extends PushMaterial {
       meta = mesh.metadata
     this._activeEffect = effect
     effect.setMatrix('world', world)
+    if (key & surveyed) {
+      const { bounds, texture } = reliefs.get(mesh)!
+      effect.setFloat4('partSpan', bounds.width, bounds.height, bounds.bottom, bounds.top)
+      effect.setTexture('portHeights', texture)
+    }
     if (key & skyline) {
       effect.setTexture('cityShapes', meta.cityShapes)
       effect.setFloat4('cityEye', ...wallView(scene, mesh))
     }
     if (!(key & opaque))
-      effect.setFloat('portShare', Math.min(this.view.portShare, meta?.cityEntry?.share ?? 1))
+      effect.setFloat(
+        'portShare',
+        Math.min(this.view?.portShare ?? mesh.visibility, meta?.cityEntry?.share ?? 1),
+      )
     const transform = scene.getTransformMatrix()
     if (
       this.render !== scene.getRenderId() ||
@@ -226,19 +259,24 @@ export class TerminalMaterial extends PushMaterial {
       this.render = scene.getRenderId()
       this.transform = transform.updateFlag
       this.lastSurvey = meta?.daylight
-      const frame = this.view.frame
+      const frame = this.view?.frame
       effect.setMatrix('viewProjection', transform)
       effect.setMatrix('projection', scene.getProjectionMatrix())
       effect.setVector3('cameraPosition', scene.activeCamera!.globalPosition)
       effect.setFloat('curvature', 0.5 / RADIUS)
       effect.setFloat('portClimate', this.field.climate)
       effect.setFloat('portTime', this.field.time)
-      effect.setVector3('sun', frame.sunward)
+      if (frame) effect.setVector3('sun', frame.sunward)
+      else {
+        inspectionSky(effect, scene)
+        inspectionLamps(effect, this.field)
+      }
       if (key & daylight) meta.daylight.bind(effect, !!(key & skyline))
       if (!(key & skyline)) {
         if (key & panes) {
           effect.setColor3('mist', scene.fogColor)
-          effect.setFloat2('wet', frame.weather.wet, (frame.weather.time % 3600) * frame.weather.rain)
+          const w = frame?.weather
+          effect.setFloat2('wet', w?.wet ?? 0, w ? (w.time % 3600) * w.rain : 0)
         }
         if (key & fitted) {
           this.signs ??= plates(scene, this.field.site?.name ?? 'RANGE')
@@ -247,8 +285,10 @@ export class TerminalMaterial extends PushMaterial {
         this.print(effect, 'ink', this.sheets.ink)
         effect.setFloat2('inkScale', ...this.sheets.scale)
         effect.setTexture('sheet', this.sheets.map)
-        effect.setTexture('grainMap', this.sheets.grain)
-        effect.setTexture('finishMap', this.sheets.finish)
+        if (this.textures) {
+          effect.setTexture('grainMap', this.textures.grain)
+          effect.setTexture('finishMap', this.textures.finish)
+        }
         effect.setFloat3('fluxOrigin', ...this.grid.origin)
         effect.setFloat3('fluxScale', ...this.grid.scale)
         if (this.field.texture) effect.setTexture('portFlux', this.field.texture)

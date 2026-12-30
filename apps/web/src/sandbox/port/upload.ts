@@ -11,8 +11,10 @@ import { transfer } from './relief'
 // Apart from kit.ts, so that a thread which only plans a port does not load
 // the renderer.
 
-/** Only the native flight shell reads all finishes from the primary streams. */
-export type ShellMaterial = StandardMaterial | (Material & { readonly terminalSurface: true })
+/** Both terminal views read finishes from the primary streams. An isolated
+ * inspection can also request contact heights for a machined assembly. */
+export type ShellMaterial =
+  StandardMaterial | (Material & { readonly terminalSurface: true; readonly inspection?: boolean })
 
 /** Bake ahead on another thread, while others are built. */
 export function bakeWorks(works: Works) {
@@ -57,7 +59,7 @@ export function installWorks(
     m,
     secondary,
   )
-  if (relief && !native) transfer(mesh, relief)
+  if (relief && (!native || m.inspection)) transfer(mesh, relief)
   if (optical) mesh.hasVertexAlpha = true
   if (bands) mesh.metadata = { ...mesh.metadata, fittingBands: bands }
   if (panel) mesh.setVerticesData('portFace', panel, false, 4)
