@@ -1,4 +1,4 @@
-name: Capital kerbbinnacle30 study
+name: Capital kerblightwell30 study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -38,64 +32,39 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
+      - name: Load flight 355 / dustport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Web
+          run-id: 52690391513
+          name: dustport
+          path: plates/355
+      - name: Load flight 355 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52690391513
+          name: spaceport
+          path: plates/355
+      - name: Browser
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: outfitterOptic
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+      - name: Copper
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/outfitterOptic.mjs 2>&1 | tee outfitterOptic.txt
-      - name: fleetcheck
+          node tools/capital/dispatch/opticBench.mjs plates/355/dustport copper-avenue-terrace 2>&1|tee copper.txt
+      - name: Range
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 4 2>&1 | tee fleetcheck.txt
-      - name: wheelsetBench
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/wheelsetBench.mjs 2>&1 | tee wheelsetBench.txt
-      - name: torqueFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/torqueFit.mjs 2>&1 | tee torqueFit.txt
-      - name: pressureRun
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureRun.mjs seatplan/live.json 2>&1 | tee pressureRun.txt
-      - name: pressureFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureFit.mjs 2>&1 | tee pressureFit.txt
-      - name: streetshoe
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/streetshoe.mjs seatplan/live.json 2>&1 | tee streetshoe.txt
+          node tools/capital/dispatch/opticBench.mjs plates/355/spaceport range-avenue-terrace 2>&1|tee range.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbbinnacle30-${{ matrix.mission }}
+          name: kerblightwell30
           retention-days: 2
           path: |
             *.txt

@@ -1189,6 +1189,7 @@ export const shrinkShader =
 uniform sampler2D source,lamps;
 uniform vec2 pitch;
 uniform float first;
+uniform float streetScatter;
 vec3 at(vec2 d){
   vec2 p=vUV+d*pitch;
   vec3 c=textureLod(source,p,0.).rgb;
@@ -1199,6 +1200,14 @@ vec3 at(vec2 d){
     if(first>1.5){
       vec3 l=textureLod(lamps,p,0.).rgb;
       if(!any(isnan(l))&&!any(isinf(l))){float k=.12*luminance(l);c+=l*k/(1.+k);}
+    }
+    if(streetScatter>.001){
+      // A saturated tube can be bright in one channel and nearly
+      // black in the others. Use the same knee for all three channels
+      // to keep the hue of the tube in the shoulder of its halo.
+      float crest=max(c.r,max(c.g,c.b));
+      float spill=smoothstep(.31,1.46,crest)*streetScatter;
+      c+=c*(spill*2.58/(1.+.18*crest));
     }
   }
   return c;
