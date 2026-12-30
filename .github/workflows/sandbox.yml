@@ -1,4 +1,4 @@
-name: Capital kerbgripping1034 study
+name: Capital kerbvellum1042 study
 on:
   workflow_dispatch:
 permissions:
@@ -48,64 +48,52 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: coachbodies
+      - name: saplings
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 10 2>&1 | tee coachbodies.txt
-      - name: coupe
+          SHEET=1 THEMES=$name node tools/capital/dispatch/saplings.mjs 2>&1 | tee saplings.txt
+      - name: evergreenFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
-      - name: weltingFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/evergreenFit.mjs 2>&1 | tee evergreenFit.txt
+      - name: printRacks
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/weltingFit.mjs 2>&1 | tee weltingFit.txt
-      - name: machinedFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/printRacks.mjs 2>&1 | tee printRacks.txt
+      - name: lanternChest
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/machinedFit.mjs 2>&1 | tee machinedFit.txt
-      - name: vesperFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/lanternChest.mjs 2>&1 | tee lanternChest.txt
+      - name: kerbCabinet
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/vesperFit.mjs 2>&1 | tee vesperFit.txt
-      - name: pressureFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/kerbCabinet.mjs 2>&1 | tee kerbCabinet.txt
+      - name: lanternSpan
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureFit.mjs 2>&1 | tee pressureFit.txt
-      - name: footprintFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/lanternSpan.mjs 2>&1 | tee lanternSpan.txt
+      - name: fibreMeter
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/footprintFit.mjs 2>&1 | tee footprintFit.txt
-      - name: footprintGloss
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/footprintGloss.mjs 2>&1 | tee footprintGloss.txt
-      - name: footprintTraffic
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/footprintTraffic.mjs 2>&1 | tee footprintTraffic.txt
+          THEME=$name node tools/capital/dispatch/fibreMeter.mjs fibreMeter-$name.jpg 2>&1 | tee fibreMeter.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbgripping1034-${{ matrix.mission }}
+          name: kerbvellum1042-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
