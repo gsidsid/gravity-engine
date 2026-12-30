@@ -1,9 +1,9 @@
 import { lightView } from '../src/sandbox/light/dispatch.ts'
 import { gatherPaths } from '../src/sandbox/light/gather.wgsl.ts'
 import { pathCamera, pathMath, pathOutputs, pathFloats, writePathCamera } from '../src/sandbox/light/pathBindings.ts'
-import { rasterControl } from './light-oracle-browser.mjs'
+import { rasterControl, compareLighting } from './light-oracle-browser.mjs'
 import { settlement } from './gpu-rays-browser.mjs'
-import { baseSurface, camera } from './gpu-trace-browser.mjs'
+import { baseSurface, camera, checkCube, native as dense, surfaces } from './gpu-trace-browser.mjs'
 
 export const shader = pathCamera + pathOutputs + pathMath + gatherPaths + `
 @compute @workgroup_size(16,8)
@@ -47,22 +47,60 @@ async function native({ device, read }, width, height, maps) {
   }
 }
 
-function compare(mode, current, a, b) {
-  const row = { mode, mixed: 0, clear: 0, rest: 0, capped: 0, classification: 0,
-    peak: [0, 0, 0], mean: [0, 0, 0], worst: [] }
-  for (let i = 0; i < a[0].length; i += 4) {
-    if (a[2][i + 2] === 0) row.clear++
+// Resting paths borrow only from valid neighbours on this signed surface.
+// Use a scalar CPU sum so tile borders and edge replication are observable
+// even on hardware without a recorded raster comparison.
+function borrowed(light, guide, i, width) {
+  const sum = [0, 0, 0]
+  let n = 0
+  for (let d = 0; d < 9; d++) {
+    const x = Math.min(width - 1, Math.max(0, i / 4 % width + d % 3 - 1))
+    const y = Math.min(guide.length / (4 * width) - 1, Math.max(0,
+      Math.floor(i / (4 * width)) + Math.floor(d / 3) - 1))
+    const t = (y * width + x) * 4
+    if (light[t + 3] < 0 || Math.abs(guide[t + 2] - guide[i + 2]) > .04 * Math.abs(guide[i + 2])) continue
+    for (let k = 0; k < 3; k++) sum[k] += light[t + k]
+    n++
+  }
+  return sum.map(x => x / Math.max(1, n))
+}
+
+function checkGather(mode, width, current, expected, actual) {
+  const reference = compareLighting(mode, expected, actual, (a, b, i) =>
+    a[2][i + 2] !== b[2][i + 2] || (a[0][i + 3] > 1) !== (b[0][i + 3] > 1))
+  const row = { mode, mixed: 0, clear: 0, rest: 0, capped: 0, reference }
+  const guide = current[2]
+  const rejected = ['reset', 'borrow', 'poison', 'outside', 'edge'].includes(mode)
+  for (let i = 0; i < guide.length; i += 4) {
+    const fail = what => { throw Error(mode + ' ' + what + ' at path ' + i / 4) }
+    const count = actual[0][i + 3]
+    if (count < 1 || count > (mode === 'moving' ? 28 : 256)) fail('history length')
+    for (let c = 0; c < 3; c++) if (guide[i + c] !== actual[2][i + c]) fail('changed guide')
+    if (guide[i + 2] === 0) row.clear++
     if (current[0][i + 3] < 0) row.rest++
-    if (a[0][i + 3] > 1) row.mixed++
-    if (a[0][i + 3] === 28 || a[0][i + 3] === 256) row.capped++
-    if (a[2][i + 2] !== b[2][i + 2] || (a[0][i + 3] > 1) !== (b[0][i + 3] > 1)) row.classification++
-    for (let k = 0; k < 3; k++) for (let c = 0; c < 4; c++) {
-      const old = a[k][i + c], value = b[k][i + c]
-      if (!Number.isFinite(old + value)) throw Error('Non-finite ' + mode + ' result ' + k + ' pixel ' + i / 4)
-      const error = Math.abs(old - value) / Math.max(1, Math.abs(old))
-      if (error > row.peak[k]) row.worst[k] = [i / 4, c, old, value]
-      row.peak[k] = Math.max(row.peak[k], error)
-      row.mean[k] += error / a[k].length
+    if (count > 1) row.mixed++
+    if (count === 28 || count === 256) row.capped++
+    if (mode === 'reproject' && guide[i + 2] !== 0) continue
+    // The two constant history transforms land strictly inside their
+    // respective sign bands. Only the upright test normal matches the past.
+    if (!rejected && guide[i + 2] !== 0 && guide[i + 1] > .9) {
+      if (mode === 'still' && count !== 256) fail('still cap')
+      if (mode === 'moving' && count !== 28) fail('motion cap')
+      if (mode === 'rest' && Math.round(count) !== (current[0][i + 3] < 0 ? 60 : 61)) fail('rest count')
+      continue
+    }
+    if (count !== 1 || guide[i + 3] !== actual[2][i + 3]) fail('retained invalid history')
+    for (let k = 0; k < 2; k++) {
+      const signal = current[k]
+      if (signal[i + 3] >= 0) {
+        for (let c = 0; c < 3; c++) if (signal[i + c] !== actual[k][i + c]) fail('altered current light')
+      } else {
+        const average = borrowed(signal, guide, i, width)
+        for (let c = 0; c < 3; c++) {
+          const spacing = Math.max(2 ** -24, 2 ** (Math.floor(Math.log2(average[c])) - 10))
+          if (Math.abs(average[c] - actual[k][i + c]) > spacing) fail('borrowed light')
+        }
+      }
     }
   }
   return row
@@ -79,7 +117,10 @@ export async function exercise(fixture, encoded) {
   const { Matrix, RawTexture, Constants, scene } = fixture
   const web = settlement(fixture)
   const [width, height] = camera(fixture, web, 0, 'town').full.map(n => Math.ceil(n / 2))
-  const maps = { surfaceBase: baseSurface(fixture) }
+  // Without a hardware-specific control, trace fresh incident paths. Never
+  // compare the device to another adapter's half-precision output.
+  const incident = encoded ? undefined : { ...surfaces(fixture), web: web.texture }
+  const maps = { surfaceBase: incident?.surfaceBase ?? baseSurface(fixture) }
   const words = width * height * 4
   for (const key of names.slice(0, 6))
     maps[key] = new RawTexture(new Uint16Array(words), width, height, Constants.TEXTUREFORMAT_RGBA,
@@ -87,6 +128,8 @@ export async function exercise(fixture, encoded) {
   const gather = await native(fixture, width, height, maps)
   fixture.engine.flushFramebuffer()
   const raster = await rasterControl(encoded, 'gather', words, 6)
+  const trace = incident && await dense(fixture, incident)
+  if (incident) await checkCube(fixture, incident.sky)
   const rows = []
   let prior
   for (const [mode, frame] of [
@@ -96,8 +139,8 @@ export async function exercise(fixture, encoded) {
     const view = camera(fixture, web, frame, frame > 1000 ? 'history' : 'town')
     // Freeze the incident light alongside its independently gathered result.
     // GPU-specific sky filtering must not contaminate this reprojection test.
-    const controls = raster(mode)
-    const current = controls.slice(3)
+    const controls = raster?.(mode)
+    const current = controls ? controls.slice(3) : await render(trace, view)
     const past = Array.from({ length: 3 }, () => new Float32Array(words))
     for (let i = 0; i < words; i += 4) {
       const x = (i / 4) % width, y = Math.floor(i / (4 * width))
@@ -120,12 +163,14 @@ export async function exercise(fixture, encoded) {
     }
     const signals = [...current, ...(mode === 'reproject' ? prior : past)]
     for (let i = 0; i < 6; i++) maps[names[i]].update(new Uint16Array(new Float16Array(signals[i]).buffer))
-    const expected = controls.slice(0, 3)
     const actual = await render(gather, view)
-    rows.push(compare(mode, current, expected, actual))
+    rows.push(checkGather(mode, width, current, controls, actual))
     prior = actual
   }
   gather.dispose()
+  trace?.dispose()
+  for (const [key, map] of Object.entries(incident ?? {}))
+    if (key !== 'web' && key !== 'surfaceBase') map.dispose()
   web.dispose()
   for (const t of Object.values(maps)) t.dispose()
   return rows

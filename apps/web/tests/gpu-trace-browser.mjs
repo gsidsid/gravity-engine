@@ -4,7 +4,7 @@ import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
 import { pathCamera, pathInputs, pathOutputs, pathMath, pathFloats, writePathCamera } from '../src/sandbox/light/pathBindings.ts'
 import { sceneRays } from '../src/sandbox/light/rays.ts'
 import { tracePaths } from '../src/sandbox/light/trace.wgsl.ts'
-import { rasterControl } from './light-oracle-browser.mjs'
+import { rasterControl, compareLighting } from './light-oracle-browser.mjs'
 import { settlement } from './gpu-rays-browser.mjs'
 
 const full = [35, 25]
@@ -116,36 +116,52 @@ export async function native({ device, read }, maps) {
   }
 }
 
-function compare(mode, frame, a, b) {
-  const row = { mode, frame, active: 0, clear: 0, rest: 0, hit: 0, ship: 0, far: 0, lit: 0,
-    classification: 0, peak: [0, 0, 0], mean: [0, 0, 0], worst: [] }
-  for (let i = 0; i < width * height * 4; i += 4) {
-    const depth = a[2][i + 2]
-    if (depth === 0) row.clear++
-    else row.active++
-    if (depth < 0) row.ship++
-    if (Math.abs(depth) > 60000) row.far++
-    if (a[2][i + 3] > 0) row.lit++
-    if (a[0][i + 3] < 0) row.rest++
-    if (a[0][i + 3] > 0 && a[0][i + 3] < 39.9) row.hit++
-    if (Math.sign(depth) !== Math.sign(b[2][i + 2]) || a[2][i + 3] !== b[2][i + 3] ||
-        (a[0][i + 3] < 0) !== (b[0][i + 3] < 0) || (a[1][i + 3] < 0) !== (b[1][i + 3] < 0))
-      row.classification++
-    for (let k = 0; k < 3; k++) for (let c = 0; c < 4; c++) {
-      const old = a[k][i + c], current = b[k][i + c]
-      if (!Number.isFinite(old + current)) throw Error('Non-finite ' + mode + ' path ' + k + ' pixel ' + i / 4)
-      const d = Math.abs(old - current) / Math.max(1, Math.abs(old))
-      if (d > row.peak[k]) row.worst[k] = [i / 4, c, old, current]
-      row.peak[k] = Math.max(row.peak[k], d)
-      row.mean[k] += d / (width * height * 4)
+function checkTrace(mode, frame, expected, actual) {
+  const [bounce, mirror, guide] = actual
+  const reference = compareLighting(mode, expected, actual, (a, b, i) =>
+    Math.sign(a[2][i + 2]) !== Math.sign(b[2][i + 2]) || a[2][i + 3] !== b[2][i + 3] ||
+    (a[0][i + 3] < 0) !== (b[0][i + 3] < 0) || (a[1][i + 3] < 0) !== (b[1][i + 3] < 0))
+  const row = { mode, frame, active: 0, clear: 0, rest: 0, hit: 0, ship: 0, far: 0, lit: 0, reference }
+  // Evaluate the expected guide from the written source, independently of
+  // the camera packet and shader. The final 2×2 block straddles both edges.
+  const [dx, dy] = [[0, 0], [1, 1], [1, 0], [0, 1]][frame % 4]
+  for (let i = 0; i < guide.length; i += 4) {
+    const x = Math.min(full[0] - 1, 2 * (i / 4 % width) + dx)
+    const y = Math.min(full[1] - 1, 2 * Math.floor(i / 4 / width) + dy)
+    const fail = what => { throw Error(mode + ' ' + what + ' at surface [' + x + ',' + y + ']') }
+    const kind = (x + y) % 11
+    if ((x + 3 * y) % 23 === 0 || kind === 9 || (x > 1 && (x + 2 * y) % 19 === 1)) {
+      if (actual.some(t => t.subarray(i, i + 4).some(v => v !== 0))) fail('stale empty path')
+      row.clear++
+      continue
     }
+    const distance = x === 0 ? 65000 : x === 1 ? 100 : x % 7 === 5 ? 13.25 : 15
+    const ship = kind === 5 || kind === 6
+    const halfStep = 2 ** (Math.floor(Math.log2(distance)) - 10)
+    if (Math.abs(guide[i + 2] - (ship ? -distance : distance)) > halfStep) fail('signed depth')
+    const [u, v] = x % 6 === 5 ? [32768, 0] : y % 5 === 0 ? [39711, 49179] : [32767, 65535]
+    if (Math.abs(guide[i] - (2 * u / 65535 - 1)) > .0005 ||
+        Math.abs(guide[i + 1] - (2 * v / 65535 - 1)) > .0005) fail('encoded normal')
+    if (guide[i + 3] !== 0 && guide[i + 3] !== 1) fail('sun visibility')
+    if (mode === 'open' && kind !== 3 && kind !== 4) {
+      const ambient = [.13, .16, .2]
+      for (let c = 0; c < 3; c++)
+        if (Math.abs(bounce[i + c] - ambient[c] * .65 * 2.9) > .00025) fail('open sky')
+    }
+    if (mirror[i + 3] === 0 || bounce[i + 3] === 0) fail('missing path')
+    row.active++
+    if (ship) row.ship++
+    if (distance > 60000) row.far++
+    if (guide[i + 3] > 0) row.lit++
+    if (bounce[i + 3] < 0) row.rest++
+    if (bounce[i + 3] > 0 && bounce[i + 3] < 39.9) row.hit++
   }
   return row
 }
 
 // The raster control used this cube before the first path dispatch.
 // A raw texture read only checks storage. Exercise the sampled view, too.
-async function checkCube(fixture, sky) {
+export async function checkCube(fixture, sky) {
   const probe = await fixture.fragment({
     source: `
     var sky: texture_cube<f32>;
@@ -177,11 +193,11 @@ export async function exercise(fixture, encoded) {
   await checkCube(fixture, maps.sky)
   for (const [mode, frame] of [['open', 0], ['town', 1], ['incoming', 2], ['dropped', 3], ['history', 1031]]) {
     const view = camera(fixture, web, frame, mode)
-    const a = expected(mode)
+    const a = expected?.(mode)
     paths.draw(view)
     const b = []
     for (let i = 0; i < 3; i++) b.push(await paths.read(i))
-    rows.push(compare(mode, frame, a, b))
+    rows.push(checkTrace(mode, frame, a, b))
   }
   paths.dispose()
   web.dispose()
