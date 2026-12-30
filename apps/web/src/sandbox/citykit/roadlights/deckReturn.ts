@@ -22,6 +22,7 @@ vec4 deckImage(vec3 point,vec3 ray,float rough,float limit){
   int part=0;
   vec3 axis=vec3(0.,1.,0.);
   float x=0.,y=0.,z=0.,cover=1.;
+  vec2 roadSlope=vec2(0.);
   bool receiver=false;
   for(int j=0;j<8;j++){
     if(float(j)>=railCount)break;
@@ -43,6 +44,7 @@ vec4 deckImage(vec3 point,vec3 ray,float rough,float limit){
       float u=s+d*along,v=abs(lateral+d*side);
       if(d>.085&&d<nearest&&u>=0.&&u<=span&&v<12.39){
         part=1;nearest=d;x=u+b.w;z=v;cover=1.;axis=vec3(0.,1.,0.);
+        roadSlope=vec2(along,side)/max(.064,-ray.y);
       }
     }
 
@@ -116,10 +118,20 @@ vec4 deckImage(vec3 point,vec3 ray,float rough,float limit){
   vec3 emit=vec3(0.);
   float glint=.032;
   if(part==1){
-    float dashed=railStrip(min(abs(z-4.30),abs(z-8.06)),.074,blur)
-        *railStrip(mod(x,12.)-6.,1.82,blur);
-    float stripe=dashed+railStrip(z-11.84,.091,blur);
-    float ochre=railStrip(z-.68,.083,blur);
+    // Project the angular width of the coat onto the road plane.
+    // Even a polished clearcoat has a wide lobe below the sill: the
+    // grazing projection of the base scatters light from either side
+    // of the line. Use the area at both scales, not a binary road ray.
+    vec2 stretch=sqrt(1.+roadSlope*roadSlope);
+    vec2 radius=min(vec2(3.87,1.78),(.034+blur)*stretch);
+    vec2 skirt=min(vec2(4.94,2.88),(.095+1.88*blur)*stretch);
+    float offset=min(abs(z-4.30),abs(z-8.06));
+    float phase=mod(x,12.)-6.;
+    float sharp=railStrip(offset,.074,radius.y)*railStrip(phase,1.82,radius.x);
+    float soft=railStrip(offset,.074,skirt.y)*railStrip(phase,1.82,skirt.x);
+    float dash=.27*sharp+.73*soft;
+    float stripe=dash+mix(railStrip(z-11.84,.091,skirt.y),railStrip(z-11.84,.091,radius.y),.33);
+    float ochre=railStrip(z-.68,.083,skirt.y);
     base=mix(base,vec3(.572,.587,.539),stripe);
     base=mix(base,vec3(.68,.36,.065),ochre);
   }else if(part==2||part==3){
