@@ -4,7 +4,7 @@ import { metal } from '../../../port/metalwork'
 import { label, legend } from '../../../port/legends'
 import { type Frame, rib } from './monocoque'
 import { press } from './pressingDie'
-import { black, mirror, obsidian, panel } from './die'
+import { black, obsidian, panel } from './die'
 
 const redBrass=metal.turned(0xb89869)
 const shoe=metal.elastic(0x24272b)
@@ -262,6 +262,83 @@ function wipe(b:Car,s:number,f:Frame){
   }
 }
 
+// The cab runs two interchangeable, shallow mirror shells. An offset
+// carrier inside the passenger side has the longer viewing baseline.
+// Each silvered plane sees past the rear hip from the left-hand seat.
+const silver=metal.glass(0x8397a0),locator=metal.optic(0xbe7027)
+const surround=[
+  [1,-.16],[1,.14],[.992,.504],[.954,.751],[.862,.916],[.687,.987],
+  [.356,1],[-.76,.978],[-.926,.888],[-.995,.712],[-1,.028],
+  [-.963,-.697],[-.882,-.901],[-.661,-1],[.438,-.971],
+  [.742,-.853],[.912,-.662],[.979,-.449],
+]
+const simplified=[0,1,3,5,7,9,11,13,14,16].map(i=>surround[i])
+const distant=[0,1,4,8,12,14].map(i=>surround[i])
+function fareMirror(b:Car,s:number){
+  const {t,mid,fine}=b
+  const edge=fine?surround:mid?simplified:distant,limit=edge.length
+  const yaw=s<0?.414:.666,tilt=s<0?.092:.063
+  const p=(x:number,y:number,z:number):V=>[s*x,y,z]
+  const row=(z:number,w:number,h:number,toe:number,slope=0)=>{
+    const band=edge.map(([u,v])=>p(.89+w*u,1.012+h*v,z-toe*w*u+slope*h*v))
+    band.push(band[0])
+    return band
+  }
+  const lens=row(.817,.065,.048,yaw,tilt)
+  const bezel=row(.81,.07,.053,yaw,tilt)
+  const rim=row(.818,.075,.057,yaw,.62*tilt)
+  const shoulder=row(.908,.076,.058,.203)
+  const leading=row(.962,.046,.041,.092)
+  t.face(lens.slice(0,limit),silver,[-s*yaw,tilt,-1])
+  press(b,seal,[lens,bezel],-s)
+  const joint=fine?7:mid?4:3
+  if(mid){
+    const tongue=row(.856,.077,.059,.80*yaw)
+    const cuff=row(.863,.078,.0595,.776*yaw)
+    press(b,nick,[bezel,rim],-s)
+    press(b,polymer,[rim,tongue],-s)
+    press(b,redBrass,[tongue,cuff],-s)
+    const cap=[cuff,shoulder]
+    if(fine)cap.push(row(.935,.071,.054,.121))
+    cap.push(row(.954,.061,.048,.091),leading)
+    // A recessed amber repeater is flush with the metal on the
+    // outer radius. Carry the front lens into the same plane.
+    press(b,locator,cap,-s,0,1)
+    press(b,b.ink,cap,-s,1,joint)
+    press(b,polymer,cap,-s,joint,limit)
+  }else{
+    press(b,nick,[bezel,rim],-s)
+    press(b,b.ink,[rim,shoulder,leading],-s,0,joint)
+    press(b,polymer,[rim,shoulder,leading],-s,joint,limit)
+  }
+  t.face(leading.slice(0,limit),b.ink,[0,0,1])
+  // Lower jaw of a sprung folding hinge. Its foot is below the
+  // reflective aperture, on the solid front corner of the door.
+  const boss=p(.873,.944,.903)
+  if(!mid){
+    t.beam(black,p(.784,.88,1.111),p(.874,.982,.909),.05,.054)
+    return
+  }
+  t.beam(black,p(.779,.927,1.081),boss,.047,.052,.006)
+  t.beam(chamfer,p(.797,.944,1.058),p(.869,.955,.913),.016,.035,.004)
+  t.pipe(black,p(.873,.923,.903),p(.873,.975,.903),.03,fine?15:9)
+  t.pipe(nick,p(.873,.943,.903),p(.873,.95,.903),.032,fine?15:9)
+  const inset=[-.026,.036,.051].map(u=>{
+    const d=.962-.092*u
+    const at=(h:number,z:number)=>p(.89+u,1.012+h,d+z)
+    return [at(-.011,-.012),at(-.01,.002),at(-.007,.004),
+      at(.007,.004),at(.01,.002),at(.011,-.012)]
+  })
+  press(b,black,inset,s,0,2)
+  press(b,locator,inset,s,2,3)
+  press(b,black,inset,s,3,5)
+  for(const j of [0,2])t.face(inset[j],panel,[j?s:-s,0,0])
+  if(!fine)return
+  t.pipe(black,p(.873,.925,.903),p(.873,.918,.903),.014,12)
+  t.pipe(steel,p(.873,.922,.903),p(.873,.916,.903),.008,6)
+  t.beam(panel,p(.803,.929,1.043),p(.817,.932,1.019),.05,.055,.007)
+}
+
 export function hireSide(b:Car,s:number,f:Frame){
   footrail(b,s)
   for(const aft of [true,false]){
@@ -270,11 +347,10 @@ export function hireSide(b:Car,s:number,f:Frame){
     handle(b,s,aft)
     if(aft)reader(b,s)
   }
+  fareMirror(b,s)
   if(!b.mid)return
   wipe(b,s,f)
   // Breakaway stalk and vulcanised sail share the leading sash.
-  const root:V=[s*.779,.934,1.082]
-  mirror(b,s,root,.158)
   const boot=[
     [.81,.835,1.186,.049],[.803,.86,1.156,.052],
     [.786,.927,1.083,.043],[.779,.947,1.063,.025],
