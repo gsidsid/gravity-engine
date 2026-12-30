@@ -45,7 +45,7 @@ vec3 bayExit(vec2 o,vec3 room,vec2 slope){
 // An overhead light, a shelving run and a work surface occupy independent
 // depths. The projecting shelf disappears behind the return at an oblique
 // angle. A foreshortened fixture contributes only the area it still covers.
-vec3 bayView(vec2 from,vec3 extent,vec3 inward,vec2 pixel,vec3 sky,vec3 source,vec3 key){
+vec3 baySuite(vec2 from,vec3 extent,vec3 inward,vec2 pixel,vec3 sky,vec3 source,vec3 key,float plan){
   vec3 room=max(extent,vec3(.04));
   vec2 o=clamp(from,vec2(.003),room.xy-.003);
   vec2 px=max(pixel,vec2(.001));
@@ -89,15 +89,47 @@ vec3 bayView(vec2 from,vec3 extent,vec3 inward,vec2 pixel,vec3 sky,vec3 source,v
   float daylight=(.32+.68*panel+.36*floorHit)/(.78+.29*q.z*q.z);
   vec3 result=finish*(sky*daylight*.39+source*light);
 
-  // A wall wash and the actual luminous strip, both integrated along
-  // the panel. The light on the ceiling is broken up by open service
-  // ducts where a full ceiling tile would otherwise appear.
-  float end=baySpan(along/bay,.16,.81,wallWidth/bay);
-  float rail=bayStrip(head,.208,.318,px.y)*end;
-  float strip=baySpan(q.z/1.86,.43,.554,px.y/max(.04,abs(slope.y))/1.86);
-  float ceilingRun=baySpan(q.x/bay,.147,.76,px.x/bay);
-  result+=source*(rail*(1.-horizontal)*1.46+ceiling*strip*ceilingRun*8.35);
-  result+=source*floorHit*.11*ceilingRun;
+  // Keep the plan of paneRoom when a ceiling is only a few pixels
+  // high. The footprint on it is a sheared rectangle: travel along
+  // depth also moves across the fittings on a raking view.
+  if(ceiling>.5){
+    float dz=px.y/max(.026,abs(slope.y));
+    float dx=length(vec2(px.x,dz*slope.x));
+    float lamp;
+    if(plan<.62){
+      // Suspended 1082 x 470 panels on the 2.4 x 1.8 ceiling grid.
+      float row=baySpan(q.z/1.8,.369444,.630556,dz/1.8);
+      float across=baySpan(q.x/2.4,.274583,.725417,dx/2.4);
+      lamp=5.31*row*across;
+    }else if(plan<.84){
+      // Recessed strips terminate a quarter metre from the returns.
+      float row=baySpan(q.z/1.7,.278824,.321176,dz/1.7);
+      float end=bayStrip(q.x,.25,room.x-.25,dx);
+      lamp=9.7*row*end;
+      result*=1.-.34*baySpan(q.z/1.7,.246471,.353529,dz/1.7);
+    }else{
+      // Square of equivalent area to the 76 mm radius lens, recessed
+      // between open service runs. Only a small point survives at
+      // normal incidence, but a larger area lights the return wall.
+      float run=baySpan(q.x/2.3,.2,.8,dx/2.3);
+      result*=.51+.48*run;
+      float row=baySpan(q.z/1.5,.455098,.544902,dz/1.5);
+      lamp=13.*row*baySpan(q.x/1.5,.455098,.544902,dx/1.5);
+    }
+    // A meeting room has its own pendant. The low seats have a floor lamp.
+    float useScale=key.z>=.46&&key.z<.72?.5:1.;
+    float revealEdge=min(edge.x,min(q.z,room.z-q.z));
+    result*=.61+.46*smoothstep(0.,.74,revealEdge);
+    result+=source*(lamp*useScale);
+  }else if(sideWall+panel>.5){
+    // Shadow of the perimeter cove. Bounce follows the downlight pool,
+    // rather than drawing a second continuous tube along the wall.
+    float reveal=bayStrip(head,.17,.29,px.y);
+    float end=baySpan(along/bay,.18,.78,wallWidth/bay);
+    result+=source*(.76*reveal*end+.115*pool*joint/(1.+head*head));
+  }else{
+    result+=source*.11*baySpan(q.x/bay,.147,.76,px.x/bay);
+  }
 
   // Preserve the six uses of paneRoom. Their silhouettes and depths
   // survive after the furniture's small parts fall below one pixel.
@@ -158,6 +190,12 @@ vec3 bayView(vec2 from,vec3 extent,vec3 inward,vec2 pixel,vec3 sky,vec3 source,v
     result+=source*vec3(3.,2.4,1.65)*lamp*step(z,q.z);
   }
   return mix(result,mean,flatness);
+}
+
+// District suites and fitted displays supply a finish seed rather
+// than a port bay id. Use their fixed seed at every view distance.
+vec3 bayView(vec2 from,vec3 extent,vec3 inward,vec2 pixel,vec3 sky,vec3 source,vec3 key){
+  return baySuite(from,extent,inward,pixel,sky,source,key,key.x);
 }
 #endif
 `
