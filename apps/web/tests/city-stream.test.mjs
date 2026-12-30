@@ -303,26 +303,34 @@ test('a changing field of view uploads newly visible instances and reuses unchan
   }
   frame([12])
   const { mesh } = part
-  // Babylon updates only the current draw count. Mirror that GPU prefix
-  // to catch newly exposed rows still containing an earlier camera view.
+  // Observe bytes at the engine boundary. A partial update sends an
+  // already-sliced view with no row count, while a full update passes
+  // the entire array and an explicit active length.
   const uploaded = mesh._thinInstanceDataStorage.matrixData.slice()
-  let writes = 0
-  t.mock.method(mesh._thinInstanceDataStorage.matrixBuffer, 'updateDirectly', (data, offset, rows) => {
-    writes++
-    uploaded.set(data.subarray(0, rows * 16), offset)
+  const target = mesh._thinInstanceDataStorage.matrixBuffer.getBuffer()
+  const update = engine.updateDynamicVertexBuffer.bind(engine), writes = []
+  t.mock.method(engine, 'updateDynamicVertexBuffer', (buffer, data, offset = 0, length = data.byteLength) => {
+    if (buffer === target) {
+      writes.push([offset, length])
+      new Uint8Array(uploaded.buffer).set(new Uint8Array(data.buffer, data.byteOffset, length), offset)
+    }
+    update(buffer, data, offset, length)
   })
   frame([12], [16], [24])
   assert.equal(mesh.thinInstanceCount, 3)
+  assert.deepEqual(writes, [[64, 128]])
+  assert.equal(uploaded[12], 12)
+  assert.equal(uploaded[28], 16)
   assert.equal(uploaded[44], 24)
   frame([12], [16], [24])
   frame([12])
   frame()
   assert.equal(mesh.isVisible, false)
   assert.equal(mesh.isEnabled(), false)
-  assert.equal(writes, 1)
+  assert.deepEqual(writes, [[64, 128]])
   frame([12, 3], [16], [8])
   assert(mesh.isEnabled() && mesh.isVisible)
-  assert.equal(writes, 2)
+  assert.deepEqual(writes, [[64, 128], [0, 192]])
   assert.equal(uploaded[0], 3)
   assert.equal(uploaded[44], 8)
   assert.equal(streets.begin({ x, y: 0, z: 0 }), false)
