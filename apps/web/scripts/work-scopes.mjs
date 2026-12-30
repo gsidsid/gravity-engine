@@ -32,7 +32,7 @@ export const operations = {
   'urban/exchangers': { publish: 'city.vents', update: 'city.heat' },
   'urban/batches': { begin: 'city.begin', end: 'city.publish', stream: 'city.stream', light: 'city.windows' },
   'urban/horizon': { visible: 'city.sectors' },
-  'urban/motorways': { draw: 'city.motorways', update: 'city.express' },
+  'urban/motorways': { draw: 'city.motorways', retain: 'city.distantMotorways', update: 'city.express' },
   'urban/viaducts/cable': { draw: 'city.cables', update: 'city.cars' },
   'urban/carriageways': { update: 'city.traffic' },
   'urban/promenade/walkers': { update: 'city.walkers' },

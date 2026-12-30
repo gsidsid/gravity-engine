@@ -22,7 +22,7 @@ const { metal }=await import('../src/sandbox/port/metalwork.ts')
 const { survey, album, size, pages, roofSurface }=await import('../src/sandbox/urban/daylight/roofs.ts')
 const { elevationFace }=await import('../src/sandbox/urban/daylight/elevations.ts')
 const { profileError, streetLens }=await import('../src/sandbox/urban/profileError.ts')
-const { distantChords, fall, trusses }=await import('../src/sandbox/urban/motorways/section.ts')
+const { distantChords, fall, routeRegions, trusses }=await import('../src/sandbox/urban/motorways/section.ts')
 const { mapRoofs, roofStudy, heightOffset }=await import('../src/sandbox/urban/daylight/relief.ts')
 const { roofLight }=await import('../src/sandbox/urban/daylight/lamps.ts')
 const { district, house }=await import('../src/sandbox/urban/commons/district.ts')
@@ -33,6 +33,23 @@ const { commissionsForStreet, drawing }=await import('../src/sandbox/urban/commo
 const { commons: issue }=await import('../src/sandbox/urban/commons.ts')
 const { familyLimit }=await import('../src/sandbox/urban/estates/ledger.ts')
 hooks.deregister()
+
+test('retained motorway spans keep bends, lamp approaches and orbital openings live without duplicating a route',()=>{
+  const road=(...rows)=>({road:rows.map(([x,z])=>[x,0,z,0,0])})
+  const crossing=road([-4200,-100],[4200,-100])
+  const weaving=road([-3000,9000],[45,2200],[4450,8400])
+  const ramp=road([-190,6400],[320,6940])
+  const lamp=road([-120,2400],[120,2400])
+  const host=road([14300,300],[14800,310])
+  const all=[crossing,weaving,ramp,lamp,host]
+  const {near,distant}=routeRegions(all,new Map([[host.road,true]]))
+  assert.deepEqual(distant(0,0),[ramp])
+  assert.deepEqual(near,[crossing,weaving,lamp,host])
+  assert.deepEqual(distant(0,6000),[crossing,lamp])
+  assert.deepEqual(near,[weaving,ramp,host])
+  assert.deepEqual(distant(-32000,10000),[crossing,weaving,ramp,lamp])
+  assert.deepEqual(near,[host])
+})
 
 test('ordinary street transitions account for measured roof displacement and preserve distinctive silhouettes', t => {
   const original=seen()

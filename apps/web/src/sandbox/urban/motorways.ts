@@ -5,7 +5,7 @@ import { Works } from '../port/kit'
 import { worksMesh } from '../port/upload'
 import { place, type Streets, type Prototype } from './batches'
 import type { Capital } from './chart'
-import { distantChords, fall, footing, spring } from './motorways/section'
+import { distantChords, fall, footing, routeRegions, spring } from './motorways/section'
 import { grain } from '../view/detail'
 import { route, departures, type Route } from './motorways/timetable'
 import { cap, fork, intake, pier, tower } from './motorways/bearings'
@@ -62,10 +62,17 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
   const closed = stock('crew crossing', (g, t, lod) => haunch(g, t, true, lod))
   const chords = distantChords()
 
-  function draw(eye: Eye) {
-    const pixel = grain()
+  const regions = routeRegions(paths, orbital.joins)
+  function retain(eye: Eye) {
+    drawRoutes(eye, regions.distant(eye.x, eye.z))
+  }
+  function draw(eye: Eye, retained = false) {
     orbital.draw(eye)
-    for (const p of paths) {
+    drawRoutes(eye, retained ? regions.near : paths)
+  }
+  function drawRoutes(eye: Eye, routes: Route[]) {
+    const pixel = grain()
+    for (const p of routes) {
       const { road, c, s, x: cx, y, z: cz, half, width } = p
       const dx = eye.x - cx,
         dz = eye.z - cz,
@@ -213,7 +220,7 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
       }
     }
   }
-  return {draw,chunks:orbital.chunks}
+  return {draw,retain,chunks:orbital.chunks}
 }
 
 /** Six reversible freight-lift shutters at each end share one moving
@@ -226,13 +233,13 @@ export function* motorways(
   streets: Streets,
 ) {
   if (!city.motorways?.length)
-    return { draw: (_eye: Eye) => {}, update: (_time: number, _eye: Eye) => [], dispose: () => {} }
+    return { draw: (_eye: Eye) => {}, retain: (_eye: Eye) => {}, update: (_time: number, _eye: Eye) => [], dispose: () => {} }
   const paths: Route[] = []
   for (const road of city.motorways) {
     paths.push(route(city, road))
     if ((paths.length & 31) === 0) yield
   }
-  const {draw,chunks} = structures(paths, city, theme, streets)
+  const {draw,retain,chunks} = structures(paths, city, theme, streets)
   const g = new Works()
   leaf(g, theme)
   // Upload yields before the thin instances are installed. Keep the
@@ -269,6 +276,7 @@ export function* motorways(
   })
   return {
     draw,
+    retain,
     update(time: number, eye: Eye) {
       count = platforms = 0
       const cars = moving(time, eye)

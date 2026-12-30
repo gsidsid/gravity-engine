@@ -8,6 +8,36 @@ import { exchange } from '../../citykit/orbits/alignment.ts'
 export type Station = [x: number, y: number, z: number, support: number, role: number]
 export type Road = readonly Station[]
 
+/** A long route can pass beneath the eye even with both ends far away.
+ * Enclose every bend, including the middle of the weave. Orbital mouths
+ * are cut by whichever orbital deck is currently visible, so those two
+ * drawings must always stay together. */
+export function routeRegions<T extends { road: Road }>(paths: T[], joined: ReadonlyMap<Road, unknown>) {
+  const near: T[] = [], far: T[] = []
+  const bounds = paths.map(({ road }) => {
+    let west = Infinity, east = -Infinity, north = Infinity, south = -Infinity
+    for (const [x, , z] of road) {
+      west = Math.min(west, x)
+      east = Math.max(east, x)
+      north = Math.min(north, z)
+      south = Math.max(south, z)
+    }
+    return { west, east, north, south, opening: joined.has(road) }
+  })
+  function distant(x: number, z: number) {
+    near.length = far.length = 0
+    for (let i = 0; i < paths.length; i++) {
+      const b = bounds[i]
+      const dx = Math.max(0, b.west - x, x - b.east), dz = Math.max(0, b.north - z, z - b.south)
+      // The 2170 m lamp cutoff plus deck shoulders and camera travel.
+      const target = b.opening || dx * dx + dz * dz <= 2400 ** 2 ? near : far
+      target.push(paths[i])
+    }
+    return far
+  }
+  return { near, distant }
+}
+
 type Panel = { start: number; step: number; drop: number }
 const measured = new WeakMap<Road, { intervals: Float64Array; panels: Panel[] }>()
 

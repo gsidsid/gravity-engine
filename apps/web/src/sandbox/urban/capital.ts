@@ -341,6 +341,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         }
         settled.set(seen)
         lower.retain()
+        express.retain(eye)
         streets.endDistant()
       }
     }
@@ -365,7 +366,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     }
     spans.draw(eye,vicinity)
     lower.finish()
-    express.draw(eye)
+    express.draw(eye,capture||streets.reusing)
     aerial.draw(eye)
     terminal?.draw(eye)
     berths(eye)
