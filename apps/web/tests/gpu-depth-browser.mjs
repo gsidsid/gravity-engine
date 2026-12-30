@@ -39,3 +39,33 @@ export async function drawDepth(device, source, target) {
   pass.end()
   device.queue.submit([commands.finish()])
 }
+
+/** A constant depth32float receiver for full-screen and instanced draws. */
+export function flatDepth({ engine, device, Constants }, width, height, value) {
+  const target = engine.createMultipleRenderTarget(
+    { width, height },
+    {
+      textureCount: 1,
+      generateMipMaps: false,
+      generateDepthBuffer: true,
+      generateDepthTexture: true,
+      depthTextureFormat: Constants.TEXTUREFORMAT_DEPTH32_FLOAT,
+    },
+    true,
+  )
+  engine.flushFramebuffer()
+  const commands = device.createCommandEncoder()
+  commands
+    .beginRenderPass({
+      colorAttachments: [],
+      depthStencilAttachment: {
+        view: target.depthStencilTexture._hardwareTexture.underlyingResource.createView(),
+        depthLoadOp: 'clear',
+        depthClearValue: value,
+        depthStoreOp: 'store',
+      },
+    })
+    .end()
+  device.queue.submit([commands.finish()])
+  return target
+}

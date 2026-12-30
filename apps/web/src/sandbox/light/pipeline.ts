@@ -67,7 +67,8 @@ import { lifts, Wash } from './wash'
 import { canopyOf } from './canopy'
 import { airflowOf } from '../particles/airflow'
 import { Motion } from './motion'
-import { minglesShader, shapeOf, shroudShader, stillAir, type Flow } from './shroud'
+import { shapeOf, stillAir, type Flow } from './shroud'
+import { minglesShader, shroudShader } from './shroud.wgsl.ts'
 import { Survey, SurveyBudget } from './survey.ts'
 import { SurveyMaps, sunSpread } from './sunmap.ts'
 import { clearAir, dustDepth, withoutDust, type DustyAir } from './dust'
@@ -323,7 +324,7 @@ export class Pipeline {
       })
     const eye = ['lens', 'clip', 'observer']
     this.stages = {
-      shroud: stage(
+      shroud: screen(
         'hot air',
         shroudShader,
         [...eye, 'low', 'extent', 'ahead', 'sunLight', 'skyLight', 'toShip', 'air', 'heat', 'frame'],
@@ -333,7 +334,7 @@ export class Pipeline {
       cloudsOver: screen('clouds over the ground', cloudsOverShader,
         [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'airMass', 'overview'],
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
-      mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
+      mingle: screen('hot air over the frame', minglesShader, [], ['lit', 'air']),
       soak: weatherSurfaces(this.engine),
       grain: stage('snow grain', grainShader, [], []),
       fern: stage('frost feathers', frostShader, [], []),
