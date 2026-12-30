@@ -1,4 +1,4 @@
-name: Capital kerbrib0706 study
+name: Capital kerbapron0717 study
 on:
   workflow_dispatch:
 permissions:
@@ -50,45 +50,15 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: flushkeyFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/flushkeyFit.mjs 2>&1 | tee flushkeyFit.txt
-      - name: quarterturnLine
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/quarterturnLine.mjs 2>&1 | tee quarterturnLine.txt
-      - name: ordoDatum
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoDatum.mjs 2>&1 | tee ordoDatum.txt
-      - name: outfitterOptic
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/outfitterOptic.mjs 2>&1 | tee outfitterOptic.txt
       - name: roadElevation
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" != snowport ];then cp seatplan/live.json "seatplan/${MISSION}.json"; node tools/capital/dispatch/roadElevation.mjs "seatplan/${MISSION}.json" 2>&1|tee roadElevation.txt;fi
-      - name: fleetcheck
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 4 2>&1 | tee fleetcheck.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbrib0706-${{ matrix.mission }}
+          name: kerbapron0717-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
