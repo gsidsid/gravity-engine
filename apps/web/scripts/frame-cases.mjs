@@ -82,10 +82,17 @@ function* survey(d) {
 
 function* cases(suite) {
   const controls = smoke()
-  if (suite === 'braking') {
+  if (suite === 'braking' || suite === 'inspection') {
     for (const job of controls.filter(j => j.id.startsWith('low-'))) {
-      yield { ...job, id: job.id + '-brake', speed: 320, steps: 420, brake: true,
-        zoom: 'ship,distant,close,ship,close,distant,ship,close' }
+      const approach = { ...job, speed: 320, steps: 420, brake: true }
+      if (suite === 'inspection') {
+        // No zoom change can conceal a speed handoff on these two passes.
+        yield { ...approach, id: job.id + '-side', camera: 'side', zoom: 'ship' }
+        yield { ...approach, id: job.id + '-close', zoom: 'close' }
+      } else {
+        yield { ...approach, id: job.id + '-brake',
+          zoom: 'ship,distant,close,ship,close,distant,ship,close' }
+      }
     }
     return
   }
@@ -151,7 +158,7 @@ function command(job, visual) {
 }
 
 export function frameCases({ suite = 'smoke', shard = 0, shards = 1, visual = false } = {}) {
-  if (!['smoke', 'full', 'braking'].includes(suite)) throw RangeError('Use smoke, full or braking')
+  if (!['smoke', 'full', 'braking', 'inspection'].includes(suite)) throw RangeError('Use smoke, full, braking or inspection')
   if (![shard, shards].every(Number.isSafeInteger) || shard < 0 || shard >= shards)
     throw RangeError('Use a zero-based shard below the shard count')
   return [...cases(suite)].filter((_, i) => i % shards === shard).map(job => command(job, visual))

@@ -103,7 +103,7 @@ if(o['survey-track']!==undefined)assert(handoffs&&Array.isArray(track)&&track.le
     r[0]>(track[i-1]?.[0]??0)&&r[0]<steps&&r.slice(1).every(v=>Math.abs(v)<=20480&&!(v%128))),
   'Use --handoffs and 1 to 4 [waypoint,east,south] triples on the 128 m grid')
 const cameraMode=o.camera??'default'
-assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
+assert(['default','chase','side'].includes(cameraMode),'Use --camera default, chase or side')
 const zoomStops=zoomPlan(o.zoom)
 assert(zoomStops.length<=steps,'Use at least one waypoint per zoom request')
 assert(!o.reel || pixels && !realtime && !handoffs, 'Use --reel only for fixed visual runs')
@@ -187,7 +187,7 @@ function record({reel,paceVisual,geometry,align,bank,opacity,coverSamples,edgeCh
     // Include the CPU work that built this exact picture. A short queue
     // delay alone cannot certify a long-running frame.
     frameBeganMs=performance.now()
-    if(cameraMode==='chase')ctrl.camera='chase'
+    if(cameraMode!=='default')ctrl.camera='chase'
     // A city has hundreds of thousands of possible obstacles. Run the
     // diagnostic envelope scan once behind the initial cover. Its elapsed
     // time stays in startup. Never give its results to the game scheduler.
@@ -262,6 +262,14 @@ function record({reel,paceVisual,geometry,align,bank,opacity,coverSamples,edgeCh
     }
     const a=path[leg-1],b=path[leg]
     const dt=b.seconds-a.seconds
+    if(cameraMode==='side'){
+      // A fixed sideways look relative to the actual course. Hold the last
+      // nonzero heading at rest even if the renderer skipped the final turn.
+      let j=leg
+      while(j>1&&path[j].east===path[j-1].east&&path[j].south===path[j-1].south)j--
+      const x=path[j].east-path[j-1].east,z=path[j].south-path[j-1].south
+      window.__flightSide=Math.atan2(x,-z)
+    }
     const previousPoint=pose??path[0]
     if(zoomStops.length){
       if(!zoom)throw Error('Use a renderer fixture with camera stop support')
@@ -381,6 +389,7 @@ function record({reel,paceVisual,geometry,align,bank,opacity,coverSamples,edgeCh
     }
     // Snapshot the policy now. The renderer reuses its state object.
     if(f.motionDetail)r.motionDetail={...f.motionDetail}
+    if(cameraMode==='side'&&at>=0)r.leg=leg
     r.surveyOrigin=scene?.auditCentre
     r.surveyNext=scene?.auditNext
     r.surveyStage=scene?.auditStage
@@ -594,7 +603,7 @@ async function flight(site,n){
   const {query,port}=launch(site)
   const params={...settings,seed:settings.seed+n}
   const path=course(params)
-  const key=[site.replace(site.startsWith('?')?/[^a-z0-9.,-]+/gi:/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')+
+  const key=[site.replace(site.startsWith('?')?/[^a-z0-9.,-]+/gi:/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='default'?'':'-'+cameraMode)+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')+
     (zoomStops.length?'-zoom-'+zoomStops.map(z=>z.name).join('-'):'')+(frameProfile?'-profile-'+frameProfile:'')+(tileCounts?'-tiles':'')+(o.geometry?'-geometry':'')
   const out=join(root,key+(o.brake?'-braking':'')+(inFlight?'-queue-'+inFlight:'')+(o['trace-pacing']?'-tasks':'')+(paceVisual?'-paced':''))
   mkdirSync(out,{recursive:true})

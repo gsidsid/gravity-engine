@@ -172,6 +172,21 @@ function motion(job, d, row, visual) {
   for (const [i, z] of row.zoom.entries()) {
     if (z.reachedAt == null) row.warnings.push('zoom ' + (i + 1) + ' ' + z.name + (z.skipped ? ' skipped' : ' interrupted'))
   }
+  if (job.camera === 'side') {
+    // The external camera is steered across the ground track in the same
+    // east/south axes as the route. Verify the realized view after clamping.
+    let checked = 0
+    for (const f of moving) {
+      const j = Math.max(1, f.leg ?? f.at), a = path[j-1], b = path[j]
+      const dx = b.east-a.east, dz = b.south-a.south
+      if (Math.hypot(dx,dz)<.01 || Math.abs(f.level-2)>.005) continue
+      const [x,,z] = f.eye
+      assert(Math.abs(dx*x+dz*z) < .04*Math.hypot(dx,dz)*Math.hypot(x,z),
+        'Expected sideways view at waypoint ' + f.at)
+      checked++
+    }
+    assert(checked, 'Missing side view')
+  }
   row.sizes = pictureSizes(job, moving)
 }
 

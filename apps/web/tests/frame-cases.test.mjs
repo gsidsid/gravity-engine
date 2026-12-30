@@ -196,3 +196,18 @@ test('braking flights include a sustained fast pass and a stopped close inspecti
     assert.equal(speedBands([{}],false),undefined)
   }
 })
+
+test('a close hold and lateral camera expose the same two handoffs without an intervening zoom', () => {
+  const timed = frameCases({suite:'inspection'})
+  const pictures = frameCases({suite:'inspection',visual:true})
+  assert.equal(timed.length,6)
+  for (const [i,job] of timed.entries()) {
+    assert.equal(job.camera,i%2?'chase':'side')
+    assert.equal(job.zoom,i%2?'close':'ship')
+    assert.ok(job.brake)
+    const {args,...plan} = job, {args:visual,...selected} = pictures[i]
+    assert.deepEqual(plan,selected)
+    assert.ok(args.includes('--realtime') && !visual.includes('--realtime'))
+    assert.ok(visual.includes('--brake') && visual.includes(job.camera))
+  }
+})

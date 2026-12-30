@@ -249,6 +249,9 @@ ${draw}`)
           'navigate:route.go,zoom:(to,seconds)=>{if(route.destination!==to)route.go(to);auditLensSeconds=seconds}'+
           (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
           '})??sample\n  const {craft,air}=sample,')
+        const chase='exterior.beta=Math.acos(clamp(back.y,-.999,.999))'
+        code=replace(code,chase,chase+
+          ';if(Number.isFinite(globalThis.__flightSide)){exterior.alpha=globalThis.__flightSide;exterior.beta=.96}')
         // Preserve inertia, orbit readiness, reversal and the normal lens
         // constraints. Only a fixed-step zoom film overrides its input dt.
         code=replace(code,'route.step(inFlight?dt:0,','route.step(inFlight?(auditLensSeconds??dt):0,')
