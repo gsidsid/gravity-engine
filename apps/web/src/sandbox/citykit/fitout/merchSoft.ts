@@ -1,5 +1,6 @@
 import { Y, Z, X } from '../../vessel/geometry'
 import type { Stall } from '../../urban/fronts/plans'
+import { programmes } from './programmes'
 import { type Stand, card, charcoal, cord, edge, felt, honey, ink, iron, ivory,
   leather, ochre, rack, rubber, sizes, teal, tin, wine, worktop } from './merchStand'
 
@@ -16,6 +17,7 @@ function atlas(q:Stand,x:number,y:number,w:number,n:number) {
 // A rotating assortment of upright books, stepped piles, end-on chart
 // tubes and broad face-out hardbacks in front of the rear case.
 export function folios(q:Stand) {
+  if(q.id===4&&!q.hall)return programmes(q)
   const {box,w,seed,frame,face}=q,h=.367
   worktop(q,h,5,leather)
   rack(q,h,h+1.832,.928*w,-1.249)
