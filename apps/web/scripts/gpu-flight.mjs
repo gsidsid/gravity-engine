@@ -50,7 +50,7 @@ try {
   page.on('console', message => {
     const text = message.text()
     if (logs.length < 350) logs.push(message.type() + ' ' + text.slice(0, 240000))
-    if (message.type() === 'error' || /unhandled GLSL|must only be called from uniform|^line:\d+:/.test(text)) problem(text)
+    if (message.type() === 'error' || /Flight materials must supply native WGSL|GPUCompilationError|must only be called from uniform|^line:\d+:/.test(text)) problem(text)
     if (message.type() === 'warning' && report.warnings.length < 40) report.warnings.push(text.slice(0, 500))
   })
   if (baseline) await page.addInitScript(() => {

@@ -96,13 +96,11 @@ if(process.argv.includes('--gpu'))test('two cloud draws on one submission retain
     const {cloudSample}=await import('/scripts/flight-cloud.mjs')
     const width=33,height=3
     const fx=await fragment({width,height,uniforms:['lightLevel'],outputs:['rgba16float','rgba16float'],
-      source:`precision highp float;
-        uniform float lightLevel;
-        layout(location=0) out vec4 rays;
-        layout(location=1) out vec4 beside;
-        void main(){
-          rays=vec4(vec3(lightLevel),step(16.,gl_FragCoord.x));
-          beside=vec4(1.);
+      source:`uniform lightLevel: f32;
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          fragmentOutputs.fragData0 = vec4f(vec3f(uniforms.lightLevel), step(16., input.position.x));
+          fragmentOutputs.fragData1 = vec4f(1.);
         }`})
     const part={width,height,textures:fx.textures.map(t=>t.getInternalTexture())}
     engine.beginFrame()

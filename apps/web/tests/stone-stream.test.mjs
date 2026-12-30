@@ -12,10 +12,12 @@ if (process.argv.includes('--gpu')) test('stone streaming reuses bindings withou
     const cache = engine._cacheBindGroups.constructor
     if (engine.disableCacheBindGroups) throw Error('Expected the flight bind group cache')
     const fx = await fragment({
-      source: `precision highp float;
-        uniform sampler2D stones;
-        uniform vec4 origin;
-        void main(){gl_FragColor=texelFetch(stones,ivec2(int(gl_FragCoord.x),int(origin.w)),0);}`,
+      source: `var stones: texture_2d<f32>;
+        uniform origin: vec4f;
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          fragmentOutputs.color = textureLoad(stones, vec2i(vec2f(input.position.x, uniforms.origin.w)), 0);
+        }`,
       width: 7, outputs: ['rgba32float'], uniforms: ['origin'], samplers: ['stones'],
     })
     function draw({ texture, first }) {
@@ -162,12 +164,14 @@ if (process.argv.includes('--gpu')) test('a packed stone bakes identical colour 
     const texels = faces.frame(seen)
     const fx = await fragment({
       width: 64, height: 32, outputs: ['rgba32float'],
-      source: `precision highp float;
-        uniform sampler2D rock_tone,rock_form;
-        uniform vec2 startAt;
-        void main() {
-          ivec2 p=ivec2(gl_FragCoord.xy),q=ivec2(startAt)+ivec2(p.x%32,p.y);
-          gl_FragColor=p.x<32?texelFetch(rock_tone,q,0):texelFetch(rock_form,q,0);
+      source: `var rock_tone: texture_2d<f32>;
+        var rock_form: texture_2d<f32>;
+        uniform startAt: vec2f;
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let p = vec2i(input.position.xy);
+          let q = vec2i(uniforms.startAt) + vec2i(p.x % 32, p.y);
+          fragmentOutputs.color = select(textureLoad(rock_form, q, 0), textureLoad(rock_tone, q, 0), p.x < 32);
         }`,
       samplers: ['rock_tone', 'rock_form'], uniforms: ['startAt'],
     })

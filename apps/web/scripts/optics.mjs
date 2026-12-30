@@ -163,7 +163,7 @@ async function run(build,flight,round,mode='flight'){
   const failure=new Promise(resolve=>{fail=resolve})
   page.on('pageerror',e=>{errors.push(e.message.slice(0,500));fail(e)})
   page.on('console',m=>{
-    if (/GPUValidationError|unhandled GLSL|must only be called from uniform|^line:\d+:|invalid (bind group|render pipeline)|Device lost|ERROR:/i.test(m.text())) {
+    if (/GPUValidationError|Flight materials must supply native WGSL|GPUCompilationError|must only be called from uniform|^line:\d+:|invalid (bind group|render pipeline)|Device lost|ERROR:/i.test(m.text())) {
       errors.unshift(m.text().slice(0,900))
       fail(new Error(m.text().slice(0,900)))
     } else if(errors.length<8&&m.type()==='error')

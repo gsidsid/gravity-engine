@@ -8,10 +8,10 @@ import { preview } from 'vite'
 import { observeFlightGPU } from './flight-observer.mjs'
 
 const routes = [
-  ['meadow', '-10.5883,-99.8597', 255, 'warm'],
-  ['woodland', '49.0764,-13.6179', 150, 'temperate'],
-  ['marsh', '52.0689,-17.6629', 120, 'temperate'],
-  ['snow', '81.75,54.68', 225, 'general'],
+  ['meadow', '-10.5883,-99.8597', 255],
+  ['woodland', '49.0764,-13.6179', 150],
+  ['marsh', '52.0689,-17.6629', 120],
+  ['snow', '81.75,54.68', 225],
 ]
 const selected = process.argv.slice(2)
 for (const target of selected) assert(routes.some(([name]) => name === target), 'Unknown contact route ' + target)
@@ -22,7 +22,7 @@ try {
     channel: process.env.GRAVITY_BROWSER ?? 'chromium',
     args: webGPUArgs(),
   })
-  for (const [name, location, heading, wanted] of routes) {
+  for (const [name, location, heading] of routes) {
     if (selected.length && !selected.includes(name)) continue
     const page = await browser.newPage({ viewport:{ width:1440, height:900 }, deviceScaleFactor:2 })
     const errors = []
@@ -47,14 +47,11 @@ try {
       assert.deepEqual(proof.errors, [])
       assert.deepEqual(errors, [])
       assert.equal(losses, 0)
-      assert.ok(live[wanted + ' camera'] >= 20, name + ' camera')
-      for (const key of Object.keys(live)) {
-        assert.equal(key.split(' ')[0], wanted, name + ' unexpected contact material')
-        if (wanted !== 'general') {
-          assert.ok(launch[wanted + ' camera'], name + ' cold camera pipeline')
-          assert.ok(launch[wanted + ' cube'], name + ' cold cube pipeline')
-        }
-      }
+      assert.ok(live['terrain camera'] >= 20, name + ' camera')
+      assert.ok(launch['terrain camera'], name + ' cold camera pipeline')
+      assert.ok(launch['terrain cube'], name + ' cold cube pipeline')
+      for (const key of [...Object.keys(launch), ...Object.keys(live)])
+        assert.match(key, /^terrain (camera|cube)$/, name + ' unexpected contact material')
     } catch (error) {
       const state = await page.evaluate(() => ({
         at: performance.now(), status: document.querySelector('#space')?.dataset.state,

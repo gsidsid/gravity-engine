@@ -16,14 +16,13 @@ if (process.argv.includes('--gpu'))
       const quad = new EffectRenderer(engine)
       let face = 0, epoch = 0, mask = 0
       const paint = new EffectWrapper({
-        engine, name: 'Probe orientation', uniformNames: ['stamp'],
+        engine, name: 'Probe orientation', shaderLanguage: window.fixture.ShaderLanguage.WGSL, uniformNames: ['stamp'],
         fragmentShader: `
-          precision highp float;
-          varying vec2 vUV;
-          uniform vec2 stamp;
-          layout(location=0) out vec4 color;
-          void main() {
-            color = vec4(fract(vUV * vec2(7., 11.)), stamp);
+          varying vUV: vec2f;
+          uniform stamp: vec2f;
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            fragmentOutputs.color = vec4f(fract(input.vUV * vec2f(7., 11.)), uniforms.stamp);
           }`,
       })
       paint.onApplyObservable.add(() => paint.effect.setFloat2('stamp', (face + 1) / 8, epoch / 8))

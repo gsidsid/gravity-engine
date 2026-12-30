@@ -47,11 +47,13 @@ if (process.argv.includes('--gpu'))
       const shader = await fragment({
         width: 37, height: 9, outputs: ['rgba16float'],
         uniforms: ['vanes', 'power', 'hullReveal', 'ground'],
-        source: `precision highp float;
-          uniform vec2 vanes;
-          uniform float power,hullReveal,ground;
-          void main(){
-            gl_FragColor=vec4(.5+power*hullReveal,vanes.x,vanes.y,ground);
+        source: `uniform vanes: vec2f;
+          uniform power: f32;
+          uniform hullReveal: f32;
+          uniform ground: f32;
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            fragmentOutputs.color = vec4f(.5 + uniforms.power * uniforms.hullReveal, uniforms.vanes, uniforms.ground);
           }`,
       })
       // Both jets and their reflected pools have power and vanes. The pool
@@ -61,11 +63,12 @@ if (process.argv.includes('--gpu'))
       const pool = await fragment({
         width: 37, height: 9, outputs: ['rgba16float'],
         uniforms: ['vanes', 'power', 'hullReveal'],
-        source: `precision highp float;
-          uniform vec2 vanes;
-          uniform float power,hullReveal; // light on the ground
-          void main(){
-            gl_FragColor=vec4(power*hullReveal,vanes,1.);
+        source: `uniform vanes: vec2f;
+          uniform power: f32;
+          uniform hullReveal: f32; // light on the ground
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            fragmentOutputs.color = vec4f(uniforms.power * uniforms.hullReveal, uniforms.vanes, 1.);
           }`,
       })
       shader.effect.clearCodeCache()

@@ -75,7 +75,7 @@ export function attach({ canvas, engine, scene }) {
   }
 
   async function fragment({ source, width = 1, height = 1, uniforms = [], samplers = [], outputs = ['rgba8unorm'],
-    name = 'GPU fixture', defines, vertexShader, shaderLanguage, attributeNames = ['position'] }) {
+    name = 'GPU fixture', defines, vertexShader, shaderLanguage = ShaderLanguage.WGSL, attributeNames = ['position'] }) {
     const wrapper = new EffectWrapper({
       engine, name, fragmentShader: source, useShaderStore: false, vertexShader, shaderLanguage,
       attributeNames, uniformNames: [...uniforms], samplerNames: [...samplers],

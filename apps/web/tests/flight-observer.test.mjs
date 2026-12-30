@@ -36,20 +36,25 @@ if (process.argv.includes('--gpu'))
         const fx = await fragment({
           name: 'Submitted site', width: 2, height: 2,
           uniforms: ['toSite', 'room', 'inside', 'jets', 'warning'], samplers: ['citySurvey'],
-          vertexShader: `precision highp float;
-            attribute vec2 position;
-            varying vec2 portFace;
-            void main(){portFace=position*.5+.5; gl_Position=vec4(position,0.,1.);}`,
-          source: `precision highp float;
-            varying vec2 portFace;
-            uniform mat4 toSite;
-            uniform vec4 room;
-            uniform float inside;
-            uniform vec3 jets;
-            uniform vec4 warning[4];
-            uniform sampler2D citySurvey;
-            void main(){
-              gl_FragColor=toSite*vec4(room.x,inside,jets.z,warning[3].w)*texture2D(citySurvey,portFace);
+          vertexShader: `attribute position: vec2f;
+            varying portFace: vec2f;
+            @vertex
+            fn main(input: VertexInputs) -> FragmentInputs {
+              vertexOutputs.portFace = input.position * .5 + .5;
+              vertexOutputs.position = vec4f(input.position, 0., 1.);
+            }`,
+          source: `varying portFace: vec2f;
+            uniform toSite: mat4x4f;
+            uniform room: vec4f;
+            uniform inside: f32;
+            uniform jets: vec3f;
+            uniform warning: array<vec4f,4>;
+            var citySurvey: texture_2d<f32>;
+            var citySurveySampler: sampler;
+            @fragment
+            fn main(input: FragmentInputs) -> FragmentOutputs {
+              let tint = vec4f(uniforms.room.x, uniforms.inside, uniforms.jets.z, uniforms.warning[3].w);
+              fragmentOutputs.color = uniforms.toSite * tint * textureSample(citySurvey, citySurveySampler, input.portFace);
             }`,
         })
         const warning = Array.from({ length: 16 }, (_, k) => k / 16)

@@ -11,27 +11,22 @@ if (process.argv.includes('--gpu'))
       const one = engine.buildTextureLayout([true, false, false, false])
       const materials = engine.buildTextureLayout([false, true, true, true])
       const quad = new EffectRenderer(engine)
-      const paint = new EffectWrapper({ engine, name: 'Surface probe', fragmentShader: `
-        precision highp float;
-        varying vec2 vUV;
-        layout(location=0) out vec4 emission;
-        layout(location=1) out vec4 normal;
-        layout(location=2) out vec4 base;
-        layout(location=3) out vec4 meta;
-        void main(){
-          if(vUV.x<.4) discard;
-          emission=vec4(vUV,2.75,0.);
-          normal=vec4(.5,.3,.1,1.);
-          base=vec4(.2,1.,.1,.4);
-          meta=vec4(.1,.3,.5,3./255.);
+      const paint = new EffectWrapper({ engine, shaderLanguage: window.fixture.ShaderLanguage.WGSL, name: 'Surface probe', fragmentShader: `
+        varying vUV: vec2f;
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          if (input.vUV.x < .4) { discard; }
+          fragmentOutputs.fragData0 = vec4f(input.vUV, 2.75, 0.);
+          fragmentOutputs.fragData1 = vec4f(.5, .3, .1, 1.);
+          fragmentOutputs.fragData2 = vec4f(.2, 1., .1, .4);
+          fragmentOutputs.fragData3 = vec4f(.1, .3, .5, 3./255.);
         }` })
-      const sign = new EffectWrapper({ engine, name: 'Legacy probe', fragmentShader: `
-        precision highp float;
-        varying vec2 vUV;
-        layout(location=0) out vec4 emission;
-        void main(){
-          if(vUV.y<.7) discard;
-          emission=vec4(.25,.625,.125,1.);
+      const sign = new EffectWrapper({ engine, shaderLanguage: window.fixture.ShaderLanguage.WGSL, name: 'Sign probe', fragmentShader: `
+        varying vUV: vec2f;
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          if (input.vUV.y < .7) { discard; }
+          fragmentOutputs.color = vec4f(.25, .625, .125, 1.);
         }` })
       await Promise.all([paint.effect.whenCompiledAsync(), sign.effect.whenCompiledAsync()])
       const reports = []
@@ -44,15 +39,14 @@ if (process.argv.includes('--gpu'))
         const gather = single => fragment({
           name: 'Surface clear read', width, height, samplers: ['emission', 'depthMap'], outputs: ['rgba16float'],
           source: `
-            precision highp float;
-            uniform sampler2D emission;
-            uniform highp sampler2D depthMap;
-            layout(location=0) out vec4 light;
-            void main(){
-              ivec2 q=ivec2(gl_FragCoord.xy);
-              vec4 drawn=texelFetch(emission,q,0);
-              vec3 color=${single ? 'drawn.a<0.?-drawn.rgb:drawn.rgb' : 'drawn.rgb'};
-              light=vec4(color,texelFetch(depthMap,q,0).r);
+            var emission: texture_2d<f32>;
+            var depthMap: texture_depth_2d;
+            @fragment
+            fn main(input: FragmentInputs) -> FragmentOutputs {
+              let q = vec2i(input.position.xy);
+              let drawn = textureLoad(emission, q, 0);
+              let color = ${single ? 'select(drawn.rgb, -drawn.rgb, drawn.a < 0.)' : 'drawn.rgb'};
+              fragmentOutputs.color = vec4f(color, textureLoad(depthMap, q, 0));
             }`,
         })
         const [ordinary, combined] = await Promise.all([gather(false), gather(true)])

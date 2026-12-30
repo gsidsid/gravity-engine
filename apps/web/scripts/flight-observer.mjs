@@ -157,23 +157,13 @@ export function observeFlightGPU(mode = false) {
   }
   observe(GPUDevice.prototype, 'createShaderModule', (_, module, { code }) => {
     if (contact) {
-      // Defines have been consumed. Inspect the two climate functions in
-      // the translated pipeline, independent of the selected destination.
-      if (code.includes('@vertex')) {
-        if (/\bcontactBounds\w*\s*:/.test(code) && /\bcontactShare\w*\s*:/.test(code))
-          modules.set(module, 'contact')
-      } else if (code.includes('@fragment') && code.includes('glacial')) {
-        const annual = /\bfn\s+yearly\w*\s*\([^{}]*\{([^}]*)\}/.exec(code)?.[1]
-        const ice = /\bfn\s+glacial\w*\s*\([^{}]*\{([^}]*)\}/.exec(code)?.[1]
-        if (annual && ice) {
-          const warm = /\b277\.5/.test(annual)
-          const bare = /\breturn\s+0(?:\.0*)?f?\s*;/.test(ice)
-          const kind = warm && bare ? 'warm' : !warm && bare ? 'temperate' :
-            !warm && ice.includes('smoothstep') ? 'general' : 'undecoded'
-          modules.set(module, kind)
-          if (kind === 'undecoded') contact.climate = { annual, ice }
-        }
-      }
+      // One native material reads climate from the terrain vertices.
+      // Match both stages so an unrelated material cannot prove readiness.
+      if (code.includes('@vertex') && /\bcontactBounds\s*:/.test(code) && /\bcontactShare\s*:/.test(code))
+        modules.set(module, 'contact')
+      if (code.includes('@fragment') && /\bfragmentInputs\.biome\b/.test(code) &&
+          /\buniforms\.season\b/.test(code) && /\bforestKinds\s*:\s*texture_2d/.test(code))
+        modules.set(module, 'terrain')
     } else if (berth) {
       // Skip all stages which cannot use one of the measured effects.
       if (/(\broom|\bbearing|\bairJets|\bcreepAt)(?:_\d+)?\s*:/.test(code))
@@ -181,7 +171,7 @@ export function observeFlightGPU(mode = false) {
     } else {
       // PORT_FACE adds the portFace attribute. CITY_COVER adds the rooftop
       // survey samplers. Shader preprocessor defines are gone by this stage.
-      modules.set(module, { port: /\bportFace\b|\bportFace_\d+\b/.test(code), city: /\bcity(?:Roofs|Survey)Texture/.test(code) })
+      modules.set(module, { port: /\bportFace\b/.test(code), city: /\bvar\s+city(?:Roofs|Survey)\s*:\s*texture_2d/.test(code) })
     }
   })
   function linked(pipeline, { vertex, fragment }) {
