@@ -20,6 +20,7 @@ import { frostTest } from './frost.ts'
 import { reading } from './reading.ts'
 import { plantingRim, plotBounds } from './shorePlants.ts'
 import type { HerbBeds } from './herbBeds.ts'
+import type { PlotPriority } from './motionDetail.ts'
 import type { Ahead } from './seedAhead.ts'
 import type { Slices } from '../view/slices.ts'
 
@@ -220,7 +221,9 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
   // Cache small world-anchored blocks. A flight updates only the entering
   // strip, never reseeding the entire disk as it crosses a cell boundary.
   let cache = new Map<string, ReturnType<typeof sow>>()
-  function* nearby(x: number, z: number, east = 0, south = 0, radius = Infinity): Slices<Groundcover> {
+  function* nearby(x: number, z: number, east = 0, south = 0, radius = Infinity,
+    priority?: PlotPriority,
+  ): Slices<Groundcover> {
     const grasses: Float32Array[] = [],
       flowers: Float32Array[] = [],
       reeds: Float32Array[] = []
@@ -244,6 +247,10 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
           if (seen) next.set(key, seen)
           continue
         }
+        // Keep resident roots during a turn. A missing bed may also cast
+        // into view from outside the lens at low sun. Only the contact
+        // receiver needs that extra reach.
+        if (!seen && priority && !priority(col, row, span, radius === Infinity ? 24 : 12, 12)) continue
         const plants = seen ?? ready?.nursery(col, row) ?? sow(col, row)
         next.set(key, plants)
         if (!seen) yield
@@ -261,6 +268,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
   let outer = new Map<string, ReturnType<typeof sow>>()
   function* horizon(x: number, z: number, reach: number,
     send?: (i: number, j: number, flowers: Float32Array, reeds: Float32Array) => void,
+    priority?: PlotPriority,
   ): Slices<Groundcover> {
     const next = new Map<string, ReturnType<typeof sow>>()
     const flowers: Float32Array[] = [], reeds: Float32Array[] = []
@@ -273,6 +281,9 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
         for (let col = a - d; col <= a + d; col += step) {
           if (((col + 0.5) * span - x) ** 2 + ((row + 0.5) * span - z) ** 2 > r * r) continue
           const key = col + ' ' + row, known = outer.get(key)
+          // The far seed heads have no contact map. Retain complete
+          // beds, including their first-frame identity, through a turn.
+          if (!known && priority && !priority(col, row, span, 12, 12)) continue
           const bed = known ?? sow(col, row, true)
           next.set(key, bed)
           send?.(col, row, bed.flowers, bed.reeds)

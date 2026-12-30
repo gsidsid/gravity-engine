@@ -3,6 +3,7 @@ import type { Company } from './company.ts'
 import { reading } from './reading.ts'
 import { plotBounds } from './shorePlants.ts'
 import type { Ahead } from './seedAhead.ts'
+import type { PlotPriority } from './motionDetail.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
 import type { Built, Slices } from '../view/slices.ts'
 
@@ -125,7 +126,7 @@ export function thickets(
 ) {
   const { biomes } = data, tile = woodlandFloor(data, company)
   let cache = new Map<number, ReturnType<typeof tile>>()
-  return function* (x: number, y: number, z: number, angle: number | null, close = true) {
+  return function* (x: number, y: number, z: number, angle: number | null, close = true, priority?: PlotPriority) {
     const near: number[] = [],
       far: number[] = [],
       bracken: number[] = [],
@@ -170,6 +171,9 @@ export function thickets(
             continue
           }
           if (!saved) {
+            // In a grown wood this band contributes only its contact
+            // marks. Even at grazing sun a mark reaches less than 6 m.
+            if (mask && priority && !priority(i, j, 8, 8, 12)) continue
             const bounds = plotBounds(data, i * 8, j * 8, 8)
             if (bounds) {
               if (biomes && bounds.submerged) continue

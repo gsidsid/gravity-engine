@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { wilts } from '../genesis/leaf.ts'
 import { grown, natives } from '../genesis/natives.ts'
 import { company, drought, soaked } from './company.ts'
-import { nursery } from './groundcover.ts'
+import { contacts, maskExtent, maskSize, nursery } from './groundcover.ts'
+import { passingGround } from './motionDetail.ts'
 
 // Level ground, dry in the west and soaked in the east.
 const n = 65,
@@ -67,6 +68,48 @@ test('a clipped contact receiver preserves all reachable reeds and flowers, incl
     assert.ok(b[k].length < a[k].length)
   }
   assert.deepEqual(finish(clipped(144, 0)), a)
+})
+
+test('a flyby keeps the same visible stems and low-sun mask, then restores every bed at a stop', () => {
+  const plot = { ...data, seat: { step: 8, heights: new Float32Array(n * n).fill(200) } }
+  const full = nursery(plot, company(plot), false), fast = nursery(plot, company(plot), false)
+  const lens = passingGround(plot, maskExtent / 2), x = 64, y = 220
+  const edges = Float64Array.of(.8, 0, .6, -.8, 0, .6, 0, .8, .6, 0, -.8, .6)
+  lens.course({ x: 0, z: 535, y: 0 })
+  lens.move(x, y, -22, edges)
+  assert.ok(lens.move(x, y, 0, edges))
+  const near = finish(full(x, 0)), first = finish(fast(x, 0, 0, 0, undefined, lens.priority))
+  const far = finish(full.horizon(x, 0, 120)), last = finish(fast.horizon(x, 0, 120, undefined, lens.priority))
+  const visible = (dx, z, pad) => .6 * z + pad >= .8 * Math.max(Math.abs(dx), y - 200)
+  for (const [ordinary, clipped] of [[near, first], [far, last]]) {
+    const all = bed => rows([...bed.reeds, ...bed.flowers])
+    const seen = bed => all(bed).filter(([a, , b]) => visible(a - x, b, 5))
+    assert.ok(seen(ordinary).length > 0)
+    assert.deepEqual(seen(clipped), seen(ordinary))
+    assert.ok(all(clipped).length < all(ordinary).length)
+  }
+  const render = plants => {
+    const mask = new Uint8Array(2 * maskSize * maskSize)
+    finish(contacts(mask, plants, x, 0, { x: 0, y: .16, z: -.98 }))
+    return mask
+  }
+  const a = render(near), b = render(first)
+  let lit = 0
+  for (let k = 0; k < a.length; k += 2) {
+    const dx = ((k / 2 % maskSize + .5) / maskSize - .5) * maskExtent
+    const z = ((Math.floor(k / 2 / maskSize) + .5) / maskSize - .5) * maskExtent
+    if (!visible(dx, z, 1)) continue
+    if (a[k] || a[k + 1]) lit++
+    if (a[k] !== b[k] || a[k + 1] !== b[k + 1]) assert.fail('changed contact at ' + [dx, z])
+  }
+  assert.ok(lit > 0)
+  lens.course()
+  assert.equal(lens.move(x, y, 0, edges), undefined)
+  assert.deepEqual(finish(fast(x, 0)), near)
+  const stopped = finish(fast.horizon(x, 0, 120))
+  assert.deepEqual(stopped, far)
+  for (const key of ['flowers', 'reeds']) for (const group of last[key])
+    assert.ok(stopped[key].includes(group), 'existing plants keep their arrival frame')
 })
 
 test('the outer beds retain entire original seed cells and their positions during travel', () => {

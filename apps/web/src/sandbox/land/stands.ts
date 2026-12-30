@@ -594,7 +594,7 @@ export function* stands(
   let goal = { x: 0, z: 0, range: 0 }
   let centreX = Infinity, centreZ = Infinity, centreRange = 0
   function* extend(x: number, z: number, range: number) {
-    horizon = yield* local.horizon(x, z, range)
+    horizon = yield* local.horizon(x, z, range, undefined, passing ? passage.priority : undefined)
     centreX = x
     centreZ = z
     centreRange = range
@@ -655,6 +655,14 @@ export function* stands(
     const h = heightOf(data, x, z)
     const above = Math.abs(y - h)
     const needed = passage.move(x, y, z, cameraEdges(scene.activeCamera, edges))
+    // A brake, turn or camera cut invalidates the swept region even if
+    // the eye stays in the same planting cell. Refill around the new
+    // view while the previous roots and their shadows are still drawn.
+    if (passing && !needed) {
+      outer = planting = undefined
+      centreRange = 0
+      lightDirty = true
+    }
     passing = !!needed
     wild?.forecast(needed)
     const c = Math.round(y / 8) * 8
@@ -738,6 +746,7 @@ export function* stands(
   /** Plants around a place, in pieces. What stood there before stays until
    * all of the new is ready. */
   function* plant(a: number, b: number, c: number, angle: number | null, low: boolean, radius?: number) {
+    const priority = passing && turf && shelf ? passage.priority : undefined
     // Keep the small root stock around a turning camera. The shelf culls
     // geometry against the current lens, including roll, on the draw frame.
     const plants = yield* local(
@@ -746,6 +755,7 @@ export function* stands(
       shelf || angle === null ? 0 : Math.cos(angle * 0.25),
       shelf || angle === null ? 0 : Math.sin(angle * 0.25),
       radius,
+      priority,
     )
     // Beyond the close floor layers only shadow contacts consume the
     // heath. Don't grow it or upload a 768² map when the receiver misses.
@@ -756,7 +766,7 @@ export function* stands(
       return
     }
     yield* contacts(traces, plants, a, b, light)
-    const floor = groundLayer && (yield* groundLayer(a, c, b, angle, low))
+    const floor = groundLayer && (yield* groundLayer(a, c, b, angle, low, priority))
     if (floor) {
       yield* floorContacts(traces, floor, a, b, light)
       yield

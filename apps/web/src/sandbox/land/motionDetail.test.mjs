@@ -142,6 +142,8 @@ test('priority keeps the visible corners, high slopes and swept lens across plan
   assert.equal(eye.priority(0, 0, 16, 5, 12), 0, 'below the visible ground')
   assert.equal(eye.priority(10, 7, 16, 5, 12), 1, 'entry through the right edge')
   assert.equal(eye.priority(0, 7, 16, 5, 12), 2, 'already visible')
+  assert.equal(eye.priority(0, 7, 16, 5, 12, 175), 2, 'in view before the final fade')
+  assert.equal(eye.priority(0, 11, 16, 5, 12, 175), 1, 'a high view puts the next row beyond the fade')
   for (const side of [16, 32, 64]) {
     const cells = 192 / side
     for (let i = -cells; i < cells; i++) for (let j = -cells; j < cells; j++) {

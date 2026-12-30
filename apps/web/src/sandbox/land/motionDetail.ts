@@ -4,7 +4,7 @@ import type { LandData } from './field.ts'
 
 type Course = { x: number; y: number; z: number }
 /** 2 for this frame, 1 for a later frame, 0 outside both. */
-export type PlotPriority = (i: number, j: number, side: number, over: number, slack: number) => 0 | 1 | 2
+export type PlotPriority = (i: number, j: number, side: number, over: number, slack: number, reach?: number) => 0 | 1 | 2
 
 /** A moving camera and a course must agree. A camera cut, a world rebase
  * and a pause are all poor evidence about where to spend the next frame. */
@@ -31,13 +31,21 @@ export function passingGround(data: LandData, radius: number) {
   // A plot's roots can lie anywhere over its survey cells. Test the
   // highest supporting corner of that volume against each plane at
   // both ends of the flight. Only used before generating new foliage.
-  const priority: PlotPriority = (i, j, side, over, slack) => {
+  const priority: PlotPriority = (i, j, side, over, slack, reach) => {
     if (!field) return 2
     const bounds = plotBounds(data, i * side, j * side, side, over)
     if (!bounds) return 2
     const x = (i + .5) * side - lastX, z = (j + .5) * side - lastZ
     const pad = reserve + .035 * Math.sqrt(x * x + z * z)
     let rank: 1 | 2 = 2
+    if (reach !== undefined) {
+      // Even inside the lens a plot beyond the shader's final fade
+      // belongs to the forecast. Test the nearest point on the box.
+      const dx = Math.max(0, Math.abs(x) - side / 2 - over)
+      const dz = Math.max(0, Math.abs(z) - side / 2 - over)
+      const dy = Math.max(0, lastY - bounds.high - slack, bounds.low - slack - lastY)
+      if (dx * dx + dy * dy + dz * dz > reach * reach) rank = 1
+    }
     for (let k = 0; k < 12; k += 3) {
       const u = field[k], v = field[k + 1], w = field[k + 2]
       const y = v > 0 ? bounds.high + slack : bounds.low - slack

@@ -65,6 +65,7 @@ export function inView(
     }
   ring.sort((a, b) => b.d - a.d)
   let wanted: [column: number, row: number][] = [],
+    forecast = 0,
     here = '',
     fresh = false,
     made = -Infinity
@@ -91,11 +92,12 @@ export function inView(
       const i = i0 + point.i, j = j0 + point.j
       if (wantedAt && !wantedAt((i + 0.5) * side - x, (j + 0.5) * side - z)) continue
       if (squares.has(i + ' ' + j)) continue
-      const rank = view?.priority?.(i, j, side, over, slack) ?? 2
+      const rank = view?.priority?.(i, j, side, over, slack, reach) ?? 2
       if (rank) (rank === 2 ? visible : wanted).push([i, j])
     }
     // pop() services the current view before the forecast. Both lists
     // retain the ring's exact nearest-first tie breaking.
+    forecast = wanted.length
     wanted.push(...visible)
   }
   function add(column: number, row: number) {
@@ -127,8 +129,11 @@ export function inView(
     /** Grow what is missing around the eye, for `spare` milliseconds. */
     advance(x: number, z: number, spare: number, view?: View) {
       plan(x, z, view)
-      const end = performance.now() + spare
-      while (wanted.length && performance.now() < end) add(...wanted.pop()!)
+      // Spend the whole slice if needed for the current picture. The
+      // moving fringe alone may use only the first quarter of it.
+      const start = performance.now()
+      while (wanted.length && performance.now() - start < (wanted.length > forecast ? spare : spare / 4))
+        add(...wanted.pop()!)
     },
     /** Start over with the next list, after nothing was drawn. */
     forget() {
