@@ -1,6 +1,7 @@
 import { type V } from '../../vessel/geometry'
 import { bole, mix, offset, random, stem, type Growth, type Plant } from './wood.ts'
 import { flush, shelter } from './foliage.ts'
+import { firCrown } from './evergreen.ts'
 
 // The planting bed is just 1.84 m front to back. These are trained street
 // cultivars, kept broad along the kerb and narrow across the footway.
@@ -85,27 +86,7 @@ function fir(p:Plant) {
     [[k?-.891:-.749,3.672,.03],.032],[[k?-.912:-.74,k?3.918:4.097,.074],.014],
   ]
   bole(p,trunk,53+k)
-  if(k){
-    const fork:Growth[]=[[trunk[6][0],.047],[[-.482,3.006,.056],.043],
-      [[-.341,3.334,.017],.03],[[-.309,3.821,.046],.014]]
-    stem(p,fork,[4,6,9][p.level],76)
-    flush(p,fork[3][0],1.963,.413,158,true)
-    flush(p,fork[2][0],-.047,.405,145,true)
-  }
-  for(let i=0;i<6;i++){
-    const n=i<2?4:3
-    const root=trunk[i+3][0]
-    for(let j=0;j<n;j++){
-      const key=240+17*i+3*j+k*97
-      const a=j*2*Math.PI/n+i*1.39+.243*k+.14*random(key)
-      const l=(.763-.097*i+random(key)*.148)*(k?.937:1)
-      const y=(random(key+3)-.512)*.318+.041*i
-      const end=offset(root,l*Math.cos(a),y,.72*l*Math.sin(a))
-      const elbow=offset(mix(root,end,.34),0,.104-.016*i,.033*Math.cos(a))
-      twig(p,root,elbow,end,key,.571-.053*i,i===5)
-    }
-  }
-  flush(p,trunk[9][0],3.649,.517,157+k*11,true)
+  firCrown(p,trunk)
 }
 
 // The smaller, drought trained cultivar carries its seed pods on strong
@@ -154,9 +135,10 @@ function acacia(p:Plant){
 
 export function sapling(p:Plant) {
   const {bed:{g,dust,ice}}=p
+  // Fir sprays are fitted before their shared edge normals are formed.
+  if(ice)return fir(p)
   const start=g.pos.length
-  if(ice)fir(p)
-  else if(dust)acacia(p)
+  if(dust)acacia(p)
   else hornbeam(p)
   // Shoulder blades can overshoot a petiole by a few centimetres in a
   // tightly pruned fan. The same smooth limit also applies to that rim.
