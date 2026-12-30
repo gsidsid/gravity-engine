@@ -1,4 +1,4 @@
-name: Capital kerbcrease30 study
+name: Capital kerbfootarch30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,46 +38,39 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: seatLensSmoke
+      - name: fleetcheck
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/seatLensSmoke.mjs 2>&1 | tee seatLensSmoke.txt
-      - name: seatedScan
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 4 2>&1 | tee fleetcheck.txt
+      - name: roadpress
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/seatedScan.mjs seatplan/live.json 2>&1 | tee seatedScan.txt
-      - name: garage
+          SHEET=1 THEMES=$name node tools/capital/dispatch/roadpress.mjs 4 2>&1 | tee roadpress.txt
+      - name: ordoJoin
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee garage.txt
-      - name: vaultEdge
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoJoin.mjs 2>&1 | tee ordoJoin.txt
+      - name: horselip
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/vaultEdge.mjs 2>&1 | tee vaultEdge.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/horselip.mjs 2>&1 | tee horselip.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcrease30-${{ matrix.mission }}
+          name: kerbfootarch30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
