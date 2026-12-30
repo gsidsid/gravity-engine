@@ -76,9 +76,9 @@ export function lining(b:Car,id:number){
   if(id!==11||!b.mid&&b.theme!=='alpine')return
   const {t,mid,fine}=b
   if(!mid){
-    t.box(fibre,[0,.826,.853],[1.126,.447,.269])
+    t.box(fibre,[0,.735,.853],[1.126,.629,.269])
     for(const s of sides){
-      t.box(wool,[s*.337,.915,-.077],[.416,.621,.144],.031)
+      t.box(wool,[s*.337,.819,-.077],[.416,.813,.144],.031)
       t.box(iron,[s*.337,1.245,-.094],[.139,.067,.071])
       t.box(wool,[s*.337,1.338,-.09],[.265,.151,.122],.029)
     }

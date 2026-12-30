@@ -155,7 +155,7 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, backed:boolean, blind=fals
 // either side of a pillar. A straight chord joining the bottoms of two
 // adjacent doors can otherwise run right through the tyre.
 export function innerCard(b:Car,f:Frame,s:number,a:V,c:V){
-  const floor=b.model===3?.476:.548
+  const floor=f.floor??(b.model===3?.476:.548)
   const r=b.r,radius=f.arch+.012
   const stations=[a[2],c[2]]
   const steps=b.fine?18:10, arc=Math.acos((floor-r)/radius)

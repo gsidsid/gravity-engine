@@ -5,7 +5,7 @@ import { metal } from '../../../port/metalwork'
 import { roll, press } from '../motor/pressingDie'
 import { mix } from '../motor/die'
 import { cast, chalk, flint, orbit, silver, teal } from './marqueShell'
-import { namiWeb, webFoot, webLean, webX } from './namiPlan'
+import { namiFloor, namiSquab, namiWeb, webFoot, webLean, webX } from './namiPlan'
 
 const lining=metal.cord(0x393532), piping=metal.cord(0xb3a48b)
 const saddle=metal.cord(0x694c39), pull=metal.cord(0x996740)
@@ -62,16 +62,18 @@ function seat(b:Car,s:number,front:boolean){
   const at=(u:number,v:number,d:number):V=>[x+u,v,z+d]
   const lower=b.theme==='ice'?metal.cord(0x384958):b.theme==='badlands'?metal.cord(0x574c40):wool
   const cloth=b.theme==='ice'?metal.cord(0x616666):b.theme==='badlands'?metal.cord(0x87482a):saddle
-  t.box(cast,at(0,.676,-.016),[.329,.146,.329])
+  // The seat base sits on the finished floor, clear of the inboard
+  // reel and the return of the console. Its upper lip enters the foam.
+  t.box(cast,at(0,namiFloor+.036,-.016),[.329,.091,.329])
   neck(b,x,z,cloth,front)
   if(!front){
     // A broad 60/40 rear bench. Each back hinges over its own squab.
     // Both leaves clear the travelling reel and the folded cargo cover.
     const centre=x+.0605-.0305*s,w=.3035-.0605*s
-    t.box(lower,[centre,.771,z],[2*w,.112,.407])
+    t.box(lower,[centre,namiSquab,z],[2*w,.112,.407])
     const rows=[
-      [.757,w-.012,.062,.032,0,-.116],[.849,w,.078,.036,0,-.131],
-      [1.057,w-.002,.072,.037,0,-.169],[1.145,w-.014,.061,.027,0,-.183],
+      [.548,w-.012,.062,.032,0,-.058],[.723,w,.078,.036,0,-.093],
+      [1.057,w-.002,.072,.037,0,-.163],[1.145,w-.014,.061,.027,0,-.181],
       [1.166,w-.035,.039,.021,0,-.186],
     ].map(([y,u,h,k,,d])=>{
       const p=(a:number,v:number,drop=0):V=>[centre+a,y-drop,z+d+v]
@@ -94,19 +96,19 @@ function seat(b:Car,s:number,front:boolean){
     return
   }
   if(!fine){
-    t.box(lower,at(0,.771,0),[.422,.112,.407])
+    t.box(lower,at(0,namiSquab,0),[.422,.112,.407])
     t.loft(cloth,[
-      [.76,.173,.069,.036,0,-.107],[.851,.209,.122,.071,0,-.079],
-      [1.093,.21,.091,.053,0,-.14],[1.173,.198,.073,.039,0,-.169],
+      [.552,.173,.069,.036,0,-.055],[.739,.209,.122,.071,0,-.077],
+      [1.093,.21,.091,.053,0,-.149],[1.173,.198,.073,.039,0,-.169],
       [1.243,.143,.028,.014,0,-.195],
     ],[x,0,z],[Y,X,Z])
     return
   }
   t.loft(lower,[[z-.203,.193,.056,.032],[z-.071,.232,.061,.04,0,-.006],
-    [z+.148,.217,.066,.044,0,.008],[z+.214,.203,.044,.029,0,.001]],[x,.771,0],[Z,X,Y])
+    [z+.148,.217,.066,.044,0,.008],[z+.214,.203,.044,.029,0,.001]],[x,namiSquab,0],[Z,X,Y])
   const stations=[
-    [.76,.173,-.116,.06,.032],[.851,.209,-.122,.079,.086],
-    [.966,.202,-.137,.085,.068],[1.093,.21,-.164,.067,.048],
+    [.552,.173,-.058,.06,.032],[.739,.209,-.092,.079,.086],
+    [.933,.202,-.128,.085,.068],[1.093,.21,-.158,.067,.048],
     [1.173,.198,-.189,.053,.039],[1.224,.169,-.194,.044,.016],[1.243,.143,-.199,.024,.008],
   ]
   const rows:V[][]=[]
@@ -154,10 +156,10 @@ function seat(b:Car,s:number,front:boolean){
     t.face(seam[0].slice(0,4),slate,[-1,0,0])
     t.face(seam[2].slice(0,4),slate,[1,0,0])
   }
-  const lock=at(-.241*s,.833,-.011)
-  t.beam(seal,at(-.179*s,.737,-.086),lock,.041,.024)
+  const lock=at(-.201*s,namiSquab+.094,-.011)
+  t.beam(seal,at(-.179*s,namiSquab-.034,-.086),lock,.041,.024)
   t.box(lining,lock,[.051,.071,.066])
-  t.box(pull,at(-.241*s,.87,-.013),[.041,.012,.027])
+  t.box(pull,at(-.201*s,namiSquab+.131,-.013),[.041,.012,.027])
 
 }
 
@@ -247,10 +249,11 @@ function wheel(b:Car){
     t.beam(j===7?pull:piping,[-.337+.138*u,y,.604],[-.337+.135*u,y-r,.603],.004,.006)
   }
   t.beam(chalk,[-.337,1.009,.604],[-.298,1.047,.602],.004,.006)
-  if(b.theme!=='alpine')return
-  for(const q of [-1,1]){
-    t.beam(steel,[-.337+.061*q,.819,.734],[-.337+.058*q,.698,.687],.016,.019)
-    t.box(seal,[-.337+.058*q,.699,.681],[.072,.044,.031])
+  // The wide brake pad sits just aft of the longer accelerator.
+  // Both pivots enter the bulkhead below the column.
+  for(const [x,y,z,w,h] of [[-.366,.521,.697,.089,.058],[-.236,.513,.735,.048,.087]]){
+    t.beam(steel,[x,.721,.797],[x,y,z+.009],.016,.019)
+    t.box(seal,[x,y,z],[w,h,.024])
   }
 }
 
@@ -268,7 +271,7 @@ export function openTrim(b:Car){
   t.box(lining,[0,.737,.853],[.934,.287,.282])
   roll(b,slate,[[.678,.595,.071,.04,0,.923],[.74,.716,.109,.079,0,.911],
     [.874,.769,.116,.083,0,.89],[1.045,.741,.104,.053,0,.886]])
-  t.box(cast,[0,.738,.459],[.207,.208,.838])
+  t.box(cast,[0,.632,.459],[.207,.420,.838])
   t.box(saddle,[0,.867,.188],[.192,.081,.253],fine?.023:0)
   wheel(b)
   for(const s of sides){

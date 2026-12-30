@@ -26,7 +26,10 @@ export const namiForm=String.raw`
 // forward bolster to carry the thin pressed magnesium back shell.
 export const namiBolster=String.raw`
                   if(bucket){
-                    vec2 rollOff=max(vec2(0.),r.yy-vec2(.096,.028));
+                    // The lengthened lumbar section remains full-width.
+                    // Begin the return at a fixed depth below the crown.
+                    float neck=r.y-size.y+(second?.2015:.2405);
+                    vec2 rollOff=max(vec2(0.),vec2(neck)-vec2(.096,.028));
                     if(second){
                       boxCore.xz=size.xz-radius-vec2(.081,.091)*rollOff;
                       boxCore.z-=.009;
@@ -40,8 +43,8 @@ export const namiBolster=String.raw`
                       if(abs(chairD.x)>.44){
                         vec3 rise=r-clamp(r,-boxCore,boxCore);
                         float reach=length(rise);
-                        if(r.y>.096)rise.y+=.348*abs(rise.x);
-                        if(r.y>.028&&boxCore.z>.001)rise.y+=.203*abs(rise.z);
+                        if(neck>.096)rise.y+=.348*abs(rise.x);
+                        if(neck>.028&&boxCore.z>.001)rise.y+=.203*abs(rise.z);
                         if(cup>0.&&boxCore.z>.001)rise.x-=.102*sign(r.x)*abs(rise.z);
                         float approach=max(.00001,max(.145*reach,-dot(rise,chairD)));
                         stepLength=.966*reach/approach;
@@ -56,9 +59,10 @@ export const namiCover=String.raw`
               if(senTrim){
                 if(bucket){
                   vec3 n=paddingNormal;
-                  if(r.y>.096)n.y+=(second ? .081 : .348)*abs(n.x);
-                  float relief=.045-.203*max(.0,r.y-.028)-.102*max(.0,.142-abs(r.x));
-                  if(r.y>.028&&(second||relief>.001))n.y+=(second ? .091 : .203)*abs(n.z);
+                  float neck=r.y-size.y+(second?.2015:.2405);
+                  if(neck>.096)n.y+=(second ? .081 : .348)*abs(n.x);
+                  float relief=.045-.203*max(.0,neck-.028)-.102*max(.0,.142-abs(r.x));
+                  if(neck>.028&&(second||relief>.001))n.y+=(second ? .091 : .203)*abs(n.z);
                   if(!second&&abs(r.x)<.142&&relief>.001)n.x-=.102*sign(r.x)*abs(n.z);
                   paddingNormal=normalize(n);
                 }
@@ -95,7 +99,7 @@ export const namiCover=String.raw`
                   // hide as the front shoulder, retaining the fold.
                   float offset=abs(r.x+centre.x);
                   float binding=abs(r.x)-size.x+.055;
-                  float yoke=y-.294+.164*offset;
+                  float yoke=r.y-size.y+.109+.164*offset;
                   float rib=abs(fract((r.y+.358*offset)*15.+.5)-.5);
                   float pinch=1.-smoothstep(.018,.103+aa*9.,rib);
                   float welt=max(binding,yoke);
@@ -109,9 +113,9 @@ export const namiCover=String.raw`
                   // Sew the yoke down over each outer bolster. The
                   // weave turns up toward the shoulder, while the low
                   // carrier and side bolster meet in a welt over foam.
-                  float yoke=y-.349+abs(r.x)*.182+.461*r.z;
+                  float yoke=r.y-size.y+.132+abs(r.x)*.182+.461*r.z;
                   float ridge=1.-smoothstep(.001,.005+aa,abs(yoke));
-                  float toe=y-.176-.55*r.z;
+                  float toe=r.y-size.y+.305-.55*r.z;
                   float lower=1.-smoothstep(-.006-aa,.005+aa,toe);
                   facing=mix(facing,leatherEdge*.892,smoothstep(.0,.021+aa,yoke));
                   facing=mix(facing,vec3(.17,.146,.128),lower*(1.-panel));
@@ -122,11 +126,11 @@ export const namiCover=String.raw`
                   float seamY=r.y+.012-.142*abs(r.x);
                   float pocket=max(max(abs(r.x)-.147,seamY),-.197-r.y);
                   float edgeBack=1.-smoothstep(.001,.008+aa,abs(pocket));
-                  float grip=abs(length(vec2(max(0.,abs(r.x)-.079),r.y-.136))-.017);
+                  float grip=abs(length(vec2(max(0.,abs(r.x)-.079),r.y-size.y+.104))-.017);
                   shell+=.067*(1.-smoothstep(-aa,aa,pocket))+.076*edgeBack;
                   shell+=vec3(.138,.122,.108)*(1.-smoothstep(.001,.006+aa,grip));
                   if(r.x*sign(x)>.159){
-                    float tab=max(abs(r.z-.01)-.017,abs(y-.297-.179*r.z)-.007);
+                    float tab=max(abs(r.z-.01)-.017,abs(r.y-size.y+.184-.179*r.z)-.007);
                     float loop=1.-smoothstep(-aa,aa,tab);
                     facing=mix(facing,vec3(.512,.463,.347),loop);
                   }

@@ -11,12 +11,17 @@ export const namiRails:[number,number,number,number,number,number][]=[
   [1.490,.926,.816, .671,1.419,.632],
 ]
 
+// Finished floor over the sealed .386 m traction cassette, and the
+// horizontal centre of the squab. The shoulders and neck supports
+// stay on their original axes beside the lowered glass.
+export const namiFloor=.428,namiSquab=.555
+
 // Locate the belt beneath the cant rail and inside the retractor post.
 // Extend that line below the sill to the lower roller on the same web.
-export const webFoot=.769,webX=.684,webLean=-.039
+export const webFoot=.595,webX=.69,webLean=-.039
 export const namiWeb=(front:boolean)=>{
   const [a,y,w,c,h,x]=namiRails[front?3:2]
-  const span=front?.626:.581
+  const span=(front?1.395:1.35)-webFoot
   const t=(webFoot+span-y)/(h-y)
   const low=a+(c-a)*(webFoot-y)/(h-y)
   return {span,low,high:a+(c-a)*t,ear:w+(x-w)*t-.019}
