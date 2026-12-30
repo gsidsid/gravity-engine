@@ -9,6 +9,8 @@ const garnet=metal.enamel(0x74212b),oxide=metal.enamel(0x9c3924),peacock=metal.e
 const lead=metal.carbon(0x29252a),night=metal.enamel(0x221d28),braid=metal.cord(0x261f22)
 const ruby=metal.optic(0xe5385a),cadmium=metal.optic(0xe74b29),aqua=metal.optic(0x44bbd7)
 const ivory=metal.optic(0xe8b883),amber=metal.optic(0xda803d),opal=metal.optic(0xb7d6bd)
+const strait=metal.optic(0x267999),malt=metal.optic(0xb18c60)
+const code=[.015,.029,.016,.043,.014,.027,.046,.015,.021,.012,.031,.017]
 type Point=[u:number,v:number]
 
 // The theatre's ticket hangs from the last crossbeam over the aisle.
@@ -104,7 +106,7 @@ export function ticketBlade(b:Site){
     }
     for(let i=0;i<rays;i++){
       const a=i+.044,c=i+.956
-      const m=i%2?glass:light
+      const m=ice?(i%2?strait:malt):(i%2?glass:light)
       pane(m,[ray(a,.289),ray(a,1),ray(c,1),ray(c,.289)])
     }
     for(const k of hands){
@@ -118,9 +120,15 @@ export function ticketBlade(b:Site){
       const u=i*.096
       pane(i===0?light:brass,[[u-.029,-.389],[u+.029,-.389],[u+.029,-.357],[u-.029,-.357]])
     }
-    for(const k of [-1,0,1]){
-      const u=k*.151
-      pane(k===0?light:glass,[[u-.035,-.708],[u+.035,-.708],[u+.035,-.563],[u-.035,-.563]])
+    // Vary the module widths. Longer guard bars at the start, centre
+    // and end leave enough room for the narrow slots to stay distinct.
+    let u=-.242
+    for(let i=0;i<code.length;i++){
+      const width=code[i],guard=i===0||i===5||i===6||i===code.length-1
+      const v=guard?-.726:-.689
+      pane(guard?glass:ice?strait:malt,
+        [[u,v],[u,-.552],[u+width,-.552],[u+width,v]])
+      u+=width+.018
     }
   }
 }
