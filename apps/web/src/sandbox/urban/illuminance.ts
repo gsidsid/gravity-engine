@@ -141,7 +141,9 @@ export function nearLights(x:number,z:number,eye:Point,lamps?:Float32Array,m?:Fl
 export function streetLighting(root:TransformNode,sills?:Shopfronts){
  const pipe=pipelineOf(root.getScene())
  if(!pipe)return
- const set={root,data:new Float32Array(EMBER*limit),count:0}
+ // Explicit opt-in for short shadows from architectural diffusers.
+ // Vehicle lights and signals share the street table and radii.
+ const set={root,data:new Float32Array(EMBER*limit),count:0,screenPools:true}
  const reflections:Lamp[]=Array.from({length:4},()=>({
    from:new Vector3(),to:new Vector3(),color:[0,0,0],radius:0,reach:0
  }))

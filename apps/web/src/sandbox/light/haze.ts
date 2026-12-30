@@ -352,7 +352,8 @@ void main(){
  * the slope: that differs in every pixel, and rough snow would show the grid. */
 const poolVertex = vertexHead + camera + sources + String.raw`
 flat out vec3 vAt,vLight,vAxis;
-flat out vec2 vSpan;     // radius, reach
+uniform vec2 panelRows; // half-open range of fixed urban fixtures
+flat out vec3 vSpan;     // radius, reach, local screen visibility
 // The tangents between which a ball is seen along one axis of the view, where
 // z runs ahead. The first is larger than the second when it lies behind.
 vec2 seenFrom(float x,float z,float r){
@@ -366,7 +367,12 @@ void main(){
   Ember e=emberAt(gl_InstanceID);
   vec3 to=e.at-observer[3].xyz,v=to*mat3(observer);
   float reach=min(sqrt(e.power/.12),90.);
-  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;vSpan=vec2(e.beat<0.?-e.radius:e.radius,reach);
+  // Only fixed city diffusers. The side of the table is selected by
+  // the producer; a headlamp can have the same size and direction.
+  bool panel=float(gl_InstanceID)>=panelRows.x&&float(gl_InstanceID)<panelRows.y
+       &&e.beat==0.&&e.radius>=.13&&e.radius<=2.2&&dot(e.axis,e.axis)>.045;
+  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;
+  vSpan=vec3(e.beat<0.?-e.radius:e.radius,reach,panel?1.:0.);
   gl_Position=vec4(2.,2.,2.,1.);
   if(reach<.6||v.z>reach)return;
   vec2 x=seenFrom(v.x,-v.z,reach),y=seenFrom(v.y,-v.z,reach);
@@ -381,7 +387,7 @@ precision highp int;
 uniform highp sampler2D depthMap;
 uniform vec2 full;
 flat in vec3 vAt,vLight,vAxis;
-flat in vec2 vSpan;
+flat in vec3 vSpan;
 layout(location=0) out vec4 outColor;
 layout(location=1) out vec4 outWay;   // direction times brightness, brightness
 ` + camera + String.raw`
@@ -389,7 +395,8 @@ void main(){
   ivec2 q=min(ivec2(gl_FragCoord.xy)*COARSE+COARSE/2,ivec2(full)-1);
   float far=texelFetch(depthMap,q,0).r;
   if(far>=.999999)discard;
-  vec3 P=worldAt((vec2(q)+.5)/full,metres(far)),L=vAt-P;
+  float eyeDepth=metres(far);
+  vec3 P=worldAt((vec2(q)+.5)/full,eyeDepth),L=vAt-P;
   float d2=dot(L,L),d=sqrt(d2);
   if(d>=vSpan.y)discard;
   L/=max(d,1e-3);
@@ -419,6 +426,37 @@ void main(){
   }
   vec3 sent=vLight*(lobe*window*window/(d2+vSpan.x*vSpan.x+.3));
   float bright=dot(sent,vec3(.2126,.7152,.0722));
+  // Do this on the quarter-resolution pool, before the relief return.
+  // A fascia can light the face of a post without shining through it.
+  // Preserve the centre and halo of the source itself. Two short
+  // brackets cover the path to the lens; spread the edge in metres
+  // with source radius. Never interpret a passing foreground edge
+  // several metres in front of the segment as part of its shadow.
+  if(vSpan.z>.5&&bright>.037&&d>.72&&d<18.&&eyeDepth<63.){
+    float weight=smoothstep(.037,.169,bright)*smoothstep(.72,1.58,d)
+        *(1.-smoothstep(12.,18.,d))*(1.-smoothstep(38.,63.,eyeDepth));
+    vec3 toLight=transpose(mat3(observer))*(L*d);
+    vec3 eyeP=viewRay((vec2(q)+.5)/full)*eyeDepth;
+    float unobstructed=1.;
+    for(int j=0;j<2;j++){
+      float fraction=j==0?.267:.594;
+      vec3 v=eyeP+toLight*fraction;
+      if(v.z>=-clip.x)continue;
+      vec2 uv=(v.xy/-v.z/lens.xy-lens.zw)*.5+.5;
+      vec2 rim=min(uv,1.-uv);
+      float inside=smoothstep(0.,.023,min(rim.x,rim.y));
+      if(inside<=0.)continue;
+      float sampleZ=metres(texelFetch(depthMap,ivec2(uv*full),0).r);
+      float gap=-v.z-sampleZ;
+      float bias=.029+.0016*sampleZ;
+      float width=.109+.39*fraction*vSpan.x+.007*d;
+      float hit=smoothstep(bias,bias+width,gap)
+            *(1.-smoothstep(.19*d+.32,.34*d+.57,gap));
+      unobstructed*=1.-.526*inside*hit;
+    }
+    float keep=mix(1.,unobstructed,weight);
+    sent*=keep;bright*=keep;
+  }
   outColor=vec4(sent,1.);outWay=vec4(L*bright,bright);
 }`.replaceAll('COARSE', String(COARSE))
 
@@ -545,7 +583,9 @@ type Table = { texture: RawTexture; data: Float32Array; count: number; limit: nu
 export class Haze {
   /** Locally streamed assemblies keep their own origins. A city can
    * update its storefronts without rebuilding the static airfield. */
-  readonly local = new Set<{root:TransformNode,data:Float32Array,count:number}>()
+  readonly local = new Set<{root:TransformNode,data:Float32Array,count:number,screenPools?:boolean}>()
+  private panelStart = 0
+  private panelEnd = 0
   /** Switches for measuring and comparing. */
   on = true
   halos = true
@@ -590,7 +630,7 @@ export class Haze {
         engine,
       )
     const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock', 'chartCurve']
-    this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'streetAir', 'streetDew', ...cityWeatherUniforms]), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
+    this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'streetAir', 'streetDew', ...cityWeatherUniforms]), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, [...shared, 'panelRows']) }
     this.vao = (engine._gl as WebGL2RenderingContext).createVertexArray()!
     this.sums = new RawTexture(sums(), 256, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
     this.sums.name = 'Light • scattering'
@@ -699,12 +739,26 @@ export class Haze {
   private prepareStreets(){
     const {data:d,limit}=this.streets
     let n=0
+    this.panelStart=this.panelEnd=0
     if(this.on&&this.local.size&&this.ready){
-      for(const {root,data,count} of this.local){
+      for(const {root,data,count,screenPools} of this.local){
+        if(n===limit)break
         if(!count||!root.isEnabled())continue
         const m=root.computeWorldMatrix(true).m
-        for(let i=0;i<count&&n<limit;i++){
-          const at=i*EMBER,j=n++*EMBER
+        const take=Math.min(count,limit-n)
+        let first=n
+        if(screenPools){
+          // One fixture table per capital. During a handoff, retain
+          // the exact same admissions and keep the two tables adjacent
+          // without allocating a staging array or an extra draw.
+          if(this.panelEnd===0)this.panelStart=this.panelEnd=n
+          first=this.panelEnd
+          if(first<n)d.copyWithin((first+take)*EMBER,first*EMBER,n*EMBER)
+          this.panelEnd+=take
+        }
+        n+=take
+        for(let i=0;i<take;i++){
+          const at=i*EMBER,j=(first+i)*EMBER
           for(let t=3;t<EMBER;t++)d[j+t]=data[at+t]
           for(let t=0;t<3;t++){
             d[j+t]=m[t]*data[at]+m[t+4]*data[at+1]+m[t+8]*data[at+2]+m[t+12]
@@ -790,6 +844,7 @@ export class Haze {
     }
     if(this.airport){
       if(kind==='halo')effect.setFloat('streetAir',0)
+      if(kind==='pool')effect.setFloat2('panelRows',0,0)
       emit(this.still[kind==='core'?'core':'halo'])
       emit(this.live)
     }
@@ -804,6 +859,7 @@ export class Haze {
       const density=scatter?sigma+night*(.00072+.0007*wet):sigma
       const gain=scatter?streetHalo(sigma,night,wet):kind==='pool'?ground*(1+.36*night):1
       effect.setMatrix('siteToWorld',this.world)
+      if(kind==='pool')effect.setFloat2('panelRows',this.panelStart,this.panelEnd)
       if(scatter){
         effect.setFloat('streetAir',night)
         effect.setFloat('streetDew',Math.min(1,wet*.84+now.cloud*.16))
