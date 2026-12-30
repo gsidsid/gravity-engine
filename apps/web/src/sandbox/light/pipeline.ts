@@ -342,8 +342,13 @@ export class Pipeline {
     effect.setFloat4('stream', ahead[0], ahead[1], ahead[2], this.frame.char)
   }
 
+  private cuts = 0
+  /** Models can drop their level hysteresis at the same cut as the camera. */
+  get cutSerial() { return this.cuts }
+
   /** Forget the past after a jump in place, time or scene. */
   cut() {
+    this.cuts++
     this.reset = true
   }
 
