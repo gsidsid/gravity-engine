@@ -2,7 +2,10 @@ import { rainReceiverWGSL } from '../sandbox/renderer/rainGround.ts'
 import { bodyLimit, restless } from '../sandbox/light/motion.ts'
 import { flightDepth } from '../sandbox/light/flightDepth.wgsl.ts'
 
-export const bodyStart = 88
+// clipScale ends at float 89, followed by a 16-byte matrix boundary.
+export const skyStart = 92
+export const planetStart = skyStart + 16
+export const bodyStart = planetStart + 16
 
 // RaySynapse Camera light, Camera motion and D32. Fragment positions in
 // this pass are top-left. Gravity field textures and its projection are
@@ -14,6 +17,8 @@ struct Camera {
   clip: vec2f, full: vec2f, display: vec2f, jitter: vec2f,
   reset: f32, gain: f32, shipDepth: f32, gale: f32,
   bodies: f32, cloudy: f32, debug: f32, scale: f32,
+  clipScale: f32,
+  skyBefore: mat4x4f, planetBefore: mat4x4f,
   bodyBefore: array<mat4x4f, ${bodyLimit}>,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -44,10 +49,13 @@ fn receiver(p: vec2i, z: f32) -> Receiver {
   // cockpit. The sky writes colour only, so a tagged last row of ocean
   // or terrain is still a real surface when D32 rounds up to 1.
   var distant = z >= 1. && code == 0;
-  var depth = metres(z);
+  // Geometry ends at the actual clip plane, including the last half-
+  // float bin of the reciprocal-W marker. A spherical sky or cloud can
+  // lie beyond the geometry and still contributes its correct motion.
+  var depth = min(metres(z), camera.clip.y);
   if (!distant && z > .999996) {
     let terrain = textureLoad(emission, p, 0).a;
-    if (terrain < 0.) { depth = -16. * terrain; }
+    if (terrain < 0.) { depth = min(-16. * terrain, camera.clip.y); }
   }
   let surfaceDepth = select(depth, 0., distant);
   let ship = !distant && (owner == 1 || depth < camera.shipDepth);
@@ -142,16 +150,21 @@ fn bevel(p: vec2i, c: vec3f, kind: i32) -> vec3f {
     sample = textureSampleLevel(lit, linearClamp, uv, 0.);
   }
   let z = textureLoad(depthMap, p, 0).r;
+  let mappedDepth = saturate(select(1. - (1. - z) * camera.clipScale, z, camera.clipScale == 1.));
   if (broken(sample) || broken(vec4f(z))) {
     // A broken colour cannot accumulate, but its surface still
     // occludes a native lamp or lens drawn behind the hull.
-    return CameraSample(vec4f(0.,0.,0.,1.), vec4f(0.), select(z, 1., broken(vec4f(z))));
+    return CameraSample(vec4f(0.,0.,0.,1.), vec4f(0.), select(mappedDepth, 1., broken(vec4f(z))));
   }
   let hit = receiver(p, z);
   let owner = hit.code / 8;
   var clip: vec4f;
   if (hit.distant) {
-    clip = camera.siteBefore * vec4f(hit.world, 0.);
+    clip = camera.skyBefore * vec4f(hit.world, 0.);
+  } else if (hit.surfaceDepth == 0. && camera.planet.w > 0.) {
+    // Celestial distances are already in metres. The map's scaled
+    // camera position never enters the planet's projection.
+    clip = camera.planetBefore * vec4f(hit.world * hit.depth, 1.);
   } else if (hit.ship) {
     clip = camera.shipBefore * vec4f(hit.pos, 1.);
   } else if (owner >= 2 && owner < 2 + i32(camera.bodies) && !hit.cloud) {
@@ -173,6 +186,6 @@ fn bevel(p: vec2i, c: vec3f, kind: i32) -> vec3f {
   }
   let linear = pow(clamp(bevel(p, sample.rgb, hit.code & 7), vec3f(0.), vec3f(64.)), vec3f(2.2));
   let hdr = select(linear * camera.gain, sample.rgb, camera.debug > .5) * camera.scale;
-  return CameraSample(vec4f(min(hdr, vec3f(65000.)), 1.), velocity, z);
+  return CameraSample(vec4f(min(hdr, vec3f(65000.)), 1.), velocity, mappedDepth);
 }
 `

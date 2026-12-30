@@ -2,10 +2,10 @@ import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture.js'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper.js'
 import type { Matrix, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
-import type { CloudView } from '../sandbox/sky/cloudscape'
+import type { CloudCover, CloudView } from '../sandbox/sky/cloudscape'
 import { lightView } from '../sandbox/light/dispatch.ts'
 import { bodyLimit } from '../sandbox/light/motion.ts'
-import { bodyStart, flightSurface } from './surface.wgsl.ts'
+import { skyStart, planetStart, bodyStart, flightSurface } from './surface.wgsl.ts'
 
 export interface Fields {
   lit: RenderTargetWrapper
@@ -13,6 +13,9 @@ export interface Fields {
   meta: InternalTexture
   emission: InternalTexture
   observer: Matrix
+  /** Current unjittered world-to-clip projection. */
+  screen: Matrix
+  axes?: CloudCover['axes']
   siteBefore: Matrix
   shipBefore: Matrix
   clouds?: CloudView
@@ -37,6 +40,99 @@ export interface Lens {
   jy: number
   phase: number
   preExposure: number
+  near?: number
+}
+
+function distanceSquared(a: ArrayLike<number>) {
+  return a[12] ** 2 + a[13] ** 2 + a[14] ** 2
+}
+
+/** Flight cameras sit relative to the ship. A smooth move to the map
+ * can cover kilometres per frame. The native heuristic assumes quarter-
+ * metre acceleration, so explicitly declare one shot and cut on jumps
+ * relative to the visible range, a sudden turn, roll, or focal change. */
+export class FlightShot {
+  private readonly last = new Float32Array(16)
+  private fov = 0
+  private requested = 0
+  private held = 0
+  near = 0
+
+  advance(m: ArrayLike<number>, fov: number, near: number, cut: boolean) {
+    const p = this.last
+    const distance = (p[12] - m[12]) ** 2 + (p[13] - m[13]) ** 2 + (p[14] - m[14]) ** 2
+    const turn = p[8] * m[8] + p[9] * m[9] + p[10] * m[10]
+    const roll = p[4] * m[4] + p[5] * m[5] + p[6] * m[6]
+    // A turn or roll over 20 degrees, a focal change over 0.1 radians
+    // or travel over half the visible range in a single frame.
+    const jump = cut || !this.fov || turn < .94 || roll < .94 || Math.abs(fov - this.fov) > .1 ||
+      distance > .25 * Math.max(4, Math.min(distanceSquared(m), distanceSquared(p)))
+    p.set(m)
+    this.fov = fov
+
+    // Gravity retains its exact moving near plane for the glass, seat
+    // and terrain. The native camera takes half-stop steps with a small
+    // overlap, restoring full precision when the lens comes to rest.
+    this.held = this.requested === near ? this.held + 1 : 0
+    this.requested = near
+    if (jump || this.held >= 3) this.near = near
+    else if (near < this.near || near > 1.6 * this.near)
+      this.near = Math.min(near, .12 * 2 ** (.5 * Math.floor(2 * Math.log2(near / .12))))
+    return jump
+  }
+}
+
+/** Both projections have the same far plane. In right-handed [0,1]
+ * perspective 1-z is proportional to near/(far-near). Preserve 1 exactly
+ * and avoid a second unprojection of distant land. */
+export function depthScale(near: number, far: number, native: number) {
+  return native === near ? 1 : (native / near) * ((far - near) / (far - native))
+}
+
+/** The dolly compresses scene positions once the camera is 14.5 km
+ * away. A planetary sample, however, is a physical vector in metres
+ * from the eye. Move it through the planet's own frame, then project
+ * from the previous eye. Keep the subtraction of two planetary offsets
+ * in double precision. Stars use only the prior camera's orientation. */
+export class SkyHistory {
+  private readonly sky = new Float32Array(16)
+  private readonly globe = new Float64Array(16)
+  private paired = false
+
+  write(a: Float32Array, { screen, planet, axes, reset }: Pick<Fields, 'screen' | 'planet' | 'axes' | 'reset'>) {
+    const m = screen.m
+    a.set(this.sky, skyStart)
+    this.sky.set(m)
+    if (!planet || planet.w <= 0 || !axes) {
+      this.paired = false
+      a.fill(0, planetStart, bodyStart)
+      return
+    }
+    const [east, up, south] = axes
+    const g = this.globe
+    if (!this.paired || reset) a.fill(0, planetStart, bodyStart)
+    for (let r = 0; r < 4; r++) {
+      // Previous fixed-planet-to-clip matrix times the current
+      // eye-to-planet transform. A missing pair has w=0 and rejects.
+      if (this.paired && !reset) {
+        const x = g[r], y = g[r+4], z = g[r+8]
+        const e = x * east[0] + y * east[1] + z * east[2]
+        const u = x * up[0] + y * up[1] + z * up[2]
+        const s = x * south[0] + y * south[1] + z * south[2]
+        const i = planetStart + r
+        a[i] = e
+        a[i+4] = u
+        a[i+8] = s
+        a[i+12] = g[r+12] - e * planet.x - u * planet.y - s * planet.z
+      }
+      // Only the linear columns of the screen matrix apply. Supply the
+      // actual camera-to-centre vector instead of its scene translation.
+      const x = m[r], y = m[r+4], z = m[r+8]
+      for (let k = 0; k < 3; k++) g[4*k+r] = x * east[k] + y * up[k] + z * south[k]
+      g[r+12] = x * planet.x + y * planet.y + z * planet.z
+    }
+    this.paired = true
+  }
 }
 
 type Binding = { away: InternalTexture; group: GPUBindGroup }
@@ -45,6 +141,7 @@ type Binding = { away: InternalTexture; group: GPUBindGroup }
  * of forward objects. Never make a second device or copy a canvas. */
 export class SurfacePass {
   readonly prepared: Promise<GPURenderPipeline>
+  private readonly sky = new SkyHistory()
   private readonly layout: GPUBindGroupLayout
   private readonly engine: WebGPUEngine
   private readonly sampler: GPUSampler
@@ -123,6 +220,8 @@ export class SurfacePass {
     a[85] = Number(!!f.clouds)
     a[86] = Number(f.debug)
     a[87] = lens.preExposure
+    a[88] = depthScale(f.near, f.far, lens.near ?? f.near)
+    this.sky.write(a, f)
     if (f.bodies) a.set(f.transforms, bodyStart)
     // RaySynapse submits before render() returns. There is never another
     // unsubmitted camera sharing this buffer, even for consecutive views.

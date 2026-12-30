@@ -1,3 +1,5 @@
+import { pipelines } from './pipelineRegistry.ts'
+export { pipelineOf } from './pipelineRegistry.ts'
 import type { PortTheme } from '../berths/reserve.ts'
 import { frameBudget } from '../optics/budget'
 import { RADIUS } from '../simulation/body'
@@ -123,8 +125,6 @@ const plan = [-1600, -1500, 3300, 3000] as const
 // Include the slanted-face offset of rained() and the roof filter. This
 // bound also works while the port is seen from a different, rotated chart.
 const roofReach = Math.hypot(Math.max(-plan[0], plan[0] + plan[2]), Math.max(-plan[1], plan[1] + plan[3])) + 32
-const pipelines = new WeakMap<Scene, Pipeline>()
-export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
 export class Pipeline {
   readonly fields: Fields
@@ -1107,6 +1107,7 @@ export class Pipeline {
     this.ray.publish({
       lit, depth: t.depth, meta: t.main.textures![3], emission: t.main.textures![0],
       observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
+      screen: this.last.screen, axes: aloft?.axes,
       clouds, planet: aloft?.planet, lens: this.lens, near: camera.minZ, far: camera.maxZ,
       jitter: this.jitter, reset: this.reset, cabin: frame.cabin, gale: Math.hypot(...frame.weather.wind),
       gain: this.exposure, debug: !!this.view,

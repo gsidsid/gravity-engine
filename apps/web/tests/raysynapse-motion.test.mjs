@@ -2,8 +2,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { withGPU } from './gpu-fixture.mjs'
+import { FlightShot, SkyHistory, depthScale } from '../src/raysynapse/raster.ts'
 import { computeSource } from '../scripts/raysynapse-depth.mjs'
-import { flightReceiver, flightSurface } from '../src/raysynapse/surface.wgsl.ts'
+import { bodyStart, flightReceiver, flightSurface, planetStart } from '../src/raysynapse/surface.wgsl.ts'
 
 test('the recorder uses the same receiver as the flight camera, without a second display pass', () => {
   assert.ok(flightSurface.startsWith(flightReceiver))
@@ -12,159 +13,84 @@ test('the recorder uses the same receiver as the flight camera, without a second
   assert.ok(!flightSurface.includes('texture_storage_2d'))
 })
 
-/** Exercise the actual camera draw and read both output attachments. No
- * hand-coded motion map, depth unpacker or browser screenshot is involved. */
-async function camera() {
-  const { SurfacePass } = await import('/src/raysynapse/raster.ts')
-  const { inspectDepth } = await import('/scripts/raysynapse-depth.mjs')
-  const { Motion, bodyLimit, restless } = await import('/src/sandbox/light/motion.ts')
-  const { engine, device, read, Matrix, Vector4 } = window.fixture
-  const surfaces = new SurfacePass(engine)
-  const program = await surfaces.prepared
-  const width = 10, height = 8, near = .25, far = 50000
-  const projection = Matrix.PerspectiveFovRH(Math.PI / 2, 1, near, far, true)
-  const previous = (x = 0, y = 0, z = 0) => Matrix.Translation(x, y, z).multiply(projection)
-  const moving = new Motion()
-  for (let i = 0; i < bodyLimit; i++) moving.claim()
-  moving.move(2, Matrix.Translation(0, 1, 0))
-  moving.move(bodyLimit + 1, Matrix.Translation(0, -3, 0))
-  moving.advance(projection)
-  moving.move(2, Matrix.Translation(0, -1, 0))
-  moving.move(bodyLimit + 1, Matrix.Identity())
-
-  const owned = []
-  function texture(format, usage, w = width, h = height) {
-    const result = device.createTexture({ format, size: [w, h], usage })
-    owned.push(result)
-    return result
+test('a flight shot tolerates orbital travel, resets on a cut, and restores the exact cockpit clip', () => {
+  const pose = (range, turn = 0, roll = 0) => [
+    1,0,0,0, Math.sin(roll),Math.cos(roll),0,0,
+    Math.sin(turn),0,Math.cos(turn),0, 0,0,range,1,
+  ]
+  const shot = new FlightShot()
+  assert(shot.advance(pose(60), .8, .12, false))
+  let changes = 0
+  for (let i = 1; i <= 240; ++i) {
+    const near = .12 * 500 ** (i / 240), saved = shot.near
+    assert(!shot.advance(pose(500 * near), .8, near, false))
+    assert(shot.near <= near && shot.near * 1.6 >= near)
+    if (shot.near !== saved) changes++
   }
-  const input = (format) => {
-    const image = texture(format, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST)
-    const core = { _hardwareTexture: { view: image.createView() } }
-    return {
-      core, getInternalTexture: () => core,
-      fill(pixel) {
-        const data = []
-        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.push(...pixel(x, y))
-        const values = format === 'rgba8unorm' ? new Uint8Array(data)
-          : format === 'rgba16float' ? new Float16Array(data) : new Float32Array(data)
-        device.queue.writeTexture({texture: image}, values, {bytesPerRow: values.byteLength / height}, [width, height])
-      },
+  assert(changes > 0 && changes < 24)
+  assert(shot.advance(pose(4), .8, .035, false)) // the eye jumped
+  assert(shot.advance(pose(4, .55), .8, .035, false))
+  assert(shot.advance(pose(4, .55, .55), .8, .035, false))
+  assert(shot.advance(pose(4, .55, .55), .45, .035, false))
+  assert(shot.advance(pose(4, .55, .55), .45, .035, true))
+  for (let i = 0; i <= 3; ++i) assert(!shot.advance(pose(4, .55, .55), .45, .28, false))
+  assert.equal(shot.near, .28)
+})
+
+test('native D32 matches independently projected cockpit, hull, horizon and far plane samples', () => {
+  for (const near of [.035, .12, .28, 60]) for (const far of [52000, 1e9]) {
+    const native = near / 1.6
+    assert.equal(depthScale(near, far, near), 1)
+    const scale = Math.fround(depthScale(near, far, native))
+    const projection = (d, n) => Math.fround((1 - n/d)/(1 - n/far))
+    for (const z of [near, near*1.001, near*1.5, 1500, 10000, far*.999999, far]) {
+      const source = projection(z, near)
+      const mapped = Math.fround(1 - Math.fround(Math.fround(1-source) * scale))
+      assert(Math.abs(mapped - projection(z, native)) <= 2 ** -23)
+      if (z === far) assert.equal(mapped, 1)
     }
   }
-  const lit = input('rgba16float'), meta = input('rgba8unorm'), depth = input('r32float')
-  const emission = input('rgba16float'), light = input('rgba16float'), away = input('rgba16float')
-  const f = {
-    lit: {width, height, texture: lit.core}, meta: meta.core, depth: depth.core, emission: emission.core,
-    observer: Matrix.Identity(), siteBefore: previous(4, -.5), shipBefore: previous(-2, 1),
-    near, far, cabin: 0, gale: 25, reset: false, gain: 1, debug: false,
-    transforms: moving.advance(projection), bodies: moving.used,
-  }
-  const observe = inspectDepth(surfaces)
-  const plane = () => {
-    const image = texture('rgba16float', GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC)
-    return { image, texture: { _hardwareTexture: { view: image.createView() } } }
-  }
-  const t = { w: width, h: height, signed: plane(), audit: plane() }
-  async function audit() {
-    observe(t, f)
-    void t.image
-    return { shown: [...await read(t.signed.image)], prior: [...await read(t.audit.image)] }
-  }
-  const z = (d) => (1 - near / d) / (1 - near / far)
-  async function frame(jx, jy, w = width, h = height, depthCheck = false) {
-    const target = (format) => texture(format, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC, w, h)
-    const colour = target('rgba16float'), motion = target('rgba16float'), buffer = target('depth32float')
-    const passBuilder = device.createCommandEncoder()
-    const pass = passBuilder.beginRenderPass({
-      colorAttachments: [colour, motion].map(t => ({ view: t.createView(), loadOp: 'clear', storeOp: 'store' })),
-      depthStencilAttachment: { view: buffer.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
-    })
-    f.jitter = [jx, jy]
-    f.lens = [1, 1, -2*jx/width, -2*jy/height]
-    surfaces.draw(pass, program, f, { width: w, height: h, preExposure: 1 })
-    pass.end()
-    let d32
-    if (depthCheck) {
-      d32 = device.createBuffer({ size: h * 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
-      owned.push(d32)
-      passBuilder.copyTextureToBuffer({ texture: buffer, aspect: 'depth-only' }, { buffer: d32, bytesPerRow: 256 }, [w,h])
-    }
-    device.queue.submit([passBuilder.finish()])
-    const out = { velocity: [...await read(motion)], hdr: [...await read(colour)] }
-    if (d32) {
-      await d32.mapAsync(GPUMapMode.READ)
-      out.depth = new Float32Array(d32.getMappedRange())[64 + 8]
-      d32.unmap()
-    }
-    return out
-  }
+})
 
-  try {
-    // All pixels at eight metres except the last column (open sky)
-    // and two depths rounded to 1.0 with surviving surface records.
-    const codes = [1, 9, 17, 8 * (bodyLimit + 1) + 1, 8 * restless + 1, 3, 3, 5, 1, 0]
-    meta.fill(x => [x === 6 ? 143 : 0, 0, 0, codes[x]])
-    depth.fill((x, y) => [x === 9 || y === 0 && (x === 0 || x === 7) ? 1 : z(8)])
-    emission.fill((x, y) => [0, 0, 0, y === 0 && x === 0 ? -512 : 0])
-    lit.fill((x, y) => [.1, .2, .3, x === 8 ? .25 : 1])
-    const first = await frame(.41, -.31), next = await frame(-.47, .45)
-    first.record = await audit()
-    f.reset = true
-    const cut = await frame(.3, .1)
-    f.reset = false
-    f.shipBefore = previous(0, 0, 10)
-    f.siteBefore = Matrix.RotationZ(Math.PI/2).multiply(projection)
-    const roll = await frame(.1, -.2)
-
-    // The geomesh can lie below sea level. A ray then crosses the
-    // reference sphere before it reaches dry ground under a clear sky.
-    f.siteBefore = previous(4)
-    f.clouds = { light, away, toScreen: projection }
-    f.planet = new Vector4(0, 0, -6371005, 5)
-    meta.fill(() => [0, 0, 0, 1])
-    depth.fill(() => [z(3000)])
-    emission.fill(() => [0, 0, 0, 0])
-    lit.fill(() => [.1, .2, .3, 1])
-    light.fill(() => [0, 0, 0, 1])
-    away.fill(() => [0, 0, 0, 0])
-    const clear = await frame(0, 0)
-    f.planet = undefined
-    light.fill(() => [0, 0, 0, .25])
-    away.fill(() => [.75, 0, .75, 0])
-    const cloud = await frame(0, 0)
-    cloud.record = await audit()
-    f.siteBefore = previous(500)
-    const separated = await frame(0, 0)
-
-    f.clouds = undefined
-    f.siteBefore = projection
-    f.gale = 0
-    const still = await frame(-.45, .15, 9, 7)
-    depth.fill(() => [z(8)])
-    // Twelve isolated reflections of increasing strength, interleaved
-    // with dark material. A threshold must not reverse their order.
-    const power = [.05,.07,.09,.1,.125,.17,.225,.25,.279,.281,.4,2]
-    lit.fill((x, y) => [x < 8 && x % 2 && y < 6 && y % 2 ? power[4*(y >> 1)+(x >> 1)] : .02, 0, 0, 1])
-    const ramp = await frame(0, 0)
-    meta.fill((x, y) => [0, 0, 0, x === 1 && y === 6 ? 0 : 1])
-    emission.fill((x, y) => [x === 8 && y === 1 ? .6 : 0, 0, 0, 0])
-    lit.fill((x, y) => {
-      const sun = x === 1 && y === 6 || x === 8 && y === 1
-      const straight = x === 1 && y <= 2, diagonal = x === 3+y && y <= 2
-      return [x === 8 && y === 6 ? Infinity : sun || straight || diagonal ? 2 : .02, 0, 0, 1]
-    })
-    const bevel = await frame(0, 0, width, height, true)
-    return { first, next, cut, roll, clear, cloud, separated, still, ramp, bevel }
-  } finally {
-    for (const image of owned) image.destroy()
-    surfaces.dispose()
+test('planetary motion tracks a fixed point through polar rotation and a missing chart', () => {
+  const axes = (longitude, latitude) => {
+    const [s, c] = [Math.sin(longitude), Math.cos(longitude)]
+    const [z, r] = [Math.sin(latitude), Math.cos(latitude)]
+    return [[-s,c,0],[r*c,r*s,z],[z*c,z*s,-r]]
   }
-}
+  const screen = { m: [1.6,0,0,0, 0,2,0,0, .2,.1,-1,-1, 14000,18000,3000,2] }
+  const matrix = new Float32Array(bodyStart)
+  const lens = new SkyHistory()
+  const record = picture => {
+    lens.write(matrix, {screen, reset: false, ...picture})
+    return matrix.slice(planetStart, bodyStart)
+  }
+  const last = { axes: axes(.3,Math.PI/2), planet: {x:120000, y:-6700000, z:-290000, w:365000} }
+  const next = { axes: axes(-1.1,Math.PI/2-.01), planet: {x:-320000, y:-7500000, z:-190000, w:1130000} }
+  const fixed = [600000, 51000, 6370000]
+  const ray = ({axes, planet}) => axes.map(([x,y,z], i) =>
+    x*fixed[0] + y*fixed[1] + z*fixed[2] + [planet.x,planet.y,planet.z][i])
+  const project = (m, v, w) => [0,1,2,3].map(r => m[r]*v[0]+m[r+4]*v[1]+m[r+8]*v[2]+w*m[r+12])
+  const zero = new Float32Array(16)
+  assert.deepEqual(record(last), zero)
+  const actual = project(record(next), ray(next), 1)
+  const expected = project(screen.m, ray(last), 0)
+  for (let i = 0; i < 4; i++) assert(Math.abs(actual[i] - expected[i]) < .5)
+  assert.deepEqual(record({ ...next, reset: true }), zero)
+  assert.deepEqual(record({}), zero)
+  assert.deepEqual(record(next), zero)
+  // The two offsets must be subtracted before conversion to float32.
+  record({ ...next, planet: { ...next.planet, x: 2e8 } })
+  const moved = record({ ...next, planet: { ...next.planet, x: 2e8 + .25 } })
+  assert(Math.abs(moved[12] + .4) < 1e-6)
+})
 
 if (process.argv.includes('--gpu')) test('native motion carries each receiver across jitter, roll, occlusion, weather and odd view sizes', async () => {
   // The same additional visibility as renderer-fixture.mjs --cover.
-  const frames = await withGPU(camera, undefined, { plugins: [{
+  const frames = await withGPU(async () => {
+    const { camera } = await import('/tests/raysynapse-motion-browser.mjs')
+    return camera()
+  }, undefined, { plugins: [{
     name: 'flight-test:inspect-depth', enforce: 'pre',
     transform(code, id) {
       if (id.endsWith('/src/raysynapse/raster.ts'))
@@ -190,16 +116,18 @@ if (process.argv.includes('--gpu')) test('native motion carries each receiver ac
     const [u,v,prior,sky] = tap(frame, 9)
     close(u, 0, .00001)
     close(v, 0, .00001)
-    assert.equal(prior, sky)
+    assert.equal(prior, frame === frames.first ? 0 : sky)
     assert(sky > 64000)
     close(tap(frame, 0, 7)[3], 8192, 8)
-    assert(tap(frame, 7, 7)[3] < 62000)
+    close(tap(frame, 7, 7)[3], 32000 + 2500*Math.log2(50000/32000), 32)
+    assert.equal(tap(frame, 6, 7)[3], tap(frame, 7, 7)[3])
   }
   const recorded = frames.first.record
   assert.deepEqual(recorded.shown, recorded.prior)
   close(recorded.shown[3], 8192, 8)
   close(recorded.shown[7], -8, .01)
   assert.equal(recorded.shown[39], 0)
+  close(recorded.shown[27], 50000, 32)
   close(frames.cloud.record.prior[3], 3000, 4)
   assert.equal(frames.cloud.record.shown[3], 0)
   for (let x = 0; x < 10; x++) assert.equal(tap(frames.cut, x)[2], 0)
@@ -221,6 +149,23 @@ if (process.argv.includes('--gpu')) test('native motion carries each receiver ac
   for (const [x, y] of [[1,1], [4,1], [1,6], [8,1]])
     close(output(frames.bevel, x, y), 2 ** 2.2, .01)
   close(frames.bevel.depth, (1 - .25/8) / (1 - .25/50000), .000001)
+  close(frames.remapped.depth, (1 - .17/8) / (1 - .17/50000), .000001)
+  assert.deepEqual(frames.remapped.velocity, frames.bevel.velocity)
+  const h = 500000, radius = 6371000
+  const a = 1 + .1 ** 2 + .125 ** 2, b = radius + h, c = h * (2*radius + h)
+  const depth = c / (b + Math.sqrt(b*b - a*c))
+  const [sx, sy, before, now] = tap(frames.orbit, 5, 3)
+  const zoom = depth / (depth - 150000) - 1
+  close(sx, .05 * zoom, .00005)
+  close(sy, -.0625 * zoom, .00005)
+  close(before, 32000 + 2500 * Math.log2((depth-150000) / 32000), 32)
+  close(now, 32000 + 2500 * Math.log2(depth / 32000), 32)
+  assert.equal(tap(frames.cold, 5, 3)[2], 0)
+  assert.equal(tap(frames.reset, 5, 3)[2], 0)
+  // The site turned through a right angle, but the stars stayed still.
+  close(tap(frames.stars, 5, 3)[0], 0, .00001)
+  close(tap(frames.stars, 5, 3)[1], 0, .00001)
+  assert(tap(frames.stars, 5, 3)[2] > 64000)
   assert.equal(frames.still.velocity.length, 9 * 7 * 4)
   for (let j = 0; j < frames.still.velocity.length; j += 4) {
     close(frames.still.velocity[j], 0, .00001)

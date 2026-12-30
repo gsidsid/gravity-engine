@@ -489,6 +489,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     ground = share
     if (share !== undefined) reach = opticalReach ?? reachOf(share)
     cover.land = undefined
+    cover.planet = undefined
+    cover.axes = undefined
     if (space?.rings) {
       // Another planet fills the sky. The rest of this is all about the home one.
       ringed ??= createRinged(scene, noise)
@@ -525,6 +527,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         [r * c, r * s, z],
         [z * c, z * s, -r],
       ] as [Triple, Triple, Triple]
+      cover.axes = frame
       const [x, y, k] = center.asArray().map((v) => -v / (1 + radii))
       const turned = (v: Triple) => [0, 1, 2].map((i) => v[0] * frame[0][i] + v[1] * frame[1][i] + v[2] * frame[2][i]) as Triple
       const tall = Math.tan(camera.fov / 2)

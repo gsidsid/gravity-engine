@@ -1,3 +1,4 @@
+import type { Triple } from '../simulation/schema'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender.js'
 import { gpu } from '../../gpu/device.ts'
@@ -39,6 +40,8 @@ export type CloudCover = {
   /** The lens in the chart that the wind moves, and its height, km. */ lens: Vector3
   /** The clouds as this frame's camera sees them, once they are drawn. */ view?: CloudView
   /** The middle of the planet from the lens, metres, and the height of the lens. */ planet?: Vector4
+  /** East, up and south expressed in the spinning planet's frame. */
+  axes?: readonly [Triple, Triple, Triple]
   /** The planet with its air and clouds, where it takes over from the drawn ground:
    * from the first of these distances, and alone beyond the second, km. */ land?: {
     camera: Camera

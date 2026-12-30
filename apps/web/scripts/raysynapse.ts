@@ -33,6 +33,9 @@ export function flightSource(file: string, source: string) {
     edit('started?.device.destroy();', 'if (!options.gravity) started?.device.destroy();')
     edit('this.device = started.device;', 'this.device = started.device; this.gravity = options.gravity;')
     edit('this.device.destroy();', 'if (!this.gravity) this.device.destroy();')
+    // An authoritative flight shot still honours explicit camera cuts.
+    edit("native.run('draw', this.#width, this.#height, cut, this.camera._shot)",
+      "native.run('draw', this.#width, this.#height, cut, this.gravity?.shot ?? this.camera._shot)")
     // Select the view independently of shadow quality. The host provides
     // visibility from its planetary survey and moving contact maps.
     edit("index('TemporalScale', preset.scale), index('TemporalHistory', preset.history)",

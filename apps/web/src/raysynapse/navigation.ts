@@ -76,7 +76,7 @@ export class Navigation {
     }
   }
 
-  sync(renderer: Renderer, observer: Matrix, cut: boolean) {
+  sync(renderer: Renderer, observer: Matrix, cut: boolean, near: number) {
     const m = observer.m
     Quaternion.FromRotationMatrixToRef(observer, this.turn)
     for (const { parent, items, pulse } of this.groups) {
@@ -94,7 +94,9 @@ export class Navigation {
         const ratio = Math.max(1, Math.abs(depth) * .009 / radius)
         const energy = (flash ? .57 + 1.53 * pulse : 1) * reveal
         const gain = Math.fround((1.806 * energy / ratio) ** 2.2)
-        if (depth <= 0 || gain < .0001) {
+        // The lifted billboard must still clear the actual flight near
+        // plane when the native clip is held steady during a zoom.
+        if (depth - radius * .18 <= near || gain < .0001) {
           if (item.draw?.visible) item.draw.visible = false
           continue
         }

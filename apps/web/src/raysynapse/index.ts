@@ -5,7 +5,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera.js'
 import type { LightFrame } from '../sandbox/light/pipeline'
 import { Navigation } from './navigation.ts'
 import { flightShader } from './display.ts'
-import { SurfacePass, type Fields, type Lens } from './raster.ts'
+import { FlightShot, SurfacePass, type Fields, type Lens } from './raster.ts'
 import { LightingHistory, readLens, selectScale, type Scale } from './view.ts'
 
 type FlightRenderer = Renderer & { selectFlightView(): void }
@@ -15,6 +15,8 @@ type FlightRenderer = Renderer & { selectFlightView(): void }
  * The hooks are installed in this instance's Wasm imports by the SDK port. */
 export class RaySynapse {
   readonly shader = flightShader
+  readonly shot = 1
+  private readonly eye = new FlightShot()
   readonly device: GPUDevice
   readonly support = { quality: 'low' as const }
   readonly lens: Lens = { width: 0, height: 0, jx: 0, jy: 0, phase: 0, preExposure: 1 }
@@ -148,14 +150,14 @@ export class RaySynapse {
     }
     r.resize(width, height)
     const observer = camera.getWorldMatrix()
-    const cut = this.history.changed(frame, view) || reset || !this.completed
-    this.navigation.sync(r, observer, cut)
     const m = observer.m
+    const cut = this.eye.advance(m, camera.fov, camera.minZ, this.history.changed(frame, view) || reset || !this.completed)
+    this.navigation.sync(r, observer, cut, camera.minZ)
     r.camera.position = [m[12], m[13], m[14]]
     r.camera.direction = [-m[8], -m[9], -m[10]]
     r.camera.up = [m[4], m[5], m[6]]
     r.camera.fov = camera.fov
-    r.camera.near = camera.minZ
+    r.camera.near = this.lens.near = this.eye.near
     r.camera.far = camera.maxZ
     if (cut) r.camera.cut()
     const sun = frame.sunward
