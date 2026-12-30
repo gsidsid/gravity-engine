@@ -2,20 +2,27 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 
 // One pixel per world matrix. The same owners reappear with a second pose
 // in one submission, so the two phases must never alias even with caching.
-export async function worlds({ engine, scene, fragment, Matrix }) {
+export async function worlds({ engine, scene, fragment, Matrix, ShaderLanguage }) {
   const count = 131
   const meshes = Array.from({ length: count }, (_, i) => new Mesh('block ' + i, scene))
   const effects = await Promise.all([1, -1].map(sign => fragment({
     width: 2 * count,
     outputs: ['rgba32float'],
-    source: `precision highp float;
-      uniform Mesh {
-        mat4 world;
-        float visibility;
-      };
-      void main() {
-        if (floor(gl_FragCoord.x) != world[3].x) discard;
-        gl_FragColor = vec4(world[3].xy, ${sign}.*world[3].z, visibility);
+    shaderLanguage: ShaderLanguage.WGSL,
+    vertexShader: `
+      attribute position: vec2f;
+      @vertex
+      fn main(input: VertexInputs) -> FragmentInputs {
+        vertexOutputs.position = vec4f(input.position,0.,1.);
+      }`,
+    source: `
+      struct Mesh { world: mat4x4f, visibility: f32 }
+      var<uniform> mesh: Mesh;
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        let position = mesh.world[3];
+        if (floor(input.position.x) != position.x) { discard; }
+        fragmentOutputs.color = vec4f(position.xy, ${sign}.*position.z, mesh.visibility);
       }`,
   })))
   const write = GPUQueue.prototype.writeBuffer

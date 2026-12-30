@@ -1,3 +1,4 @@
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
@@ -35,28 +36,26 @@ export async function exercise({ engine, device, scene, Matrix, Vector3, FreeCam
   mesh.thinInstanceSetBuffer('cityDrawing', rows, 1, false)
   const material = mesh.material = new ShaderMaterial('paired', scene, {
     vertexSource: `
-      precision highp float;
-      attribute vec3 position;
-      attribute vec4 world3;
-      attribute float cityDrawing;
-      uniform mat4 viewProjection;
-      varying float row;
-      void main() {
-        gl_Position = viewProjection * vec4(position + world3.xyz, 1.);
-        row = cityDrawing;
+      attribute position: vec3f;
+      attribute world3: vec4f;
+      attribute cityDrawing: f32;
+      uniform viewProjection: mat4x4f;
+      varying row: f32;
+      @vertex
+      fn main(input: VertexInputs) -> FragmentInputs {
+        vertexOutputs.position = uniforms.viewProjection * vec4f(input.position + input.world3.xyz, 1.);
+        vertexOutputs.row = input.cityDrawing;
       }`,
     fragmentSource: `
-      precision highp float;
-      varying float row;
-      layout(location=0) out vec4 emission;
-      layout(location=1) out vec4 normal;
-      layout(location=2) out vec4 base;
-      layout(location=3) out vec4 meta;
-      void main() {
-        emission = vec4(row, 1. - row, .5, 1.);
-        normal = base = meta = vec4(1.);
+      varying row: f32;
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        fragmentOutputs.fragData0 = vec4f(input.row, 1. - input.row, .5, 1.);
+        fragmentOutputs.fragData1 = vec4f(1.);
+        fragmentOutputs.fragData2 = vec4f(1.);
+        fragmentOutputs.fragData3 = vec4f(1.);
       }`,
-  }, { attributes: ['position', 'cityDrawing'], uniforms: ['viewProjection'] })
+  }, { shaderLanguage: ShaderLanguage.WGSL, attributes: ['position', 'cityDrawing'], uniforms: ['viewProjection'] })
   material.backFaceCulling = false
   surfaceMaterial(material, 'skyline')
   mesh.computeWorldMatrix(true)

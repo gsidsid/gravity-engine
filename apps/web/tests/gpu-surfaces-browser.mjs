@@ -1,3 +1,4 @@
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { surfaceMaterial, surfaceTarget } from '../src/gpu/surfaces.ts'
@@ -16,25 +17,24 @@ export async function exercise({ engine, scene, FreeCamera, Vector3, read }) {
     mesh.isUnIndexed = !writer
     const material = mesh.material = new ShaderMaterial('same label', scene, {
       vertexSource: `
-        precision highp float;
-        attribute vec3 position;
-        void main() { gl_Position = vec4(position.xy, .5, 1.); }`,
+        attribute position: vec3f;
+        @vertex
+        fn main(input: VertexInputs) -> FragmentInputs {
+          vertexOutputs.position = vec4f(input.position.xy, .5, 1.);
+        }`,
       fragmentSource: writer ? `
-        precision highp float;
-        layout(location=0) out vec4 emission;
-        layout(location=1) out vec4 normal;
-        layout(location=2) out vec4 base;
-        layout(location=3) out vec4 meta;
-        void main() {
-          emission = vec4(1.,0.,0.,1.);
-          normal = vec4(0.,1.,0.,1.);
-          base = vec4(0.,0.,1.,1.);
-          meta = vec4(1.,1.,0.,1.);
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          fragmentOutputs.fragData0 = vec4f(1.,0.,0.,1.);
+          fragmentOutputs.fragData1 = vec4f(0.,1.,0.,1.);
+          fragmentOutputs.fragData2 = vec4f(0.,0.,1.,1.);
+          fragmentOutputs.fragData3 = vec4f(1.,1.,0.,1.);
         }` : `
-        precision highp float;
-        layout(location=0) out vec4 lumenNormal;
-        void main() { lumenNormal = vec4(1.,0.,1.,1.); }`,
-    }, { attributes: ['position'], uniforms: [] })
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          fragmentOutputs.color = vec4f(1.,0.,1.,1.);
+        }`,
+    }, { shaderLanguage: ShaderLanguage.WGSL, attributes: ['position'], uniforms: [] })
     if (writer) surfaceMaterial(material, 'solid')
     material.backFaceCulling = false
     const part = mesh.subMeshes[0]

@@ -1,3 +1,4 @@
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { canopyGPU } from '../src/sandbox/genesis/canopyGPU.ts'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
@@ -24,43 +25,40 @@ function panel(scene, instanced, blended = false) {
   mesh.setIndices([0,1,2, 0,2,3])
   const material = mesh.material = new ShaderMaterial('shared label', scene, {
     vertexSource: `
-      precision highp float;
-      attribute vec3 position;
+      attribute position: vec3f;
       #ifdef INSTANCES
-      attribute vec4 world0;
-      attribute vec4 world1;
-      attribute vec4 world2;
-      attribute vec4 world3;
-      attribute ${stamped ? 'vec4 stamp' : 'float cityDrawing'};
+      attribute world0: vec4f;
+      attribute world1: vec4f;
+      attribute world2: vec4f;
+      attribute world3: vec4f;
+      attribute ${stamped ? 'stamp: vec4f' : 'cityDrawing: f32'};
       #endif
-      void main() {
-        vec4 p = vec4(position.xy, ${blended ? '.1' : '.5'}, 1.);
+      @vertex
+      fn main(input: VertexInputs) -> FragmentInputs {
+        var p = vec4f(input.position.xy, ${blended ? '.1' : '.5'}, 1.);
         #ifdef INSTANCES
-        p = mat4(world0,world1,world2,world3) * p;
-        p.x += ${stamped ? 'stamp.x' : 'cityDrawing'};
+        p = mat4x4f(input.world0,input.world1,input.world2,input.world3) * p;
+        p.x += input.${stamped ? 'stamp.x' : 'cityDrawing'};
         #endif
-        gl_Position = p;
+        vertexOutputs.position = p;
       }`,
     fragmentSource: blended ? `
-      precision highp float;
-      layout(location=0) out vec4 light;
-      void main() { light = vec4(0.,0.,1.,1.); }` : `
-      precision highp float;
-      layout(location=0) out vec4 emission;
-      layout(location=1) out vec4 normal;
-      layout(location=2) out vec4 base;
-      layout(location=3) out vec4 meta;
-      void main() {
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        fragmentOutputs.color = vec4f(0.,0.,1.,1.);
+      }` : `
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
         #ifdef INSTANCES
-        emission = vec4(0.,1.,0.,1.);
+        fragmentOutputs.fragData0 = vec4f(0.,1.,0.,1.);
         #else
-        emission = vec4(1.,0.,0.,1.);
+        fragmentOutputs.fragData0 = vec4f(1.,0.,0.,1.);
         #endif
-        normal = vec4(0.,1.,0.,1.);
-        base = vec4(1.);
-        meta = vec4(0.);
+        fragmentOutputs.fragData1 = vec4f(0.,1.,0.,1.);
+        fragmentOutputs.fragData2 = vec4f(1.);
+        fragmentOutputs.fragData3 = vec4f(0.);
       }`,
-  }, { attributes: instanced ? ['position', stamped ? 'stamp' : 'cityDrawing'] : ['position'], uniforms: [], needAlphaBlending: blended })
+  }, { shaderLanguage: ShaderLanguage.WGSL, attributes: instanced ? ['position', stamped ? 'stamp' : 'cityDrawing'] : ['position'], uniforms: [], needAlphaBlending: blended })
   material.backFaceCulling = false
   if (blended) material.disableDepthWrite = true
   else surfaceMaterial(material, 'solid')

@@ -10,50 +10,38 @@ if (process.argv.includes('--gpu')) test('Babylon mesh blocks preserve visibilit
   assert.equal(report.uploads, 0)
 })
 
-if (process.argv.includes('--gpu')) for (const native of [false, true])
-  test((native ? 'WGSL' : 'Procedural') + ' draws retain their uniforms across alignment, reuse and early submissions', async () => {
-    const frames = await withGPU(async native => {
+if (process.argv.includes('--gpu')) for (const custom of [false, true])
+  test((custom ? 'Mesh' : 'Fullscreen') + ' draws retain their uniforms across alignment, reuse and early submissions', async () => {
+    const frames = await withGPU(async custom => {
       const { engine, fragment, ShaderLanguage } = window.fixture
-      const shader = native ? {
+      const shader = {
         shaderLanguage: ShaderLanguage.WGSL,
-        vertexShader: `
+        vertexShader: custom ? `
           attribute position: vec2f;
           @vertex
           fn main(input: VertexInputs) -> FragmentInputs {
             vertexOutputs.position = vec4f(vertexInputs.position, 0., 1.);
-          }`,
-      } : {}
+          }` : undefined,
+      }
       const width = 193
       const small = await fragment({
         ...shader, width, uniforms: ['payload'], outputs: ['rgba32float'],
-        source: native ? `
+        source: `
           uniform payload: vec4f;
           @fragment
           fn main(input: FragmentInputs) -> FragmentOutputs {
             if (floor(fragmentInputs.position.x) != uniforms.payload.x) { discard; }
             fragmentOutputs.color = uniforms.payload;
-          }` : `
-          precision highp float;
-          uniform vec4 payload;
-          void main() {
-            if (floor(gl_FragCoord.x) != payload.x) discard;
-            gl_FragColor = payload;
           }`,
       })
       const large = await fragment({
         ...shader, width, uniforms: ['fields'], outputs: ['rgba32float'],
-        source: native ? `
+        source: `
           uniform fields: array<vec4f, 40>;
           @fragment
           fn main(input: FragmentInputs) -> FragmentOutputs {
             if (floor(fragmentInputs.position.x) != uniforms.fields[0].x) { discard; }
             fragmentOutputs.color = vec4f(uniforms.fields[0].xy, uniforms.fields[39].zw);
-          }` : `
-          precision highp float;
-          uniform vec4 fields[40];
-          void main() {
-            if (floor(gl_FragCoord.x) != fields[0].x) discard;
-            gl_FragColor = vec4(fields[0].xy, fields[39].zw);
           }`,
       })
       const create = GPUDevice.prototype.createBuffer, write = GPUQueue.prototype.writeBuffer
@@ -112,7 +100,7 @@ if (process.argv.includes('--gpu')) for (const native of [false, true])
         large.dispose()
       }
       return frames
-    }, native)
+    }, custom)
     console.log(frames)
     assert.ok(frames[0].creates > 0 && frames[0].creates < 16)
     for (const [i, frame] of frames.entries()) {

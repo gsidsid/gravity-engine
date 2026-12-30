@@ -1,3 +1,4 @@
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { grid } from '../src/sandbox/land/field.ts'
@@ -12,18 +13,29 @@ export async function exercise({ engine, device, scene, read, FreeCamera, Vector
   const data = chart(), base = grid(data)
   scene.activeCamera = new FreeCamera('contact', new Vector3(0,200,0), scene)
   const material = new ShaderMaterial('Contact readback', scene, {
-    vertexSource: `precision highp float;
-      attribute vec3 position,normal;
-      attribute vec2 uv;
-      attribute vec4 climate,pasture,arid,earth,state,burnt;
-      varying vec4 tone;
-      void main(){
-        gl_Position=vec4(position.xz/130.,.5,1.);
-        tone=vec4(.125*normal+.17+uv.x*.03+uv.y*.02+.12*pasture.xyz+.13*arid.xyz+
-          .1*earth.xyz+.2*state.xyz+.1*burnt.xyz+.01*climate.x,1.);
+    vertexSource: `
+      attribute position: vec3f;
+      attribute normal: vec3f;
+      attribute uv: vec2f;
+      attribute climate: vec4f;
+      attribute pasture: vec4f;
+      attribute arid: vec4f;
+      attribute earth: vec4f;
+      attribute state: vec4f;
+      attribute burnt: vec4f;
+      varying tone: vec4f;
+      @vertex
+      fn main(input: VertexInputs) -> FragmentInputs {
+        vertexOutputs.position = vec4f(input.position.xz/130.,.5,1.);
+        vertexOutputs.tone = vec4f(.125*input.normal+.17+input.uv.x*.03+input.uv.y*.02+
+          .12*input.pasture.xyz+.13*input.arid.xyz+.1*input.earth.xyz+.2*input.state.xyz+
+          .1*input.burnt.xyz+.01*input.climate.x,1.);
       }`,
-    fragmentSource: `precision highp float; varying vec4 tone; void main(){gl_FragColor=tone;}`,
-  }, { attributes: ['position','normal','uv','climate','pasture','arid','earth','state','burnt'], uniforms: [] })
+    fragmentSource: `
+      varying tone: vec4f;
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs { fragmentOutputs.color = input.tone; }`,
+  }, { shaderLanguage: ShaderLanguage.WGSL, attributes: ['position','normal','uv','climate','pasture','arid','earth','state','burnt'], uniforms: [] })
   material.backFaceCulling = false
   const size = { width: 128, height: 128 }
   const target = engine.createRenderTargetTexture(size, { generateDepthBuffer: false, generateMipMaps: false })

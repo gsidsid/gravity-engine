@@ -12,20 +12,21 @@ const shell = 'Terminal • shell and glazing'
 class TestAttribute extends MaterialPluginBase {
   constructor(m){super(m,'TestAttribute',128,{},true,true)}
   getClassName(){return 'TestAttribute'}
+  isCompatible(language){return language===ShaderLanguage.WGSL}
   getAttributes(names){names.push('testPaint')}
   getCustomCode(stage){
     return stage==='vertex'?{
-      CUSTOM_VERTEX_DEFINITIONS:'attribute vec3 testPaint; varying vec3 testTint;',
-      CUSTOM_VERTEX_MAIN_END:'testTint=testPaint;'
+      CUSTOM_VERTEX_DEFINITIONS:'attribute testPaint: vec3f;\nvarying testTint: vec3f;',
+      CUSTOM_VERTEX_MAIN_END:'vertexOutputs.testTint=vertexInputs.testPaint;'
     }:{
-      CUSTOM_FRAGMENT_DEFINITIONS:'varying vec3 testTint;',
-      CUSTOM_FRAGMENT_BEFORE_FOG:'color.rgb=testTint;'
+      CUSTOM_FRAGMENT_DEFINITIONS:'varying testTint: vec3f;',
+      CUSTOM_FRAGMENT_BEFORE_FOG:'color=vec4f(fragmentInputs.testTint,color.a);'
     }
   }
 }
 
-function check(material, language, plugin) {
-  if (!material || material.shaderLanguage !== language ||
+function check(material, plugin) {
+  if (!material || material.shaderLanguage !== ShaderLanguage.WGSL ||
       (plugin && !material.pluginManager?.getPlugin(plugin)))
     throw Error('Unexpected material language or plugins on ' + (material?.name ?? plugin))
 }
@@ -35,15 +36,15 @@ async function checkFlight(scene) {
   const { FleetView } = await import('../src/fleet/view.ts')
   const { TerminalMaterial } = await import('../src/sandbox/port/exterior/material.ts')
   const terminal = new TerminalMaterial(scene, {time:0,climate:0}, {}, {})
-  check(terminal, ShaderLanguage.WGSL)
+  check(terminal)
   if(terminal.pluginManager) throw Error('Unexpected terminal material plugin')
   terminal.dispose()
   new FleetView(scene, { 1: {
     center: [0, 0, 0], parts: [{ at: [0, 0, 0], half: [1, 1, 1], turn: [0, 0, 0, 1] }],
     skin: { panels: [] },
   } })
-  check(scene.getMaterialByName('hull 1'), ShaderLanguage.GLSL, 'Wear')
-  for (const name of ['shards', 'sparks']) check(scene.getMaterialByName(name), ShaderLanguage.WGSL)
+  check(scene.getMaterialByName('hull 1'), 'Wear')
+  for (const name of ['shards', 'sparks']) check(scene.getMaterialByName(name))
 }
 
 async function open(flight) {
@@ -62,15 +63,15 @@ async function open(flight) {
 
   async function sample() {
     // Create fresh materials after every lifetime change. Reusing old ones
-    // would hide a language override leaking from the other engine.
+    // would hide a material plugin leaking across scenes or devices.
     const plain = new StandardMaterial(shell, scene)
-    check(plain, ShaderLanguage.WGSL)
-    check(new PBRMaterial('native', scene), ShaderLanguage.WGSL)
+    check(plain)
+    check(new PBRMaterial('native', scene))
     if (plain.pluginManager?.getPlugin('Glazing')) throw Error('Unexpected global terminal plugin')
-    const material = flight ? new StandardMaterial('Fixture',scene,true) : plain
+    const material = flight ? new StandardMaterial('Fixture',scene) : plain
     if (flight) {
       new TestAttribute(material)
-      check(material, ShaderLanguage.GLSL, 'TestAttribute')
+      check(material, 'TestAttribute')
     }
     material.disableLighting = true
     material.diffuseColor.setAll(0)
