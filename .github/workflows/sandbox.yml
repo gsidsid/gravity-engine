@@ -1,4 +1,4 @@
-name: Capital kerbnosejoint30 study
+name: Capital kerbvalance30 study
 on:
   workflow_dispatch:
 permissions:
@@ -43,28 +43,34 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: coupe
+      - name: coachbodies
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
-      - name: inletgtFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 10 2>&1 | tee coachbodies.txt
+      - name: joggleFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/inletgtFit.mjs 2>&1 | tee inletgtFit.txt
-      - name: noseconeFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/joggleFit.mjs 2>&1 | tee joggleFit.txt
+      - name: waistFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/noseconeFit.mjs 2>&1 | tee noseconeFit.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/waistFit.mjs 2>&1 | tee waistFit.txt
+      - name: wheelsetBench
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/wheelsetBench.mjs 2>&1 | tee wheelsetBench.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbnosejoint30-${{ matrix.mission }}
+          name: kerbvalance30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
