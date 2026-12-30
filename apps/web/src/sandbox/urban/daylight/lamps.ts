@@ -1,5 +1,6 @@
 import type { Shell } from '../../vessel/geometry'
 import type { Works } from '../../port/kit'
+import { bays, litShare, roomLight } from '../../light/rooms'
 import type { Study } from './roofs'
 import { n } from './relief'
 
@@ -26,9 +27,20 @@ export function roofIrradiance(
   const energy = new Float32Array(n * n)
   const { pos, norm, finish, tint, uv } = g.g.content(), { idx } = g.g
   const dx = width * 2 / n, dz = depth * 2 / n, mid = (n - 1) * .5
+  // Glass and light wells keep their own signal. In particular, a raised
+  // pool or its coping must not become a second lit terrace datum.
+  function landing(k: number) {
+    const v = top[k] >> 2
+    if (v < 0 || norm[3 * v + 1] < .84) return false
+    const material = finish[2 * v + 1]
+    return material !== 70 && material !== 71 && material !== 75
+  }
   // A ray just grazing a parapet is partially shaded. Skip the cell
   // containing the fixture as it may sit below its projecting eaves.
-  function shine(x: number, y: number, z: number, nx: number, ny: number, nz: number, flux: number, reach: number) {
+  function shine(
+    x: number, y: number, z: number, nx: number, ny: number, nz: number,
+    flux: number, reach: number, deck = 0,
+  ) {
     const col = mid + x / dx, row = mid + z / dz
     const x0 = Math.max(0, Math.ceil(col - reach / dx))
     const x1 = Math.min(n - 1, Math.floor(col + reach / dx))
@@ -37,6 +49,7 @@ export function roofIrradiance(
     for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
       const k = j * n + i, above = y - h[k]
       if (top[k] < 0 || above < .025 || above > reach) continue
+      if (deck && (Math.abs(h[k] - deck) > .4 || !landing(k))) continue
       const ax = i - col, az = j - row, a = ax * dx, b = az * dz
       const front = nx * a - above * ny + nz * b
       const d2 = a * a + b * b + above * above
@@ -53,6 +66,59 @@ export function roofIrradiance(
       }
       const fall = 1 - d2 / (reach * reach)
       energy[k] += open * fall * fall * flux * above * front / ((d2 + .72) ** 2)
+      if (deck) energy[k] = Math.min(.15, energy[k])
+    }
+  }
+
+  // Only a surveyed room wall has an interior. A glass handrail, pool or
+  // solar collector cannot light the deck. Occupancy varies per instance,
+  // so integrate the mean through the nearest two rows, in short lengths
+  // of the actual bay pitch. Keep this contribution below the local lamps.
+  const step = .5 * Math.min(1, dx, dz), throwDistance = 8.5
+  for (const { id, at } of g.faces) {
+    const span = bays[id]
+    if (!span) continue
+    const a = 3 * at, s = a + 9
+    const sill = pos[s + 1], head = pos[a + 1]
+    if (sill < 1.4 || head <= sill || Math.abs(norm[a + 1]) > .04) continue
+    const nx = norm[a], nz = norm[a + 2]
+    const ux = pos[a + 3] - pos[a], uz = pos[a + 5] - pos[a + 2]
+    const length = Math.hypot(ux, uz)
+    const columns = Math.max(1, Math.round(length / span[0]))
+    const rows = Math.max(1, Math.round((head - sill) / span[1]))
+    const pitch = (head - sill) / rows
+    const group = Math.max(1, Math.round(4 / span[0]))
+    // Loggias can recess the sheet 2.47 m behind its lintel. The top
+    // survey sees the lintel until the first visible texel of the terrace.
+    // Start there, without jumping an intervening screen or empty court.
+    const stop = 2.5 + step + .5 * (Math.abs(nx) * dx + Math.abs(nz) * dz)
+    for (let j = 0; j < columns; j += group) {
+      const count = Math.min(columns - j, group), along = (j + .5 * count) / columns
+      const x = pos[s] + ux * along, z = pos[s + 2] + uz * along
+      for (let d = 0; d <= stop; d += step) {
+        const col = Math.round(mid + (x + nx * d) / dx), row = Math.round(mid + (z + nz * d) / dz)
+        if (col < 0 || col >= n || row < 0 || row >= n) break
+        const k = row * n + col, deck = h[k]
+        if (top[k] < 0 || deck < 1.4) break
+        if (deck >= head - .1) continue
+        if (deck > sill + .12 || sill - deck > 2.4 || !landing(k)) break
+        // An isolated rail or table against the reveal is not a floor.
+        // Keep the mouths that share a level in both directions.
+        const across = (col > 0 && Math.abs(h[k - 1] - deck) < .09) ||
+          (col < n - 1 && Math.abs(h[k + 1] - deck) < .09)
+        const deep = (row > 0 && Math.abs(h[k - n] - deck) < .09) ||
+          (row < n - 1 && Math.abs(h[k + n] - deck) < .09)
+        if (!across || !deep) break
+        const mouth = Math.max(0, d - .5 * step)
+        const area = length * count / columns * pitch
+        const flux = roomLight * litShare * .48 * area
+        for (let i = 0; i < Math.min(2, rows); ++i) {
+          const y = sill + (i + .5) * pitch
+          if (y - deck >= throwDistance) break
+          shine(x + nx * mouth, y, z + nz * mouth, nx, 0, nz, flux, throwDistance, deck)
+        }
+        break
+      }
     }
   }
 

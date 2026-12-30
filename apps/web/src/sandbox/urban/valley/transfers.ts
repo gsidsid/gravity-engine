@@ -1,246 +1,229 @@
 import { tile } from '../../port/kit'
-import { label, legend } from '../../port/legends'
+import { label } from '../../port/legends'
 import { type V, X, Y, Z } from '../../vessel/geometry'
-import { both, hall, battered, ribbon, type Site } from './frame'
-import { crane, stage, lettering, lock, bridge } from './rigging'
+import { both, serviceBay, type Site } from './frame'
+import { crane, stage, lettering, lock, bridge, plate } from './rigging'
 import { intake } from './inlets'
+import { shed, busway } from './plateyard'
+import { bearing, coolingBed, extraction } from './plateyardMill'
+import { inspection, monitor, portal, signal } from './plateyardRail'
 
-// Hot plate enters from the west. A long cambered roof carries the crane
-// ways and drops on the east straightener. The outgoing plate is handled
-// outside under the travelling beam, clear of the short dispatch shed.
+// The pressing line runs west to east. The high room takes the overhead
+// bridge cranes, then the roof drops one structural bay at each end.
+// Neither the plant nor the charge doors depend on roof interpolation.
 export function mill(b: Site) {
-  const { p, t, mid, fine } = b
-  const ribs = hall(
-    b,
-    [p.shell, b.brick, p.rib],
-    [
-      [-124, 0, 27, -37, 6],
-      [-102, 0, 51, -57, 19],
-      [-47, 0, 74, -64, 19],
-      [29, 0, 53, -64, 19],
-      [84, 0, 34, -45, 19],
-      [112, 0, 28, -29, -3],
-    ],
-    true,
-    3.6,
-  )
-  const face = mid ? 57 : 64
-  hall(
-    b,
-    [b.zinc, b.retaining, p.trim],
-    [
-      [-111, 0, 17, 8, 42],
-      [-91, 0, 24, 5, face],
-      [-36, 0, 24, 4, face],
-      [-8, 0, 31, 0, 47],
-      [99, 0, 17, -9, 47],
-      [124, 0, 15, -12, 16],
-    ],
-    false,
-    2.24,
-  )
-  for (const x of [-2, 93])
-    battered(
-      b,
-      [p.frame, p.flank],
-      [
-        [0, x - 8, x + 8, 37, 61],
-        [36, x - 4, x + 4, 41, 56],
-      ],
-    )
-  if (!mid) return
+  const { p, t, mid, fine, dry, ice } = b
+  shed(b, [-124, -105.6, -37, 9], 0, 1.77, [
+    [7.64, b.retaining],
+    [17.63, p.frame, tile.vent, 0, tile.grating],
+    [24.91, b.brick],
+    [27, p.rib],
+  ], b.zinc, true)
+  shed(b, [-106, -74.5, -57, 18], 0, 2.14, [
+    [13.77, b.retaining],
+    [29.85, p.flank],
+    [37.72, p.frame, tile.ribbon, tile.vent, tile.grating],
+    [43, p.rib],
+  ], p.shell, true)
+  shed(b, [-75, 39, -63.487, 19], 0, 2.764, [
+    [12.63, b.retaining],
+    [32.73, b.brick],
+    [34.17, p.dark],
+    [40.71, p.frame, tile.ribbon, tile.vent, tile.vent],
+    [43.31, p.rib],
+    [52.81, p.frame, 0, tile.grating],
+    [56.89, b.retaining],
+    [58.5, p.flank],
+  ], p.frame, false, 13.426)
+  shed(b, [38.718, 91, -45, 18.6], 0, 1.876, [
+    [17.34, b.retaining],
+    [25.773, p.frame],
+    [32.61, p.flank, tile.vent, tile.ribbon, tile.grating],
+    [36, p.rib],
+  ], b.zinc, true)
+  shed(b, [90.59, 124, -34, 18.971], 0, 1.21, [
+    [8.34, p.frame],
+    [15.88, b.brick, tile.grating, tile.vent, tile.vent],
+    [24, b.retaining],
+  ], p.flank, true)
+  // The rear wall carries the crane maintenance supply above truck height.
+  for (const x of [-69, -51, -33, -15, 3, 21, 34]) {
+    t.box(p.frame, [x, 27.839, -63.39], [1.913, 55.678, 1.22])
+    if (mid) t.box(p.rib, [x, 7.726, -63.232], [3.771, 15.411, 1.351])
+  }
+  extraction(b)
+
+  // Two independent loading aprons. Despatch doors sit on the same
+  // wall as the extraction hoods, facing the street over a covered dock.
+  shed(b, [-111, -35, 8, 57], 0, 2.332, [
+    [10.14, b.retaining],
+    [13.27, p.dark],
+    [21.22, ice ? p.rib : p.frame, 0, 0, tile.ribbon],
+    [24, b.zinc],
+  ], p.rib, true)
+  shed(b, [-35.426, -7.41, 14.161, 47.93], 0, 1.939, [
+    [10.82, p.frame],
+    [17.54, p.rib, tile.windows],
+    [25.73, p.flank],
+    [27, b.brick],
+  ], p.shell, true)
+  shed(b, [-8.08, 99, 13.517, 47], 0, 1.132, [
+    [12.74, b.retaining],
+    [14.37, p.frame],
+    [17.01, p.flank, 0, 0, tile.vent],
+  ], b.zinc, true)
+  t.box(p.frame, [-64, 11.974, 60.0], [59.74, 2.052, 7.36], mid ? 0.296 : 0)
+  t.box(p.rib, [-64, 12.38, 63.773], [58.36, 0.953, 0.454])
+  for (const x of [-84, -70, -56, -42]) {
+    t.loft(p.frame, [[0, 1.171, 1.47, 0.21], [11.38, 1.171, 1.47, 0.21]], [x, 0, 61.323], [Y, X, Z])
+    if (mid) t.box(b.retaining, [x, 1.402, 61.27], [3.28, 2.781, 3.77], fine ? 0.19 : 0)
+    if (fine) t.box(b.zinc, [x, 6.367, 62.717], [0.62, 7.914, 0.237])
+  }
+  for (const x of [-2, 93]) bearing(b, x)
   crane(b, -6, 97, 34, 53, 6.2, 58, 9)
-  ribbon(b, tile.ribbon, [-99, 34, 19], [34, 34, 19], 6.5, 1.43)
-  ribbon(b, tile.vent, [39, 28, 19], [84, 28, 19], 4.6, 1.23)
-  ribbon(b, tile.offices, [-105, 11.2, 46.5], [-93, 11.2, 55.5], 6.1, 0.92)
-  ribbon(b, tile.windows, [-33, 11, 55.93], [-12, 11, 48.43], 6.54, 1)
-  ribbon(b, tile.vent, [-121, 10, 7.77], [-104, 10, 17.82], 8, 0.95)
-  hall(
-    b,
-    [p.rib, p.frame, p.trim],
-    [
-      [-95, 9, 13, 52, 59],
-      [-90, 11, 13, 52, 64],
-      [-41, 11, 13, 53, 64],
-      [-34, 9, 13, 53, 59],
-    ],
-    false,
-    0.46,
-  )
-  for (const x of [-83, -64, -45]) intake(b, x, 14.5, 57, 13.47, 6.41)
-  if (fine) {
-    for (const x of [-84, -70, -56, -42]) {
-      t.loft(
-        p.frame,
-        [
-          [0, 1.39, 1.71, 0.28, 0, -3.4],
-          [8, 0.71, 0.84, 0.22, 0, -1.24],
-          [11.6, 1.16, 1.42, 0.26],
-        ],
-        [x, 0, 62],
-        [Y, X, Z],
-      )
-      t.box(p.trim, [x, 1.45, 58.73], [3.2, 2.84, 3.81], 0.29)
+  coolingBed(b)
+  if (!mid) {
+    for (const x of [-77, -63, -49, 18, 43, 68]) {
+      const small = x < 0
+      t.box(p.dark, [x, small ? 3.61 : 5.24, small ? 57 : 47], [small ? 9.417 : 16.04, small ? 7.21 : 10.47, 0.384])
     }
-    for (const x of [-77, -63, -49]) {
-      lock(b, x, 57, 9.4, 6.2, 2.2)
-      t.box(b.lamp, [x, 11, 62], [9.5, 0.21, 0.44])
-    }
+    return
+  }
+  busway(b, -71, 35, 42.057, 19)
+  busway(b, 7, 82, 15.338, 47)
+  t.box(p.dark, [-34, 48, 19.353], [67.872, 8.476, 1.084], fine ? 0.263 : 0)
+  t.box(b.rail, [-34, 43.923, 19.876], [66.351, 0.353, 0.332])
+  lettering(b, 'TANDEN STEEL', -34, 48, 19.895, 63, 7.3)
+  // Telescopic supports under each weather hood are matched to the
+  // aperture at the same station, including the front clearance on ice.
+  for (const x of [-83, -64, -45]) {
+    intake(b, x, 14.5, 57, 13.47, 6.41)
+    if (ice) t.box(b.rail, [x, 15.011, 57.963], [12.82, 0.172, 0.224])
+  }
+  for (const x of [-77, -63, -49]) {
+    lock(b, x, 57, 9.4, 6.2, 2.2)
+    t.box(b.lamp, [x, 10.949, 62], [9.5, 0.21, 0.44])
   }
   for (const x of [18, 43, 68]) lock(b, x, 47, 16, 10.3, 3.4)
-  // Rolled light trap along the entire camber.
-  for (let i = 2; i < ribs.length; i++) {
-    const a = ribs[i - 1],
-      d = ribs[i]
-    const at = (q: number[], z: number): V => [q[0], q[2] - 0.78, q[4] + z]
-    t.beam(p.frame, at(a, 0.33), at(d, 0.33), 1.42, 1.91)
-    if (fine) {
-      t.beam(b.fire, at(a, 1.2), at(d, 1.2), 0.24, 0.43)
-      t.beam(b.zinc, [a[0], a[2] - 0.28, a[3] + 1.8], [d[0], d[2] - 0.28, d[3] + 1.8], 0.52, 2.22)
-    }
-  }
   if (!fine) return
   stage(b, 7, 82, 13.5, 47)
-  lettering(b, 'TANDEN STEEL', -34, 48, 19, 63, 7.3)
-  for (let i = 6; i < ribs.length - 6; i += 2) {
-    const [x, , h, a, c] = ribs[i]
-    t.beam(p.rib, [x, h - 0.33, a + 0.8], [x, h - 0.33, c - 0.35], h === 74 ? 0.64 : 1.07, 0.87)
-    if (h === 74) continue
-    const left = x - 1.31,
-      right = x + 1.31
-    const y = h - 0.93
-    battered(
-      b,
-      [p.dark, b.zinc],
-      [
-        [y, left, right, a + 6, c - 7],
-        [y + 2.25, left + 0.76, right - 0.76, a + 7, c - 8],
-      ],
-    )
-  }
   for (const x of [9, 34, 59, 81]) {
     t.box(p.frame, [x, 6.83, 47.62], [0.74, 13.62, 1.87], 0.18)
     t.box(p.trim, [x, 1.42, 47.81], [1.32, 2.81, 2.27], 0.21)
-    legend(t, label.warning, [x, 1.83, 48.96], 0.97, 0.25, 0.42)
+    plate(b, label.warning, [x, 1.83, 48.96], 0.97, 0.25, 0.42)
+  }
+  for (const x of [-71.863, 35.613]) {
+    t.box(p.frame, [x, 44.52, 19.213], [1.222, 27.247, 1.291])
+    t.box(dry ? b.retaining : b.zinc, [x, 47.71, 19.771], [0.82, 20.316, 0.551])
+    t.box(b.lamp, [x, 55.167, 20.052], [0.417, 1.372, 0.159])
   }
 }
 
+// Keep the exact rail gauge and two departure cuts. A solid bed is
+// required here. A punched roof panel would extend below the street.
 function track(b: Site, x: number) {
   const { t, p, fine } = b
-  // Both running rails leave the building. The ribbed beds abut the site
-  // boundary and disappear inside the opposite apron.
-  hall(
-    b,
-    [b.retaining, p.frame],
-    [
-      [x - 8, 0, 0.42, -72, 72],
-      [x + 8, 0, 0.42, -72, 72],
-    ],
-  )
+  t.box(b.retaining, [x, 0.21, 0], [16, 0.42, 144])
   for (const s of both) {
     const q = x + s * 2.08
-    t.box(p.frame, [q, 0.54, 0], [0.81, 0.27, 144])
+    t.box(p.frame, [q, 0.5475, 0], [0.81, 0.255, 144])
     if (fine) {
-      t.box(b.rail, [q, 0.72, 0], [0.42, 0.14, 144])
-      t.box(p.trim, [x + s * 7.62, 0.416, 0], [0.19, 0.09, 144])
+      t.box(b.rail, [q, 0.7325, 0], [0.42, 0.115, 144])
+      t.box(p.trim, [x + s * 7.62, 0.455, 0], [0.19, 0.07, 144])
     }
   }
   if (fine) for (let i = -27; i <= 27; i++) t.box(b.zinc, [x, 0.45, i * 2.58], [6.73, 0.16, 0.41])
 }
 
-// Open cutting for two freight tracks. One support is also the transfer
-// platform. The upper station folds down to its own service yard at right.
+// Two parallel bores and an island. The customs station occupies the
+// first level crossing. Two higher transfer galleries are separated by
+// an open slot of sky, with the train dispatch room on the front one.
 export function sluice(b: Site) {
-  const { p, t, mid, fine } = b
-  hall(
-    b,
-    [p.rib, b.retaining],
-    [
-      [-112, 0, 21, -35, 12],
-      [-78, 0, 37, -72, 44],
-      [-47, 0, 37, -72, 44],
-    ],
-  )
-  hall(
-    b,
-    [p.frame, b.brick],
-    [
-      [-12, 0, 28, -72, 64],
-      [10, 0, 28, -72, 64],
-    ],
-  )
-  const end = mid ? 64 : 72
-  hall(
-    b,
-    [b.zinc, p.flank, p.trim],
-    [
-      [43, 0, 31, -51, end],
-      [79, 0, 31, -51, end],
-      [112, 0, 17, -21, 30],
-    ],
-    false,
-    2.32,
-  )
-  hall(
-    b,
-    [p.shell, p.frame, p.rib],
-    [
-      [-86, 32, 38, -49, 30],
-      [-43, 20, 52, -67, 48],
-      [8, 24, 62, -61, 57],
-      [50, 20, 41, -49, 53],
-      [91, 21, 29, -29, 16],
-    ],
-    true,
-    4.8,
-  )
-  bridge(b, -59, 58, 15, 59, 4, 8.3)
-  hall(
-    b,
-    [p.frame, p.frame],
-    [
-      [-58, 0, 16, 42, 62],
-      [-52, 0, 16, 42, 62],
-    ],
-  )
-  if (!mid) return
+  const { p, t, mid, fine, ice } = b
+  const bearing = 31.2
+  shed(b, [-82, -47, -72, 44], 0, 2.14, [
+    [15.993, b.retaining],
+    [18.712, p.frame],
+    [26.497, p.rib, tile.offices, tile.vent],
+    [bearing, p.frame],
+  ], p.flank)
+  shed(b, [-112, -81.1, -36, 15], 0, 2.29, [
+    [10.67, p.flank],
+    [18.74, p.frame, tile.vent, tile.vent, tile.grating],
+    [21, b.retaining],
+  ], b.zinc, true)
+  shed(b, [-12, 10, -72, 64], 0, 1.693, [
+    [13.85, b.brick],
+    [21.75, p.frame, 0, tile.vent, tile.ribbon],
+    [bearing, b.retaining],
+  ], p.rib, false, 18)
+  shed(b, [43, 79, -51, 64], 0, 1.728, [
+    [15.53, b.retaining],
+    [19.57, p.frame],
+    [bearing, p.flank],
+  ], b.zinc)
+  shed(b, [78.452, 112, -23, 32], 0, 1.931, [
+    [8.51, b.retaining],
+    [14.732, p.frame, tile.ribbon, tile.vent, tile.vent],
+    [17.5, p.rib],
+  ], p.shell, true)
+  // Three supports share a surveyed rail head. Do not cant the upper
+  // tracking galleries to meet different heights on the two abutments.
+  shed(b, [-78, 77, -48, -14], bearing, 1.817, [
+    [33.12, p.dark],
+    [37.46, b.retaining],
+    [42.76, p.frame, tile.vent, tile.ribbon],
+    [44.79, p.rib],
+  ], b.zinc, true)
+  shed(b, [-70, 68, -6, 42], bearing, 2.33, [
+    [33.34, p.dark],
+    [36.97, p.rib],
+    [43.57, p.frame, tile.offices, tile.grating, tile.ribbon],
+    [45.08, b.retaining],
+    [46.5, ice ? p.shell : b.zinc],
+  ], p.frame, false, 12.643)
+  busway(b, -66, 64, 35.343, 42)
+  monitor(b)
+  shed(b, [-58.64, -51.33, 42.4, 62.7], 0, 0.981, [
+    [16.727, b.retaining],
+    [24.156, p.frame],
+  ], p.rib)
+  bridge(b, -53.15, -10.8, 15, 59, 4, 8.3)
+  bridge(b, 8.8, 44.2, 15, 59, 4, 8.3)
+  inspection(b)
   for (const x of [-29, 26]) {
     track(b, x)
-    // Raised inspection ways join the island without crossing the rail.
+    portal(b, x)
     const a = x < 0 ? -16.5 : 14
-    t.box(b.retaining, [a, 0.16, -5], [11, 0.32, 100])
-    t.box(p.trim, [x < 0 ? -19 : 16, 0.31, -5], [0.28, 0.09, 97])
-    for (const s of both) {
-      const a = x + s * 12
-      t.box(p.frame, [a, 13.6, 58.7], [1.64, 3.18, 7])
-      t.box(b.signal, [a, 13.96, 62.19], [0.78, 0.79, 0.19])
-    }
+    t.box(b.retaining, [a, 0.16, -5], [x < 0 ? 9 : 8, 0.32, 100])
+    if (mid) t.box(p.trim, [x < 0 ? -19 : 16, 0.31, -5], [0.28, 0.09, 97])
+    for (const s of both) signal(b, x + s * 12, s)
   }
-  for (const x of [-54, -5, 48]) t.box(p.trim, [x, 23, 49], [2.37, 15.8, 14.2])
-  ribbon(b, tile.glazing, [-7, 6.4, 64], [5, 6.4, 64], 5.24, 0.96)
-  ribbon(b, tile.vent, [80, 18, 62.97], [103, 18, 39.27], 6, 1)
-  ribbon(b, tile.offices, [-77, 19, 44], [-49, 19, 44], 9, 2.3)
+  t.box(p.frame, [61, 17.089, 67.193], [33.479, 2.338, 8.984], mid ? 0.323 : 0)
+  t.box(p.rib, [61, 17.518, 71.747], [32.84, 0.618, 0.506])
+  if (!mid) {
+    for (const x of [53, 69, -68]) t.box(p.dark, [x, 6, x < 0 ? 44 : 64], [11.333, 12, 0.414])
+    return
+  }
   for (const x of [53, 69]) {
     intake(b, x, 22, 64, 11, 6.31)
+    if (ice) t.box(b.rail, [x, 22.511, 64.963], [10.443, 0.172, 0.224])
     lock(b, x, 64, 11.28, 12.75, 4.78)
   }
-  hall(
-    b,
-    [p.shell, p.frame, p.trim],
-    [
-      [44, 17, 18, 62, 68],
-      [62, 15, 19, 62, 72],
-      [78, 17, 18, 62, 68],
-    ],
-    false,
-    0.62,
-  )
   lock(b, -68, 44, 14.16, 12)
-  if (!fine) return
-  lettering(b, 'FREIGHT', -4, 26, 64, 13.83, 2.41)
+  // Wall equipment fits between the 12 m frame centres on both tracks.
+  // Put the signal boxes at opposite ends for the two running directions.
   for (const s of both) {
     const x = s < 0 ? -47 : 43
-    ribbon(b, tile.workshop, [x, 5, -s * 31], [x, 5, s * 36], 7, 0.9)
+    for (const z of [-25, -13, -1, 11, 23]) {
+      const watch = z === 24 * s - 1 || z === -1
+      serviceBay(b, watch ? 'signal' : 'relay', [x, 5, z - 5.34 * s], [x, 5, z + 5.34 * s], 7, 0.9)
+    }
+  }
+  if (!fine) return
+  lettering(b, 'FREIGHT', -1, 26, 64, 13.83, 2.41)
+  for (const s of both) {
+    const x = s < 0 ? -47 : 43
     for (const z of [-43, -31, -19, -7, 5, 17, 29, 41]) {
       const c = x - s * 1.7
       t.box(p.frame, [c, 8.56, z], [4.37, 17.1, 1.08], 0.18)
@@ -256,6 +239,6 @@ export function sluice(b: Site) {
   for (const x of [-29, 26]) {
     const at = (y: number, z: number): V => [x, y, z]
     t.box(p.dark, at(18, 63.37), [13.8, 3.28, 1.6], 0.17)
-    legend(t, label.transit, at(18, 64.2), 12.6, 3.06, 0.84)
+    plate(b, label.transit, at(18, 64.2), 12.6, 3.06, 0.84)
   }
 }

@@ -52,13 +52,18 @@ test('hidden city draws bind a neutral roof until the finished atlas is publishe
   const { root, scene, engine } = district(t)
   // The null engine has no storage view. Actual page writes and format
   // are covered in gpu-light-wells.test.mjs.
+  scene.pipe.frame = { sunward: new Vector3(0,1,0), kindled: 4 }
   scene.pipe.fields = { texture: { name: 'Light wells' } }
   const sky = daylight(root, { wards: [[]], houses: [] }, [], new Uint16Array())
   t.after(() => sky.dispose())
   const textures = new Map()
   const bind = (name, value) => textures.set(name, value)
-  const ubo = { setFloat4() {}, setTexture: bind, _bindTexture: bind }
+  const ubo = { setFloat: bind, setFloat4: (key,...values) => bind(key,values), setTexture: bind, _bindTexture: bind }
+  root.rotation.y = 1.2
+  const m = root.computeWorldMatrix(true).m
   sky.bind(ubo)
+  assert.equal(textures.get('cityGain'), .25)
+  assert.deepEqual(textures.get('cityFrame'), [m[0],m[2],m[8],m[10]])
   const survey = textures.get('citySurvey')
   assert.equal(survey, scene.pipe.fields.texture)
   assert.equal(textures.get('cityRoofs'), engine.emptyTexture)

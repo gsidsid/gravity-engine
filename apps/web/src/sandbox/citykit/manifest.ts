@@ -1,3 +1,6 @@
+import { postalExample } from './merchants/drop.ts'
+import { vergeExamples } from './streetside/verge.ts'
+import { serviceExamples } from './streetside/register.ts'
 import { serviceDecks } from './serviceDecks.ts'
 import { districtExamples } from './districts.ts'
 import type { CityAsset, CitySocket } from './asset.ts'
@@ -52,6 +55,9 @@ const examples: CityExample[] = [
   ...workshopExamples,
   ...districtExamples,
   ...serviceDecks,
+  ...serviceExamples,
+  ...vergeExamples,
+  postalExample,
   {
     name: 'Arrival court under the return mains',
     placements: [

@@ -1,6 +1,7 @@
 import { type V } from '../../../vessel/geometry'
 import { tile } from '../../../port/kit'
 import { metal } from '../../../port/metalwork'
+import { fieldPlant } from '../../../citykit/harbours/fieldPlant'
 import { sweep } from '../../terminal/profiles'
 import { type Yard, sides, rib, ink, zinc, bronze, ruby, milk } from '../works'
 import boxes from './clearance.json' with { type: 'json' }
@@ -142,56 +143,8 @@ function marker(d: Yard, row: number) {
 
 // Louvered outer galleries carry coolant exchange and the launch buses.
 function plant(d: Yard, row: number) {
-  const { g, t, box, mid, fine, p, lip, spine, service, feature, light, hull, ice, dry } = d
-  const [x, z, u, v, h] = boxes[row],
-    s = Math.sign(x)
-  const cut = (b: number, y: number, r: number): V[] => {
-    const P = (k: number, t: number): V => [x + s * k, y, z + t]
-    return [
-      P(-b, -r + 8),
-      P(-b + 5, -r),
-      P(b - 5, -r),
-      P(b, -r + 6),
-      P(b, r - 5),
-      P(b - 4, r),
-      P(-b + 6, r),
-      P(-b, r - 11),
-    ]
-  }
-  box(rib, x, 0.482, z, 2 * u - 0.521, 0.964, 2 * v - 0.862)
-  sweep(
-    g,
-    [cut(8.47, 0.91, 71.16), cut(8.184, 6.26, 69.416), cut(7.213, 8.442, 67.981)],
-    [lip, service, lip, spine, lip, feature, lip, p.frame],
-    hull,
-  )
-  const edge = x - s * 8.457
-  for (let i = 0; i < 7; i++) {
-    const q = z + (i - 3) * 16.881
-    const k = (i + 1) % 3 === 0
-    const rise = i === 3 ? h - 9.49 : k ? 3.577 : ice ? 4.739 : dry ? 4.561 : 2.271
-    const b = x + s * (dry ? -1.452 : 1.219)
-    const w = k ? 9.13 : 10.824
-    box(k ? service : spine, b, 8.264 + rise / 2, q, w, rise, 14.444, mid ? (ice ? 0.618 : 0.284) : 0)
-    box(p.frame, b, 8.322 + rise, q, w - 0.947, 0.288, 12.739)
-    box(k ? light : d.dim, edge, 5.973, q, 0.243, 0.463, 13.277)
-    if (!mid) continue
-    box(ink, edge, 3.545, q, 0.577, 3.777, 14.697)
-    g.face(k ? tile.door : tile.vent, edge - s * 0.318, 3.648, q, 14.09, 3.132, -s, 0x868b86)
-    const body = b - (s * w) / 2
-    box(feature, body, rise + 7.661, q, 0.137, 0.673, 13.184)
-    for (const e of sides) {
-      box(lip, edge, 4.699, q + e * 7.206, 1.629, 7.319, 1.034)
-      box(zinc, b + e * 3.77, 8.526 + rise, q, 0.217, 0.416, 13.148)
-      if (!fine) continue
-      t.pipe(rib, [x + e * 6.53, 8.572, q - 8.579], [x + e * 6.53, 8.572, q + 8.579], 0.276, 8)
-    }
-    if (!fine) continue
-    for (let j = -4; j <= 4; j++) {
-      box(lip, b, 8.627 + rise, q + 1.252 * j, 6.511, 0.427, 0.312)
-      if (!k) box(p.rib, edge - s * 0.395, 3.501, q + j * 1.31, 0.211, 3.186, 0.168)
-    }
-  }
+  const [x, z, u, v] = boxes[row]
+  fieldPlant(d, x, z, u, v)
 }
 
 function threshold(d: Yard, row: number) {

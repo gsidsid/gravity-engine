@@ -38,25 +38,30 @@ export function balcony(o: Opening, y: number, main: boolean) {
   const d = main ? -reach : 0.281 * depth
   const seat = depth + 0.062
   if (ice && main) {
+    // The storm pane and its retainers share one plumb seat. Only the
+    // folded edges at the snow cap and the drip sill turn through 45°.
     shelf(
       o,
       left,
       right,
       [
         [y + 2.183, seat],
-        [y + 1.797, d + 0.11],
-        [y + 1.237, d - 0.081],
-        [y + 0.263, d + 0.122],
+        [y + 2.183, d + 0.142],
+        [y + 2.041, d],
+        [y + 1.237, d],
+        [y + 0.263, d],
+        [y - 0.499, d],
+        [y - 0.614, d + 0.115],
         [y - 0.614, seat],
       ],
-      [p.rib, p.frame, p.glass, rock],
+      [p.rib, p.flank, p.frame, p.glass, rock, p.rib, eaves],
     )
     const n = Math.min(fine ? 8 : 5, Math.ceil((right - left) / 8.627))
     for (let i = 1; i < n; i++) {
       const x = left + ((right - left) * i) / n
-      g.g.beam(cheek, point(x, y + 0.193, d + 0.086), point(x, y + 1.639, d - 0.042), 0.157, 0.272)
+      g.g.beam(cheek, point(x, y + 0.193, d - 0.042), point(x, y + 1.639, d - 0.042), 0.157, 0.272)
       if (fine)
-        g.g.beam(p.trim, point(x, y + 1.623, d - 0.048), point(x, y + 1.839, d + 0.37), 0.139, 0.146)
+        g.g.beam(p.trim, point(x, y + 1.623, d - 0.116), point(x, y + 1.623, d + 0.213), 0.139, 0.146)
     }
   } else if (copper) {
     shelf(
@@ -126,7 +131,7 @@ export function balcony(o: Opening, y: number, main: boolean) {
 // trading hall canopy and mill gantry have different load paths. Leave
 // the middle of the residential glass entirely clear.
 export function frontage(o: Opening) {
-  const { f, a, c, high, sill, depth, bay, bays, align } = o
+  const { f, a, c, high, sill, depth, bay, align } = o
   const { b, site, point } = f
   const { g, p, ice, copper, style, fine, eaves } = site
   const t = g.g
@@ -161,35 +166,6 @@ export function frontage(o: Opening) {
     const dock = bank(Math.min(width * 0.354, run + 2.313))
     t.beam(p.rib, point(dock - 1.17, y - 0.354, d + 0.711), point(dock + 1.17, y - 0.354, d + 0.711), 0.526, 1.371)
     t.beam(site.paper, point(dock - 0.717, y - 0.354, d - 0.003), point(dock + 0.717, y - 0.354, d - 0.003), 0.173, 0.093)
-    return
-  }
-  if (b.housing) {
-    const projection = Math.min(width * 0.377, bay * Math.max(2, Math.round(0.23 * bays)))
-    const l = align ? a : c - projection,
-      r = align ? a + projection : c
-    if (copper) {
-      // A deep double hood shades only the bedrooms on the afternoon end.
-      for (const q of [0, 0.751])
-        shelf(o, l, r, [
-          [high - q, seat],
-          [high - q - 0.427, d],
-          [high - q - 0.594, d + 0.041],
-          [high - q - 0.213, seat],
-        ], [p.rib, style.rail, eaves])
-    } else {
-      const toe = ice ? 1.058 : 0.784
-      shelf(o, l, r, [
-        [high, seat], [high - 0.193, d + 0.141],
-        [high - toe * 0.632, d], [high - toe, d + 0.15],
-        [high - toe - 0.176, seat],
-      ], [p.flank, ice ? site.rock : p.trim, p.frame, eaves])
-    }
-    if (fine) {
-      for (const edge of [l + 0.185, r - 0.185]) {
-        t.beam(p.frame, point(edge, high - 1.871, seat), point(edge, high - 0.446, d + 0.61), 0.128, 0.186)
-        t.beam(p.flank, point(edge, high - 0.695, d + 0.31), point(edge, high - 0.171, seat), 0.192, 0.197)
-      }
-    }
     return
   }
   if (b.publicHall || b.garden) {

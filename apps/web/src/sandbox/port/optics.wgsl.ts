@@ -1,3 +1,4 @@
+import { curveWGSL } from '../land/curve.ts'
 import { lampPulse } from '../light/pulse.wgsl.ts'
 import { surfaceNoise } from '../light/noise.wgsl.ts'
 
@@ -14,7 +15,11 @@ varying energy: vec3f;
 
 export const apronOptics = {
   vertexSource: /* wgsl */ `
-${viewFrame}
+${curveWGSL}
+attribute position: vec3f;
+uniform world: mat4x4f;
+uniform view: mat4x4f;
+uniform projection: mat4x4f;
 ${lens}
 attribute color: vec3f;
 attribute uv: vec4f;
@@ -22,7 +27,9 @@ uniform t: f32;
 ${lampPulse}
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
-  let p = uniforms.worldView * vec4f(input.position,1.);
+  var point = uniforms.world * vec4f(input.position, 1.);
+  point.y -= fall(point.xz);
+  let p = uniforms.view * point;
   let mode = input.uv.w;
   let level = select(lampLevel(mode,uniforms.t),.046,mode < 0.);
   let range = -p.z;

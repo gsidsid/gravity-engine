@@ -403,7 +403,7 @@ export function* buildDistricts(
   const guide = scene.textures.find((t) => t.name === routeMapName && t.metadata?.districts === plan)
   const light = pipelineOf(scene)
   const material = industrialMaterial(scene, light, !!guide)
-  const finishMaterials = districtFinish(scene, material, plan, !!light)
+  const finishMaterials = districtFinish(scene, material, plan, !!light, region(world))
   const relight = castBuildings(guide, plan)
   const unregister =
     guide && data?.districts === plan && data.theme === world.theme

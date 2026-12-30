@@ -1,9 +1,9 @@
 import { tile } from '../../port/kit'
-import { label, legend } from '../../port/legends'
+import { label } from '../../port/legends'
 import { type V, X, Y, Z } from '../../vessel/geometry'
 import { captive, press } from '../../port/metalwork'
 import { both, type Site, hall } from '../valley/frame'
-import { lettering, lock } from '../valley/rigging'
+import { lettering, lock, plate } from '../valley/rigging'
 
 // The cargo well is open to the street at +Z. Its roof bears on a
 // separate pair of splayed shins so the air lock can slide behind it.
@@ -75,7 +75,11 @@ export function receiving(
     [staff, 2.83, base],
     [Z, X, Y],
   )
+  // Recess the latch side of the door against a steel receiver. The
+  // pressed surround is removable. It does not support the door skin.
   const at: V = [staff, 1.92, base + 2.46]
+  for (const side of both)
+    t.box(p.frame, [staff + side * 1.179, 1.912, base + 2.411], [0.093, 3.403, 0.164])
   b.g.sheet(
     tile.door,
     0xcfd2cc,
@@ -89,8 +93,8 @@ export function receiving(
   )
   t.box(p.dark, [staff, 4.51, base + 2.44], [5.93, 1.26, 1.63])
   t.box(b.lamp, [staff, 4.21, base + 3.29], [3.92, 0.21, 0.19])
-  legend(t, ice ? label.door : label.stairs, [staff, 4.69, base + 3.272], 3.28, 0.72, 0.47)
-  if (!fine) legend(t, ice ? label.pressure : label.cargo, [x, h + 2.68, z + 0.38], 8.4, 2.11, 0.69)
+  plate(b, ice ? label.door : label.stairs, [staff, 4.69, base + 3.272], 3.28, 0.72, 0.47)
+  if (!fine) plate(b, ice ? label.pressure : label.cargo, [x, h + 2.68, z + 0.38], 8.4, 2.11, 0.69)
   if (!fine) return
   lettering(b, name, x, h + 2.68, z + 0.36, w + 0.96, 1.88)
   press(

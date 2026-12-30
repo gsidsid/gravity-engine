@@ -1,63 +1,15 @@
+import { eaveLintel } from '../../citykit/fitout/eaveLintel'
+import { arcade, arcadeFront, mezzanine } from '../../citykit/stackskin/arcade'
 import { flank } from '../flanks'
 import { stackBays } from '../promenade/openings'
 import { rearLane } from '../estates/rear'
 import { tile } from '../../port/kit'
-import { type V, X, Y, Z } from '../../vessel/geometry'
+import { type V, Y, Z } from '../../vessel/geometry'
 import { type Address, down } from './frame'
 import { vestibule, shop, lantern } from './street'
 
 const rear: V = [0, 0, -1]
 const pelmet = 5.383
-
-// A single structural bay also sets out the doors below and the gallery
-// above. The foot is kept behind a continuous pavement along the street.
-function arcade(site: Address, x: number, w: number, end: boolean) {
-  const { p, g, v, ice, copper, rock, cheek, accent, fine } = site
-  const t = g.g
-  const z = v - (copper ? 2.364 : ice ? 1.881 : 2.034)
-  const shoulder = end ? 1.657 : ice ? 0.925 : copper ? 0.363 : 0.573
-  const h = pelmet + 0.112
-  t.loft(
-    end ? rock : cheek,
-    [
-      [0, 0.714, shoulder, 0.126, 0.252],
-      [3.316, 0.551, shoulder * 0.746, 0.089],
-      [h, 1.379, shoulder + (end ? 0.697 : 0.392), 0.229],
-    ],
-    [x, 0, z],
-    [Y, Z, X],
-  )
-  if (copper || end) {
-    const dx = (x > 0 ? 1 : -1) * (end ? 1 : -1)
-    t.beam(
-      copper ? p.trim : accent,
-      [x, 2.611, z + 0.209],
-      [x + dx * w * 0.302, pelmet + 0.168, z + 0.318],
-      0.456,
-      0.781,
-    )
-  }
-  if (!fine) return
-  t.box(p.frame, [x, 0.374, z + 0.239], [shoulder * 2 + 0.127, 0.718, 1.566], 0.054)
-  t.loft(
-    copper ? p.flank : p.rib,
-    [
-      [0.647, 0.19, shoulder * 0.467, 0.043, 0.573],
-      [3.195, 0.173, shoulder * 0.364, 0.035, 0.549],
-      [5.462, 0.216, shoulder * 0.664, 0.051, 1.164],
-    ],
-    [x, 0, z],
-    [Y, Z, X],
-  )
-  t.box(p.dark, [x, 1.762, z + 0.682], [0.263, 1.746, 0.203], 0.027)
-  t.box(site.paper, [x, 2.164, z + 0.787], [0.123, 0.776, 0.028])
-  if (!end) return
-  for (const q of [-1, 1]) {
-    const a = x + q * 0.976
-    t.beam(p.flank, [a, 0.434, z + 0.615], [a, 3.277, z + 0.418], 0.236, 0.192)
-    t.box(p.frame, [a, 1.431, z + 0.583], [0.314, 0.322, 0.216])
-  }
-}
 
 export function lobby(site: Address) {
   const { g, p, base, u, v, lod, ice, copper, eaves, cheek, rock, deck, index } = site
@@ -72,6 +24,10 @@ export function lobby(site: Address) {
     [-x, y, d],
   ]
   t.face(top(base, back, lip), deck, Y)
+  const grid = stackBays(index, x, site.theme)
+  const { span, bays, width, shutter } = grid
+  const hood = pelmet + (ice ? 1.771 : 1.384)
+  const curb = base - (copper ? 1.73 : 1.245)
   if (!lod) {
     t.face(
       [
@@ -94,24 +50,11 @@ export function lobby(site: Address) {
         rock,
         [s, 0, 0],
       )
-    g.sheet(
-      tile.transit,
-      site.style.frame,
-      [
-        [-x, base, lip],
-        [x, base, lip],
-        [x, 0, lip],
-        [-x, 0, lip],
-      ],
-      Z,
-    )
+    arcadeFront(site, grid, lip, pelmet, hood, curb)
     return
   }
   const front = v - 4.337,
     window = v - (copper ? 2.97 : 1.885)
-  const hood = pelmet + (ice ? 1.771 : 1.384)
-  const curb = base - (copper ? 1.73 : 1.245)
-  const glass = site.masses[0][0] === 'mill' ? tile.ribbon : tile.glazing
   t.face(top(pelmet, front, lip), eaves, down)
   t.face(top(hood, window, lip), deck, Y)
   t.face(top(curb, window, lip), eaves, down)
@@ -135,17 +78,7 @@ export function lobby(site: Address) {
     rock,
     Z,
   )
-  g.sheet(
-    glass,
-    site.style.frame,
-    [
-      [-x, curb, window],
-      [x, curb, window],
-      [x, hood, window],
-      [-x, hood, window],
-    ],
-    Z,
-  )
+  mezzanine(site, grid, window, hood, curb)
   t.beam(
     p.trim,
     [-x + 0.417, curb + 0.28, lip - 0.122],
@@ -153,7 +86,6 @@ export function lobby(site: Address) {
     0.414,
     0.452,
   )
-  const { span, bays, width, shutter } = stackBays(index, x, site.theme)
   // Full-depth returns keep the overhead deck solid at both ends.
   for (const s of [-1, 1]) {
     const a = x * s
@@ -192,7 +124,8 @@ export function lobby(site: Address) {
         Z,
       )
       if (site.fine) shop(site, center, front, width, service, s * (k + 1))
-      arcade(site, column, width, false)
+      else eaveLintel(site, center, front, width, service, s * (k + 1))
+      arcade(site, column, false, pelmet)
       const r = ice ? 1.233 : copper ? 0.485 : 0.768
       t.box(
         k % 2 ? rock : p.flank,
@@ -234,7 +167,7 @@ export function lobby(site: Address) {
         )
       }
     }
-    arcade(site, s * span, width, true)
+    arcade(site, s * span, true, pelmet)
   }
   const serviceHead = 5.127
   rearLane(g, site.theme, lod, site.plan.name, x, back, serviceHead)

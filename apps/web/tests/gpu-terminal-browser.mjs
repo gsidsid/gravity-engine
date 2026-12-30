@@ -1,3 +1,4 @@
+import { sightlines, wall as record } from '../src/sandbox/citykit/nightfall/windows.ts'
 import { cameraStream } from '../src/sandbox/visibility/stream.ts'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { surfaceOrder, surfaceTarget } from '../src/gpu/surfaces.ts'
@@ -77,8 +78,12 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
         'canopyFar',
       ])
         if (!skyline || key.startsWith('canopy')) e.setFloat4(key, 0, 0, 0, 0)
-      e.setFloat4('canopyNear', 0, 0, this.closed ? 0.0001 : 0, 2)
-      e.setTexture('citySurvey', wells)
+      const m = root.getWorldMatrix().m
+      e.setFloat4('cityFrame', m[0], m[2], m[8], m[10])
+      e.setFloat('cityGain', 1)
+      if (!skyline) e.setFloat('cityPixel', 1/1012)
+      e.setFloat4('canopyNear', 0, 0, this.near ? 1 / 96 : this.closed ? 0.0001 : 0, 3)
+      e.setTexture('citySurvey', this.near ?? wells)
       e.setTexture('cityRoofs', kit.map)
       if (!skyline) e.setTexture('cityPosters', kit.map)
     },
@@ -122,10 +127,12 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
     light.portShare = share
     field.climate = climate
     root.position.z = shift
-    camera.position.set(x, -fall(shift), shift - z)
+    const yaw = root.rotation.y
+    camera.position.set(x - z*Math.sin(yaw), -fall(shift), shift - z*Math.cos(yaw))
     camera.setTarget(new Vector3(0, -fall(shift), shift))
     light.frame.sunward.set(0.08, night ? -0.3 : 0.84, -0.52).normalize()
     scene.setTransformMatrix(camera.getViewMatrix(), camera.getProjectionMatrix())
+    root.computeWorldMatrix(true)
     mesh.computeWorldMatrix(true)
     scene.incrementRenderId()
     scene.resetCachedMaterial()
@@ -174,6 +181,41 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
   samples.hidden = await shot(tower, 38)
   delete tower.metadata.cityEntry
   samples.again = await shot(tower, 38)
+  // A 36 m building stands north of the test panel in survey space.
+  // Only its south-facing wall is open. Exercise the real fourth-page
+  // addressing, oriented sightline and night gate independently of sun.
+  const width = 32, stride = 4*width*width
+  const atlas = new Uint8Array(4*stride)
+  const windows = new DataView(atlas.buffer, 3*stride)
+  const receiver = wall(tile.metal, 2.5, 2.5, { urban: true })
+  for (let x=0; x<width; x++) {
+    const k = (11*width+x)*4
+    atlas.set([20,240,0,0],k) // decimetre roof height + 512 m
+    windows.setUint32(k,record(63<<18,36))
+  }
+  finish(sightlines(atlas.subarray(3*stride),width))
+  survey.near = new RawTexture(atlas,width,width*4,Constants.TEXTUREFORMAT_RGBA,scene,false,false,1)
+  samples.lit = await shot(receiver,7.2,{ night:true })
+  root.rotation.y = Math.PI/2
+  samples.turned = await shot(receiver,7.2,{ night:true })
+  root.rotation.y = 0
+  samples.sunlit = await shot(receiver,7.2)
+  atlas.fill(0,3*stride)
+  survey.near.update(atlas)
+  samples.shut = await shot(receiver,7.2,{ night:true })
+  samples.noon = await shot(receiver,7.2)
+  survey.near.dispose()
+  delete survey.near
+
+  // Same optical mounting. Only its relay code changes.
+  for (const code of [70,71]) {
+    const rail = wall(tile.metal, 2.5, 2.5, { urban: true })
+    rail.setVerticesData('portFace', Float32Array.from([
+      238.68,-150,code,.2, 239.32,-150,code,.2,
+      239.32,-152,code,.2, 238.68,-152,code,.2,
+    ]),false,4)
+    samples[code===70?'relayOn':'relayOff'] = await shot(rail,7.2,{ night:true })
+  }
   const driving = wall(tile.light, 2.5, 2.5, { urban: true })
   driving.thinInstanceSetBuffer('motorPhase', new Float32Array(4), 4, true)
   driving.thinInstanceSetBuffer('motorDemand', new Float32Array([0, 0, 1, 1]), 4, true)

@@ -1,3 +1,6 @@
+import { grain } from '../view/detail.ts'
+import { windows } from '../citykit/nightfall/windows'
+import { roofStudy } from './daylight/relief'
 import { printing } from '../citykit/companies/afterglow'
 import { bindSpill } from './media/spill'
 import {album,size,pages} from './daylight/roofs'
@@ -26,7 +29,9 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
   const paper=archived??album()
   let roofs:RawTexture|undefined
   const image=new Field(scene,pipeline.fields,lightWellKernel,width)
-  const { fields, update }=lightWells(image,city,profiles,templates,catchment)
+  const { fields, update }=lightWells(image,city,profiles,templates,catchment,{
+    sun: pipeline.frame.sunward, read: windows(paper,size,roofStudy),
+  })
   const texture=image.texture
   const engine=scene.getEngine()
   return {
@@ -38,7 +43,13 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
     },
     update,
     bind(effect:Effect,skyline=false){
+      const m=root.getWorldMatrix().m
+      effect.setFloat4('cityFrame',m[0],m[2],m[8],m[10])
+      // Reflections are metered in absolute light. Undo the emission gain
+      // applied by the deferred resolve, once per survey binding.
+      effect.setFloat('cityGain',1/Math.max(1,pipeline.frame.kindled))
       if(!skyline){
+        effect.setFloat('cityPixel',grain())
         bindSpill(city,effect)
         // Each commissioned terminal is across its runway (±90 degrees).
         const g=city.gate

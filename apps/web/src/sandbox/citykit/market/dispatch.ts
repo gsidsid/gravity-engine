@@ -1,5 +1,6 @@
 // Pneumatic branch office, cold-chain drawers and a fenced freight
 // wicket all accept the same 410 mm parcel transfer cassette.
+import { courierHead } from '../merchants/agency'
 import { asset } from '../asset.ts'
 import { metal } from '../../port/metalwork'
 import { type Coating, type V, X, Z } from '../../vessel/geometry'
@@ -14,7 +15,7 @@ const tint=metal.enamel(0x5b5643), stone=metal.ceramic(0x848889), rust=metal.gri
 const skin=metal.enamel(0x474e4c), frost=metal.enamel(0x405561), dust=metal.grit(0x705640)
 const paper=metal.grit(0x9a7952), felt=metal.grit(0x4a4840)
 
-export function cubby(b:Bench,c:V,width:number,h:number,number:string,finish:Coating){
+export function cubby(b:Bench,c:V,width:number,h:number,number:string,finish:Coating,duplicate=true){
   const {g,fine,m}=b,[x,y,z]=c
   const p=(a:number,v:number,d:number):V=>[x+a*width,y+v*h,z+d]
   g.box(mill,p(0,0,-.308),[width,h,.616],.017)
@@ -41,7 +42,7 @@ export function cubby(b:Bench,c:V,width:number,h:number,number:string,finish:Coa
     const wet=noise(x*3.423+y*6.1)
     if(wet>.339)runoff(b,p(.096+.046*wet,.364,.052),Z,width*(.159+.186*wet),h*(.311+.426*wet),aged(finish,.632),37+8*x+3*y,11)
     if(wet<.168)scuffs(b,p(-.238,.303,.052),X,Z,width*.43,.022,39+12*y,aged(pewter,.723),11)
-    if(h>.387)label(b,p(.018,-.304,.052),Math.min(.177,width*.364),.051,'ID'+number,aged(linen,.832),tar,true)
+    if(duplicate&&h>.387)label(b,p(.018,-.304,.052),Math.min(.177,width*.364),.051,'ID'+number,aged(linen,.832),tar,true)
   }
 }
 const black=metal.elastic(0x171e21)
@@ -96,7 +97,7 @@ function alpine(b:Bench){
     [-.878,.477,.621,.52,1],[-.878,.958,.621,.428,2],[-.878,1.417,.621,.476,3],[-.878,1.836,.621,.347,4],
     [-.272,.501,.564,.563,6],[-.272,1.646,.564,.552,7],
     [.287,.483,.521,.521,8],[.287,.963,.521,.417,9],[.287,1.462,.521,.563,10],
-  ])cubby(b,[x,y,.147],w,h,String(id).padStart(2,'0'),aged(id===4||id===8?tint:skin,.879+.167*noise(id)))
+  ])cubby(b,[x,y,.147],w,h,String(id).padStart(2,'0'),aged(id===4||id===8?tint:skin,.879+.167*noise(id)),false)
   g.box(mill,[-.606,2.019,-.108],[1.28,.166,.814],.029)
   g.box(mill,[.283,1.827,-.127],[.609,.164,.789],.024)
   g.box(haze,[.92,1.036,-.192],[.643,1.847,.808],.052)
@@ -127,7 +128,7 @@ function alpine(b:Bench){
   patch(b,[-1.189,.706,-.311],west,.329,.442,tint)
   tube(steel,[[-.602,2.037,.23],[-.602,2.184,.349],[.251,2.184,.349],[.251,1.841,.191]],.026,.081)
   g.box(tar,[-.594,2.058,.287],[1.264,.229,.174],.026)
-  letters(b,'NIGHT POST',[-.594,2.062,.376],.097,linen)
+  courierHead(b)
   g.box(m.glow,[-.591,1.948,.339],[.961,.024,.051],.008)
   harness(b,[.409,1.829,.147],[.909,2.031,.152],.21,power,2)
   if(fine){
@@ -152,7 +153,7 @@ function ice(b:Bench){
     [-.802,.473,.466,.493,1],[-.802,1.003,.466,.549,2],[-.802,1.568,.466,.561,3],
     [-.272,.491,.55,.551,4],[-.272,1.617,.55,.485,6],
     [.509,.413,.97,.376,7],[.509,.816,.97,.406,8],
-  ])cubby(b,[x,y,.171],w,h,'C'+id,h>.5?stone:aged(frost,.93))
+  ])cubby(b,[x,y,.171],w,h,'C'+id,h>.5?stone:aged(frost,.93),false)
   g.box(iron,[.503,1.445,-.128],[.985,.83,.651],.037)
   g.box(aged(stone,1.109),[.508,1.451,.181],[.952,.79,.119],.024)
   reader(b,[.743,1.452,.231],.402,'USE','05')
@@ -174,7 +175,7 @@ function ice(b:Bench){
   }
   g.box(mill,[.118,2.143,.061],[1.522,.317,.642],.047)
   plate(b,[.127,2.141,.362],1.39,.226,.111,frost,.027)
-  letters(b,'COLD DEPOT',[.131,2.141,.422],.117,linen)
+  courierHead(b)
   extract(b,[-1.076,1.433,.224],.141)
   patch(b,[-1.248,.942,-.096],west,.44,.398,aged(frost,.814))
   if(fine){
@@ -197,7 +198,7 @@ function badlands(b:Bench){
     [-.262,.504,.571,.547,1],[-.262,1.631,.571,.551,3],
     [.319,.498,.526,.549,4],[.319,1.077,.526,.581,6],[.319,1.649,.526,.544,7],
     [.915,.609,.577,.748,8],
-  ])cubby(b,[x,y,.132],w,h,'D'+id,aged(id%2?rust:felt,.843+.216*noise(id)))
+  ])cubby(b,[x,y,.132],w,h,'D'+id,aged(id%2?rust:felt,.843+.216*noise(id)),false)
   for(const y of [.586,1.371]){
     g.box(iron,[-.889,y-.311,-.064],[.614,.077,.862],.014)
     g.box(mica,[-.889,y,-.184],[.599,.637,.078],.018)
@@ -228,7 +229,7 @@ function badlands(b:Bench){
   for(const s of sides)g.box(mill,[s*1.194,2.279,-.463],[.118,.318,.163],.022)
   g.box(mill,[-.901,1.671,-.342],[.531,.771,.097],.027)
   g.box(mill,[.193,2.111,.232],[1.661,.246,.153],.021)
-  letters(b,'FREIGHT',[.186,2.106,.312],.145,linen)
+  courierHead(b)
   harness(b,[-1.183,2.342,.361],[-.583,2.077,.273],.22,power,2)
   if(fine){
     runoff(b,[.188,2.211,.3085],Z,1.499,.174,tar,29,21)

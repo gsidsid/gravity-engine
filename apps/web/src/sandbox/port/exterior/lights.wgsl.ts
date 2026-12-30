@@ -1,3 +1,4 @@
+import { projectorTiming } from '../../citykit/companies/transmission.ts'
 import { banks } from '../../urban/admiralty/apron/flood.ts'
 
 // The large asymmetric banks are outside the local practical light list.
@@ -90,10 +91,11 @@ fn terminalFlood(s: Finish, at: vec3f, normal: vec3f, eye: vec3f) -> vec3f {
   return energy*(1.-smoothstep(-.085,.19,uniforms.sun.y))*(.39+.61*s.sky);
 }
 
+${projectorTiming}
 fn projection(s: Finish, source: vec4f, hue: vec3f, phase: f32, at: vec3f, n: vec3f, v: vec3f) -> vec3f {
   var q = (source.xyz-at)*source.w;
   if (source.w<=0. || dot(q.xz,q.xz)>=1.) { return vec3f(0.); }
-  let wave = .5+.5*cos(uniforms.portTime*.83+phase+q.y*6.1);
+  let wave = exhibit(phase,uniforms.portTime);
   q.y += .033*(wave-.5);
   q.y -= clamp(q.y,-.143,.143)*.73;
   let r = dot(q,q);
@@ -102,8 +104,20 @@ fn projection(s: Finish, source: vec4f, hue: vec3f, phase: f32, at: vec3f, n: ve
   let face = saturate(dot(l,n)*.84+.16);
   let d = (reflect(-v,n)-l)*vec3f(1.,.56,1.);
   let sheen = 1./(1.+dot(d,d)*(5.+26.*(1.-s.rough)));
-  let response = s.base*(.078+.77*face)+(.031+.52*s.metal*(1.-s.rough))*sheen*face;
-  let gain = (.46+.54*s.sky)*(1.-r)*(1.-r)*(.86+.14*wave)/(1.+4.8*r);
+  let response = s.base*(.078+.77*face)+(.031+.52*saturate(s.metal*(1.-s.rough)))*sheen*face;
+  let gain = (.46+.54*s.sky)*(1.-r)*(1.-r)*(.784+.342*wave)/(1.+4.8*r);
   return response*hue*gain;
+}
+fn projectionSpill(s: Finish, at: vec3f, n: vec3f, eye: vec3f) -> vec3f {
+  var light = projection(s,uniforms.projectionA,vec3f(1.,.544,.478),0.,at,n,eye)
+            + projection(s,uniforms.projectionB,vec3f(1.,.577,.169),1.,at,n,eye)
+            + projection(s,uniforms.projectionC,vec3f(.969,.114,.087),2.,at,n,eye);
+  if (uniforms.portClimate==1. && max(max(light.r,light.g),light.b)>.00002) {
+    let snow = smoothstep(.27,.89,n.y);
+    let wet = saturate(s.metal*(1.-s.rough));
+    let neutral = dot(light,vec3f(.2126,.7152,.0722));
+    light = mix(light,vec3f(neutral),.135+.198*snow)*mix(.54-.26*snow,.84,wet);
+  }
+  return light;
 }
 `

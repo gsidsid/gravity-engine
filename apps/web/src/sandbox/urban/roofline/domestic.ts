@@ -34,7 +34,7 @@ const leases: Partial<Record<number, Room[]>> = {
     ['perch', 0, -8.91, 2.48, 1.67],
   ],
   3: [
-    ['reading', 3, -8.87, 8.71, 5.29],
+    ['reading', 3, -8.32, 8.41, 5.29],
     ['herb', 1, -1.9, 7.17, 3.22],
   ],
   // Kiln Stair. A drying terrace above the baths and a dining room over the kitchens.
@@ -47,13 +47,13 @@ const leases: Partial<Record<number, Room[]>> = {
     ['perch', 0, -9.88, 2.44, 2.27],
   ],
   14: [
-    ['table', 0, -9.9, 4.39, 4.07],
+    ['table', 0, -9.9, 4.39, 3.81],
     ['herb', 2, -8.38, 6.6, 2.25],
   ],
   // Maidens Hall. Dormitory wash lines opposite the sunning room.
   23: [
     ['cloth', 0, -9.48, 4.9, 4.32],
-    ['reading', 2, -7.51, 6.93, 5.37],
+    ['reading', 2, -7.51, 6.93, 4.83],
   ],
   24: [['herb', 2, -11.87, 1.4, 2.26]],
   25: [['herb', 1, -7.65, -3.89, 1.66]],
@@ -68,25 +68,25 @@ const leases: Partial<Record<number, Room[]>> = {
     ['reading', 1, -14.7, 6.93, 6.1],
   ],
   33: [
-    ['cloth', 3, -9.36, 8.83, 1.68],
-    ['herb', 1, -8.11, 2.81, 1.58],
+    ['cloth', 3, -7.9, 7.75, 1.68],
+    ['herb', 1, -7.74, 2.81, 1.58],
   ],
   34: [
     ['reading', 3, -8.64, 2.4, 6.21],
     ['table', 2, -9.7, 4.64, 4.05],
   ],
   35: [
-    ['grow', 2, -10.98, 6.92, 4.08],
+    ['grow', 2, -10.98, 6.92, 3.46],
     ['perch', 0, -9.52, 2.82, 1.64],
   ],
   // Fernhold. Seedling production on the warm side of the nursery.
   43: [
-    ['reading', 0, -13.74, 5.8, 7.09],
+    ['reading', 0, -13.74, 5.8, 6.61],
     ['grow', 2, -6.8, 10.1, 6.14],
   ],
   44: [
     ['grow', 0, -11.25, 3.8, 4.04],
-    ['table', 2, -12.81, 6, 6.14],
+    ['table', 2, -12.81, 6, 5.71],
   ],
   45: [
     ['grow', 0, -15.5, 2.24, 5.34],
@@ -105,14 +105,14 @@ const leases: Partial<Record<number, Room[]>> = {
   ],
   55: [
     ['table', 1, -6.63, 9.98, 5.24],
-    ['herb', 2, -14.45, -6.36, 3.22],
+    ['herb', 2, -12.91, -5.54, 3.22],
   ],
   56: [
     ['grow', 3, -6.68, 9.35, 3.25],
     ['perch', 2, -9.94, 4.47, 2.27],
   ],
   57: [
-    ['reading', 2, -17.03, -1.5, 4.01],
+    ['reading', 2, -17.03, -1.5, 3.23],
     ['herb', 1, 1.23, 6.7, 2.22],
   ],
 }

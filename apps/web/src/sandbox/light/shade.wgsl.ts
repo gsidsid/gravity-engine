@@ -162,7 +162,7 @@ export function shadeStage(traced: boolean) {
     uniformNames: [
       'lens', 'clip', 'observer', 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown',
       'kindled', 'pooled', 'fogDensity', 'airMass', 'overview', 'dust', 'dustTone', 'fogBank',
-      'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo',
+      'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampPair',
       'lampColor', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts',
       'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens',
     ],

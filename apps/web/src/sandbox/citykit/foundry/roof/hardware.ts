@@ -1,3 +1,4 @@
+import { castText } from '../../letterpress/cast'
 import { metal, milled } from '../../../port/metalwork.ts'
 import { Z, add, along, tilt, type Coating, type V } from '../../../vessel/geometry.ts'
 import { black, bright, caution, enamel, front, rubber, sides, steel, type Plant } from './stock.ts'
@@ -151,6 +152,14 @@ const glyph: Record<string, [number, number, number, number]> = {
 
 export function stencil(p: Plant, at: V, id: string, h: number, coating: Coating = paper) {
   const [x, y, z] = at
+  if (coating[2] !== 70) {
+    // Batch tags, caution foils and the printed dial graduations share
+    // the plant's standard. The 0.86 mm lid clears the plate below.
+    castText(p.g,p.theme,id,(.765*id.length-.161)*h,.993*h,coating,Z,
+      (u,v,d)=>[x+u,y+v,z+.00086+d],.00136)
+    return
+  }
+  // Actual optoelectronic readouts retain the cut, unbridged segments.
   for (let i = 0; i < id.length; i++) {
     const c = x + (i - (id.length - 1) / 2) * h * 0.765
     for (const segment of segments[id[i]]) {

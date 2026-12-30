@@ -1,3 +1,4 @@
+import { RADIUS } from '../simulation/body.ts'
 import type { Pose } from './fabrication'
 import { vent, type Outlet } from './vapour'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -35,11 +36,11 @@ export function lighting(
 
 // A satellite neighbourhood shares the photometry of the terminal.
 // It has no launch exhaust or ground blast simulation of its own.
-export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works){
+export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works,curved=false){
   if (!works.lamps.length && !moving?.lamps.length) return { update() {}, dispose() {} }
   const glowing = overlay('Apron • approach optics', scene, apronOptics, {
     attributes: ['position', 'color', 'uv'],
-    uniforms: ['worldView', 'projection', 't'],
+    uniforms: ['world', 'view', 'curvature', 'projection', 't'],
   })
   function group(lights: Works, dynamic = false) {
     const p: number[] = [],
@@ -84,7 +85,7 @@ export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works
   const refresh = moving?.lamps.length ? group(moving, true) : undefined
   return {
     update(time:number){
-      glowing.setFloat('t',time % tau)
+      glowing.setFloat('t', time % tau).setFloat('curvature', curved ? 0.5 / RADIUS : 0)
       refresh?.()
     },
     dispose(){glowing.dispose()}

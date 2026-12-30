@@ -2,7 +2,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import type { Scene } from '@babylonjs/core/scene'
-import { Ink, bar, bare, letters, ring, type Bounds, type Shape } from './ink'
+import { Ink, bar, bare, letters, ring, pressurePrint, type Press, type Bounds, type Shape } from './ink'
 
 type Point = [number, number]
 type Six = [number, number, number, number, number, number]
@@ -110,7 +110,7 @@ export class Marking {
     const s = { ...shape, rgb, alpha } as Shape
     if (this.clip) {
       const [x, z, w, d] = this.clip
-      if ('hx' in s && !s.lean && Math.min(Math.abs(s.ax), Math.abs(s.az)) < 1e-6) {
+      if ('hx' in s && !s.lean && !s.outline && Math.min(Math.abs(s.ax), Math.abs(s.az)) < 1e-6) {
         // Straight bars end where their part of the site does.
         const along = Math.abs(s.ax) > 0.5
         const cut = (at: number, half: number, low: number, size: number) => {
@@ -237,6 +237,17 @@ export class Marking {
       for (const c of [g, this.far]) (c[name] as (...a: unknown[]) => void)(...args)
     }
     switch (key) {
+      case pressurePrint: {
+        const stamp: Press = (stamps, fill) => this.lay(g.fillStyle, () => stamps.map(({x,y,width,height,outline}) => {
+          const [cx,cz]=this.point(x,y)
+          const [ex,ez]=this.point(x+width*.5,y)
+          const [ux,uz]=this.point(x,y-height*.5)
+          const hx=Math.hypot(ex-cx,ez-cz),hy=Math.hypot(ux-cx,uz-cz)
+          const ax=(ex-cx)/hx,az=(ez-cz)/hx
+          return {x:cx,z:cz,ax,az,hx,hy,lean:0,outline,inverted:ax*(uz-cz)-az*(ux-cx)<0}
+        }),fill,true)
+        return stamp
+      }
       case 'beginPath':
         return () => {
           both('beginPath', [])

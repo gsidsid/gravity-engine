@@ -166,7 +166,10 @@ export function silhouette(g:Works,theme:PortTheme,family:number,variant:number,
  const study=paper?roofStudy(family,variant,u,v,h):undefined
  const dx=2*u/steps,dz=2*v/steps
  const paint=palette[theme]
- const windows=(family>=40&&family<=45||family>=76&&family<=81)?tile.workshop:
+ // Before the elevation atlas arrives, retain a blind end wall on the
+ // receiving blocks. The office fallback would light all four faces.
+ const workshops=family>=40&&family<=45||family>=76&&family<=81
+ const windows=workshops ? (theme==='badlands'?tile.vent:tile.cladding):
    (family+variant)%3?tile.offices:tile.ribbon
  for(const [i,{x,z,end,front,base,top}] of faces.entries()){
    const b={left:x*dx-u,right:end*dx-u,back:z*dz-v,front:front*dz-v,y:top}

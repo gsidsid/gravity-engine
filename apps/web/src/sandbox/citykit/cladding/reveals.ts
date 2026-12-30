@@ -1,3 +1,5 @@
+import { movement, copingJoint } from './pressureJoint'
+import { relayWall } from './broadcast'
 import type { Drawing } from '../../urban/estates/drawing'
 import type { Coating, V } from '../../vessel/geometry'
 import { Y } from '../../vessel/geometry'
@@ -72,9 +74,10 @@ export function chase(f: Elevation,l: number,r: number,lo: number,top: number,pa
   side: number,role: 'jamb'|'corner'|'shaft',service = false) {
   const {site,point,wall}=f
   const {hot,cold,p,near,style}=site
+  if (relayWall(f,l,r,lo,top,paint,role)) return
   const w=r-l,h=top-lo,shaft=role==='shaft',corner=role==='corner'
   if (w<(corner?2.05:shaft?1.72:1.88) || h<(corner?6.1:5.1)) {
-    wall(paint,l,r,lo,top)
+    movement(f,paint,l,r,lo,top,corner)
     if(service)conduit(f,l,r,lo,top,side)
     return
   }
@@ -84,8 +87,8 @@ export function chase(f: Elevation,l: number,r: number,lo: number,top: number,pa
   const depth=Math.min((cold?.37:hot?.454:.418)*half,shaft?.831:corner?.343:.384)
   const flare=depth
   const x=centre-half,z=centre+half,a=x+flare,b=z-flare
-  wall(paint,l,x,lo,top)
-  wall(paint,z,r,lo,top)
+  movement(f,paint,l,x,lo,top,corner)
+  movement(f,paint,z,r,lo,top,corner)
   if (service || (shaft && w>5.4)) {
     if (side<0)conduit(f,z,r,lo,top,-1)
     else conduit(f,l,x,lo,top,1)
@@ -156,7 +159,7 @@ export function slabEdge(f: Elevation,o: Opening,y: number,width: number,
     edge(a,e,paint,n)
     edge(e,j,site.core,n)
     edge(j,b,cold?site.style.lintel:paint,n)
-  } else edge(a,b,paint,n)
+  } else if (!copingJoint(f,o,y,width,at,cut,paint)) edge(a,b,paint,n)
   edge(b,u,hot?site.back:p.frame,n)
   edge(u,pair(bottom,depth),soffit,down)
 }

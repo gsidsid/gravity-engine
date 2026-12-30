@@ -99,7 +99,7 @@ export class Flakes {
         'cabin',
         'dropFall',
         'lampFrom',
-        'lampTo',
+        'lampTo', 'lampPair',
         'lampColor',
         'lamps',
         'clip',

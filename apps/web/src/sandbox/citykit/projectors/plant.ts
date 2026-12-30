@@ -2,6 +2,7 @@ import { metal } from '../../port/metalwork'
 import { type Coating, type V, X, Y, Z } from '../../vessel/geometry'
 import { braces, castings, sides } from './plan'
 import { stock } from './survey'
+import { lamphouse } from './lamphouses'
 import { amber, black, cast, door, frame, nickel, plate, type Shop, window } from './shop'
 
 const stone = metal.grit(0x56524a)
@@ -10,9 +11,13 @@ const bronze = metal.satin(0x896e5f)
 const smoked = metal.glass(0x292526)
 const heat = metal.turned(0xb69a83)
 
-export function blocks(q: Shop) {
+export function blocks(q: Shop, street=q) {
   const {t,m,lod,fine,id,climate}=q
-  for(const p of castings(id))t.loft(m[p.m],p.rings,[p.x,0,p.z],[Y,X,Z])
+  for(const p of castings(id)){
+    const y=p.rings[0][0]
+    if(y>=22)lamphouse(q,p)
+    else (y>0?street.t:t).loft(m[p.m],p.rings,[p.x,0,p.z],[Y,X,Z])
+  }
   for (const a of sides) for (const b of sides) {
     // The delivery doors face the active carriageway. On two of the
     // blocks their swept area continues through the paired upper locks.
@@ -196,7 +201,18 @@ export function sanctuary(q: Shop) {
     }
     t.box(m.lining,[0,57.9,h*20.83],[6.16,38.42,.32])
     t.box(smoked,[0,58.04,h*21.04],[4.51,36.02,.26])
+    // The clean cassette and empty return travel independently in
+    // the bronze guides. Their stops are between the existing sensors.
+    const car=h>0?55.986:67.651
+    for(const k of sides)t.box(bronze,[k*2.643,57.981,h*21.027],[.367,36.875,.329])
+    t.box(m.band,[0,car,h*21.168],[4.069,5.012,.121])
+    t.box(m.jacket,[0,car+.088,h*21.219],[3.583,4.198,.073])
+    t.box(smoked,[0,car+.616,h*21.254],[2.974,1.627,.052])
     if(!lod)continue
+    for(const k of sides) {
+      t.box(plate,[k*2.257,car,h*21.185],[1.047,2.569,.138])
+      t.box(bronze,[k*.564,car-.852,h*21.252],[.962,.208,.064])
+    }
     for(let j=0;j<6;j++){
       t.box(bronze,[0,41.41+j*5.84,h*21.18],[4.91,.21,.169])
       if(j%3===0)t.box(lens,[0,41.96+j*5.84,h*21.2],[2.16,.287,.17])
@@ -217,8 +233,15 @@ export function winch(q: Shop) {
       f.box(nickel,h*14.27,64.73,19.48,1.27,32.82,.74)
       f.box(m.band,h*14.27,81.69,19.82,6.56,4.36,1.13)
       f.box(cast,h*14.27,46.66,19.95,5.53,3.74,.87)
-      f.box(m.armour,h*7.36,86.16,14.81,7.58,7.78,6.34,.63)
+      const x=h*7.36
+      f.box(m.armour,x,86.16,14.595,7.58,7.78,5.91,.63)
+      // Underhung cable block. Each pressure cheek and the drum cover
+      // closes within the original winch housing, ahead of the ram.
+      f.box(black,x,86.21,17.543,5.758,5.914,.184)
+      f.box(plate,x,86.39,17.669,3.984,4.62,.268)
+      for(const k of sides)f.box(m.band,x+k*2.297,86.168,17.721,.728,5.114,.486)
       if(lod) {
+        for(let j=-2;j<=2;j++)f.box(cast,x,86.296+j*.768,17.86,3.268,.481,.229)
         t.pipe(nickel,f.at(h*5.26,40.42,11.13),f.at(h*5.26,87.46,11.13),.71,fine?20:12)
         t.pipe(m.band,f.at(h*3.53,42.46,11.21),f.at(h*3.53,79.64,11.21),.54,fine?16:12)
       } else {
@@ -250,12 +273,28 @@ export function bastion(q: Shop) {
     f.box(window,0,43.81,20.62,19.7,2.26,.33)
     f.box(m.band,-4.11,50.04,22.23,11.2,1.14,.392)
     f.box(black,0,89.93,21.29,18.61,4.41,.49)
-    f.box(m.stanchion,0,90.31,21.51,16.08,2.65,.46)
+    f.box(m.stanchion,0,90.31,21.449,16.08,2.65,.383)
+    f.box(window,0,90.566,21.653,10.923,1.294,.117)
+    f.box(plate,0,89.708,21.68,11.138,.371,.183)
     if(i%2){
       f.box(m.lining,0,66.68,26.03,12.71,12.58,.61)
       f.box(m.band,-4.89,66.63,26.39,1.59,11.94,.38)
     }else{
-      f.box(cast,0,70.67,17.44,14.66,12.35,.88)
+      // The protected transom bears on the two jambs. Both the blast
+      // hatch and its separate bypass are recessed below the original
+      // sill so a servicing lift cannot mask the observation slit.
+      f.box(cast,0,74.543,17.44,14.66,4.604,.88)
+      f.box(m.lining,0,68.53,17.298,14.591,8.07,.558)
+      f.box(m.armour,-2.698,68.406,17.604,8.354,7.271,.312)
+      f.box(black,4.375,68.44,17.599,4.844,7.209,.255)
+      f.box(plate,4.35,68.487,17.721,3.823,6.437,.188)
+      f.box(m.stanchion,-2.644,70.694,17.763,7.761,1.764,.209)
+      if(lod){
+        f.box(m.lining,-2.64,68.245,17.763,6.46,2.537,.137)
+        f.box(m.band,4.332,70.914,17.821,2.817,.482,.086)
+        for(const s of sides)f.box(plate,-2.64+s*2.38,68.241,17.827,.451,3.148,.084)
+        if(fine)for(let j=-1;j<=1;j++)f.box(black,4.35,67.821+j*.873,17.817,2.96,.442,.105)
+      }
       f.box(window,0,74.01,17.93,13.38,2.76,.46)
       f.box(m.armour,0,76.08,18.39,15.94,1.79,2.6)
     }
@@ -264,6 +303,7 @@ export function bastion(q: Shop) {
       f.box(m.armour,h*7.04,44.09,20.72,.61,3.58,.81)
       f.box(m.lining,h*6.48,90.05,21.76,1.19,2.64,.244)
       f.box(lens,h*6.48,90.69,21.89,.64,.41,.17)
+      f.box(plate,h*3.391,90.538,21.73,.392,1.58,.144)
     }
     for(let j=0;j<5;j++){
       if(i%2)f.box(plate,1.13,62.17+j*2.24,26.36,7.41,.61,.48)

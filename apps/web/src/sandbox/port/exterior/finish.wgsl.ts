@@ -22,13 +22,18 @@ ${windows}
 
 ${inverseResponse}
 
-fn vehicle(paint: vec3f, n: vec3f, uv: vec2f, width: vec2f) -> Finish {
+fn vehicle(paint: vec3f, n: vec3f, uv: vec2f, width: vec2f, eye: vec3f) -> Finish {
   let bandId = -uv.y-4.;
   let coating = floor(.5*bandId+.025);
-  let q = vec2f((abs(uv.x)-.018)/.192,bandId-2.*coating);
+  // Authored windows reserve eight narrow UV ranges. A single opaque
+  // draw supplies the seal, seat silhouettes and glass response to the
+  // existing lighting pass. No CPU copies of moving window triangles.
+  let window = abs(uv.x)>.25 && abs(uv.x)<.5 && uv.y< -9.95 && uv.y> -11.03;
+  let pane = (fract((abs(uv.x)-.25)*32.)-.0625)/.875;
+  let q = vec2f(select((abs(uv.x)-.018)/.192,pane,window),bandId-2.*coating);
   let edge = min(q,1.-q);
   let seam = min(edge.x,edge.y);
-  let px = length(width*vec2f(1./.192,1.));
+  let px = length(width*vec2f(select(1./.192,32./.875,window),1.));
   var s = surface(paint,n);
   if (coating==1.) { s.metal = .9; }
   if (coating==3. || coating==8.) {
@@ -36,6 +41,25 @@ fn vehicle(paint: vec3f, n: vec3f, uv: vec2f, width: vec2f) -> Finish {
     s.kind = 2.;
     s.rough = .035;
     s.light = vec3f(.02,.024,.026)*smoothstep(.1,.6,q.y);
+    if (window) {
+      let detail = 1.-smoothstep(.021,.13,px);
+      let seal = smoothstep(.005,.024+px,seam);
+      let facing = saturate(dot(n,eye));
+      // Restrict the extra interior contrast to readable views. The
+      // coarse pane retains its integrated tint and specular highlight.
+      var view = 1.;
+      if (detail > 0.) {
+        let offset = q.x + dot(eye,cross(n,vec3f(0.,1.,0.)))*.23;
+        let head = abs(vec2f(fract(offset*2.)-.5,(q.y-.58)*2.));
+        let seat = (1.-smoothstep(.20,.25+px,head.x))*(1.-smoothstep(.19,.25+px,head.y));
+        view -= .73*seat*detail*facing;
+      }
+      let sky = .3+.7*smoothstep(.05,.87,q.y);
+      s.base = vec3f(.016,.024,.028)*mix(.64,view,sky);
+      s.light = vec3f(.027,.036,.041)*sky*view*seal;
+      s.rough = mix(.64,.058,seal);
+      return s;
+    }
     if (smoothstep(.012,.02+px,seam)<.5) {
       s.kind = 1.;
       s.rough = .7;
@@ -159,7 +183,7 @@ fn detail(eye: vec3f, n: vec3f, panel: vec4f, dx: vec3f, dy: vec3f,
     if (code==6) { s.kind=2.; s.base=vec3f(.02,.03,.035); s.rough=.06; return s; }
     clad = code<3 || code>6;
   } else if (uv.y < -3.5 && uv.y > -23.08) {
-    s = vehicle(paint,n,uv,du);
+    s = vehicle(paint,n,uv,du,eye);
     if (s.kind==2.) { return s; }
     let coat = floor((-.5*uv.y-2.)+.025);
     layer = select(select(${L.enamel},${L.rubber},coat==2.),${L.steel},coat==1.);

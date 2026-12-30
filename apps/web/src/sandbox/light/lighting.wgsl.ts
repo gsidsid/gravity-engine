@@ -1,5 +1,5 @@
+import { beams } from './beams.wgsl.ts'
 import { leafLight } from './leaf.wgsl.ts'
-import { lampLimit } from './lamps.ts'
 import { COARSE } from './haze.wgsl.ts'
 import { hotSkin } from './heat.wgsl.ts'
 
@@ -7,10 +7,7 @@ import { hotSkin } from './heat.wgsl.ts'
  * full-resolution environment lighting and traced path lighting. */
 export const lighting = /* wgsl */ `
 ${hotSkin}
-uniform lamps: f32;
-uniform lampFrom: array<vec4f,${lampLimit}>;
-uniform lampTo: array<vec4f,${lampLimit}>;
-uniform lampColor: array<vec3f,${lampLimit}>;
+${beams}
 uniform pooled: f32;
 var pools: texture_2d<f32>;
 var poolWays: texture_2d<f32>;
@@ -50,8 +47,8 @@ fn lampsAt(s: Surface) -> vec3f {
     let lampEnd = uniforms.lampTo[i];
     let start = lampStart.xyz-s.p;
     let d = lampEnd.xyz-lampStart.xyz;
-    let reach = lampStart.w;
-    let radius = lampEnd.w;
+    let reach = abs(lampStart.w);
+    let radius = abs(lampEnd.w);
     let l2 = max(1e-6,dot(d,d));
     // Diffuse light comes from the nearest part of a long source.
     let t = saturate(-dot(start,d)/l2);
@@ -64,7 +61,12 @@ fn lampsAt(s: Surface) -> vec3f {
     let facing = dot(s.n,l);
     let wrap = min(.4,radius/max(.0001,max(distanceM,radius)));
     let nl = saturate((facing+wrap)/(1.+wrap));
-    let light = uniforms.lampColor[i]*fall;
+    var gain = 1.;
+    if (lampEnd.w<0.) { gain = hoodResponse(point,start,d,lampStart.w<0.); }
+    let pair = uniforms.lampPair[i];
+    if (pair.w!=0.) { gain = beamResponse(start,d,pair); }
+    if (gain<=0.) { continue; }
+    let light = uniforms.lampColor[i]*(gain*fall);
     sum += light*s.body*.3183*(nl+select(0.,.3*max(0.,-facing),leaf));
     // The highlight comes from the point nearest the mirror ray.
     let rd = dot(r,d);

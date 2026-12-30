@@ -5,7 +5,7 @@ import { Inlay, octagon, type Plan } from '../frontage/inlay'
 import { write, letters } from '../frontage/sign'
 import { finish, stock } from '../frontage/stock'
 import { skin, limbs, seam, warm, cool, zinc, loom, concrete, web } from '../headhouses/section'
-import { taxi } from '../metropolis/concourse/taxi'
+import { parkedCab } from '../citykit/mobility/motor/parked'
 import type { Pose, Yard } from '../port/fabrication'
 import type { Works } from '../port/kit'
 import { metal, formedTube, milled } from '../port/metalwork'
@@ -139,7 +139,7 @@ function platform(g: Works, theme: PortTheme, stand: boolean) {
       d.stroke([u * s, -13.46 + j * 0.731], [(u - 1.255) * s, -12.205 + j * 0.731], 0.379, chalk)
     }
     arrow(d, 8.473 * s, -4.316, 0.344, s * 0.939)
-    write(d, s > 0 ? 'A1' : 'B2', x, -9.27, 0.616, chalk)
+    write(d, s > 0 ? 'A1' : 'B2', x, -9.27, 0.616, chalk, finish.paint, theme)
     // Split the coping at the walkway. No curb across a bridge joint.
     const inner = stand ? 5.08 : 0.016
     g.g.box(concrete, [s * (inner + 19.612) * 0.5, 0.075, -19.767], [19.612 - inner, 0.218, 0.436])
@@ -206,7 +206,7 @@ function garden(g: Works, theme: PortTheme, close: boolean) {
   t.box(loom, [0, 0.821, -0.078], [0.199, 1.668, 0.191])
   t.box(dark, [0, 1.784, -0.047], [1.31, 0.552, 0.164])
   t.box(accent, [0, 2.047, -0.047], [1.322, 0.088, 0.223])
-  letters(g, 'B2', [0, 1.784, 0.056], X, down, 0.286, stock.quartz, true)
+  letters(g, 'B2', [0, 1.784, 0.056], X, down, 0.286, stock.quartz, true, theme)
   if (close) {
     t.box(zinc, [0, 0.121, -0.078], [0.372, 0.257, 0.347])
     t.box(cool, [0, 1.487, -0.059], [0.798, 0.073, 0.135])
@@ -314,7 +314,7 @@ function shelter(g: Works, theme: PortTheme, close: boolean) {
     }
   }
   t.box(loom, [0, 2.978, edge - 0.313], [2.474, 0.739, 0.314])
-  letters(g, 'A1', [0, 2.974, edge - 0.139], X, down, 0.467, stock.quartz, true)
+  letters(g, 'A1', [0, 2.974, edge - 0.139], X, down, 0.467, stock.quartz, true, theme)
   t.box(dark, [0, 0.402, -1.257], [9.232, 0.833, 0.521])
   for (const s of limbs) {
     const x = s * 4.626
@@ -370,7 +370,7 @@ function shelter(g: Works, theme: PortTheme, close: boolean) {
   t.box(glass, [0, 1.964, -0.71], [1.073, 1.157, 0.067])
   for (const s of limbs) {
     const y = 1.953 + s * 0.219
-    letters(g, s > 0 ? 'A1' : 'B2', [-0.269, y, -0.662], X, down, 0.14, stock.quartz, true)
+    letters(g, s > 0 ? 'A1' : 'B2', [-0.269, y, -0.662], X, down, 0.14, stock.quartz, true, theme)
     const m = s > 0 ? warm : cool
     t.box(m, [0.184, y, -0.657], [0.491, 0.026, 0.046])
     for (let i = 0; i < 3; i++)
@@ -428,8 +428,8 @@ export function turnaround(
   if (stand || id % 3 === 1) {
     const side = stand || id % 2 === 0 ? 1 : -1,
       paint = (id >>> 1) % 2
-    const vehicle = 'Street end • local taxi ' + paint
-    yard.order(vehicle, (g) => taxi(g, paint, false), place(16.082 * side, bay, side > 0 ? 0 : 2))
-    yard.detail(vehicle, (g) => taxi(g, paint, true), 57)
+    const vehicle = name + 'local taxi ' + paint
+    yard.order(vehicle, (g) => parkedCab(g, paint, false, theme), place(16.082 * side, bay, side > 0 ? 0 : 2))
+    yard.detail(vehicle, (g) => parkedCab(g, paint, true, theme), 57)
   }
 }

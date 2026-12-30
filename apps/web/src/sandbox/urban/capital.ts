@@ -1,10 +1,24 @@
+import type { Air } from '../citykit/effluent/ports'
+import { plantGlass } from '../citykit/garages/plantGlass'
+import { returnPanes } from '../citykit/tenants/returnsFilm'
 import { roofStudy } from './daylight/relief'
 import { elevations } from '../view/elevations'
 import type { Study } from './daylight/roofs'
 import {hallFor,showroomPlan} from '../citykit/showrooms/survey'
-import {airColumn} from '../citykit/glazing/air'
 import {constructionPlan,constructionProfile,isConstruction} from '../citykit/buildsites/survey'
 import {commissionsForStreet} from './commons/commission'
+import { branchPlan, isBranch } from '../citykit/branches/survey'
+import { garagePlot, isGarage } from '../citykit/garages/plan'
+import { forecourt } from '../citykit/garages/parking'
+import { salesGlass } from '../citykit/garages/salesGlass'
+import { clearShops } from '../citykit/merchants/trades/plan'
+import { windowGlass } from '../citykit/fitout/windowPlan'
+import { passageGlass } from '../citykit/glazing/passageCase'
+import { diningGlass } from '../citykit/merchants/diningPlan'
+import { salesFloor } from '../citykit/garages/salesPlan'
+import { driveReady } from '../citykit/access/routes'
+import { goodsDraw } from '../citykit/courtyards/goodsDraw'
+import { mailDraw } from '../citykit/courtyards/postDraw'
 import {command} from './admiralty/mount'
 import {motorways} from './motorways'
 import {deliveries} from './galleries/traffic'
@@ -23,7 +37,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../berths/reserve'
 import type { Eye, Facilities } from '../metropolis/intercity'
 import type { Road, UrbanLot } from '../simulation/sites'
-import { address, building,radarSectors,type Address,type Capital } from './chart'
+import { address, building,radarSectors,type Address,type Capital,type Ward } from './chart'
 import { addressBook,bases,stride } from './addressBook'
 import { Streets,type Prototype,place } from './batches'
 import { Placements, residency } from './placements'
@@ -38,6 +52,13 @@ import {crossings} from './viaducts/spans'
 import {cableways} from './viaducts/cable'
 import {levels,sillSteps} from './terraces'
 import {pavementLens,street} from './pavement/level'
+import {railwaySteps} from '../citykit/mobility/metro'
+import {interchangeSteps} from '../citykit/mobility/interchanges'
+import {portRail} from '../citykit/mobility/portway'
+import {regionalFleet} from './fleet/service'
+import {airport} from '../citykit/mobility/arterial'
+import {regionals} from '../citykit/mobility/regional'
+import {lines} from '../citykit/mobility/lines'
 import {orbitSteps} from '../citykit/orbits/survey'
 import {districts,horizonBench,silhouette,type Sector} from './horizon'
 import {distantStreet} from './distantView'
@@ -51,15 +72,16 @@ import {beacons} from './beacons'
  * within walking range request the full ground-floor shop and trim. */
 export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hardware:Facilities,roadsBelow:readonly Road[]=[],dock?:TransformNode,entry?:{share:number}){
   const profiles:Profile[]=[]
+  const banks=branchPlan(city)
   const templates=new Uint16Array(city.houses.length+(city.frontage?.length??0))
   const select=commissionsForStreet()
+  const parking=forecourt(city)
   const archived=elevations(theme)
   const sectors=districts()
   const cables:number[]=[]
   let extent=0
   const heights=new Float64Array(city.wards.length)
   const sky=daylight(root,city,profiles,templates,archived?.paper,{local:sectors.catchment,heights})
-  const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0)
   const streets=new Streets(root,hardware,sky,entry)
   const plazas=plazaPlan(city)
   yield
@@ -70,6 +92,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const project=projectorDraw(streets,theme,plazas.sites)
   const frontage=streetPlan(city)
   const {wards,houses,walks}=city
+  // Each paving job already uses this survey. Cache just the inner sill
+  // distance for local weather, only on occupied Frost terraces.
   const terminal=city.gate&&command(root,city.gate,theme,streets)
   const berths=docks(streets,city.basins,theme,archived?.docks)
   const count=houses.length+(city.frontage?.length??0)
@@ -81,9 +105,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const {previous,seen,finish}=residency(wards.length)
   const distant=new Set<Sector>(),settled=new Uint8Array(wards.length)
   const roofBook: (Study|undefined)[]=[]
-  const asset=(f:number,k:number,lod:number)=>{
+  // Only dynamic elevations are reacquired by key. The survey slices and
+  // preloaded middle distance walls below must keep their shared handles.
+  const asset=(f:number,k:number,lod:number,dynamic=false)=>{
     const key=lod?'street wall '+f+'/'+k+'/'+lod:'profile '+f+'/'+k
-    const model=streets.part(key,g=>drawStreet(g,model.street!))
+    const model=streets.part(key,g=>drawStreet(g,model.street!),dynamic)
     model.street??={theme,family:f,variant:k,level:lod,roof:roofBook[f*4+k]}
     return model
   }
@@ -109,6 +135,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     extent=Math.max(extent,u+v)
     const nearby=arrival&&(arrival.x-x)**2+(arrival.z-z)**2<(1640+streetMotion)**2
     const plaza=plazas.at.get(w)
+    const branch=banks.get(w)
+    const garage=!plaza?garagePlot(city,w):undefined
     if(plaza)tallest[j]=plaza.y-y
     place(blocks,j*32,x,y,z,c,s,u/168,1,v/102)
     const height=w[10]>=4?32:12
@@ -118,7 +146,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(plaza&&retired(plaza,i))continue
       const a=address(city,i,frontageRow),lot=building(w,a,scratch),[,,width,depth,h,f]=a
       total+=h
-      const k=halls.orders.get(i)??(worksites.has(i)?1:select(w,a))
+      const k=branch?.i===i?1:garage?.i===i?garage.variant:halls.orders.get(i)??(worksites.has(i)?1:select(w,a))
       if(f===15)skylineLots.push([...lot.slice(0,8),5,0,...lot.slice(10)] as UrbanLot)
       else if(f>=46&&f<=67)skylineLots.push([...lot])
       tallest[j]=Math.max(tallest[j],lot[4]+h-y)
@@ -128,12 +156,15 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         const construction=isConstruction(f,k)
         const landmark=f>=9&&f<=15||f>=46&&f<=51||construction||!!hallFor(f,k)
         if(construction)profiles[type]=constructionProfile(f)
-        if(sky&&!landmark)roofBook[type]=roofStudy(f,k,width,depth,h)
+        // The kiln's baked walls share this family slot. Survey the
+        // replacement garage roof separately without overwriting the atlas.
+        const study=sky&&!isGarage(f,k)&&!isBranch(f,k)?sky:undefined
+        if(study&&!landmark)roofBook[type]=roofStudy(f,k,width,depth,h)
         mass[type]=asset(f,k,0)
         sizes[type]=Math.max(width*2,depth*2,h)
         if(!landmark){
-          const model=streets.part('distant '+f+'/'+k,g=>silhouette(g,theme,f,k,width,depth,h,profiles[type]=[],sky?.paper,
-            sky ? archived?.profiles[type] ?? undefined : undefined))
+          const model=streets.part('distant '+f+'/'+k,g=>silhouette(g,theme,f,k,width,depth,h,profiles[type]=[],study?.paper,
+            study ? archived?.profiles[type] ?? undefined : undefined))
           horizon[type]=new Placements(model,book.matrix,slots)
           if(shared)model.combine=part=>shared.collect(model,type,part)
         }
@@ -149,6 +180,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     if(plaza||landmarks[j])sector.special.push(j)
     if((j&255)===255)yield
   }
+  const post=mailDraw(streets,city,theme,templates)
+  const goods=goodsDraw(streets,theme,templates)
   const outward=new Float32Array(walks.length*4)
   const masks=yield* sillSteps(city,outward)
   // The connector survey needs both belt placements before it can
@@ -156,6 +189,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   yield* orbitSteps(city)
   const links=yield* surveyConnections(city)
   openSills(links,masks)
+  if(city.gate){
+    yield* interchangeSteps(frontage)
+    yield* railwaySteps(frontage)
+  }
   const transfers=connectorDraw(streets,theme,links)
   const spans=crossings(streets,walks,theme)
   const bridges=spans.full
@@ -172,18 +209,22 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     if((i&1023)===1023)yield
   }
   const freight=yield* deliveries(root,theme,hardware)
-  const heat=exchangers(root,streets,theme)
+  const heat=exchangers(root,streets,theme,entry)
   const lower=yield* galleries(streets,sectors,city,theme,freight,heat.offer)
   const release=radarSectors(city,sectors.radar(extent,cables))
   root.onDisposeObservable.addOnce(release)
   const aerial=yield* cableways(root,city,outward,theme,hardware,streets)
-  const streetLife=furnishings(streets,frontage,theme)
+  const glazing=returnPanes(root,theme,city,i=>!!(stakes[i*stride+3]||stakes[i*stride+4]))
+  const booth=plantGlass(city,theme)
+  const streetLife=furnishings(streets,frontage,theme,glazing)
   yield
   const upper=levels(streets,city,theme,blocks,masks,roadsBelow)
   // Keep all profiles. Only assemble the heavier wall designs in reach
   // of this arrival, including behind the pilot for an immediate turn.
   for(const type of [...occupied].sort((a,b)=>a-b))wallFor(type)
   const express=yield* motorways(root,city,theme,hardware,streets)
+  const regional=regionals(city,theme,streets)
+  const regionalTraffic=yield* regionalFleet(root,theme,hardware,streets,[...lines(city),...airport(city).roads],portRail(city))
   yield* streets.prepare()
   const errors:number[]=[]
   if(sky)for(let type=0;type<roofBook.length;type++){
@@ -200,13 +241,38 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const walkers=yield* promenade(root,frontage,theme,hardware,streets)
   const signs=yield* beacons(root,streets,frontage,theme)
   const media=yield* cityMedia(root.getScene(),root,skylineLots,theme,city,hardware.material,halls.sites)
-  const near=(i:number,distance:number,h:number)=>{
+  // The survey keeps five floats per lot. Only materialise a full
+  // placement for close fittings or a visible heat outlet. The scratch
+  // matrix is consumed synchronously. Deferred draws keep the book key.
+  const placed=new Float32Array(16)
+  const stand=(model:Prototype,i:number)=>{
+    const vents=streets.house(model,book.matrix,i)
+    if(vents){
+      book.matrix(placed,0,i)
+      heat.roofs(vents,placed,0)
+    }
+  }
+  const near=(i:number,distance:number,h:number,w:Ward)=>{
     const type=templates[i],f=type>>2,k=type&3
     const use=(level:number)=>{
-      const mesh=level===1?wallFor(type):asset(f,k,level)
+      const mesh=level===1&&sharedWall(f,k)?wallFor(type):asset(f,k,level,true)
       const priority=level===1&&sharedWall(f,k)?distance-1024:distance+(level===2?3:0)
       if(!streets.request(mesh,priority))return false
-      streets.house(mesh,book.matrix,i)
+      stand(mesh,i)
+      if(f===86&&k===3)post(i,book.matrix,distance,level,glazing)
+      if(distance<260){
+        book.matrix(placed,0,i)
+        if(distance<94){
+          diningGlass(glazing,placed,0,theme,f,k)
+          clearShops(glazing,placed,0,theme,f,k)
+          windowGlass(glazing,placed,0,f,k)
+          if(level===2&&f>=90&&f<102&&!salesFloor(f,k)&&!isGarage(f,k)&&!hallFor(f,k)&&!isConstruction(f,k))
+            passageGlass(glazing,placed,f-90)
+        }
+        if(distance<132&&salesFloor(f,k))salesGlass(glazing,placed,0,f)
+        const canPark=f<82||f>89||goods(i,placed,distance,level,driveReady(city,w,i),0)
+        if(distance<203&&canPark)parking.offer(placed,i,f,k,0)
+      }
       return true
     }
     const commission=f>=9&&f<=15&&!hallFor(f,k)
@@ -261,6 +327,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     }
     freight.begin()
     streetLife.begin()
+    parking.begin()
     walkers.begin()
     signs.begin()
     const capture=streets.beginDistant()
@@ -286,7 +353,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
           if(landmarks[i])for(let j=start;j<start+count;j++){
             if(plaza&&retired(plaza,j))continue
             const type=templates[j]
-            if(!horizon[type])streets.house(mass[type],book.matrix,j)
+            if(!horizon[type])stand(mass[type],j)
           }
           continue
         }
@@ -317,7 +384,15 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
             const [,,u,v,h]=address(city,j,frontageRow),reach=wallReach(h)
             if(!distant){
               const dist=wallDistance(stakes,j,eye,u,v,h)
-              if(dist<reach&&near(j,dist,h))continue
+              if(dist<reach&&near(j,dist,h,ward))continue
+              // Even the resident shell contains the complete display stages.
+              // Use their ordinary fleet while both new walls are in flight.
+              // A successful near() above has already offered the lot once.
+              if(dist<203&&salesFloor(type>>2,type&3)){
+                book.matrix(placed,0,j)
+                parking.offer(placed,j,type>>2,2,0)
+                if(dist<132)salesGlass(glazing,placed,0,type>>2)
+              }
             }
             if(arriving&&ahead){
               const next=wallDistance(stakes,j,ahead,u,v,h)
@@ -325,7 +400,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
               if(next<reach)streets.request(wallFor(type),1640+next)
             }
           }
-          if(!distant)streets.house(mass[type],book.matrix,j)
+          if(!distant)stand(mass[type],j)
         }
       }
     }
@@ -363,7 +438,9 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       const w=wards[i],end=w[8]+w[9],plaza=plazas.at.get(w)
       for(let j=w[8];j<end;j++)if(!plaza||!retired(plaza,j))horizon[templates[j]]?.set(j,true)
     })
-    streetLife.draw()
+    streetLife.draw(eye)
+    booth(glazing,eye)
+    glazing.publish()
     signs.draw()
     for(const sector of vicinity)if(!distant.has(sector)){
       lower.draw(sector.galleries,eye,sector.whole)
@@ -372,14 +449,14 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     spans.draw(eye,vicinity)
     lower.finish()
     express.draw(eye,capture||streets.reusing)
+    regional(eye)
     aerial.draw(eye)
     terminal?.draw(eye)
     berths(eye)
   }
   return {
-    update(time:number,eye:Eye,light:Vector3,wind:readonly number[]){
+    update(time:number,eye:Eye,light:Vector3,wind:readonly number[],air?:Air){
       const sun=light.y
-      column.update(eye)
       sky?.update(eye)
       const scene=root.getScene()
       const installed=dock&&!dock.isDisposed()&&dock.isEnabled()&&!scene.activeCameras?.length&&!scene.activeCamera?.cameraRigMode
@@ -395,27 +472,30 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         heat.publish()
         streets.end()
       }
-      heat.update(time,light,wind)
+      heat.update(time,light,wind,air)
       streets.stream()
       streets.light(sun)
       arrivals?.update(time,eye,sun)
       freight.update(time,eye)
-      traffic.update(time,eye,express.update(time,eye))
+      traffic.update(time,eye,express.update(time,eye),parking.visible(eye))
+      regionalTraffic.update(time,eye)
       aerial.update(time,eye)
       walkers.update(time,eye)
       media.update(time,eye,sun)
+      glazing.update(eye,sun)
       signs.update(time,eye,sun)
     },
     dispose(){
       arrivals?.dispose()
-      column.dispose()
       sky?.dispose()
+      regionalTraffic.dispose()
       express.dispose()
       heat.dispose()
       freight.dispose()
       traffic.dispose()
       aerial.dispose()
       walkers.dispose()
+      glazing.dispose()
       media.dispose()
       signs.dispose()
     }

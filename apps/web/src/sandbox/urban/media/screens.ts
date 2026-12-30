@@ -1,3 +1,4 @@
+import { transmission } from '../../citykit/companies/transmission'
 import { campaignRows,posterHeight,posterWidth } from '../../citykit/companies/aperture'
 import { panelDepth } from '../../citykit/products/housing'
 import { posters, type Commission } from '../../citykit/products/survey'
@@ -23,18 +24,14 @@ fn main(input: VertexInputs) -> FragmentInputs {
 }
 `
 
-export const screenFragment = plate + stroke + /* wgsl */ `
+export const screenFragment = plate + stroke + transmission + /* wgsl */ `
 var posters: texture_2d<f32>;
 var postersSampler: sampler;
 const sheetSize = vec2f(${posterWidth}.,${posterHeight}.);
-fn inkAt(texel: vec2f, row: f32, dx: vec2f, dy: vec2f) -> vec3f {
+fn inkAt(texel: vec2f, row: f32, dx: vec2f, dy: vec2f) -> vec4f {
   let uv = (texel+vec2f(0.,row*256.))/sheetSize;
-  let c = textureSampleGrad(posters,postersSampler,uv,dx/sheetSize,dy/sheetSize).rgb;
-  return c*c;
-}
-fn swatch(texel: vec2f, row: f32) -> vec3f {
-  let c = textureSampleLevel(posters,postersSampler,(texel+vec2f(0.,row*256.))/sheetSize,0.).rgb;
-  return c*c;
+  let scale = min(1.,5./max(.001,max(length(dx),length(dy))))/sheetSize;
+  return textureSampleGrad(posters,postersSampler,uv,dx*scale,dy*scale);
 }
 fn arcade(p: vec2f, px: vec2f, id: f32, spec: vec4f, dx: vec2f, dy: vec2f) -> vec3f {
   // Letters keep a constant width. Bent tubes fill the remaining storefront.
@@ -48,16 +45,30 @@ fn arcade(p: vec2f, px: vec2f, id: f32, spec: vec4f, dx: vec2f, dy: vec2f) -> ve
   let b = inkAt(vec2f(1544.,112.)+second*vec2f(496.,88.),id,density*dx,density*dy);
   let showA = step(-1.,uv.x)*step(uv.x,-.05);
   let showB = step(.05,uv.x)*step(uv.x,1.);
-  let lettering = a*showA+.72*b*showB;
-  var tint = swatch(vec2f(1640.,230.),id);
-  tint /= max(.16,max(tint.r,max(tint.g,tint.b)));
-  let trim = p.y-.28*saturate((x-span-.4)*1.65);
-  let tube = line(trim,.049,px.y)+.45*line(trim+.28,.024,px.y);
-  let ends = smoothstep(span+.13,span+.42,x);
-  let ripple = .83+.17*sin(x*.64-uniforms.air.x*1.28+spec.w);
-  var light = ends*(tube*1.8+.28*exp(-4.1*abs(trim)))*ripple;
-  light += .85*line(p.x,.044,px.x)*line(p.y,.46,px.y);
-  return lettering+tint*light;
+  let size = max(px.x*496./span,px.y*88.);
+  let phase = spec.w;
+  let lettering = neonType(a,first,id,0.,phase,uniforms.air.x,size,uniforms.air.y)*showA
+    +.82*neonType(b,second,id,1.,phase,uniforms.air.x,size,uniforms.air.y)*showB;
+  let tint = signInk(id);
+  let time = reel(id,uniforms.air.x,phase);
+  let u = max(0.,x-span-.31);
+  let profile = clamp(id,0.,11.)%4.;
+  let start = smoothstep(0.,.27,u);
+  // Mercury tubing, slotted inverter, split fibre and jacketed bus duct.
+  let join = select(select(-.23,.169,profile>2.5),select(0.,.31,profile>.5),profile<1.5);
+  let trim = p.y-join*saturate(.93*u);
+  let pitch = select(1.33,2.72,profile<1.5);
+  let sleeve = abs(fract(u/pitch)-.5)*pitch;
+  let socket = 1.-line(sleeve,.048,px.x);
+  let travel = pow(.5+.5*cos(1.113*u-18.84956*time),5.);
+  var wire = line(trim,.058,px.y);
+  var lead = line(trim+.24,.019,px.y);
+  if (profile>2.5) { wire*=.47+.53*line(sleeve,.43,px.x); }
+  if (profile>1.5 && profile<2.5) { lead+=line(trim-.24,.023,px.y); }
+  let tube = wire*(1.1+.31*travel)+lead*(.57+.28*travel);
+  let hot = 1.27*line(trim,.014,px.y);
+  let gas = tint*(tube+.23*exp(-7.1*abs(trim)))+vec3f(1.,.878,.683)*hot;
+  return lettering+gas*start*socket+tint*.85*line(p.x,.044,px.x)*line(p.y,.46,px.y);
 }
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
@@ -70,31 +81,17 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let id = floor(spec.z+.5);
   let phase = spec.w;
   var led: vec3f;
-  var reflected: vec3f;
+  let reflected = signInk(id);
   let tower = size.x<size.y;
-  var uv = saturate(input.film.xy);
-  // Keep lettering registered while the illustration moves.
-  let hero = select(vec2f(.76,.5),vec2f(.5,.20),tower);
-  let delta = (uv-hero)*size/min(size.x,size.y);
-  let breathe = .5+.5*sin(uniforms.air.x*.64+phase*6.283);
-  uv += (hero-uv)*(.018*breathe*(1.-smoothstep(.10,.43,length(delta))));
+  let uv = saturate(input.film.xy);
   let texel = select(vec2f(8.,8.)+vec2f(560.,240.)*uv,vec2f(584.+944.*uv.y,248.-240.*uv.x),tower);
   let tx = dpdx(texel);
   let ty = dpdy(texel);
   if (size.y<=3.) {
-    reflected = swatch(vec2f(1640.,230.),id);
     led = arcade(p,px,id,spec,dx,dy);
   } else {
-    let play = uniforms.air.x/(15.+7.*phase)+phase;
-    var cut = select(uv.x+.13*uv.y,uv.y+.13*uv.x,tower);
-    if (phase>.5) { cut = 1.13-cut; }
-    let edge = (fract(play)-.92)*19.-.15-cut;
-    led = inkAt(texel,id,tx,ty);
-    reflected = swatch(vec2f(1880.,230.),id);
-    led *= 1.11+.41*exp(-abs(edge)*46.);
-    led *= 1.-.13*exp(-abs(edge-.048)*29.);
-    let cells = 1.-smoothstep(.015,.053,max(px.x,px.y));
-    led *= 1.+cells*.095*(cos(p.x*58.)+cos(p.y*58.));
+    let plate = inkAt(texel,id,tx,ty);
+    led = ledReel(plate,uv,id,tower,phase,uniforms.air.x,max(length(tx),length(ty)),uniforms.air.y);
     let room = size*.5-abs(p);
     let cutback = .058*min(size.x,size.y);
     let d = min(min(room.x,room.y),room.x+room.y-cutback);

@@ -1,6 +1,7 @@
 import { tile } from '../../port/kit'
 import { type V, Z, X, Y } from '../../vessel/geometry'
-import { label, legend } from '../../port/legends'
+import { label } from '../../port/legends'
+import { plate as placard } from '../valley/rigging'
 import { formedTube, metal } from '../../port/metalwork'
 import { both, ribbon, type Site } from '../valley/frame'
 
@@ -49,7 +50,7 @@ export function manifold(b: Site, l: number, r: number, y: number, z: number) {
     if (!k || k === n) {
       t.box(graphite, [x, y - 0.086, d + 0.456], [0.97, 0.61, 0.48])
       t.box(b.signal, [x, y - 0.19, d + 0.698], [0.71, 0.087, 0.042])
-      if (fine) legend(t, label.return, [x, y + 0.007, d + 0.701], 0.79, 0.172, 0.16)
+      if (fine) placard(b, label.return, [x, y + 0.007, d + 0.701], 0.79, 0.172, 0.16)
     }
   }
 }
@@ -82,7 +83,7 @@ export function chiller(b: Site, x: number, z: number) {
   )
   ribbon(b, tile.vent, [x - 4.58, 1.64, z + 2.48], [x + 0.71, 1.64, z + 2.48], 2.25, 0.42)
   t.box(graphite, [x + 2.56, 2.64, z + 2.59], [3.16, 1.11, 0.6])
-  legend(t, label.regulator, [x + 2.56, 2.64, z + 2.904], 2.97, 0.84, 0.46)
+  placard(b, label.regulator, [x + 2.56, 2.64, z + 2.904], 2.97, 0.84, 0.46)
   t.box(b.lamp, [x + 2.57, 1.94, z + 2.54], [2.29, 0.108, 0.39])
   t.box(p.trim, [x, 1, z + 3.68], [11.04, 0.54, 0.48], fine ? 0.088 : 0)
   for (const s of both) {

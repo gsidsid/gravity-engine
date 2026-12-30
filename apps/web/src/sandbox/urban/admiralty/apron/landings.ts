@@ -1,8 +1,6 @@
 import { Inlay, type Plan, octagon } from '../../../frontage/inlay'
 import { finish } from '../../../frontage/stock'
-import { coat } from '../../../port/kit'
-import { metal } from '../../../port/metalwork'
-import { tau, Y, type V } from '../../../vessel/geometry'
+import { plating } from '../../../citykit/harbours/plating'
 import { type Yard, sides } from '../works'
 
 // The hot well, cold pavement and rim lamps all belong to the same
@@ -89,105 +87,9 @@ function target(d: Yard, p: Palette, x: number, perimeter: Plan[]) {
   plate.render(d.g)
 }
 
-// Annular load plates are drawn in radial stations on straight chords,
-// including the gaskets and glass. Every inner/outer join is shared.
+// The guidance symbol shares its cut edge with the clamp frame. Its
+// position, bar count and local reading direction do not vary by climate.
 export function landing(d: Yard, side: number) {
-  const { g, ice, dry, mid, fine } = d,
-    p = stone(d)
-  const x = 196 * side,
-    n = ice ? (mid ? 48 : 32) : dry ? 24 : 32
-  const r = 112 / Math.cos(Math.PI / n)
-  const at = (i: number, u: number): Plan => [
-    x + Math.sin((tau * i) / n) * u,
-    356 + Math.cos((tau * i) / n) * u,
-  ]
-  const edge = (i: number) =>
-    118 / Math.max(Math.abs(Math.cos((tau * i) / n)), Math.abs(Math.sin((tau * i) / n)))
-  target(
-    d,
-    p,
-    x,
-    Array.from({ length: n }, (_, i) => at(i, 55)),
-  )
-  const skin = (m: number, color: number, points: Plan[]) => {
-    const stock =
-      m === finish.optic ? metal.optic(color) : m === finish.nonslip ? metal.grit(color) : coat(color)
-    g.articulated(m, () =>
-      g.g.face(
-        points.map(([a, b]): V => [a, 0, b]),
-        stock,
-        Y,
-      ),
-    )
-  }
-  for (let i = 0; i < n; i++) {
-    const j = i + 1,
-      q = i % (n / 4)
-    const key = q === 0 || q === n / 4 - 1
-    const knot = dry ? i % 3 === 1 : ice ? i % 6 < 2 : i % 4 === 1
-    const value = (u: number, t: number): Plan => {
-      const a = at(i, u),
-        b = at(j, u)
-      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-    }
-    const tile = (u: number, v: number, color: number, m = finish.paint, l = 0, h = 1) =>
-      skin(m, color, [value(u, l), value(u, h), value(v, h), value(v, l)])
-    if (mid) tile(55, 56.3, p.plate, finish.machined)
-    tile(mid ? 56.3 : 55, 58.8, key ? p.gold : bone)
-    const socket = knot ? 78.65 : dry ? 69.55 : 73.85
-    const lip = mid ? 0.009 : 0
-    tile(58.8, socket, p.bed, finish.thermal, 0, 1 - lip)
-    if (mid) tile(58.8, socket, rubber, finish.drainage, 1 - lip)
-    tile(socket, socket + 1.16, knot ? p.gold : rubber, finish.extrusion)
-    if (key) {
-      const l = q === 0 ? 0 : 0.854
-      tile(socket + 1.16, 91.63, bone, finish.paint, l, l + 0.146)
-      tile(socket + 1.16, 91.63, p.band, finish.refractory, l ? 0 : 0.146, l ? 0.854 : 1)
-    } else tile(socket + 1.16, 91.63, knot ? p.band : p.road, finish.refractory)
-    if (mid) tile(91.63, 93.43, rubber, finish.drainage)
-    tile(mid ? 93.43 : 91.63, 96.52, key ? bone : knot ? p.gold : p.field, finish.paint)
-    if (mid) {
-      tile(96.52, 104.61, p.plate, finish.nonslip, 0, 0.258)
-      tile(96.52, 104.61, p.plate, finish.nonslip, 0.748, 1)
-      tile(96.52, 99.267, p.plate, finish.nonslip, 0.258, 0.748)
-      tile(101.694, 104.61, p.plate, finish.nonslip, 0.258, 0.748)
-      if (fine) {
-        tile(99.267, 101.694, rubber, finish.drainage, 0.258, 0.321)
-        tile(99.267, 101.694, rubber, finish.drainage, 0.689, 0.748)
-        for (let bolt = 0; bolt < 5; bolt++) {
-          const u = 0.321 + bolt * 0.0736
-          tile(99.267, 101.694, p.bed, finish.mooring, u, u + 0.061)
-          tile(99.267, 101.694, p.field, finish.machined, u + 0.061, u + 0.0736)
-        }
-      } else tile(99.267, 101.694, p.bed, finish.mooring, 0.258, 0.748)
-    } else tile(96.52, 104.61, p.plate, finish.nonslip)
-    tile(104.61, 109.194, key ? bone : p.band, finish.edge)
-    tile(109.194, r, key ? p.gold : bone)
-    // White reference lamps flank each radial taxi line. The smaller
-    // running lights give a single direction of rotation for each bay.
-    const a = q === 0 ? 0.122 : q === n / 4 - 1 ? 0.574 : 0.339
-    tile(r, r + 1.353, rubber, finish.edge, 0, a)
-    tile(r, r + 1.353, key ? 0xffe9ba : p.lens, finish.optic, a, a + 0.299)
-    tile(r, r + 1.353, rubber, finish.edge, a + 0.299)
-    const [u, v] = value(r + 0.675, a + 0.1495)
-    g.lamp([u, 0.03, v], key ? 0xffe9ba : p.lens, key ? 4.36 : 3.04, 3 + (side < 0 ? j / n : 1 - i / n))
-    const base = r + 1.353
-    tile(base, base + 1.692, key ? bone : knot ? p.band : p.road, finish.extrusion)
-    const e = base + 1.692
-    const a0 = at(i, e),
-      a1 = at(j, e),
-      b0 = at(i, edge(i)),
-      b1 = at(j, edge(j))
-    if (key) {
-      const mix = (a: Plan, b: Plan, t: number): Plan => [
-        a[0] + (b[0] - a[0]) * t,
-        a[1] + (b[1] - a[1]) * t,
-      ]
-      const h = q === 0 ? 0.079 : 0.921
-      const A = mix(a0, a1, h),
-        B = mix(b0, b1, h)
-      skin(q === 0 ? finish.paint : finish.nonslip, q === 0 ? p.gold : p.field, [a0, A, B, b0])
-      skin(q === 0 ? finish.nonslip : finish.paint, q === 0 ? p.field : p.gold, [A, a1, b1, B])
-    } else skin(finish.nonslip, p.field, [a0, a1, b1, b0])
-  }
+  const p = { ...stone(d), bone, rubber }
+  target(d, p, 196 * side, plating(d, side, p))
 }

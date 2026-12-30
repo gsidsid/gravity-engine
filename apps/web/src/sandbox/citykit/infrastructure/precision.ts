@@ -2,7 +2,8 @@
  * consists of its outward normal and two in-plane axes (right, up). The same
  * die can therefore cut a cheek, a tilted windscreen or a guard laid flat. */
 import { metal } from '../../port/metalwork.ts'
-import { outlines } from '../../frontage/sign.ts'
+import { castText } from '../letterpress/cast.ts'
+import { codeField } from '../surface.ts'
 import {
   type V, type Axes, type Coating, X, Y, Z, add, sub, mul, unit, dot, cross, along,
 } from '../../vessel/geometry.ts'
@@ -177,8 +178,8 @@ export function ferrule({g}:Stock,p:V,toward:V,r:number,finish:Coating=zinc) {
 /** A shallow raised die, using the existing civil wayfinding letterforms.
  * Its bed is below the receiving plate. No free-floating front quads. */
 export function number(a:Stock,text:string,p:V,b:Axes,h:number,paint:Coating=chalk) {
-  for(const stroke of outlines(text).paths)
-    stamp(a,paint,spot(p,b,0,0,.0013),b,stroke.map(([u,v]):XY=>[h*u,-h*v]),.0021,0,paint,paint)
+  castText(a.g,a.dust?'badlands':a.frost?'ice':'alpine',text,codeField(text,h),h,paint,b[0],
+    (u,v,z)=>spot(p,b,u,v,.0013+z),.0021,paint,true)
 }
 
 /** Engraved safety and calibration plates. All lettering is solid so that

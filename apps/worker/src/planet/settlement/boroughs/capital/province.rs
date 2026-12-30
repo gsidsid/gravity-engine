@@ -5,6 +5,7 @@
 mod frontage;
 mod grading;
 mod junctions;
+pub(super) mod outward;
 mod regions;
 mod rows;
 use super::{
@@ -17,6 +18,7 @@ struct Survey<'a, 'b> {
     samples: HashMap<(i32, i32), f64>,
     /// Maximum height of an outer site before it counts as exposed.
     limit: f64,
+    fringe: f64,
 }
 
 // The only close survey that depends on individual building corners is
@@ -83,11 +85,27 @@ impl Survey<'_, '_> {
         let base = self.reading(i, j + 1)? * (1. - a) + self.reading(i + 1, j + 1)? * a;
         Ok(top * (1. - b) + base * b)
     }
+
+    // Complete the existing survey over the ring corridor, including
+    // ridges where no ward could be purchased. Each grid reading is
+    // shared by all links. No terrain or parcel is modified by a road.
+    fn corridor(&mut self) -> Result<Vec<i16>, String> {
+        self.prefetch((-41..41).flat_map(|z| {
+            (-41..41).map(move |x| [f64::from(x) * CONTOUR, f64::from(z) * CONTOUR])
+        }))?;
+        let mut samples = Vec::with_capacity(83 * 83);
+        for z in -41..=41 {
+            for x in -41..=41 {
+                samples.push(self.reading(x, z)?.ceil() as i16);
+            }
+        }
+        Ok(samples)
+    }
     fn bench(&mut self, q: Rect, reach: f64) -> Result<Option<SiteFit>, String> {
         let mid = self.contour([q.x, q.z])?;
-        let rim = ramp(25400., 55200., reach);
+        let rim = ramp(14500., self.fringe, reach);
         let wet = self.land.dry;
-        if mid < wet + rim * 8. || mid > self.limit * (1.62 - rim * 0.91) {
+        if mid < wet + rim * 8. || mid > self.limit * (1.56 - rim * 0.83) {
             return Ok(None);
         }
         let mut hi = mid;
@@ -100,12 +118,12 @@ impl Survey<'_, '_> {
             }
         }
         let slope = hi - lo;
-        if lo < wet - 18. * (1. - rim) || slope > 544. - rim * 426. {
+        if lo < wet - 15. * (1. - rim) || slope > 387. - rim * 281. {
             return Ok(None);
         }
         // At the fringe build low, and accept only gentle sites. Toward
         // the inner belt allow cuttings in the uphill side of the street.
-        let bed = mid + (hi - mid) * (0.32 + 0.52 * rim) + 61. - 17. * rim;
+        let bed = mid + (hi - mid) * (0.38 + 0.46 * rim) + 59. - 23. * rim;
         let level = (bed / 3.).ceil() * 3.;
         let bottom = (lo - 76. - 0.35 * slope).floor();
         Ok(Some(SiteFit {
@@ -180,6 +198,10 @@ pub(super) fn build(
     grid: &mut Grid,
     street: &Grid,
 ) -> Result<(), String> {
+    // A through line may continue into the inner wards. Its parcels use
+    // this ground grid, independently of the raised city's permit grid.
+    // Honour the same cuts through the port and the glacier in both.
+    super::gate::reserve(&site.town.capital, grid)?;
     // Protect the short paths added by the inner survey, as well as the
     // airfield, docks and earlier roads already reserved in the grid.
     for &[x, _, z, a, _, b, u, _] in &site.town.capital.walks {
@@ -200,18 +222,26 @@ pub(super) fn build(
     let mut survey = Survey {
         land,
         limit,
+        fringe: match plan.theme {
+            Theme::Alpine => 30_000.,
+            Theme::Ice => 39_000.,
+            _ => 41_000.,
+        },
         samples: HashMap::new(),
     };
     let plans = regions::reaches(plan, &mut survey)?;
     let mut blocks = rows::purchase(&plans, &mut survey, grid, street)?;
-    drop(survey);
+    site.town.capital.contours = survey.corridor()?;
     let town = &mut site.town;
     grading::agree(&mut blocks);
-    junctions::link(&blocks, town, grid, street, land)?;
+    junctions::link(&mut blocks, town, grid, street, survey.land, plan.theme, plan.angle)?;
     let first = town.capital.wards.len();
+    outward::reserve(&mut town.capital, &blocks, &mut survey)?;
+    drop(survey);
     let book = frontage::library(lib);
-    for b in blocks {
-        frontage::develop(town, plan, b, &book, lib)
+    let easements = outward::easements(&mut town.capital, &blocks);
+    for (b,reserved) in blocks.into_iter().zip(&easements) {
+        frontage::develop(town, plan, b, &book, lib, reserved)
     }
     super::galleries::infill(town, first, grid, street);
     Ok(())

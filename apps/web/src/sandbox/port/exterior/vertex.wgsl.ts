@@ -1,3 +1,4 @@
+import { pigments, transfer } from '../../citykit/mobility/workshop/palette.ts'
 import { paneAddress, compactPane, completePane } from '../../renderer/profile.ts'
 import { curveWGSL } from '../../land/curve.ts'
 import { frames, steerLock } from '../../motorpool/chassis.ts'
@@ -8,6 +9,15 @@ const bogies = belts.map((role) => {
   const { wheel, axles } = frames[role]
   return `vec3f(${wheel.toFixed(6)},${axles[0].toFixed(6)},${axles.at(-1)!.toFixed(6)})`
 })
+
+// The plant has already shaded the launch pigment. Reuse that occlusion
+// by applying the selected pigment's RGB ratio only to tagged panels.
+const adjustments = [...Object.values(pigments), transfer].flatMap(run =>
+  run.slice(1).map(rgb => {
+    const gain = [16,8,0].map(k => (((rgb>>>k)&255)/((run[0]>>>k)&255)).toFixed(7))
+    return `vec3f(${gain.join(',')})`
+  }),
+)
 
 export const varyings = /* wgsl */ `
 varying eye: vec3f;
@@ -216,6 +226,15 @@ fn main(input: VertexInputs) -> FragmentInputs {
   vertexOutputs.paint = input.color.rgb;
 #ifdef PORT_FACE
   var panel = input.portFace;
+#ifdef MOTOR_TRACTION
+  if (demand.w<0. && phase.z>.5 && panel.z==69. && uv.y> -1.5) {
+    const gain = array<vec3f,${adjustments.length}>(${adjustments.join(',')});
+    let row = select(i32(panel.x)-10,8,panel.x==213.);
+    if (row>=0 && row<=8) {
+      vertexOutputs.paint *= gain[4*row+clamp(i32(phase.z)-1,0,3)];
+    }
+  }
+#endif
   if (panel.z>.5 && panel.z<32.) {
     let side = normalize(vec3f(input.normal.z,0.,-input.normal.x)+vec3f(1e-7,0.,0.));
     panel = vec4f(panel.xy*vec2f(length(basis*side),scale.y),panel.zw);

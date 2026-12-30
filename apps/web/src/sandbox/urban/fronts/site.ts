@@ -1,9 +1,11 @@
+import { turnLine } from '../../citykit/merchants/lineSource'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type V, type Coating, Z } from '../../vessel/geometry'
 import { stock } from '../terminal/profiles'
 import sizes from './sizes.json' with { type: 'json' }
+import { galleryWalls } from '../../citykit/glazing/passageCase'
 import { plans } from './plans'
 
 export const down: V = [0, -1, 0],
@@ -61,10 +63,7 @@ export function address(g: Works, theme: PortTheme, id: number, lod: number) {
   const woodwork = ice ? p.flank : dry ? bronze : wood
   // The clear aisle runs through both doorways. Nothing at eye level
   // extends into the 6.4 metre strip reserved in the walking survey.
-  const edge = u - 1.71,
-    side = 4.26,
-    back = -v + 2.124,
-    front = v - plan.porch
+  const { edge, side, back, front } = galleryWalls(id)
   const base = plan.base,
     ceiling = Math.min(7.19, base - 1.133)
   const box = (m: Coating, x: number, y: number, z: number, w: number, h: number, d: number, k = 0) =>
@@ -112,12 +111,14 @@ export function turn(b: Site, x: number, z: number, c: number, s: number, draw: 
     rings = t.rounds.length
   draw()
   if (!x && !z && c === 1) return
+  const uv = t.content().uv
   const place = ([a, y, d]: V): V => [x + c * a + s * d, y, z - s * a + c * d]
   for (let i = start; i < t.pos.length; i += 3) {
     const a = t.pos[i],
       d = t.pos[i + 2],
       n = t.norm[i],
       v = t.norm[i + 2]
+    turnLine(uv, (i / 3) * 2, c, s)
     t.pos[i] = x + c * a + s * d
     t.pos[i + 2] = z - s * a + c * d
     t.norm[i] = c * n + s * v

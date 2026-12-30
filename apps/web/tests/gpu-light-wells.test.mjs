@@ -118,13 +118,48 @@ if (process.argv.includes('--gpu'))
         reports.push({ clear, occupied, changed, bytes: actual.length,
           center: Array.from(actual.slice(center, center + 4)) })
       }
+      // Compare the fourth page byte for byte with the independent CPU
+      // sweeps, including rotated faces, dark blockers and a clipped edge.
+      const { wall, shut, sightlines } = await import('/src/sandbox/citykit/nightfall/windows.ts')
+      const near = tile(3, 0, 0)
+      const place = volumes.begin(near, true)
+      const sheet = new Uint8Array(4 * cells)
+      const lights = Uint32Array.from({ length: 16 }, (_, i) => 0x010203 * i)
+      function stamp(x, z, turned, lit) {
+        const c = +!turned, s = +turned, flags = lit ? wall(0, 60) : shut
+        place(x, z, 18, 12, c, s, 0, 60, flags,
+          lit ? { x: 0, z: 0, u: 2/18, v: 2/12, lights } : undefined)
+        for (let j = 0; j < width; j++) for (let i = 0; i < width; i++) {
+          const dx = (i + .5 - width / 2) * 3 - x, dz = (j + .5 - width / 2) * 3 - z
+          const a = dx*c - dz*s, b = dx*s + dz*c
+          if (Math.abs(a) > 18 || Math.abs(b) > 12) continue
+          const k = Math.floor(2 + a/9) + 4 * Math.floor(2 + b/6)
+          const rgba = flags | (lit ? lights[k] : 0)
+          sheet.set([rgba >>> 24, rgba >>> 16, rgba >>> 8, rgba], (j * width + i) * 4)
+        }
+      }
+      stamp(0, 0, false, true)
+      stamp(57, 0, true, false)
+      stamp(0, 72, true, true)
+      stamp(1152, 0, false, true)
+      for (const _ of sightlines(sheet, width)) {}
+      const offset = steps.length * 4 * cells
+      for (const clear of [false, true]) {
+        if (clear) volumes.begin(near)
+        map.schedule(() => volumes.finish(0))
+        fields.flush()
+        const actual = (await read(map.texture)).subarray(offset)
+        const mismatch = actual.findIndex((value,i) => value !== (clear ? 0 : sheet[i]))
+        if (mismatch !== -1) throw Error('Window mismatch ' + JSON.stringify({ clear, mismatch,
+          expected: sheet[mismatch], actual: actual[mismatch] }))
+      }
       map.dispose()
       fields.dispose()
       return reports
     })
     t.diagnostic(JSON.stringify(out))
     for (const row of out) {
-      assert.equal(row.bytes, 3 * 4 * cells)
+      assert.equal(row.bytes, 4 * 4 * cells)
       assert.deepEqual(row.center, [54, 169, 11, 204])
       assert(row.occupied > 10000)
       assert(row.changed <= 2, 'more than two boundary samples changed across three pages')

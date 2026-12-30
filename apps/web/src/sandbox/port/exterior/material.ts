@@ -111,10 +111,10 @@ function contract(key: number) {
   if (key & instances) attributes.push('world0', 'world1', 'world2', 'world3')
   if (key & daylight) {
     samplers.push('citySurvey', 'cityRoofs')
-    uniformsNames.push('canopyNear', 'canopyMid', 'canopyFar')
+    uniformsNames.push('canopyNear', 'canopyMid', 'canopyFar', 'cityFrame', 'cityGain')
     if (!(key & skyline)) {
       samplers.push('cityPosters')
-      uniformsNames.push('projectionA', 'projectionB', 'projectionC', 'terminalOrigin')
+      uniformsNames.push('projectionA', 'projectionB', 'projectionC', 'terminalOrigin', 'cityPixel')
     }
   }
   const names = [

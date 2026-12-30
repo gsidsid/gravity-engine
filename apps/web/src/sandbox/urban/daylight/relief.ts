@@ -1,7 +1,7 @@
 import type { Works } from '../../port/kit'
 import { familyLimit } from '../estates/ledger'
 import type { Study } from './roofs'
-import { size, pages } from './elevations'
+import { size, pages, mapElevations } from './elevations'
 
 // The top views use the first page. Four elevations occupy pages two
 // and three. The final page is an unlit height and shelter field, in the
@@ -25,11 +25,20 @@ export function roofStudy(family:number, variant:number, width:number, depth:num
  * Only planar polygons with independent vertices may carry it, so there
  * is no interpolation across a roof edge onto a fascia or pane. */
 export function mapRoofs(works:Works, study:Study, lod:number) {
+  // All street models, on the worker and on the display thread, arrive
+  // here with the same survey cell. The first nine families have four
+  // consecutive slots each. Five and six are tall drums with their own skin.
+  const family=Math.floor(study.slot/4)
+  if(!lod && (family<5 || family===7 || family===8))mapElevations(works,study)
   const {width, depth, slot} = study
   const x0 = ((slot % count + .5) * side) / size
   const y0 = ((Math.floor(slot / count) + .5) * side) / (size * pages)
   const dx = n / (2 * width * size), dz = n / (2 * depth * size * pages)
+  // Preserve the shelter map from the tenancies before charting the roof.
+  // A shop floor is not a second outside roof under the same footprint.
+  const prior=works.chartStock
   works.chartStock = (pos, stock) => {
+    prior?.(pos,stock)
     const {flats, norm} = works.g
     for (const [at,length] of flats) {
       // Architectural metal, masonry, ceramics, weatherproofing. A sign,

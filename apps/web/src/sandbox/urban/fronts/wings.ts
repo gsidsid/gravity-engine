@@ -1,5 +1,7 @@
+import { millWindow, millCoating } from '../../citykit/fitout/rigWorks'
 import { occupied } from '../../citykit/stackskin/rooms'
 import { coping } from './eaves'
+import { horizonCourt } from '../../citykit/fitout/horizonCourt'
 import { tile } from '../../port/kit'
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import type { Course, Skin } from './plans'
@@ -36,8 +38,8 @@ function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
     mill = skin === 'mill'
   const long = nz > 0.62 || index === 0,
     publicRoom = skin === 'sun' || skin === 'office'
-  const cover = home ? slab : link ? p.frame : plant ? p.rib : fly ? b.ink : mill ? p.flank : p.shell
-  const belt = home ? b.ink : link ? nickel : fly ? p.dark : mill ? p.trim : plant ? shade : p.frame
+  const cover = home ? slab : link ? p.frame : plant ? p.rib : fly ? b.ink : mill ? millCoating(b, false) : p.shell
+  const belt = home ? b.ink : link ? nickel : fly ? p.dark : mill ? millCoating(b, true) : plant ? shade : p.frame
   const key = sheets[skin]
   const room = home || publicRoom
     ? occupied(g, b.ice ? 'ice' : b.dry ? 'badlands' : 'alpine', fine ? 2 : mid ? 1 : 0,
@@ -45,6 +47,7 @@ function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
     : g
   if (!mid) {
     if (index === 4 || w < 4.5) t.face([e, c, d, a], cover, out)
+    else if (mill) millWindow(b, [e, c, d, a], out, 0, index)
     else room.sheet(key, 0xd3d4ca, [e, c, d, a], out)
     return
   }
@@ -125,7 +128,11 @@ function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
   jamb(p.rib, r, low, high, z, 0, inward)
   ledge(b.floor, l, r, low, z, 0, Y)
   ledge(shade, l, r, high, z, 0, down)
-  room.sheet(key, plant || mill ? 0xbab6aa : 0xe3e1da, panel(l, r, low, high, z), out)
+  if (mill) {
+    millWindow(b, panel(l, r, low, high, z), out, deep, index)
+    return
+  }
+  room.sheet(key, plant ? 0xbab6aa : 0xe3e1da, panel(l, r, low, high, z), out)
   const L = r - l,
     H = high - low
   const count = Math.max(1, Math.round(H / (home ? 3.58 : plant ? 5.19 : 4.07)))
@@ -142,8 +149,8 @@ function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
       rib(p.frame, a, 0.437, 0.08, h - 0.34, -0.079, 0.141)
       flat(fly ? b.light : p.trim, a - 0.102, a + 0.107, 0.786, h - 0.925, 0.167)
     }
-  } else if (link || mill) {
-    const n = Math.max(1, Math.round(L / (link ? 7.3 : 9.61)))
+  } else if (link) {
+    const n = Math.max(1, Math.round(L / 7.3))
     if (front || fine) {
       for (let j = 0; j < n; j++) {
         const a = l + 0.207 + (j * (L - 0.414)) / n,
@@ -151,7 +158,7 @@ function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
         const top = j % 2 ? low + 0.037 : high - 0.037,
           bottom = j % 2 ? high - 0.037 : low + 0.037
         t.beam(
-          mill ? belt : p.rib,
+          p.rib,
           at(a, bottom, -0.236),
           at(q, top, -0.236),
           0.291,
@@ -166,9 +173,10 @@ function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
       if (fine)
         for (let k = 1; k < n; k++) rib(cover, l + (k * L) / n, 0.184, low, high, z + 0.032, -0.346)
     }
-    if (mill && count > 2) band(p.rib, l, r, low + rise, 0.627, z + 0.02, -0.037)
   } else {
     const pitch = Math.max(1, Math.ceil(L / (home ? 10.137 : 7.467)))
+    if (b.id === 2 && a[1] >= 27 && (index === 0 || index === 1))
+      horizonCourt(b, a, out, w, l, r, a[1] + low, rise, count, pitch, z, a[1] + h)
     const frontDeck = home && front
     for (let j = 1; j < count; j++) {
       const y = low + rise * j

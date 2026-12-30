@@ -3,26 +3,20 @@ import { type V, type Coating, X, Y, Z, add, mul, sub, unit } from '../../vessel
 import { type Site, both, back, down, left, ribbon, mix } from '../valley/frame'
 import { formedTube } from '../../port/metalwork'
 import { base } from './foot'
+import { shoulder } from './joint'
+import { pier, type Shape, type Skin } from './pier'
+import { daylight } from '../valley/daylight'
 
-// A drawing in the y direction. Within a casting every change in section
-// keeps the corners registered. Glazed courses use real corner returns.
-// A zero chamfer is allowed only in the low-poly distant silhouette.
+// Floor schedules carry the outline above each structural joint. They
+// never loft an occupied room between two unequal slab plans. A change
+// of footprint makes a horizontal walk or a recessed soffit.
 type Cut = [height: number, left: number, right: number, rear: number, front: number, mitre: number]
-type Skin = Coating | { edge: Coating; facing: number }
 export const panes = (edge: Coating, facing = tile.ribbon): Skin => ({ edge, facing })
 
-export function cast(b: Site, walls: Skin[], sections: Cut[], roof: Coating) {
+export function cast(b: Site, walls: Skin[], sections: Cut[], roof: Coating, kind: Shape = 'workshop', monitors = false) {
   const { t } = b
-  const cut = b.mid || sections.some((q) => q[5] >= 6)
   function ring([y, l, r, a, c, k]: Cut): V[] {
     if (k <= 0 || r - l <= k * 2 || c - a <= k * 2) throw Error('Folded corner')
-    if (!cut)
-      return [
-        [l, y, c],
-        [r, y, c],
-        [r, y, a],
-        [l, y, a],
-      ]
     return [
       [l + k, y, c],
       [r - k, y, c],
@@ -34,29 +28,44 @@ export function cast(b: Site, walls: Skin[], sections: Cut[], roof: Coating) {
       [l, y, c - k],
     ]
   }
-  const outward = cut
-    ? [Z, [1, 0, 1] as V, X, [1, 0, -1] as V, back, [-1, 0, -1] as V, left, [-1, 0, 1] as V]
-    : [Z, X, back, left]
-  let prev = ring(sections[0])
-  if (sections[0][0] > 0) t.face(prev, b.p.dark, down)
-  for (let i = 1; i < sections.length; i++) {
-    const next = ring(sections[i]),
-      skin = walls[i - 1]
-    if (b.mid && i === 1 && prev[0][1] === 0 && next[0][1] > 3 && !('edge' in skin)) {
-      base(b, prev, next, outward, skin)
-      prev = next
-      continue
+  const outward: V[] = [Z, [1, 0, 1], X, [1, 0, -1], back, [-1, 0, -1], left, [-1, 0, 1]]
+  let rim = ring(sections[0])
+  if (sections[0][0] > 0) t.face(rim, b.p.dark, down)
+
+  function lift(y: number, skin: Skin, last = false) {
+    const top: V[] = rim.map(([x, , z]) => [x, y, z])
+    if (b.mid && rim[0][1] === 0 && y > 3 && !('edge' in skin)) {
+      base(b, rim, top, outward, skin)
+    } else {
+      for (let j = 0; j < top.length; j++) {
+        const k = (j + 1) & 7
+        const q = [top[j], top[k], rim[k], rim[j]]
+        if (j & 1 || last) t.face(q, 'edge' in skin ? skin.edge : skin, outward[j])
+        else pier(b, q, outward[j], skin, kind)
+      }
     }
-    for (let j = 0; j < next.length; j++) {
-      const k = (j + 1) % next.length
-      const q = [next[j], next[k], prev[k], prev[j]]
-      if ('facing' in skin && (!cut || !(j % 2))) {
-        b.g.sheet(skin.facing, 0xc4cecd, q, outward[j])
-      } else t.face(q, 'edge' in skin ? skin.edge : skin, outward[j])
-    }
-    prev = next
+    rim = top
   }
-  t.face(prev, roof, Y)
+
+  for (let i = 1; i < sections.length; i++) {
+    const next = ring(sections[i]), y = sections[i][0]
+    const step = next.some(([x, , z], j) => x !== rim[j][0] || z !== rim[j][2])
+    const coping = step && i === sections.length - 1 ? Math.min(0.572, (y - rim[0][1]) / 3) : 0
+    lift(y - coping, walls[i - 1])
+    if (!step) continue
+    for (const p of next) p[1] -= coping
+    shoulder(b, rim, next, b.ice ? b.p.shell : b.zinc, true)
+    shoulder(b, next, rim, b.p.dark, false)
+    rim = next
+    if (coping) lift(y, b.p.rib, true)
+  }
+  if (monitors && b.mid) {
+    const [h, , , rear, front] = sections[sections.length - 1]
+    const a = rim[0][0], c = rim[1][0]
+    daylight(b, [[a,h,rear],[c,h,rear],[c,h,front],[a,h,front]], roof, true)
+    t.face([rim[0], rim[5], rim[6], rim[7]], roof, Y)
+    t.face([rim[1], rim[2], rim[3], rim[4]], roof, Y)
+  } else t.face(rim, roof, Y)
 }
 
 // Pinned trusses live in vertical planes. The flanges carry both the

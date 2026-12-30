@@ -1,44 +1,40 @@
 import type { Works } from '../../port/kit'
 import type { Coating, V } from '../../vessel/geometry'
 import type { Study } from './roofs'
+import { measuredWindows, glazing, transmission, ground } from './panes'
 
 // Four elevations below the roof plan, in the same texture and draw call.
-// Enough for features of 1–3 m at the nearest handover, some 7 km away.
+// A house on approach borrows the long edge of the same cell for its
+// street frontage, while towers keep it vertical. No atlas enlargement.
 // South and north share an axis, east and west share the other. A single
 // projection can keep the front AND rear surface by testing both depths.
-const nx = 32, ny = 64, inset = 2, w = nx - inset*2, h = ny - inset*2
-export { w as faceColumns, h as faceRows }
-const area = w*h, columns = 16
+const nx = 32, ny = 64, inset = 2, short = nx - inset*2, long = ny - inset*2
+export { short as faceColumns, long as faceRows }
+const columns = 16
 export const size = columns * nx * 2, pages = 4
 const left = (slot:number, face:number) => slot%columns * nx*2 + (face&1)*nx
 const top = (slot:number, face:number) => size + (slot>>4)*ny*2 + (face>>1)*ny
 
+const landscape = (extent: number, height: number) => 2*extent>height
+
 /** Material at the foremost triangle. Coverage is distinct from the
  * paint: an office recess, a blank party wall and an open frame resolve
  * differently at night, even after the mip chain has averaged many bays. */
-function aperture(stock:number, u:number, v:number) {
-  if (stock===71 || stock===75) return .79
-  if (u<0 || u>=1 || v<0 || v>=1) return 0
-  const sheet = Math.floor(v*8)*4 + Math.floor(u*4)
-  switch(sheet) {
-    case 3: return .83
-    case 11: return .55
-    case 18: return .75
-    case 19: return .65
-    case 27: return .39
-    default: return 0
-  }
-}
-
 export function elevations(paper:Uint8Array, model:Works, study:Study) {
   const { pos, norm, tint, finish, uv } = model.g.content()
   const idx = model.g.idx, { width, depth, height, slot } = study
+  // Two samples per dimension on small leases keep flashings, balcony
+  // slabs and shadowed reveals between rooms. One study per design.
+  const rate = slot < 36 ? 2 : 1, area = short * long * rate * rate
+  const windows = measuredWindows(model)
   const z = new Float32Array(area*2), paint = new Int32Array(area*2)
   // Don't inherit the lighting of the nearest instance. Shadowed
   // reveals and projecting ribs are common to all copies of the drawing.
   for(let axis=0;axis<2;axis++){
     const along=axis*2, out=2-along
-    const sx=.5*w/(axis?depth:width), sy=h/height
+    const extent = axis ? depth : width, turn = landscape(extent,height)
+    const w = rate * (turn ? long : short), h = rate * (turn ? short : long)
+    const sx=.5*w/extent, sy=h/height
     z.fill(-Infinity)
     paint.fill(-1)
     for(let k=0;k<idx.length;k+=3){
@@ -66,23 +62,37 @@ export function elevations(paper:Uint8Array, model:Works, study:Study) {
       const face=axis ? (side?1:3) : (side?2:0)
       const ox=left(slot,face), oy=top(slot,face)
       for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
-        const row=Math.min(h-1,Math.max(0,j-inset)), col=Math.min(w-1,Math.max(0,i-inset))
-        const src=side*area+row*w+col, p=paint[src], q=((oy+j)*size+ox+i)*4
-        if(p<0){
-          // Any small overfill of the silhouette is an unlit return.
-          paper[q]=42; paper[q+1]=47; paper[q+2]=51; paper[q+3]=0
-          continue
+        const row=Math.min(h/rate-1,Math.max(0,(turn?i:j)-inset))
+        const col=Math.min(w/rate-1,Math.max(0,(turn?j:i)-inset))
+        const q=((oy+j)*size+ox+i)*4
+        let r=0,g=0,b=0,a=0
+        for (let y=row*rate;y<(row+1)*rate;y++)for(let x=col*rate;x<(col+1)*rate;x++) {
+          const src=side*area+y*w+x, p=paint[src]
+          if(p<0){
+            // Any small overfill of the silhouette is an unlit return.
+            r+=42; g+=47; b+=51
+            continue
+          }
+          const u=uv[p*2], v=uv[p*2+1]
+          const sheet=u>=0&&u<1&&v>=0&&v<1 ? Math.floor(v*8)*4+Math.floor(u*4) : -1
+          const frame=windows.get(p)
+          let pane=glazing(sheet,finish[p*2+1])
+          if(frame && frame.axis===along)
+            pane*=transmission(frame,(x+.5)/sx-extent,(y+.5)/sy,1/sx,1/sy)
+          const lintel=y+1<h?z[src+w]-z[src]:0
+          const cheek=Math.max(x?z[src-1]-z[src]:0,x+1<w?z[src+1]-z[src]:0)
+          const sky=1-.21*Math.min(1,Math.max(0,lintel)*sy)-.12*Math.min(1,Math.max(0,cheek)*sx)
+          const gain=sky*(.76+.24*Math.abs(norm[3*p+out]))*255
+          const wall=gain*ground(sheet)*(1-pane)
+          r+=tint[p*4]*wall+.135*gain*pane
+          g+=tint[p*4+1]*wall+.189*gain*pane
+          b+=tint[p*4+2]*wall+.243*gain*pane
+          a+=255*pane*sky
         }
-        const pane=aperture(finish[p*2+1],uv[p*2],uv[p*2+1])
-        const lintel=row+1<h?z[src+w]-z[src]:0
-        const cheek=Math.max(col?z[src-1]-z[src]:0,col+1<w?z[src+1]-z[src]:0)
-        const sky=1-.21*Math.min(1,Math.max(0,lintel)*sy)-.12*Math.min(1,Math.max(0,cheek)*sx)
-        const gain=sky*(.76+.24*Math.abs(norm[3*p+out]))
-        for(let ch=0;ch<3;ch++){
-          const shade=tint[p*4+ch]
-          paper[q+ch]=Math.round(255*gain*(shade*(1-pane)+(.135+.054*ch)*pane))
-        }
-        paper[q+3]=Math.round(255*pane*sky)
+        paper[q]=Math.round(r/(rate*rate))
+        paper[q+1]=Math.round(g/(rate*rate))
+        paper[q+2]=Math.round(b/(rate*rate))
+        paper[q+3]=Math.round(a/(rate*rate))
       }
     }
   }
@@ -90,14 +100,47 @@ export function elevations(paper:Uint8Array, model:Works, study:Study) {
 
 // The coordinates are measured in the signed plot, not per reduced box.
 // This keeps the same lintel continuous over a stepped or split façade.
-export function elevationFace(g: Works, corners: V[], normal: V, face: number, paint: Coating, study: Study){
-  const {slot,width,depth,height}=study, first=g.g.pos.length/3
+function project(face:number, study:Study) {
+  const {slot,width,depth,height}=study
   const ox=left(slot,face)+inset, oy=top(slot,face)+inset
-  for(const p of corners){
-    const x=.5+.5*(face%2?p[2]/depth:p[0]/width)
-    const y=Math.min(1,Math.max(0,p[1]/height))
-    const u=(ox+x*w)/size, v=(oy+y*h)/(size*pages)
-    g.g.vertex(p,normal,paint,-1.46+.43*u,-34-v)
+  const along=face%2?2:0, extent=along?depth:width, turn=landscape(extent,height)
+  return (x:number,y:number,z:number):[number,number]=>{
+    const a=Math.min(1,Math.max(0,.5+.5*(along?z:x)/extent))
+    const b=Math.min(1,Math.max(0,y/height))
+    const u=(ox+(turn?b:a)*short)/size, v=(oy+(turn?a:b)*long)/(size*pages)
+    return [-1.46+.43*u,-34-v]
   }
+}
+
+export function elevationFace(g: Works, corners: V[], normal: V, face: number, paint: Coating, study: Study){
+  const first=g.g.pos.length/3, uv=project(face,study)
+  for(const p of corners)g.g.vertex(p,normal,paint,...uv(...p))
   g.g.idx.push(first,first+2,first+1,first,first+3,first+2)
+}
+
+/** Restore the measured outside elevations of a low-rise approach
+ * drawing. Omit jambs, clerestories, foundations, narrow party walls and
+ * sloping sides. The doors and window sheets with their own room shader
+ * are separate quads and never enter the flat-face list. */
+export function mapElevations(works: Works, study:Study) {
+  const {pos,norm,uv,finish}=works.g.content()
+  const views=[0,1,2,3].map(face=>project(face,study))
+  for(const [first,length] of works.g.flats){
+    const n=3*first, m=finish[first*2+1]
+    if(m<64 || m>74 || m===67 || m===70 || m===71 || m===73 || uv[first*2]>=0) continue
+    const face=norm[n+2]<-.999 ? 0 : norm[n]>.999 ? 1 : norm[n]<-.999 ? 3 : -1
+    if(face<0) continue
+    const axis=face?0:2, span=face?study.width:study.depth
+    if(pos[n+axis]*norm[n+axis]<.36*span)continue
+    let l=Infinity,r=-Infinity,lo=Infinity,hi=-Infinity
+    for(let i=first;i<first+length;i++){
+      const x=pos[i*3+2-axis], y=pos[i*3+1]
+      l=Math.min(l,x); r=Math.max(r,x); lo=Math.min(lo,y); hi=Math.max(hi,y)
+    }
+    if(hi-lo<2.15 || r-l<2.6)continue
+    for(let i=first;i<first+length;i++){
+      const [u,v]=views[face](pos[i*3],pos[i*3+1],pos[i*3+2])
+      uv[i*2]=u;uv[i*2+1]=v
+    }
+  }
 }

@@ -3,7 +3,7 @@ import { metal } from '../../port/metalwork'
 import { type Bench, sides, upright, coal, steel } from './craft.ts'
 import { aged, blueing, bolt, brass, buff, iron, nickel, noise, scuffs } from './fabrication.ts'
 import { linen, mill, oxide, pewter, power, runoff, tar } from './salvage.ts'
-import { alphabet } from './signs.ts'
+import { castText } from '../letterpress/cast'
 import { cubic, skin, strand } from './tailor.ts'
 import { vellum, leather } from './editions.ts'
 
@@ -23,12 +23,9 @@ function desk([x,y,z]:V,angle:number){
 // keeps the index readable at grazing incidence, even on the rotary reader.
 function print(b:Bench,p:Plot,axis:Axes,x:number,y:number,h:number,text:string,stock:Coating){
   if(!b.fine)return
-  const k=h*.125
-  for(let j=0;j<text.length;j++)for(const {rim} of alphabet[text[j]]??[]){
-    const a=rim.map(([u,v])=>p(x+(7.1*j+u)*k,y+v*k,.00084))
-    b.g.face(a,stock,axis[2])
-    b.g.face([a[0],a[1],add(a[1],mul(axis[2],-.0012)),add(a[0],mul(axis[2],-.0012))],stock,axis[1])
-  }
+  const span=.8875*h*(text.length-1)
+  castText(b.g,b.theme,text,span+.753*h,h,stock,axis[2],
+    (u,v,d)=>p(x+span*.5+u,y+v,d+.00084),.0012)
 }
 
 // Survey contours follow one coastline. The two transit corridors meet

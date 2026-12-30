@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { headstock } from './arcticMouth'
 import { add, type V } from '../vessel/geometry'
 import { type Yard, type Pose, slab, aerial, handrail, truss } from './fabrication'
@@ -349,14 +350,7 @@ function driverBow(g: Works, id: number) {
   const p = at(0.5, 0, 32)
   slab(g, c.shadow, p, [84 * scale, 14 * scale, 104 * scale], 6)
   slab(g, c.armour, add(p, [0, 11 * scale, 0]), [67 * scale, 9 * scale, 93 * scale], 6)
-  pane(
-    g,
-    add(p, [31 * scale, 1, -52 * scale - 0.2]),
-    add(p, [-31 * scale, 1, -52 * scale - 0.2]),
-    6 * scale,
-    [0, 0, -1],
-    tile.terminal,
-  )
+  airport(g, 'driver', add(p, [0, 1, -52 * scale - 0.2]), 'z', -1, 62 * scale, 6 * scale)
   for (const s of sides) {
     aerial(g, add(p, [22 * s * scale, 13 * scale, 11]), 21 * scale)
     g.lamp(add(p, [32 * s * scale, 9 * scale, -41 * scale]), 0xff381c, 5.441, 1)

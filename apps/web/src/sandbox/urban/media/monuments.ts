@@ -1,3 +1,4 @@
+import { projectorTiming } from '../../citykit/companies/transmission'
 import type { PortTheme } from '../../berths/reserve'
 import type { Projector } from '../../citykit/projectors/survey'
 import { exhibition } from '../../citykit/products/exhibition'
@@ -15,7 +16,7 @@ varying trace: vec4f;
 
 // spec = density or signed line width, track plus phase, packed RGB, height.
 // A single pose deforms each surface and its contour ribbon together.
-const motion = figure + colour + /* wgsl */ `
+const motion = figure + projectorTiming + colour + /* wgsl */ `
 fn exposureAt(p: vec3f) -> f32 {
   let d = distance(p,uniforms.eye);
   let extinction = exp(-uniforms.air.z*d*.68);
@@ -57,33 +58,39 @@ fn moving(position: vec3f, axis: vec3f, direction: vec3f, spec: vec4f) -> Pose {
     // The outer layer folds while the basal cell drifts through it.
     let open = smoothstep(.19,.91,level);
     let wind = sin(clock*.384+phase*6.283185+level*2.3);
-    az = mix(-.42,.48,step(mode,3.5))*sin(.171*clock)+open*wind*.144;
-    let scale = 1.-open*(.052+.046*wind);
-    q = vec3f(q.x*scale,q.y+h*open*.013*wind,q.z*scale);
-    intensity = .89+.11*wind;
+    let bloom = exhibit(0.,clock);
+    let exterior = step(mode,3.5);
+    az = mix(-.42,.48,exterior)*sin(.171*clock)+open*wind*.144;
+    let fold = .15*(1.-bloom)*mix(1.,.43,exterior);
+    let scale = 1.-open*(.052+.046*wind+fold);
+    q = vec3f(q.x*scale,q.y+h*open*(.013*wind-.079*fold),q.z*scale);
+    let lymph = exp(-8.*abs(level-.22-.81*bloom));
+    intensity = .76+.23*bloom+.11*wind+lymph*select(.18,.39,mode==5.);
   } else if (mode>=7. && mode<=9.) {
     // The inlet, exhaust and rotor share a tilted shaft in district space.
     let theta = 6.283185*((phase-.004)/.992-.5);
     let shaft = vec3f(sin(theta)*.301247,.953546,cos(theta)*.301247);
-    let open = smoothstep(.12,.91,.5+.5*sin(.533*clock));
+    let open = exhibit(1.,clock);
     if (mode==9.) {
+      let spinAngle = .52*clock+.719*sin(.48*clock);
       q.y -= .566*h;
-      q = rotor(q,shaft,.394*clock);
-      n = rotor(n,shaft,.394*clock);
+      q = rotor(q,shaft,spinAngle);
+      n = rotor(n,shaft,spinAngle);
       q.y += .566*h;
       intensity = .84+.32*open;
     } else {
       q += shaft*select(-1.,1.,mode==7.)*(.061*h*open);
     }
   } else if (mode==13.) {
-    intensity = .24+.69*smoothstep(.19,.84,.5+.5*sin(.533*clock));
+    intensity = .19+.92*exhibit(1.,clock);
   } else if (mode>=10.) {
+    let focus = exhibit(2.,clock);
     az = .473*sin(.224*clock);
     if (mode==11.) {
-      let scan = .5+.5*cos(4.173*clock-phase*6.283185-16.*level);
-      intensity = .81+1.43*scan*scan;
+      let scan = .5+.5*cos(2.264*clock-phase*6.283185-16.*level);
+      intensity = .29+focus*(.73+1.31*scan*scan);
     }
-    if (mode==12.) { intensity = 1.27+.31*cos(2.72*clock); }
+    if (mode==12.) { intensity = .87+.62*focus+.19*cos(2.83*clock); }
   }
   let spin = rotation(az);
   return Pose(yaw(spin,q)+axis,yaw(spin,n),intensity,trace);
@@ -134,7 +141,9 @@ fn pulse(trace: vec4f) -> f32 {
   var angle = .083*clock;
   if (mode>=3. && mode<=5.) { angle = .047*clock+.17*trace.y; }
   if (mode>=10.) { angle = .064*clock; }
-  let delta = 1.32*fract(angle)-.15-level;
+  let head = 1.32*fract(angle)-.15;
+  let axial = (mode>=6. && mode<=9.) || mode==13.;
+  let delta = select(head-level,abs(head-.566)-abs(level-.566),axial);
   let sweep = exp(-abs(delta)*43.);
   let layer = 1.-.17*exp(-abs(delta-.031)*81.);
   let carrier = trace.w*level*.72;

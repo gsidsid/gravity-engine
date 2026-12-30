@@ -1,3 +1,5 @@
+import { bankFootprint } from '../citykit/snowline.ts'
+import { curveWGSL } from '../land/curve.ts'
 import { rollingBed, snowGrainRead } from './bed.wgsl.ts'
 import { weatherNoise } from './noise.wgsl.ts'
 import { encodeNormal } from './normal.wgsl.ts'
@@ -6,6 +8,7 @@ import { rings, sinks } from './rings.ts'
 
 const banks = /* wgsl */ `
 ${rollingBed}
+${bankFootprint}
 varying site: vec3f;
 varying away: vec3f;
 flat varying cellOf: f32;
@@ -18,7 +21,7 @@ uniform world: mat4x4f;
 // valid. Read the ground layer (alpha) beneath overhangs, never their roof.
 fn driftAt(p: vec2f, near: f32) -> vec2f {
   let eye = uniforms.eyeAt;
-  let relief = bedWeights(eye,vec3f(p.x,0.,p.y)).y;
+  let relief = bedWeights(eye,vec3f(p.x,0.,p.y)).y*bankSupport(p);
   if (relief <= 0.) { return vec2f(0.); }
   var k = near;
   if (k > 0. && !holdsSnow(uniforms.nearTiles,p,nearPiece,nearTexel*.5)) { k = 0.; }
@@ -36,6 +39,7 @@ fn driftAt(p: vec2f, near: f32) -> vec2f {
 
 export const vertexSource = /* wgsl */ `
 ${banks}
+${curveWGSL}
 attribute position: vec3f;
 uniform viewProjection: mat4x4f;
 uniform lensAt: vec3f;
@@ -50,7 +54,8 @@ fn main(input: VertexInputs) -> FragmentInputs {
   p -= fract(input.position.xy*.5)*2.*grid.z*turn;
   let k = bedWeights(uniforms.eyeAt,vec3f(p.x,0.,p.y)).x;
   let site = vec3f(p.x,driftAt(p,k).x-${sinks.toFixed(3)},p.y);
-  let at = uniforms.world*vec4f(site,1.);
+  var at = uniforms.world*vec4f(site,1.);
+  at.y -= fall(at.xz);
   vertexOutputs.cellOf = grid.z;
   vertexOutputs.site = site;
   vertexOutputs.away = at.xyz-uniforms.lensAt;
@@ -111,6 +116,7 @@ fn reflected(tone: vec3f, sun: f32, sky: f32) -> vec4f {
 fn main(input: FragmentInputs) -> FragmentOutputs {
   if (!portAt(input.position.xy,uniforms.portShare)) { discard; }
   let q = input.site.xz;
+  if (bankSupport(q)<=0.) { discard; }
   for (var i=uniforms.firstBank; i<${rings - 1}; i++) {
     let g = uniforms.places[i];
     let d = abs(q-g.xy);

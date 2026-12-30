@@ -114,6 +114,49 @@ function exit(
   g.sheet(tile.vent, 0xb8c7cc, pane(duct + 0.153, duct - 0.153, 0.621, 3.566, z - 0.143), rear)
 }
 
+// The skid table is on the right as seen in plan. Its closest possible
+// edge is 39.6% of a bay from the left pier (see goods). The return door
+// and its approach stay in the first 35%, clear of a fully loaded table.
+function receiving(b: District, a: number, c: number, z: number, wall: number, roof: number) {
+  const { t, p, g, box, ice, dry, fine } = b
+  const w = c - a, x = a + w * 0.239
+  const half = Math.min(1.192, w * 0.101), l = x - half, r = x + half
+  const gate = a + 0.412 * w, end = c - 0.073 * w, head = ice ? 2.498 : 2.657
+  const coat = ice ? b.cladding : b.stone
+  const leaf = (u: number, v: number, h: number, y = 0.061) => pane(v, u, y, h, wall)
+  t.face(leaf(a, l, roof), coat, rear)
+  g.sheet(tile.door, ice ? 0xcddee1 : 0x9aaba9, leaf(l, r, head), rear)
+  t.face(leaf(l, r, roof, head), b.deep, rear)
+  t.face(leaf(r, gate, roof), coat, rear)
+  t.face(leaf(end, c, roof), coat, rear)
+  // Replacement filters above the dust lock, heavier insulation under
+  // snow and a daylight transom over the temperate loading shutter.
+  const track = roof - (ice ? 0.873 : 0.967)
+  g.sheet(tile.shutter, dry ? 0x9e8572 : 0x889ca3, leaf(gate, end, track), rear)
+  g.sheet(dry ? tile.vent : ice ? tile.armour : tile.glazing, 0x97a9b0, leaf(gate, end, roof, track), rear)
+  // Replace the apron surface in the doorway. The warning strips and
+  // grating share edges with the slab and never sit on top of it.
+  const floor = (u: number, v: number) => level(v, u, 0.061, wall, z)
+  t.face(floor(a, l - 0.074), b.floor, Y)
+  t.face(floor(l - 0.074, l), saffron, Y)
+  g.sheet(ice ? tile.deck : tile.grating, 0xabb0af, floor(l, r), Y)
+  t.face(floor(r, r + 0.074), saffron, Y)
+  t.face(floor(r + 0.074, c), b.floor, Y)
+  const d = ice ? 0.245 : 0.173
+  box(b.liner, x, head + 0.113, wall - d / 2, half * 2 + 0.34, 0.229, d + 0.038)
+  plate(b, ice ? warm : mist, x, head + 0.114, wall - d - 0.031, half * 1.48, 0.063)
+  if (!fine) return
+  for (const side of [l, r]) box(p.frame, side, head / 2 + 0.031, wall - 0.054, 0.131, head - 0.061, 0.16)
+  plate(b, seal, x, 1.614, wall - 0.015, half * 1.63, 0.491)
+  plate(b, p.glass, x, 1.614, wall - 0.028, half * 1.48, 0.359)
+  box(b.deep, x, head * 0.5, wall - 0.048, 0.053, head - 0.126, 0.124)
+  box(pewter, (gate + end) / 2, track, wall - 0.069, end - gate + 0.176, 0.171, 0.194)
+  for (const u of [gate, end]) {
+    box(p.frame, u, track * 0.5, wall - 0.063, 0.104, track - 0.071, 0.149)
+    box(seal, u, 0.72, wall - 0.094, 0.232, 1.315, 0.219)
+  }
+}
+
 // A shared recessed delivery lane between the exits. A thermal hall has
 // a glazed dispatch office and tall louvres. Metalworking tenants get
 // roller doors, protected side rails and heated clearances at the curb.
@@ -139,7 +182,6 @@ export function rearLane(
   const wall = z + (ice ? 1.983 : plant ? 3.738 : 2.937)
   const roof = h - (ice ? 0.617 : 0.472)
   t.face(level(-limit, limit, roof, z, wall), b.deep, down)
-  t.face(level(-limit, limit, 0.061, z, wall), b.floor, Y)
   t.face(pane(limit, -limit, 0, 0.061, z), p.frame, rear)
   t.face(pane(limit, -limit, roof, h, z), b.cladding, rear)
   for (const q of sides) {
@@ -163,9 +205,12 @@ export function rearLane(
     const office = plant ? k === 1 : side || k % 3 === 1
     const tenant = k === 0 ? west[0] : k === n - 1 ? east[0] : null
     const serving = tenant === 'dock' || tenant === 'plant'
-    const store = tenant === 'plant' ? tile.vent : tile.workshop
-    const sheet = serving ? store : office ? tile.offices : plant ? tile.shutter : tile.vent
-    g.sheet(sheet, 0xd5d7cf, pane(c, a, 0.061, roof, wall), rear)
+    if (tenant === 'dock') receiving(b, a, c, z, wall, roof)
+    else {
+      t.face(level(a, c, 0.061, z, wall), b.floor, Y)
+      const sheet = tenant === 'plant' ? tile.vent : office ? tile.offices : plant ? tile.shutter : tile.vent
+      g.sheet(sheet, 0xd5d7cf, pane(c, a, 0.061, roof, wall), rear)
+    }
     if (k > 0 && fine) {
       const f = z + (k % 2 ? 0.271 : 0.412)
       t.face(pane(a + 0.37, a - 0.37, 0, roof, f), p.rib, rear)

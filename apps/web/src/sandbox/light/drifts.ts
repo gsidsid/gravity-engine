@@ -1,3 +1,6 @@
+import { BankGround } from '../citykit/snowline.ts'
+import type { PortTheme } from '../berths/reserve.ts'
+import { RADIUS } from '../simulation/body.ts'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
@@ -36,7 +39,15 @@ function grids(scene: Scene) {
   return mesh
 }
 
+// Undo the optical fall before indexing the level snow sheets. Camera
+// position can differ from the ship chart by kilometres during a flyby.
+export function bankEye(lens: Vector3, back: Matrix) {
+  const drop = (lens.x*lens.x + lens.z*lens.z)/(2*RADIUS)
+  return Vector3.TransformCoordinates(lens,back).addInPlaceFromFloats(back.m[4]*drop,back.m[5]*drop,back.m[6]*drop)
+}
+
 export class Drifts {
+  private readonly ground = new BankGround()
   readonly mesh: Mesh
   private readonly material: ShaderMaterial
   private readonly minimum = Vector3.Zero()
@@ -54,7 +65,7 @@ export class Drifts {
       {
         shaderLanguage: ShaderLanguage.WGSL,
         attributes: ['position'],
-        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'glimpse', 'firstBank', 'bankMerge', 'portShare', 'deposit', 'nearTiles', 'wideTiles', 'snowShare', 'detailGrain'],
+        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'glimpse', 'firstBank', 'bankMerge', 'portShare', 'gradeCount', 'grades', 'shaft', 'curvature', 'deposit', 'nearTiles', 'wideTiles', 'snowShare', 'detailGrain'],
         samplers: ['nearBed', 'wideBed', 'snowGrain'],
       },
     )
@@ -62,7 +73,10 @@ export class Drifts {
     this.material.backFaceCulling = false
     this.material.onBindObservable.add(() => {
       const effect = this.material.getEffect()
-      if (effect) sheetsOf()?.lend(effect)
+      if (effect) {
+        effect.setFloat4('shaft', ...this.ground.shaft)
+        sheetsOf()?.lend(effect)
+      }
     })
     this.select(0)
     this.mesh.material = this.material
@@ -86,13 +100,13 @@ export class Drifts {
     this.select(this.level)
   }
   /** Before the scene is drawn. `site` carries the snow; without it there is none. */
-  update(site: TransformNode | undefined, depth: number, matter: Deposit, sunward: Vector3, lens: Vector3, pixel: number, share: number) {
+  update(site: TransformNode | undefined, depth: number, matter: Deposit, sunward: Vector3, lens: Vector3, pixel: number, share: number, theme: PortTheme = 'alpine') {
     if (!site?.isEnabled() || depth <= 0.02) return void this.mesh.setEnabled(false)
     const back = Matrix.Invert(site.computeWorldMatrix(true)),
-      eye = Vector3.TransformCoordinates(lens, back)
+      eye = bankEye(lens, back)
     // The sheet at an upper landing pad is still useful up here, but
     // this mesh belongs to the ground at the foot of the terminal.
-    if (Math.abs(eye.y) >= bankReach('wide')) return void this.mesh.setEnabled(false)
+    if (Math.abs(eye.y) >= bankReach('wide') || !this.ground.place(theme, eye.x, eye.z, bankExtent + 16)) return void this.mesh.setEnabled(false)
     // Includes wind loads, plough banks, jet lips and the sheet's
     // hysteresis on depth changes. Keep a large margin above the pack.
     const ceiling = 16 + depth * 24
@@ -101,7 +115,18 @@ export class Drifts {
     // to both the camera frustum and the independent reflection faces.
     this.minimum.set(eye.x - bankExtent, -sinks, eye.z - bankExtent)
     this.maximum.set(eye.x + bankExtent, ceiling, eye.z + bankExtent)
-    this.mesh.getBoundingInfo().reConstruct(this.minimum, this.maximum, site.getWorldMatrix())
+    // A bent chart has its lowest point at the furthest corner. Apply
+    // conservative true-world limits to both camera and reflection faces.
+    const world = site.getWorldMatrix()
+    const centre = Vector3.TransformCoordinates(eye, world)
+    const span = Math.SQRT2 * bankExtent + ceiling + Math.abs(eye.y)
+    const range = Math.hypot(centre.x,centre.z)
+    const high = (range + span)**2 / (2*RADIUS)
+    const low = Math.max(0,range - span)**2 / (2*RADIUS)
+    const { 4: x, 5: y, 6: z } = back.m
+    this.minimum.addInPlaceFromFloats(-Math.max(x*low,x*high),-Math.max(y*low,y*high),-Math.max(z*low,z*high))
+    this.maximum.addInPlaceFromFloats(-Math.min(x*low,x*high),-Math.min(y*low,y*high),-Math.min(z*low,z*high))
+    this.mesh.getBoundingInfo().reConstruct(this.minimum, this.maximum, world)
     this.level = bankLevel(eye.y, ceiling)
     this.select(this.level)
     this.mesh.setEnabled(true)
@@ -112,6 +137,9 @@ export class Drifts {
       .setVector3('toSun', Vector3.TransformNormal(sunward, back).normalize())
       .setFloat('pixel', pixel)
       .setFloat('portShare', share)
+      .setFloat('curvature', .5 / RADIUS)
+      .setInt('gradeCount', this.ground.count)
+      .setArray4('grades', this.ground.sections)
       .setArray4('deposit', packDeposit(matter))
   }
   dispose() {

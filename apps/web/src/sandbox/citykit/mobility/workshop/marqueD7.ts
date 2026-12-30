@@ -1,0 +1,201 @@
+import { armour, carriage, graphite, rescueKit, skid } from './marqueTrail'
+import { type V, X, Z } from '../../../vessel/geometry'
+import { type Car, sides, iron, steel, alloy, seal } from '../../../urban/fleet/schedule'
+import { type Body, cast, ochre, closure, flint, rail, repeater } from './marqueShell'
+import { end, flank, top, insert, pin, vent } from '../heavy/form'
+import { sheet } from '../motor/die'
+import { roll } from '../motor/pressingDie'
+import { coal, edge, garnet, scrub, stove } from './shop'
+
+export const d7:Body={
+  ink:graphite,accent:cast,paintwork,
+  frame:{
+    rear:-2.017,front:1.307,arch:.399,welt:.046,
+    ribs:[
+      [-2.223,.301,.857,.889,.966,.832,1.014,0],
+      [-2.017,.298,.866,.923,.986,.849,1.032,.005],
+      [-1.955,.275,.859,.941,.962,.85,1.026,0],
+      [-1.509,.275,.86,.942,.936,.847,1.013,0],
+      [-1.065,.271,.866,.929,.915,.848,.985,0],
+      [-.906,.264,.895,.93,.886,.841,.958,.008],
+      [-.111,.263,.903,.926,.838,.839,.939,.019],
+      [.907,.269,.891,.927,.852,.838,.953,.014],
+      [1.045,.275,.871,.936,.864,.841,.965,0],
+      [1.307,.284,.873,.941,.881,.839,.979,0],
+      [1.49,.284,.873,.946,.892,.842,.984,0],
+      [1.935,.283,.871,.944,.871,.827,.946,0],
+      [2.081,.293,.862,.924,.835,.796,.923,.021],
+      [2.217,.302,.819,.846,.811,.754,.904,0],
+    ],
+  },
+  posts:[
+    [-2.017,-1.896,.736,1.618],
+    [-1.277,-1.293,.764,1.651],
+    [-.111,-.173,.762,1.653],
+    [.998,.721,.746,1.641],
+    [1.307,.903,.702,1.606],
+  ],
+}
+
+// A shallow ladder rack fastens to the four roof shoes. The recovery
+// boards lie between the rails, below the 1.89 m tunnel gauge.
+function luggage(b:Car){
+  const {t,mid,fine}=b
+  for(const s of sides){
+    const x=s*.643
+    roll(b,cast,[[-1.844,.033,.025,.014,x,1.714],[-1.643,.041,.039,.018,x,1.764],
+      [-1.49,.033,.031,.015,x,1.787],[.382,.033,.031,.015,x,1.787],
+      [.524,.038,.04,.019,x,1.769],[.696,.04,.026,.015,x,1.717]],true)
+    for(const z of [-1.534,.452]){
+      t.box(coal,[x,1.75,z],[.123,.089,.198],mid?.019:0)
+      if(mid)edge(b,[s*.711,1.77,z],flank(s),flint,.144,.061,.053,.013)
+      if(fine)for(const q of sides)pin(b,[s*.713,1.768,z+.042*q],flank(s),.012)
+    }
+  }
+  for(const z of [-1.36,-.472,.281]){
+    t.loft(flint,[[-.689,.028,.026,.011],[-.622,.04,.032,.013],[-.547,.048,.019,.011],
+      [.547,.048,.019,.011],[.622,.04,.032,.013],[.689,.028,.026,.011]],[0,1.792,z],[X,Z,[0,-1,0]])
+    if(mid)for(const s of sides)edge(b,[s*.641,1.828,z],top,seal,.099,.107,.052,.018)
+  }
+  rescueKit(b)
+}
+
+// Replaceable rock sliders bolt to the two crossmembers, clear of the
+// forward and rear steering arcs. The outside runner has a worn face.
+function step(b:Car,s:number){
+  const {t,mid,fine}=b
+  const x=s*.926
+  for(const z of [-.804,.77]){
+    t.beam(iron,[s*.695,.361,z],[x,.342,z],.062,.089,mid?.009:0)
+    if(fine){
+      edge(b,[s*.961,.348,z],flank(s),cast,.12,.078,.059,.011)
+      pin(b,[s*.962,.348,z],flank(s),.011)
+    }
+  }
+  t.pipe(cast,[x,.343,-.959],[x,.343,.958],.036,mid?12:7)
+  t.box(coal,[s*.886,.381,.011],[.139,.069,1.818],mid?.012:0)
+  if(!mid)return
+  for(let i=0;i<(fine?13:6);i++){
+    const z=-.797+i*(fine?1.58/12:1.58/5)
+    t.box(flint,[s*.909,.411,z],[.083,.015,.032])
+  }
+  for(const z of [-.494,.411]){
+    edge(b,[s*.948,.432,z],flank(s),cast,.812,.112,.116,.019)
+    edge(b,[s*.955,.449,z],flank(s),stove,.74,.036,.028,.009)
+    scrub(b,[s*.955,.449,z],flank(s),.637,.031,43+s+(z<0?134:20))
+  }
+  // Bolt-on mudflap anchored on the return past the rear tread.
+  const a:V=[s*.641,.397,-1.985],d:V=[s*.887,.397,-1.985]
+  const l:V=[s*.654,.146,-2.017],r:V=[s*.858,.146,-2.017]
+  sheet(b,seal,a,d,r,l,[0,0,-1])
+  const inside=([x,y,z]:V):V=>[x,y,z+.007]
+  sheet(b,seal,inside(a),inside(d),inside(r),inside(l),[0,0,1])
+  sheet(b,seal,d,inside(d),inside(r),r,[s,0,0])
+  sheet(b,seal,a,inside(a),inside(l),l,[-s,0,0])
+  t.beam(coal,a,d,.029,.044)
+  t.beam(cast,l,r,.025,.033)
+  if(fine)for(const z of [-.849,.849]){
+    edge(b,[s*.943,.593,z],flank(s),cast,.108,.143,.093,.018)
+    t.pipe(steel,[s*.945,.547,z],[s*.945,.638,z],.018,10)
+    for(const q of sides)pin(b,[s*.944,.631,z+q*.037],flank(s),.008)
+  }
+}
+
+// Heavy stamped protection at both ends. A central removable plate
+// shields the steering rack. The rear has a tow receiver instead.
+function bumper(b:Car,s:number){
+  const {t,mid,fine}=b
+  const f=end(s)
+  roll(b,cast,[[s*2.065,.811,.087,.037,0,.374],[s*2.243,.904,.085,.039,0,.381],
+    [s*2.332,.866,.078,.035,0,.384],[s*2.395,.662,.068,.034,0,.389]],true)
+  skid(b,s)
+  for(const q of sides){
+    roll(b,coal,[[s*2.115,.089,.24,.052,q*.831,.604],[s*2.214,.071,.241,.046,q*.849,.61],
+      [s*2.339,.044,.206,.031,q*.829,.618]])
+    if(!mid)continue
+    const x=q*.456
+    insert(b,iron,[x,.397,s*2.411],f,.163,.109,.022,.076,.008)
+    // A real opening between the two forged recovery eyes.
+    for(const k of sides)t.pipe(ochre,[x+.043*k,.366,s*2.393],[x+.043*k,.287,s*2.426],.017,8)
+    t.pipe(ochre,[x-.046,.291,s*2.424],[x+.046,.291,s*2.424],.018,fine?12:8)
+    if(fine)for(const k of sides)pin(b,[x+k*.056,.408,s*2.413],f,.011)
+    edge(b,[q*.721,.397,s*2.371],f,flint,.161,.076,.105,.014)
+  }
+  if(s<0){
+    insert(b,iron,[0,.354,-2.43],f,.188,.119,.012,.116,.006)
+    insert(b,coal,[0,.355,-2.434],f,.083,.084,.007,.021)
+  }
+}
+
+function front(b:Car){
+  const {t,mid,fine}=b,f=end(1)
+  roll(b,graphite,[[1.233,.757,.052,.03,0,.953],[1.444,.818,.079,.042,0,.973],
+    [1.936,.817,.069,.033,0,.946],[2.238,.802,.064,.031,0,.919],[2.362,.726,.048,.027,0,.897]],true)
+  roll(b,cast,[[2.12,.472,.219,.067,0,.653],[2.271,.441,.216,.061,0,.656],
+    [2.359,.361,.197,.035,0,.649]],true)
+  edge(b,[0,.63,2.39],f,seal,.644,.346,.168,.036)
+  for(let j=-2;j<=2;j++){
+    const x=j*.112
+    t.box(cast,[x,.625,2.396],[.058,.279,.064],mid?.009:0)
+    if(fine)edge(b,[x,.623,2.432],f,flint,.019,.241,.014,.006)
+  }
+  for(const s of sides){
+    const x=.571*s
+    roll(b,ochre,[[1.348,.108,.029,.018,x,1.033],[1.519,.121,.041,.018,x,1.034],
+      [1.814,.122,.036,.017,x,1.024],[2.189,.101,.024,.014,x,.977]],true)
+    if(!mid)continue
+    edge(b,[s*.782,.885,2.353],f,cast,.194,.113,.221,.022)
+    edge(b,[s*.776,.88,2.367],f,ochre,.083,.024,.035,.009)
+    if(fine)for(const z of [1.567,1.622,1.677])t.beam(flint,[x-.086,1.067,z],[x+.086,1.067,z],.016,.018)
+  }
+  // Raised prefilter on the passenger side A-pillar.
+  const a:V=[.866,.961,1.572],d:V=[.866,1.141,1.45]
+  const h:V=[.772,1.577,1.024]
+  t.pipe(coal,a,d,.063,mid?12:6,.057)
+  t.pipe(cast,d,h,.056,mid?14:6)
+  t.beam(flint,[.723,1.492,1.002],[.815,1.488,1.136],.032,.041)
+  edge(b,[.764,1.585,1.121],f,coal,.147,.126,.209,.027)
+  if(mid)vent(b,[.764,1.591,1.13],f,.124,.091,5,steel)
+  if(fine)t.pipe(flint,[.853,1.196,1.395],[.846,1.211,1.38],.059,14)
+}
+
+function utilityGate(b:Car){
+  const {t,mid,fine}=b,f=end(-1)
+  roll(b,graphite,[[-2.024,.807,.252,.065,0,.766],[-2.234,.798,.25,.062,0,.713],
+    [-2.314,.691,.223,.057,0,.708],[-2.376,.577,.202,.029,0,.707]],true)
+  roll(b,cast,[[-2.006,.748,.074,.021,0,1.019],[-2.118,.713,.093,.024,0,1.003],
+    [-2.238,.641,.049,.016,0,.925]])
+  roll(b,cast,[[-1.817,.688,.049,.033,0,1.679],[-1.971,.713,.042,.026,0,1.679],
+    [-2.074,.652,.027,.017,0,1.654]])
+  edge(b,[0,1.656,-2.092],f,garnet,.467,.037,.063,.013)
+  for(const s of sides){
+    const x=s*.369
+    edge(b,[x,.699,-2.379],f,cast,.138,.423,.132,.022)
+    if(!mid)continue
+    for(const q of sides){
+      t.box(coal,[x,.722+q*.143,-2.389],[.102,.067,.068],.008)
+      t.pipe(alloy,[x-.04,.718+q*.143,-2.42],[x+.04,.718+q*.143,-2.42],.014,10)
+    }
+    edge(b,[x,.719,-2.429],f,steel,.047,.274,.041,.011)
+    if(fine){
+      for(const q of sides)pin(b,[x,.716+q*.109,-2.432],f,.011)
+      scrub(b,[x,.718,-2.428],f,.036,.157,s+84)
+    }
+  }
+}
+
+function paintwork(b:Car){
+  luggage(b)
+  for(const s of sides){
+    closure(b,d7.frame,s,-.906,-.111,.814,-.719,12)
+    closure(b,d7.frame,s,-.111,.907,.794,.074,12)
+    rail(b,s,d7.posts,cast)
+    repeater(b,s,d7.frame,.242)
+    armour(b,s)
+    step(b,s)
+    bumper(b,s)
+  }
+  front(b)
+  utilityGate(b)
+  carriage(b)
+}

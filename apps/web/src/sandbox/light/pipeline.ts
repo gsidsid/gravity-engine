@@ -1,3 +1,4 @@
+import type { PortTheme } from '../berths/reserve.ts'
 import { frameBudget } from '../optics/budget'
 import { RADIUS } from '../simulation/body'
 import { snowClearance } from '../renderer/snowReach'
@@ -73,6 +74,7 @@ import { openWeb, type Web } from './web'
 /** A volume drawn over the shaded frame, such as valley haze. */
 export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
 export type LightFrame = {
+  snowField?: PortTheme
   site?: TransformNode
   /** A visible port retained on a neighbouring terrain chart. */
   raySite?: TransformNode
@@ -471,7 +473,7 @@ export class Pipeline {
       if (!lens) return
       // Its first beds come from the frame before.
       const tall = this.targets?.h ?? engine.getRenderHeight(true)
-      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture() ?? this.engine.emptyTexture, this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare)
+      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture() ?? this.engine.emptyTexture, this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare, this.frame.snowField)
     })
     const restored = engine.onContextRestoredObservable.add(() => {
       this.projected = 0

@@ -10,6 +10,8 @@ import { cubic, strand } from './tailor.ts'
 import { dish } from './radio.ts'
 import { cutout, downpipe, harness, haze, linen, mesh, mill, patch, pewter, power, runoff, scale, tar, west } from './salvage.ts'
 import { shutter } from './fascia.ts'
+import { componentLight, lineLight, soakLight } from './fieldShopLights.ts'
+import { fieldShopSill } from './fieldShopSill.ts'
 
 const oxide=metal.enamel(0x613d31), gantry=metal.enamel(0x62502e)
 const galvanised=metal.grit(0x575b5d),dust=metal.grit(0x6f553f), claret=metal.grit(0x42322d)
@@ -99,7 +101,7 @@ function alpine(b:Bench,{u,front:f,back:r}:Bay){
     const q=.084+j*.429
     plate(b,[q,2.606,cap+.101],.421,.581,.169,aged(blueing,.911+.049*j),.035)
     plate(b,[q,2.618,cap+.181],.383,.492,.043,aged(oxide,.973+.037*j),.024)
-    letters(b,'RELAY'[j],[q,2.621,cap+.208],.245,j===1?linen:m.glow)
+    letters(b,'RELAY'[j],[q,2.621,cap+.208],.245,j===1?metal.optic(0xeab37e):m.glow)
     runoff(b,[q,2.818,cap+.2025],Z,.289,.384,tar,67+j*4.39,11)
     if(fine)for(const s of sides)bolt(b,[q+s*.131,2.373,cap+.194],.016)
   }
@@ -263,10 +265,10 @@ function dry(b:Bench,{u,front:f,back:r}:Bay){
     const x=-2.384+j*.431
     if(x<-.213||x>.749)g.box(j%2===0?dust:claret,[x,2.553+.031*Math.cos(j),1.696],[.423,.317,.077],.019)
   }
-  // Offset hand-painted sign and fold-over perforated shutter.
+  // Replacement luminous letters in the original oxide sign tray.
   g.box(oxide,[-1.471,2.728,1.806],[2.106,.716,.126],.019)
   g.box(claret,[-1.476,2.726,1.867],[2.014,.633,.049],.017)
-  letters(b,'RELAY',[-1.581,2.766,1.898],.258,linen)
+  letters(b,'RELAY',[-1.581,2.766,1.898],.258,metal.optic(0xffd291))
   label(b,[-1.412,2.493,1.891],.791,.091,'KHZ 118',ash,buff)
   if(fine){
     scuffs(b,[-2.337,2.452,1.8915],X,Z,1.821,.013,16,dust,14)
@@ -305,7 +307,15 @@ function dry(b:Bench,{u,front:f,back:r}:Bay){
 
 export function fieldShop(b:Bench,p:Bay){
   workshopDeck(b,p)
-  if(b.theme==='alpine')alpine(b,p)
-  else if(b.theme==='ice')polar(b,p)
-  else dry(b,p)
+  fieldShopSill(b)
+  if(b.theme==='alpine'){
+    alpine(b,p)
+    componentLight(b)
+  }else if(b.theme==='ice'){
+    polar(b,p)
+    soakLight(b)
+  }else{
+    dry(b,p)
+    lineLight(b)
+  }
 }

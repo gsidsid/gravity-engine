@@ -1,11 +1,16 @@
+import { displayCorners, shopPitch } from '../citykit/fitout/openings.ts'
+
 // Windows of buildings. A ray through the pane meets the reveal of the frame,
 // the blind, and then a furnished room, all worked out in the shader from the
 // number of the window. There are no room pictures and no extra geometry.
 
 /** Share of rooms with their lights on. */
-export const litShare = 0.6
+export const litShare = 0.67
 /** Light of a lit room's white surfaces, in the units of the sun. */
-export const roomLight = 0.24
+export const roomLight = 0.254
+// Occupied suites span task-only through fully lit. Keep the old mean
+// of .95 so that block lights and the distant city retain their flux.
+const lowPower = .225, powerRange = 1.45
 
 /** Sheets of the port's atlas that are walls of windows, and the size of one
  * bay in metres. */
@@ -21,6 +26,7 @@ export const paneIds = Object.keys(bays).map(Number)
 /** A wall of windows, in the axes of its mesh. */
 export type Face = {
   id: number
+  shop?: boolean
   /** Corner at the lower left seen from outside, then the edges from there. */
   corner: [number, number, number]
   across: [number, number, number]
@@ -36,31 +42,40 @@ export function facesOf(position: ArrayLike<number>, uv: ArrayLike<number>) {
   for (let i = 0; i + 3 < count; i++) {
     const u = uv[i * 2],
       v = uv[i * 2 + 1]
-    if (u < 0 || v < 0) continue
-    const id = Math.floor(u * 4) + 4 * Math.floor(v * 8)
+    const display = u < -6.5 && u > -7.5 && v > 7 ? displayCorners(uv, i) : undefined
+    if (!display && (u < 0 || v < 0)) continue
+    const id = display ? 3 : Math.floor(u * 4) + 4 * Math.floor(v * 8)
     if (!bays[id]) continue
     const wide = uv[i * 2 + 2] - u,
       high = uv[i * 2 + 5] - v
-    if (
+    if (!display && (
       wide < 0.2 ||
       high < 0.02 ||
       Math.abs(uv[i * 2 + 6] - u) > 1e-3 ||
       Math.abs(uv[i * 2 + 3] - v) > 1e-3
-    )
+    ))
       continue
     const at = (k: number) =>
       [0, 1, 2].map((j) => position[(i + k) * 3 + j]) as [number, number, number]
-    const top = at(0),
-      right = at(1),
-      low = at(3)
+    const top = at(display?.ul ?? 0),
+      right = at(display?.ur ?? 1),
+      low = at(display?.ll ?? 3)
     const across = right.map((x, j) => x - top[j]) as Face['across'],
       up = top.map((x, j) => x - low[j]) as Face['up']
     // Adding another facade earlier in a streamed prototype must not
     // renumber all remaining rooms. Anchor to its surveyed lower corner.
-    const idAt = Math.round(low[0] * 4) * 181 + Math.round(low[1] * 4) * 89 +
-      Math.round(low[2] * 4) * 113 + Math.round(across[0]) * 47 + Math.round(across[2]) * 59
+    // The close drawing raises the shop sill to receive the top cap.
+    // Its lintel and centreline survive that change of scale. A rider
+    // approaching a shop should retain the same merchandise and lamps.
+    const idAt = display?.shop
+      ? Math.round(low[0]+.5*across[0])*181 + Math.round(top[1])*89 +
+        Math.round(low[2]+.5*across[2])*113 + Math.round(across[0])*47 + Math.round(across[2])*59
+      : Math.round(low[0] * 4) * 181 + Math.round(low[1] * 4) * 89 +
+        Math.round(low[2] * 4) * 113 + Math.round(across[0]) * 47 + Math.round(across[2]) * 59
     const seed = 1 + (((idAt + id * 97) % 997) + 997) % 997
-    faces.push({ id, corner: low, across, up, seed })
+    const face: Face = { id, corner: low, across, up, seed }
+    if (display?.shop) face.shop = true
+    faces.push(face)
     edges ??= new Float32Array(count * 4)
     rises ??= new Float32Array(count * 3)
     for (let k = 0; k < 4; k++) {
@@ -101,7 +116,7 @@ export function roomLights(face: Face, offset = 0): WindowLight[] {
   const { across, up, corner } = face,
     width = length(across),
     height = length(up),
-    [bw, bh] = bays[face.id]
+    [bw, bh] = face.shop ? [shopPitch, 3.6] : bays[face.id]
   const columns = Math.max(1, Math.floor(width / bw + 0.5)),
     storeys = Math.max(1, Math.floor(height / bh + 0.5))
   const seed = face.seed + offset,
@@ -128,7 +143,7 @@ export function roomLights(face: Face, offset = 0): WindowLight[] {
         use = hash(41.7)
       const warm = hue > 0.62 ? [0.71, 0.90, 1.05] : hue > 0.3 ? [1, 0.81, 0.62] : [1.03, 0.65, 0.34]
       const lamps = use < 0.6 ? 1 : use < 0.72 ? 0.55 : use < 0.8 ? 0.32 : use < 0.88 ? 0.7 : 1
-      const strength = roomLight * 0.42 * lamps * (0.65 + 0.6 * hash(61)) * 0.6
+      const strength = roomLight * 0.42 * lamps * (lowPower + powerRange * hash(61)) * 0.6
       lights.push({
         at: [0, 1, 2].map((i) => corner[i] + across[i] * u + up[i] * v) as WindowLight['at'],
         normal,

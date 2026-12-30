@@ -1,3 +1,4 @@
+import { shut, turnWindows, wall, type windows } from '../../citykit/nightfall/windows.ts'
 import { width, steps } from './wells.ts'
 import {gateBoxes} from '../admiralty/survey.ts'
 import {motorwayBoxes} from '../motorways/section.ts'
@@ -25,20 +26,24 @@ export function tile(unit:number,x:number,z:number):Field{
   const block=width*unit/8
   return {x:block*Math.round(x/block),z:block*Math.round(z/block),unit}
 }
-export type Volume = (x: number, z: number, u: number, v: number, c: number, s: number, low: number, high: number) => void
+export type Frontage = { lights: Uint32Array; x: number; z: number; u: number; v: number }
+export type ReadWindows = ReturnType<typeof windows>
+export type Volume = (x: number, z: number, u: number, v: number, c: number, s: number, low: number, high: number, source?: number, front?: Frontage) => void
 
 /** Profiles of the two principal volumes observed from the asset's actual
  * triangles during skyline reduction. The upper plates of a stepped tower
  * must cast a narrower shadow than the entrance hall. */
 export type Profile={x:number,z:number,u:number,v:number,top:number}[]
 
-export function* survey(city:Capital, profiles:readonly Profile[], field:Field, draw:Volume, templates?:Uint16Array, catchment?:Catchment){
+export function* survey(city:Capital, profiles:readonly Profile[], field:Field, draw:Volume, templates?:Uint16Array, catchment?:Catchment, read?:ReadWindows){
   const radius=field.unit*width*.5+420
   const distant=field.unit>=steps[2]
   const local=distant?undefined:catchment?.local(field,radius)
   const inset=field.unit===steps[0]?1.6:0
   const plazas=plazaPlan(city).at
   let work=0
+  const front=read?{lights:new Uint32Array(16),x:0,z:0,u:0,v:0}:undefined
+  const measured:ReturnType<ReadWindows>[]=[]
   const total=local?.wards.length??city.wards.length
   for(let row=0;row<total;row++){
     const i=local?.wards[row]??row
@@ -49,10 +54,10 @@ export function* survey(city:Capital, profiles:readonly Profile[], field:Field, 
     // Bit zero is the suspended deck flag. Never black out older avenues
     // between supports all the way down to the ground.
     const below=level-((seed&1)?32:d)
-    draw(x,z,u,v,c,s,below,level)
+    draw(x,z,u,v,c,s,below,level,0)
     const plaza=plazas.get(ward)
     if(plaza)for(const {box:[a,b,w,l,y,h,r,t]} of plazaBoxes(plaza)){
-      draw(a,b,w,l,r,t,Math.min(y,level+17.8),y+h)
+      draw(a,b,w,l,r,t,Math.min(y,level+17.8),y+h,h>6?shut:0)
     }
     if(distant){
       // At this spacing the streets are narrower than a texel. A
@@ -64,25 +69,39 @@ export function* survey(city:Capital, profiles:readonly Profile[], field:Field, 
       if(plaza&&retired(plaza,j))continue
       const [a,b,w,l,h,f,k,turn]=address(city,j)
       const wx=x+a*c+b*s,wz=z-a*s+b*c
-      const profile=profiles[templates?.[j]??(f*4+k)]
+      const type=templates?.[j]??(f*4+k),profile=profiles[type]
       if(profile?.length){
         const r=turn===0?c:turn===1?-s:turn===2?-c:s
         const t=turn===0?s:turn===1?c:turn===2?-s:-c
+        let openings=0
+        if(read&&front){
+          if(!measured[type]){
+            measured[type]=read(type,w,l,h)
+            yield
+          }
+          const {sections}=measured[type]
+          front.u=2/w;front.v=2/l
+          for(let q=0;q<16;q++)openings|=front.lights[q]=turnWindows(sections[q],r,t)
+        }
+        const stamp=openings?front:undefined
         for(const m of profile){
-          draw(wx+m.x*r+m.z*t,wz-m.x*t+m.z*r,Math.max(1,m.u-inset),Math.max(1,m.v-inset),r,t,below,level+m.top)
+          if(stamp){stamp.x=m.x;stamp.z=m.z}
+          draw(wx+m.x*r+m.z*t,wz-m.x*t+m.z*r,Math.max(1,m.u-inset),Math.max(1,m.v-inset),r,t,below,level+m.top,
+            stamp?wall(0,m.top):shut,stamp)
         }
       }else draw(wx,wz,(turn%2?l:w)-inset,(turn%2?w:l)-inset,c,s,below,level+h+(f>=9&&f<=15?22:0))
     }
     if(!distant||!catchment)work+=count
+    if(read&&work>=32){work=0;yield}
   }
   if(city.gate)for(const {box} of gateBoxes(city.gate,{x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box
-    draw(x,z,u,v,c,s,low,low+h)
+    draw(x,z,u,v,c,s,low,low+h,h>6?shut:0)
     if(++work>=512){work=0;yield}
   }
   if(!distant)for(const {box} of motorwayBoxes(city, {x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box
-    draw(x,z,u,v,c,s,low,low+h)
+    draw(x,z,u,v,c,s,low,low+h,u<4.25&&h>15.5?shut:0)
     if(++work>=512){work=0;yield}
   }
   const links=local?.galleries.length??city.galleries?.length??0
@@ -92,6 +111,6 @@ export function* survey(city:Capital, profiles:readonly Profile[], field:Field, 
     const a=city.wards[i]
     if(Math.abs(a[0]-field.x)>radius||Math.abs(a[1]-field.z)>radius)continue
     const {x,z,u,v,c,s,bottom,level}=section(a,city.wards[j])!
-    draw(x,z,u,v,c,s,bottom,level)
+    draw(x,z,u,v,c,s,bottom,level,0)
   }
 }

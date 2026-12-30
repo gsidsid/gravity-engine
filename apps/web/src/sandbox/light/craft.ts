@@ -1,3 +1,4 @@
+import { fleetRegistration } from '../citykit/letterpress/flank'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { AirLane } from '../simulation/aviation'
@@ -122,15 +123,9 @@ export function stencils(scene: Scene, theme: Theme, lanes: readonly AirLane[]) 
     true,
   )
   const c = marking.ctx
-  const letters = theme === 'ice' ? 'FR' : theme === 'badlands' ? 'CP' : 'RG'
   c.fillStyle = '#ffffff'
   lanes.forEach(({ seed, fleet }, i) => {
-    const y = i * 128
-    c.font = '700 76px "Arial Narrow", Arial, sans-serif'
-    c.fillText(`${letters}-${String((seed >>> 0) % 8192).padStart(4, '0')}`, 10, y + 72, 380)
-    c.font = '700 21px "Arial Narrow", Arial, sans-serif'
-    const role = fleet === 'lighter' ? 'HEAVY LIFT' : fleet === 'ferry' ? 'REGIONAL' : 'SURVEY'
-    c.fillText(`${role}   MAX GROSS ${38 + ((seed >>> 5) % 61)} 000 KG`, 12, y + 104, 380)
+    fleetRegistration(c, theme, { seed, fleet }, i * 128, 'flank')
   })
   return inkTextures(scene, marking)
 }
@@ -165,12 +160,17 @@ export function craftPaint(mesh: Mesh, dress: Dress): Painter {
       coat < 0 ? color[a * 4 + k] : Math.pow(dress.coats[coat * 3 + k], 1 / 2.2),
     )
     ;[out.r, out.g, out.b] = rgb
-    out.rough = finishes[a * 2]
-    out.metal = coat < 0 && kind < 2 ? Math.min(1, kind) : 0
+    // Approximate the broad material on the reduced traffic mesh. A
+    // reflected ferry keeps its paint gloss and the dark heated laminate.
+    const stock = finishes[a * 2]
+    const bright = coat < 0 && kind > .57 && kind < 1
+    out.rough = coat >= 0 ? .273 + .095 * dress.wear[3] + (coat === 3 ? .073 : coat === 1 ? .028 : 0)
+      : bright ? Math.min(.37, .146 + stock * .385) : stock
+    out.metal = bright ? Math.max(.75, kind) : coat < 0 && kind < 2 ? Math.max(0, .52 * kind) : 0
     if (kind > 3.8) out.glow = 3
     else if (kind > 2.9) {
       out.r = out.g = out.b = 0.1
-      out.rough = 0.05
+      out.rough = kind > 3.04 && kind < 3.59 ? .134 : .05
     }
   }
 }

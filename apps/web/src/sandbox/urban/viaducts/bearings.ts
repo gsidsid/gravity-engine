@@ -1,5 +1,7 @@
 import type { Works } from '../../port/kit'
 import { captive, formedTube, gland, milled } from '../../port/metalwork'
+import { footway } from '../../citykit/mobility/passage'
+import { guardEnds, crossplate } from '../../citykit/mobility/promenade/crossplate'
 import type { Coating, V } from '../../vessel/geometry'
 import { type Section, web, edge, rubber } from './sections'
 
@@ -134,6 +136,7 @@ function joint(g: Works, s: Section, detail: boolean) {
     last = p
   }
   finish(rubber, 0, 0)
+  if (footway(kind, w)) return crossplate(g, s, detail)
   if (detail) {
     finish(edge, 0.029, 0.042)
     finish(s.frame, 0.029, 0.101)
@@ -150,6 +153,10 @@ function joint(g: Works, s: Section, detail: boolean) {
 }
 
 export function bearing(g: Works, s: Section, detail: boolean) {
-  joint(g, s, detail)
+  // The narrow expansion seal is part of the cleared path. Bearings,
+  // pin collars and return fluid lines are outside the heated surface.
+  if (s.theme === 'ice') g.heatedFloor(() => joint(g, s, detail))
+  else joint(g, s, detail)
+  if (footway(s.kind, s.w)) guardEnds(g, s, detail)
   for (const side of [-1, 1]) shoe(g, s, side, detail)
 }

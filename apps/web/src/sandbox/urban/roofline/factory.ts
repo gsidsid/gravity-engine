@@ -964,44 +964,44 @@ export function factory(b: House, w: number, r: number) {
     install(b.d, x, z, across ? 0 : 1, across ? -1 : 0, () => build(s))
   switch (b.d.role) {
     case 0: // Flour Steps
-      if (b.index === 0) at(4, -10, (s) => recuperator(s, 4))
-      if (b.index === 3 && s.mid) at(-10, 0.9, cyclone)
-      if (b.index === 5 && s.mid) at(-13.5, 3, (s) => pans(s, 1, true))
+      if (b.index === 0) at(3, -9.23, (s) => recuperator(s, 4))
+      if (b.index === 3 && s.mid) at(-10.27, 0.9, cyclone)
+      if (b.index === 5 && s.mid) at(-18, 3, (s) => pans(s, 1, true))
       break
     case 1: // Reef and Tack
       if (b.index === 5) {
-        at(-3, 13.7, loft)
+        at(-3, 12.74, loft)
         if (s.mid) at(0, -11.9, (s) => pans(s, 3, false))
       }
       if (b.index === 6 && s.mid) at(-21, 5.5, (s) => reel(s, damson), true)
       break
     case 2: // Prism Yard
-      if (b.index === 2 && s.mid) at(-1.3, 8.4, (s) => instrument(s, false))
+      if (b.index === 2 && s.mid) at(-1.3, 7.72, (s) => instrument(s, false))
       if (b.index === 3) {
         at(25, 0, optics, true)
         if (s.mid) at(-25, 3.5, (s) => dryRack(s, 3), true)
       }
-      if (b.index === 4 && s.mid) at(-12.5, 1.5, (s) => pans(s, 1, false), true)
+      if (b.index === 4 && s.mid) at(-14.14, 1.5, (s) => pans(s, 1, false), true)
       break
     case 3: // Keelwrights
       if (b.index === 2 && s.mid) at(10.5, -9.9, stocks)
       if (b.index === 3 && s.mid)
         for (const side of signs) at(side * 2.567, -10.9, (s) => reel(s, side > 0 ? twine : copper))
-      if (b.index === 6) at(-1, 12, turbine)
+      if (b.index === 6) at(-1, 9.4, turbine)
       break
     case 4: // Rootstock
       if (b.index === 4 && s.mid) at(-3, -7.8, (s) => pans(s, 2, true))
       if (b.index === 5 && s.mid) at(-5, -12, (s) => pans(s, 5, true))
-      if (b.index === 6) at(-9, -11, cloches)
+      if (b.index === 6) at(-9, -9.03, cloches)
       break
     case 5: // Proof House
-      if (b.index === 3 && s.mid) at(-10.5, 1.5, (s) => reel(s, linen), true)
+      if (b.index === 3 && s.mid) at(-12.38, 1.5, (s) => reel(s, linen), true)
       if (b.index === 4) {
         at(-2, 11.3, (s) => dryRack(s, 6))
         if (s.mid) at(23, -6.5, cyclone)
       }
-      if (b.index === 5 && s.mid) at(4, -11, (s) => instrument(s, true))
-      if (b.index === 7 && s.mid) at(-19.5, 0.4, (s) => recuperator(s, 3), true)
+      if (b.index === 5 && s.mid) at(4, -10.07, (s) => instrument(s, true))
+      if (b.index === 7 && s.mid) at(-20.96, 0.4, (s) => recuperator(s, 3), true)
       break
   }
 }

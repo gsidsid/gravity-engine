@@ -65,6 +65,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let deckY = vec2f(0.);
 #endif
 #ifdef CITY_SHAPES
+  let sx = vec3f(0.);
+  let sy = vec3f(0.);
   let level = input.level;
   let pixel = vec2f(0.);
 #else
@@ -91,13 +93,16 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   }
 #endif
 #ifdef CITY_COVER
-  s = cityTop(s,eye,n,panel,level,ux,uy,deckX,deckY,pixel);
-  s = cityLight(s,input.site,n);
+  s = cityTop(s,eye,n,panel,level,ux,uy,deckX,deckY,pixel,sx,sy);
+#if defined(PORT_FACE) && !defined(CITY_SHAPES) && !defined(MOTOR_TRACTION)
+  s = kerbLight(s,panel,n,eye);
+#endif
+  let cityNormal = toCity(n);
+  let cityEye = toCity(eye);
+  s = cityLight(s,input.site,cityNormal,cityEye);
 #ifndef CITY_SHAPES
-  s.light += terminalFlood(s,input.site,n,eye);
-  s.light += projection(s,uniforms.projectionA,vec3f(1.,.544,.478),.18,input.site,n,eye);
-  s.light += projection(s,uniforms.projectionB,vec3f(1.,.577,.169),2.32,input.site,n,eye);
-  s.light += projection(s,uniforms.projectionC,vec3f(.969,.114,.087),3.73,input.site,n,eye);
+  s.light += terminalFlood(s,input.site,cityNormal,cityEye);
+  s.light += projectionSpill(s,input.site,cityNormal,cityEye);
 #endif
 #endif
 #ifdef MOTOR_TRACTION

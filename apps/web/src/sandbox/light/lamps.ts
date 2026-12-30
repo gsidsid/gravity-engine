@@ -12,31 +12,94 @@ export type Lamp = {
   /** Thickness of the source, and the distance where its light ends, metres. */
   radius: number
   reach: number
+  /** Fixed overhead street luminaire with an opaque upper housing. */
+  shielded?: boolean
+  /** Issued six-head motorway span, with a break at the centre post. */
+  splitMedian?: boolean
+  /** World half-span and beam mount for paired road lights, in metres. */
+  opticalPair?: Float32Array
 }
 export const lampLimit = 8
 
 const from = new Float32Array(lampLimit * 4),
   to = new Float32Array(lampLimit * 4),
+  pairs = new Float32Array(lampLimit * 4),
   color = new Float32Array(lampLimit * 3)
-/** Hand the brightest lamps near the eye to the shading stage. */
-export function light(effect: Effect, lamps: Iterable<Lamp>, eye: Vector3) {
-  const near: { lamp: Lamp; worth: number }[] = []
-  for (const lamp of lamps) {
-    const power = Math.max(...lamp.color)
-    if (!(power > 1e-3) || !(lamp.reach > 0)) continue
-    const dx = lamp.from.x - eye.x,
-      dy = lamp.from.y - eye.y,
-      dz = lamp.from.z - eye.z
-    near.push({ lamp, worth: power / (100 + dx * dx + dy * dy + dz * dz) })
+
+// Maintain the eight selected lights and the two closest rejected vehicle
+// pairs. Scratch space and sort cost stay bounded even in a full terminal.
+const ranked: Lamp[] = [], score = new Float64Array(lampLimit), distance = new Float64Array(lampLimit)
+const traffic: Lamp[] = [], gap = new Float64Array(2)
+
+function nominate(lamp: Lamp, d2: number) {
+  if (!lamp.opticalPair?.[3] || d2 >= 22 * 22 || d2 >= gap[1]) return
+  if (d2 < gap[0]) {
+    if (traffic[0]) traffic[1] = traffic[0]
+    gap[1] = gap[0]
+    gap[0] = d2
+    traffic[0] = lamp
+  } else {
+    gap[1] = d2
+    traffic[1] = lamp
   }
-  if (near.length > lampLimit) near.sort((a, b) => b.worth - a.worth).length = lampLimit
-  near.forEach(({ lamp }, i) => {
-    from.set([lamp.from.x, lamp.from.y, lamp.from.z, lamp.reach], i * 4)
-    to.set([lamp.to.x, lamp.to.y, lamp.to.z, lamp.radius], i * 4)
-    color.set(lamp.color, i * 3)
-  })
-  effect.setFloat('lamps', near.length)
-  if (!near.length) return
+}
+
+export function light(effect: Effect, lamps: Iterable<Lamp>, eye: Vector3) {
+  let count = 0
+  gap.fill(Infinity)
+  for (const lamp of lamps) {
+    const power = Math.max(lamp.color[0],lamp.color[1],lamp.color[2])
+    if (!(power > 1e-3) || !(lamp.reach > 0)) continue
+    const dx = lamp.from.x - eye.x, dy = lamp.from.y - eye.y, dz = lamp.from.z - eye.z
+    const d2 = dx*dx + dy*dy + dz*dz
+    const worth = power / (100 + d2)
+    if (count === lampLimit) {
+      const last = lampLimit - 1
+      if (worth <= score[last]) {
+        nominate(lamp, d2)
+        continue
+      }
+      nominate(ranked[last], distance[last])
+      count--
+    }
+    let i = count++
+    while (i && score[i-1] < worth) {
+      ranked[i] = ranked[i-1]
+      score[i] = score[i-1]
+      distance[i] = distance[i-1]
+      i--
+    }
+    ranked[i] = lamp
+    score[i] = worth
+    distance[i] = d2
+  }
+  effect.setFloat('lamps', count)
+  if (!count) return
+  // Two nearby headlights can displace more distant overhead hoods.
+  // Leave landing lights, flares and exhaust in their original slots.
+  let room = 2, next = 0
+  for (let i = 0; i < count; i++) if (ranked[i].opticalPair?.[3]) room--
+  for (let i = count-1; room > 0 && i >= 0 && next < traffic.length; i--) {
+    if (!ranked[i].shielded || gap[next] >= distance[i]) continue
+    ranked[i] = traffic[next++]
+    room--
+  }
+  pairs.fill(0)
+  for (let i = 0; i < count; i++) {
+    const lamp = ranked[i], j = i * 4
+    from[j] = lamp.from.x
+    from[j+1] = lamp.from.y
+    from[j+2] = lamp.from.z
+    from[j+3] = lamp.shielded && lamp.splitMedian ? -lamp.reach : lamp.reach
+    to[j] = lamp.to.x
+    to[j+1] = lamp.to.y
+    to[j+2] = lamp.to.z
+    to[j+3] = lamp.shielded ? -lamp.radius : lamp.radius
+    color.set(lamp.color, i*3)
+    if (lamp.opticalPair) pairs.set(lamp.opticalPair, j)
+  }
+  ranked.length = traffic.length = 0
+  effect.setFloatArray4('lampPair', pairs)
   effect.setFloatArray4('lampFrom', from).setFloatArray4('lampTo', to).setFloatArray3('lampColor', color)
 }
 

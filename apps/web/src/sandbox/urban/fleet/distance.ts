@@ -1,149 +1,139 @@
-import { type V } from '../../vessel/geometry'
+import { fascia } from '../../citykit/mobility/roadFascia'
+import { type V, type Coating } from '../../vessel/geometry'
 import { brake, diode } from '../../motorpool/shop'
-import { type Car, sides, lamps, tyre, pane, iron } from './schedule'
-import { sweep } from '../terminal/profiles'
+import { type Car, sides, lamps, iron, alloy, seal, pane, steel } from './schedule'
+import { chassis } from './running'
+import { taxi, shuttle } from './passenger'
+import { sweeper, tractor } from './working'
+import { estate, coldChain } from './couriers'
 
-// The cast bezel is flush with the end cap in the distance envelope.
-// Positive Z is always the driving end even on the twin-cab shuttle.
-export function lights(b: Car) {
-  const { rig, id, mid, t, half } = b
-  const [x, y, f, r] = lamps[id]
-  for (const s of sides)
-    for (const q of sides) {
-      const width = id === 0 ? 0.307 : id === 2 ? 0.332 : 0.365
-      const h = (id === 0 ? 0.067 : id === 1 ? 0.127 : 0.104) * (s === 1 ? 1 : 0.83)
-      const z = s === 1 ? f : r
-      const n: V = [0, 0, s]
-      const strip = (c: number, w: number, dy: number) =>
-        [
-          [c - w * 0.5, y + dy, z],
-          [c + w * 0.5, y + dy, z],
-          [c + w * 0.5, y - dy, z],
-          [c - w * 0.5, y - dy, z],
-        ] as V[]
-      rig.skin(s === 1 ? 0xe2f5ff : 0xff3724, strip(x * q, width, h * 0.5), n, s === 1 ? diode : brake)
-      if (!mid) continue
-      const c = q * (x + width * 0.5 + 0.055)
-      rig.skin(0xffb143, strip(c, 0.064, h * 0.5), n, 9)
-      t.box(
-        iron,
-        [q * (x + 0.053), y, z - s * 0.061],
-        [width + 0.188, h + 0.116, 0.118],
-        b.fine ? 0.019 : 0,
-      )
-      if (!b.fine) continue
-      for (const k of sides)
-        t.box(
-          b.livery,
-          [x * q, y + k * (h * 0.5 + 0.032), z - 0.017 * s],
-          [width + 0.034, 0.013, 0.042],
-        )
-      t.box(iron, [q * (half * 0.59), y - 0.121, z - s * 0.078], [0.131, 0.096, 0.146], 0.017)
+// Outward distance from the registration point, vertical offset, return
+// into the bumper. The reflector is 14 mm deep. Emitters terminate at
+// the measured spill plane, 5 mm inside the surveyed vehicle length.
+type Socket = (u: number, h: number, depth?: number) => V
+function cartridge(b: Car, p: Socket, q: number, s: number, width: number, height: number) {
+  const { t, fine, model } = b
+  const rearEstate = model === 4 && s < 0
+  const top = height / 2 + (model === 4 ? 0.066 : 0.049)
+  const bottom = rearEstate ? -0.061 : -height / 2 - 0.048
+  const ci = [0.023, 0.036, 0.025, 0.012, 0.028, 0.017][model]
+  const co = [0.042, 0.021, 0.037, 0.049, 0.017, 0.032][model]
+  const ring = (inset: number, depth: number) => {
+    const u = -width * 0.5 - 0.049 + inset, v = width * 0.5 + 0.121 - inset
+    const a = bottom + inset, d = top - inset
+    const i = Math.max(0.006, ci - inset / 2), k = Math.max(0.006, co - inset / 2)
+    return [
+      p(u+i, a, depth), p(v-k, a, depth), p(v, a+k, depth), p(v, d-k, depth),
+      p(v-k, d, depth), p(u+i, d, depth), p(u, d-i, depth), p(u, a+i, depth),
+    ]
+  }
+  // The connector flange behind the optical pocket enters the recessed
+  // end panel by 11 mm. The front edge and the socket have separate dies.
+  let prior = ring(0, 0.169)
+  t.face(prior, iron, [0, 0, -s])
+  const seam = (inset: number, depth: number, stock: Coating) => {
+    const next = ring(inset, depth)
+    for (let i = 0; i < 8; i++) {
+      const j = (i + 1) % 8
+      const a = prior[i], d = prior[j]
+      const hint: V = inset ? [0, 0, s] : [q * (d[1] - a[1]), q * (a[0] - d[0]), 0]
+      t.face([a, d, next[j], next[i]], stock, hint)
     }
+    prior = next
+  }
+  if (fine) {
+    seam(0, 0.007, seal)
+    seam(0.007, 0, steel)
+    seam(0.012, 0, b.theme === 'ice' ? b.livery : iron)
+    seam(0.016, 0.004, alloy)
+    seam(0.021, 0.014, seal)
+  } else seam(0.012, 0.014, iron)
+  t.face(prior, pane, [0, 0, s])
 }
 
-export function distance(b: Car) {
-  const { t, nose, half, sill, belt, ink, height, id, r, track } = b
-  const length = nose - 0.036
-  const base = (z: number, w: number, h: number): V[] => [
-    [-w, sill, z],
-    [w, sill, z],
-    [w, h, z],
-    [-w, h, z],
-  ]
-  const tip = id === 0 ? 0.747 : belt - 0.083
-  sweep(
-    b.g,
-    [
-      base(-length, half - 0.12, tip),
-      base(-length + 0.47, half, belt),
-      base(length - 0.53, half, belt),
-      base(length, half - 0.12, tip),
-    ],
-    [iron, ink, b.accent, ink],
-    ink,
-  )
-  const side = (s: number): V[] => {
-    if (b.model === 4)
-      return [
-        [-2.25, 0.768],
-        [1.65, 0.781],
-        [0.72, 1.523],
-        [0.292, 1.732],
-        [-1.841, 1.732],
-        [-2.181, 1.42],
-      ].map(([z, y]): V => [s * (half - 0.097 - (y - belt) * 0.137), y, z])
-    const points =
-      id === 0
-        ? [
-            [-2.14, 0.768],
-            [1.48, 0.781],
-            [0.48, 1.42],
-            [-0.44, height],
-            [-1.21, 1.386],
-          ]
-        : id === 1
-          ? [
-              [-1.88, 0.931],
-              [1.87, 0.922],
-              [1.79, 1.83],
-              [1.46, height],
-              [0.13, 2.31],
-              [-1.41, 2.03],
-            ]
-          : id === 2
-            ? [
-                [0.21, 1.08],
-                [3.02, 1.027],
-                [2.68, 1.847],
-                [2.17, 2.12],
-                [0.17, 2.09],
-              ]
-            : [
-                [-2.78, 0.938],
-                [2.78, 0.938],
-                [2.59, 2.26],
-                [2.28, height],
-                [-2.28, height],
-                [-2.59, 2.26],
-              ]
-    return points.map(([z, y]): V => [s * (half - 0.168 - (y - belt) * 0.092), y, z])
-  }
-  const m = id === 1 ? [iron, pane, pane, ink, b.accent, b.accent] : [iron, pane, pane, ink, ink, pane]
-  sweep(b.g, [side(-1), side(1)], m, pane)
-  if (b.model === 5)
-    t.loft(
-      b.livery,
-      [
-        [-3.111, 0.99, 0.71, 0.095],
-        [-2.961, 1.102, 0.809, 0.139],
-        [-0.013, 1.102, 0.809, 0.139],
-        [0.196, 0.975, 0.713, 0.143],
-      ],
-      [0, 1.952, 0],
-      [
-        [0, 0, 1],
-        [1, 0, 0],
-        [0, 1, 0],
-      ],
-    )
-  for (const z of b.axles)
+// In the flight drawing a lamp and its indicator share one backing.
+// On approach the branches resolve independently. Keep the UV circuit
+// IDs identical to the service stock so braking and turns stay in sync.
+export function lights(b: Car) {
+  const { rig, id, model, mid, fine, t } = b
+  const [x, y, f, r] = lamps[model]
+  for (const s of sides) {
+    const z = s === 1 ? f : r
+    const n: V = [0, 0, s]
+    const width = id === 0 ? 0.307 : id === 2 ? 0.332 : 0.365
+    const h = (id === 0 ? 0.067 : id === 1 ? 0.127 : 0.104) * (s === 1 ? 1 : 0.83)
     for (const q of sides) {
-      const x = q * (track + b.halfTyre)
-      const face: V[] = [
-        [x, 0, z - r * 0.48],
-        [x, 0, z + r * 0.48],
-        [x, r * 0.76, z + r * 0.93],
-        [x, r * 1.71, z + r * 0.53],
-        [x, r * 1.71, z - r * 0.53],
-        [x, r * 0.76, z - r * 0.93],
-      ]
-      t.face(face, tyre, [q, 0, 0])
-      t.face(
-        [face[0], face[1], [x - q * 0.21, sill, z + r * 0.51], [x - q * 0.21, sill, z - r * 0.51]],
-        tyre,
-        [0, -1, 0],
-      )
+      // The tractor's outboard rear posts carry the trailer buffers.
+      // Tuck the indicator inside the post, retaining the inboard datum.
+      const tuck = s < 0 && model === 2 && mid ? 0.709 : 1
+      const at: Socket = (u, v, d = 0) => [q * (x + (u > 0 ? u * tuck : u)), y + v, z - s * d]
+      if (mid) cartridge(b, at, q, s, width, h)
+      else t.box(iron, at(0.036, 0, 0.089), [width + 0.17, h + 0.092, 0.156])
+
+      // Fractional limits relative to one headlight, mirrored at the grille.
+      const lens = (a: number, d: number, lo = 0, hi = 1, indicator = false) => {
+        const l = width * (a - 0.5), u = width * (d - 0.5)
+        const v = h * (lo - 0.5), w = h * (hi - 0.5)
+        const p: V[] = [
+          at(l, w), at(u, w), at(u, v), at(l, v),
+        ]
+        rig.skin(indicator ? 0xffb143 : s > 0 ? 0xe2f5ff : 0xff3724, p, n, indicator ? 9 : s > 0 ? diode : brake)
+        const out: V[] = [[0, 1, 0], [q, 0, 0], [0, -1, 0], [-q, 0, 0]]
+        for (let i = 0; i < 4; i++) {
+          const u = p[i], v = p[(i + 1) % 4]
+          t.face([u, v, [v[0], v[1], z - s * 0.016], [u[0], u[1], z - s * 0.016]], alloy, out[i])
+        }
+      }
+      if (!mid) lens(0, 1)
+      else if (model === 0) {
+        lens(0, 0.69, s > 0 ? 0.32 : 0.64, 0.89)
+        if (fine && s < 0) lens(0.39, 0.69, 0.08, 0.31)
+        lens(0.72, 1)
+      } else if (model === 1) {
+        for (const a of [0.04, 0.535]) {
+          lens(a, a + 0.425, 0, fine ? 0.72 : 1)
+          if (fine) lens(a + 0.021, a + 0.404, 0.81, 1)
+        }
+      } else if (model === 2) {
+        for (let j = 0; j < 3; j++) {
+          const u = j * 0.35
+          lens(u, u + 0.3, fine ? 0.21 : 0, 1)
+          if (fine) lens(u + 0.01, u + 0.29, -0.041, 0.127)
+        }
+      } else if (model === 3) {
+        lens(0, 1, 0.67, 1)
+        if (fine) for (let j = 0; j < 4; j++) lens(0.27 + j * 0.19, 0.427 + j * 0.19, 0, 0.48)
+        else lens(0.27, 1, 0, 0.48)
+      } else if (model === 4) {
+        lens(0, 0.84, s > 0 ? 0.06 : 0.67, 1)
+        if (fine && s < 0) lens(0.14, 0.84, 0.02, 0.33)
+        lens(0.875, 1, s > 0 ? -0.24 : -0.08, 1.25)
+      } else {
+        lens(0.05, 0.62, 0, 0.34)
+        lens(0.05, 0.62, 0.53, 1)
+        lens(0.68, 1)
+      }
+      if (fine) for (let j = 0; j < 2; j++) {
+        const u = 1 + (0.021 + 0.034 * j) / width
+        lens(u, u + 0.025 / width, 0.07, 0.93, true)
+      }
+      else lens(1 + 0.023 / width, 1 + 0.081 / width, 0.03, 0.97, true)
+      if (!fine) continue
+      for (const u of [-width * 0.5 + 0.014, width * 0.5 + 0.032]) {
+        const v = h * 0.5 + 0.015
+        t.pipe(steel, at(u, v, 0.017), at(u, v, 0.005), 0.008, 8)
+        t.pipe(iron, at(u, v, 0.006), at(u, v, 0.003), 0.004, 6)
+      }
     }
+    fascia(b, s)
+  }
+}
+
+// The flight view uses the actual pressing, glazing and axle drawings.
+// Each builder drops only the internals and subpixel hardware in this pass.
+const bodies = [taxi, sweeper, tractor, shuttle, estate, coldChain]
+export function distance(b: Car) {
+  chassis(b)
+  bodies[b.model](b)
   lights(b)
 }

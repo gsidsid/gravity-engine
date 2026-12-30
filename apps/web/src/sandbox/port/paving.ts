@@ -1,3 +1,6 @@
+import { apronGrid } from '../citykit/apronGrid'
+import { transfer } from '../citykit/letterpress/transfer'
+import { thresholdPrint } from '../citykit/letterpress/threshold'
 import { webOf } from '../light/web'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import type { Flux } from './irradiance'
@@ -60,8 +63,13 @@ function* paint() {
   const c = document.createElement('canvas')
   c.width = c.height = 2048
   const { north, south, core } = pavementBounds
+  // Each chart has a 1.4 texel bleed margin in the installed mesh.
+  // Prime that border and the unmarked overrun with dry aggregate.
+  const ground = c.getContext('2d', { willReadFrequently: true })!
+  ground.fillStyle = '#484846'
+  ground.fillRect(0, 0, c.width, c.height)
   const marking = new Marking(
-    c.getContext('2d', { willReadFrequently: true })!,
+    ground,
     [-core, north, 2 * core, south - north],
     [
       ivory,
@@ -84,8 +92,8 @@ function* paint() {
     const [x, y, w, h] = world,
       [a, b, u, v] = atlas
     ctx.save()
-    ctx.translate(a, b)
-    ctx.scale(u / w, v / h)
+    ctx.translate(a + 1.4, b + 1.4)
+    ctx.scale((u - 2.8) / w, (v - 2.8) / h)
     ctx.translate(-x, -y)
     marking.zone(world)
     ctx.beginPath()
@@ -116,11 +124,7 @@ function* paint() {
     ctx.save()
     ctx.translate(x, z)
     ctx.fillStyle = color
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.font = '900 96px Arial, sans-serif'
-    ctx.scale(w / ctx.measureText(text).width, h / 69)
-    ctx.fillText(text, 0, 0)
+    transfer(ctx, text, 0, 0, w, h, 'middle')
     ctx.restore()
   }
   function stain(x: number, z: number, r: number, color: string) {
@@ -242,7 +246,9 @@ function* paint() {
       if (i % 2) stencil('KEEP   CLEAR', 0, 48.416, 14.1, 1.937)
     }
     stencil('04', 0, 0.032, 15.427, 10.688, '#d2cabe')
-    for (const s of [-1, 1]) box(s * 3.55, -5.663, 0.282, 11.361, '#423e3a')
+    // Stop the two dark release slots outside the stencil. Opaque
+    // pavement laid over either figure also erases its far picture.
+    for (const s of [-1, 1]) box(s * 8.943 - .141, -4.736, .282, 9.472, '#423e3a')
     for (let i = 0; i < 157; i++) {
       const a = rng() * tau,
         r = 4 + 23 * rng()
@@ -334,10 +340,10 @@ function* paint() {
     }
     for (let z = 83; z < 652; z += 37.5) box(-0.686, z, 1.372, 19.237, ivory)
     box(-38.761, 763.38, 77.522, 1.92, ivory)
-    stencil(s > 0 ? '36' : '18', 0, 693, 22, 25)
     yield* drift(-38, 74, 76, 724, 169)
     yield* scuff(-74, 74, 148, 724, 9973)
     ctx.restore()
+    thresholdPrint(ctx, s > 0 ? '36' : '18', 0, s * 693, s > 0 ? -1 : 1, 22, 25, ivory)
   }
   function* apron(s: number) {
     ctx.save()
@@ -471,18 +477,23 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
     if (wholeDeck(x + w / 2, z + h / 2, w / 2, h / 2)) solid.push(...quad)
   }
   const mesh = new Mesh('Apron • landing surface', scene)
+  const web = webOf(scene)
+  if (web) {
+    mesh.setVerticesData('position', new Float32Array(positions))
+    mesh.setIndices(solid)
+    web.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
+      out.r = out.g = out.b = 0.56
+      out.rough = 0.8
+    })
+  }
+  const faces = apronGrid(positions, indices, [normals,3], [uv,2])
   mesh.setVerticesData('position', new Float32Array(positions))
   mesh.setVerticesData('normal', new Float32Array(normals))
   mesh.setVerticesData('uv', new Float32Array(uv))
-  mesh.setIndices(solid)
+  mesh.setIndices(faces)
   mesh.material = surface
   mesh.parent = root
   mesh.isPickable = false
-  webOf(scene)?.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
-    out.r = out.g = out.b = 0.56
-    out.rough = 0.8
-  })
-  mesh.setIndices(indices)
   return () => {
     surface.dispose()
     diffuse.dispose()

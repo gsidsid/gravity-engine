@@ -5,7 +5,17 @@
 // only looks at the few that can reach it.
 
 /** A bar around x, z along a (unit), half sizes h, leaning by lean. */
-export type Bar = { x: number; z: number; ax: number; az: number; hx: number; hy: number; lean: number }
+export type Bar = {
+  x: number; z: number; ax: number; az: number; hx: number; hy: number; lean: number
+  /** Optional edge table for a manufactured stencil. The box is its
+   * spatial index only. Holes in the ink leave older paint visible. */
+  outline?: Float32Array
+  inverted?: boolean
+}
+
+export const pressurePrint = Symbol('pressurePrint')
+export type Stencil = { x: number; y: number; width: number; height: number; outline: Float32Array }
+export type Press = (stamps: Stencil[], fill: (c: CanvasRenderingContext2D) => void) => void
 /** Part of a ring: middle direction a, radius, half its width, half its angle. */
 export type Arc = { x: number; z: number; ax: number; az: number; r: number; w: number; half: number }
 export type Shape = (Bar | Arc) & { rgb: number; alpha: number }
@@ -31,7 +41,7 @@ export function meets(s: Bar | Arc, x: number, z: number, e: number): 0 | 1 | 2 
       v = Math.abs(dz * s.ax - dx * s.az)
     const lean = Math.abs(s.lean) * s.hy
     if (u > s.hx + lean + reach || v > s.hy + reach) return 0
-    return !s.lean && u + reach <= s.hx && v + reach <= s.hy ? 2 : 1
+    return !s.lean && !s.outline && u + reach <= s.hx && v + reach <= s.hy ? 2 : 1
   }
   const near = Math.hypot(Math.max(0, Math.abs(dx) - e), Math.max(0, Math.abs(dz) - e)),
     far = Math.hypot(Math.abs(dx) + e, Math.abs(dz) + e)
@@ -135,15 +145,25 @@ export class Ink {
       heads[k] = start * 32 + kept.length
     })
     const listAt = cells,
-      shapeAt = cells + items.length / 4,
-      height = Math.max(1, Math.ceil((shapeAt + this.shapes.length * 3) / width))
+      shapeAt = cells + items.length / 4
+    // One compact edge table per unique letter, anywhere on the sheet.
+    // Reuses the existing nearest-filtered float texture and shape header.
+    const pointers = new Map<Float32Array, number>()
+    let extent = shapeAt + this.shapes.length * 3
+    for (const s of this.shapes) {
+      if (isArc(s) || !s.outline || pointers.has(s.outline)) continue
+      pointers.set(s.outline, extent)
+      extent += s.outline.length / 4
+    }
+    const height = Math.max(1, Math.ceil(extent / width))
     const data = new Float32Array(width * height * 4)
+    pointers.forEach((at, table) => data.set(table, at * 4))
     data.set(heads)
     data.set(items, listAt * 4)
     this.shapes.forEach((s, i) => {
       const o = (shapeAt + i * 3) * 4,
         arc = isArc(s)
-      const kind = arc ? 1 : s.lean ? 2 : 0
+      const kind = arc ? 1 : s.outline ? 3 : s.lean ? 2 : 0
       data.set(
         [
           s.x,
@@ -157,7 +177,7 @@ export class Ink {
         ],
         o,
       )
-      data[o + 8] = arc ? s.half : s.lean
+      data[o + 8] = arc ? s.half : s.outline ? pointers.get(s.outline)! * (s.inverted ? -1 : 1) : s.lean
     })
     return { data, width, height, listAt, shapeAt }
   }

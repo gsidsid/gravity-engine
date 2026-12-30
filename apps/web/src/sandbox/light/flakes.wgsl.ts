@@ -1,3 +1,4 @@
+import { beams } from './beams.wgsl.ts'
 import { airflow, airAside } from '../particles/airflow.wgsl.ts'
 import { cameraLens } from './camera.wgsl.ts'
 import { lampLimit } from './lamps.ts'
@@ -14,6 +15,7 @@ flat varying stretch: f32;
 // One indexed quad per particle. The uniform limits the last batch
 // without changing the order of shells or wasting a full page.
 export const flakeVertex = /* wgsl */ `
+${beams}
 ${attributes}
 ${airflow}
 ${airAside}
@@ -38,10 +40,6 @@ uniform pixel: f32;
 uniform mapped: f32;
 uniform cabin: f32;
 uniform dropFall: f32;
-uniform lampFrom: array<vec4f,${lampLimit}>;
-uniform lampTo: array<vec4f,${lampLimit}>;
-uniform lampColor: array<vec3f,${lampLimit}>;
-uniform lamps: f32;
 var meter: texture_2d<f32>;
 var roof: texture_2d<f32>;
 const shells = vec3f(${shells.map((n) => n.toFixed(1)).join(',')});
@@ -78,7 +76,11 @@ fn illuminate(p: vec3f, eye: vec3f, ray: vec3f, color: vec3f, drop: bool) -> vec
     let reach2 = lamp.w*lamp.w;
     if (d2 >= reach2) { continue; }
     let window = 1.-d2*d2/(reach2*reach2);
-    light += select(color,vec3f(.3),drop)*uniforms.lampColor[i]*.08*window*window/(d2+end.w*end.w+.01);
+    var gain = 1.;
+    if (end.w<0.) { gain = hoodResponse(l,a,delta,lamp.w<0.); }
+    let pair = uniforms.lampPair[i];
+    if (pair.w!=0.) { gain = beamResponse(a,delta,pair); }
+    light += select(color,vec3f(.3),drop)*uniforms.lampColor[i]*(gain*.08*window*window)/(d2+end.w*end.w+.01);
   }
   return light*textureLoad(meter,vec2i(0),0).r;
 }

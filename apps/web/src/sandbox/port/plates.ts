@@ -1,4 +1,5 @@
 import type { Scene } from '@babylonjs/core/scene'
+import { transfer } from '../citykit/letterpress/transfer'
 import { inkTextures, Marking } from '../light/marks'
 import { label } from './legends'
 
@@ -22,12 +23,8 @@ export function plates(scene:Scene,station:string){
   }
   function type(text:string,x:number,y:number,w:number,h:number,tone=paper,weight=700){
     g.save()
-    g.font=weight+' 72px Arial, sans-serif'
-    g.fillStyle=tone;g.textBaseline='alphabetic'
-    const px=g.measureText(text)
-    g.translate(x,y)
-    g.scale(w/px.width,h/Math.max(1,px.actualBoundingBoxAscent))
-    g.fillText(text,0,0)
+    g.fillStyle=tone
+    transfer(g,text,x,y,w,h,'left',weight>=650)
     g.restore()
   }
   function path(tone:string,points:number[]){

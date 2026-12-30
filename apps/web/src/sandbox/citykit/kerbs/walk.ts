@@ -39,6 +39,31 @@ export function walkingLanes(d: Lines, p: Paint, open: number, direction: number
         ice ? finish.extrusion : finish.nonslip,
       )
     }
+    // Detectable warnings end in three straight guides. Split the
+    // leader from the transverse studs so a wheel can turn between
+    // them. An unpainted bar remains usable with the lanterns off.
+    const guide = h * (low ? 1.26 : 2.43)
+    const face = ice ? mix(p.trim, p.walk, .37) : mix(p.shade, p.trim, .57)
+    for (const i of [-1, 0, 1]) {
+      const u = guide + i * .135
+      d.stroke([u, way + .944], [u, first - .18], .065, face, course.stud)
+    }
+    if (open > way + 9.14) {
+      // Direction is relative to the departure bank. The two inlaid
+      // chevrons direct opposing foot traffic onto its own side.
+      const a = way + 5.42, x = h * 1.89, sign = h * direction
+      for (const s of hands) {
+        const edge = x + s * .39
+        d.cut(
+          [
+            [x, a + .149 * sign], [edge, a - .241 * sign],
+            [edge, a - .404 * sign], [x, a - .014 * sign],
+          ],
+          p.dye[2],
+          finish.nonslip,
+        )
+      }
+    }
     // Flush, directional corner wedges in the walkway. No physical
     // obstruction over the heated plate or in the 10.44 m opening.
     const f = way + 1.237

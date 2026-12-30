@@ -1,3 +1,5 @@
+import { eaveJamb, eaveCheek } from '../../citykit/fitout/eaveJamb'
+import { marketReturn } from '../../citykit/merchants/diningDirectory'
 import type { PortTheme } from '../../berths/reserve'
 import { tile, type Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -5,6 +7,7 @@ import { legend, label } from '../../port/legends'
 import { type Coating, type V, Y, X, Z } from '../../vessel/geometry'
 import { stock } from '../terminal/profiles'
 import type { Business } from './tenants'
+import { crossStreet } from '../../citykit/fitout/supportsFlank.ts'
 
 export const sides = [-1, 1]
 export const down: V = [0, -1, 0],
@@ -236,18 +239,7 @@ function directory(u: Room, s: number, end: number, inner: number) {
   ]
   const width = Math.min(u.garden ? 0.788 : u.role === 'hall' ? 1.173 : 1.737, w * 0.482)
   t.box(p.frame, a(0, 1.531, 0.055), [width, h, 0.138], 0, [along, Y, normal])
-  if (u.market) {
-    // A chalk menu with a brass header and a separate column of prices.
-    t.face(panel(0, 1.548, 0.131, width - 0.13, h - 0.171), seal, normal)
-    t.face(panel(0, 2.15, 0.139, width - 0.32, 0.131), brass, normal)
-    for (let j = 0; j < 6; j++) {
-      const y = 1.963 - j * 0.174
-      const w = width * [0.41, 0.313, 0.47][j % 3]
-      t.face(panel(0.15 - width * 0.5 + w * 0.5, y, 0.14, w, 0.046), j === 0 ? warm : ivory, normal)
-      t.face(panel(width * 0.334, y, 0.14, width * 0.129, 0.048), ivory, normal)
-    }
-    return
-  }
+  if (u.market) return marketReturn(u, a(0,0,.124), normal, width)
   if (u.garden || u.role === 'gallery') {
     // The two halves of the mark describe a growing leaf or a swept wing.
     const garden = u.garden
@@ -310,26 +302,32 @@ export function reveal(u: Room) {
   } else g.sheet(sheet, hot ? 0xb7b4a7 : 0xf0ede5, pane(l, r, sill, cap, z), Z)
   const sa = a + ((l - a) * 0.28) / -z,
     sc = c + ((r - c) * 0.28) / -z
-  t.face(
-    [
-      [a, sill, 0],
-      [c, sill, 0],
-      [sc, sill, -0.28],
-      [sa, sill, -0.28],
-    ],
-    p.rib,
-    Y,
-  )
-  t.face(
-    [
-      [sa, sill, -0.28],
-      [sc, sill, -0.28],
-      [r, sill, z],
-      [l, sill, z],
-    ],
-    floor,
-    Y,
-  )
+  // Both surfaces are sheltered beneath the same six-metre lobby
+  // slab. Carry pavement heating over the 44 mm step to the seal.
+  const threshold = () => {
+    t.face(
+      [
+        [a, sill, 0],
+        [c, sill, 0],
+        [sc, sill, -0.28],
+        [sa, sill, -0.28],
+      ],
+      p.rib,
+      Y,
+    )
+    t.face(
+      [
+        [sa, sill, -0.28],
+        [sc, sill, -0.28],
+        [r, sill, z],
+        [l, sill, z],
+      ],
+      floor,
+      Y,
+    )
+  }
+  if (ice) g.heatedFloor(threshold)
+  else threshold()
   t.face(pane(a, c, 0, sill, 0), deep, Z)
   t.face(
     [
@@ -355,6 +353,7 @@ export function reveal(u: Room) {
       hot ? p.flank : stone,
       out,
     )
+    eaveCheek(u, s, end, inner)
     if (fine && s !== d.side) directory(u, s, end, inner)
   }
   if (fine && u.words) {
@@ -447,70 +446,13 @@ export function reveal(u: Room) {
 }
 
 export function jamb(d: District, a: number, c: number, corner: boolean) {
-  const { t, h, stone, deep, liner, cladding, p, box, fine } = d
+  const { t, h, stone, deep, fine } = d
   const w = c - a,
     x = (c + a) * 0.5
   t.face(pane(a, c, 0, h, 0), corner ? stone : deep, Z)
-  const b = w * (corner ? 0.283 : 0.362)
-  const q = h * 0.673
-  if (!fine) {
-    t.face(
-      [
-        [x - b, 0, 0.008],
-        [x + b, 0, 0.008],
-        [x + 0.681 * b, q, 0.008],
-        [x - 0.681 * b, q, 0.008],
-      ],
-      cladding,
-      Z,
-    )
+  if (fine) {
+    crossStreet(d, x, w, corner, corner && d.ice ? warm : mist)
     return
   }
-  t.face(
-    [
-      [x - b, 0, 0.105],
-      [x + b, 0, 0.105],
-      [x + 0.681 * b, q, 0.042],
-      [x - 0.681 * b, q, 0.042],
-    ],
-    cladding,
-    Z,
-  )
-  t.face(
-    [
-      [x - 0.681 * b, q, 0.042],
-      [x + 0.681 * b, q, 0.042],
-      [c, h, 0],
-      [a, h, 0],
-    ],
-    p.flank,
-    Z,
-  )
-  for (const s of sides) {
-    t.face(
-      [
-        [x + s * b, 0, 0.105],
-        [x + s * 0.681 * b, q, 0.042],
-        [x + s * 0.681 * b, q, 0],
-        [x + s * b, 0, 0],
-      ],
-      deep,
-      [s, 0, 0],
-    )
-    t.face(
-      [
-        [x + s * 0.681 * b, q, 0.042],
-        [s < 0 ? a : c, h, 0],
-        [x + s * 0.681 * b, q, 0],
-      ],
-      deep,
-      [s, 0, 0],
-    )
-  }
-  box(deep, x, 0.29, 0.048, w * 0.832, 0.566, 0.214)
-  if (corner) d.lens(d.ice ? warm : mist, x, 0.343, 0.163, w * 0.491, 0.073)
-  box(p.rib, x, 0.559, 0.151, w * 0.849, 0.179, 0.117)
-  box(liner, x, 1.681, 0.099, w * 0.377, 1.683, 0.129)
-  d.flat(p.dark, x, 1.931, 0.171, w * 0.302, 0.881)
-  d.flat(corner ? warm : mist, x, 2.114, 0.18, w * 0.162, 0.287)
+  eaveJamb(d, x, w, corner)
 }

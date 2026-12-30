@@ -6,9 +6,9 @@ import { withGPU } from './gpu-fixture.mjs'
 
 const loader = registerHooks({
   resolve(name, context, next) {
-    if (context.parentURL?.includes('/src/sandbox/light/')) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (name.startsWith('./') && !name.endsWith('.ts')) name += '.ts'
+      if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name)) name += '.ts'
     }
     return next(name, context)
   },

@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { trackside } from '../dispatch/bores'
 import { type V } from '../vessel/geometry'
 import { Works, carbon, steel, cream, aluminium, blue, tile } from './kit'
@@ -269,7 +270,6 @@ function concourse(g: Works) {
       if (Math.abs(j) < 4) g.roof(tile.deck, x, 36.859, s * 110.461, 37.96, 42.428, aluminium)
     }
     g.box(carbon, [0, 56.799, s * 78.136], [131.557, 13.619, 11.81])
-    facade(g, tile.terminal, [0, 56.74, s * 84.238], 128.193, 12.957, 'z', s)
     g.beam(cream, [-182.731, 34.511, s * 137.011], [182.731, 34.511, s * 137.011], 1.14)
     facade(g, tile.orange, [0, 35.392, s * 137.184], 303.181, 0.813, 'z', s)
     for (const t of [-1, 1]) {
@@ -313,7 +313,6 @@ function concourse(g: Works) {
       g.beam(zinc, [s * 250, 2, t * 59], [s * 258.628, 32, t * 59], 5.631, 4.123)
     }
     g.box(blue, [s * 253, 29.627, 0], [14, 11.678, 91.125])
-    g.face(tile.terminal, s * 260.237, 29.611, 0, 84.773, 9.288, s)
     truss(g, [s * 245, 12, -58], [s * 245, 12, 58], [0, 19.32, 0], 7, 1.71)
     strip(g, tile.transit, [s * 246.18, 15, -58], [s * 246.18, 15, 58], 11, [s, 0, 0])
   }
@@ -337,4 +336,13 @@ export function exchange(y: Yard) {
     return [x, base, i ? z : z + 51, i ? 2 : 0, u / 281, (h - base) / 78, (i ? v : 124) / 154]
   })
   y.order('Exchange • passenger terraces', concourse, ...plans)
+  // The two passenger terraces use different width, depth and height
+  // factors. Fit the letters to the installed apertures of each one.
+  for (const pose of plans)
+    for (const s of [-1, 1]) {
+      airport(y.lights, 'terrace', [0, 56.74, s * 84.238], 'z', s, 128.193, 12.957, pose)
+      // The upper ledge projects to 265 m starting at y=33.2065.
+      // Hang below it and in front of the 260.5 m steel fascia.
+      airport(y.lights, 'wing', [s * 260.943, 28.5, 0], 'x', s, 84.773, 8.32, pose)
+    }
 }
