@@ -7,7 +7,9 @@ import { type Shop, amber, edge, mill, tape, white, zinc } from './steel'
 import { receivers } from './throat'
 
 const tar=metal.asphalt(0x383d40)
-const path=metal.wheelpath(0x34393c)
+// Both bands use the same wearing course. Pressure changes how the
+// binder reflects light without a different pigment at the cut edge.
+const path=metal.wheelpath(tar[0])
 const newTar=metal.asphalt(0x2d3134)
 const coal=metal.elastic(0x26292a)
 const straw=metal.stripe(0xc99438)
