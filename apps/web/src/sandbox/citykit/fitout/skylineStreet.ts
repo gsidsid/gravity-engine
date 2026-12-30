@@ -1,5 +1,6 @@
 import type { Site } from '../../urban/fronts/site'
 import { programme } from './skylinePrint'
+import { ticketBlade } from './ticketBlade'
 import { X, Z, type V } from '../../vessel/geometry'
 import { brass, hands, iron, steel } from './supportsKit'
 import { black, boot, carmine, copper, enamel, eye, flex, grey, ice,
@@ -40,6 +41,7 @@ export function marquee(b:Site) {
   const colour=b.id===4?rose:b.dry?warm:ice
   const cap=b.id===8?rose:b.ice?pale:warm
   if(b.id===4) {
+    ticketBlade(b)
     box(grey,x,h-.139,z+.184,.309,.269,3.664)
     box(iron,x,h-.302,track,.711,.299,.447)
     box(steel,x,h-.346,z-1.217,.312,.216,.41)
