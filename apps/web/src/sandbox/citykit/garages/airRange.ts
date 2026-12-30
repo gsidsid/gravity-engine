@@ -6,6 +6,7 @@ const runnel=metal.grit(0x6e7267)
 const repair=metal.grit(0x9a9d8e)
 const spring=metal.enamel(0x43544e)
 const polish=metal.satin(0x98978b)
+const oxide=metal.enamel(0x8e4f37)
 
 // The curtain sits on a projecting battered plinth. The road-end footing
 // carries the replaceable crash cheek, the far footing takes the downpipe.
@@ -37,7 +38,11 @@ export function saddle(b:Yard,x:number,j:number,n:number){
     box(b.paint,x+.661,1.467,v-.919,.089,.107,1.093)
   }
   if(!fine)return
-  box(steel,u,h*.5+.419,v-.106,.086,h-.648,.033)
+  // The replaceable face has a relieved centre. Only the narrow rolled
+  // edges can polish through under tyre contact.
+  box(spring,u,h*.5+.419,v-.106,.103,h-.648,.033)
+  for(const hand of sides)
+    box(steel,u+hand*.038,h*.5+.427,v-.091,.016,h-.721,.019)
   // Cast pockets leave room for a socket and a little unswept dirt.
   for(const a of [.348,h+.074]){
     box(j===1?shade:spring,u,a,v-.182,.29,.19,.168,.016)
@@ -47,11 +52,22 @@ export function saddle(b:Yard,x:number,j:number,n:number){
   if(end){
     for(const a of [.468,1.412])for(const d of [.42,1.376])
       t.pipe(steel,[x+.63,a,v-d],[x+.72,a,v-d],.041,6)
-    // Recessed service datum in the old concrete, plugged anchor below.
+    // The bumper deflects against a captive telltale. Its red dog stays
+    // at peak travel until the shoe is inspected and the slide is reset.
     box(iron,x-.132,1.338,v-.247,.442,.205,.084)
-    box(steel,x-.129,1.366,v-.209,.348,.089,.026)
+    box(steel,x-.129,1.346,v-.205,.342,.122,.038)
+    box(seal,x-.124,1.343,v-.19,.302,.081,.029)
+    box(nickel,x-.121,1.349,v-.177,.267,.021,.015)
+    box(oxide,x-.167,1.344,v-.171,.042,.074,.037)
     for(const hand of sides)t.pipe(seal,[x-.13+hand*.195,1.33,v-.24],
       [x-.13+hand*.195,1.33,v-.184],.016,6)
+    t.box(spring,[x-.127,1.453,v-.213],[.469,.029,.162],0,roll(.164))
+    box(runnel,x-.112,.344,v-.156,.523,.194,.057)
+    for(const hand of sides){
+      const a=x-.117+hand*.174
+      t.pipe(iron,[a,.35,v-.143],[a,.35,v-.101],.051,8)
+      t.pipe(polish,[a,.35,v-.117],[a,.35,v-.082],.031,6)
+    }
   }
   // Sloped rain cap on the upper bearing. A copper drip prevents runoff
   // from the anchor landing staining the entire thrust block.
@@ -84,6 +100,12 @@ function fan(b:Yard,x:number){
   t.band(iron,origin,-.495,-.459,.548,.525,0,24,[Z,X,Y])
   t.band(iron,origin,-.493,-.461,.342,.32,0,20,[Z,X,Y])
   t.pipe(polish,[x,y,v-.48],[x,y,v-.412],.092,10)
+  // Thin wires sit inside the load-bearing spider, terminating at the
+  // second guard ring. Keep them out of the bore and the blade sweep.
+  for(let j=0;j<8;j++){
+    const a=tau*(j+.5)/8,c=Math.cos(a),s=Math.sin(a)
+    t.beam(iron,[x+c*.331,y+s*.331,v-.466],[x+c*.76,y+s*.76,v-.466],.016,.026)
+  }
   for(const s of sides){
     t.beam(iron,[x+s*.786,y,v-.481],[x+s*.096,y,v-.481],.029,.058)
     t.beam(iron,[x,y+s*.786,v-.479],[x,y+s*.096,v-.479],.068,.029)
@@ -156,5 +178,11 @@ export function manifold(b:Yard,q:number,step:number,last:boolean){
     t.pipe(iron,[x,.766,v-.517],[x,2.693,v-.517],.059,9)
     t.pipe(nickel,[x,1.107,v-.517],[x,1.306,v-.517],.084,10)
     box(spring,x,1.215,v-.409,.189,.096,.128)
+    // Below the tray a short trap feeds the dark scupper in the upstand.
+    t.pipe(iron,[x,.324,v-.483],[x,.764,v-.483],.076,10)
+    t.pipe(steel,[x,.417,v-.483],[x,.523,v-.483],.094,10)
+    box(runnel,x,.273,v-.377,.508,.207,.417)
+    box(seal,x,.259,v-.174,.393,.097,.064)
+    t.box(spring,[x,.33,v-.183],[.491,.036,.166],0,roll(.311))
   }
 }
