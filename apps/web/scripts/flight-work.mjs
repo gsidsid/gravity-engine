@@ -76,12 +76,13 @@ export function installWork(now = () => performance.now(), host = globalThis) {
       if (bucket && bucket !== startup) (bucket.candidates ??= []).push({ resident, eligible })
     },
     // Selections before material readiness, occlusion or draw submission.
-    placements(fixed, total, rejected, close, regular, steps) {
+    placements(fixed, total, rejected, close, regular, steps, retained = false) {
       if (!bucket || bucket === startup) return
       const selections = bucket.placements ??= {}
       const tier = selections[fixed ? 'fixed' : 'tracked'] ??=
         { total: 0, outsideBlocks: 0, close: 0, regular: 0, simplified: 0 }
       tier.total += total
+      if (retained) tier.retained = (tier.retained ?? 0) + total
       tier.outsideBlocks += rejected
       tier.close += close
       tier.regular += regular

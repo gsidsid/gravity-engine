@@ -51,7 +51,7 @@ test('direct spans separate frame work, incoming work, nested calls and worker t
   scope.candidates(3000, 501)
   scope.placements(true, 44, 13, 2, 3, [{ used: 64 }, { used: 16 }])
   scope.placements(false, 12, 0, 0, 6, [])
-  scope.placements(true, 8, 0, 0, 6, [])
+  scope.placements(true, 8, 0, 0, 6, [], true)
   scope.fittings(240, 96)
   scope.fittings(120, 120)
   scope.run('scene', () => { now += 4 })
@@ -80,7 +80,7 @@ test('direct spans separate frame work, incoming work, nested calls and worker t
   ])
   assert.deepEqual(b.work.draw.candidates, [{ resident: 3000, eligible: 500 }, { resident: 3000, eligible: 501 }])
   assert.deepEqual(b.work.draw.placements, {
-    fixed: { total: 52, outsideBlocks: 13, close: 2, regular: 9, simplified: 5 },
+    fixed: { total: 52, retained: 8, outsideBlocks: 13, close: 2, regular: 9, simplified: 5 },
     tracked: { total: 12, outsideBlocks: 0, close: 0, regular: 6, simplified: 0 },
   })
   assert.deepEqual(b.work.draw.fittings, { blocks: 2, triangles: 120, selected: 72 })

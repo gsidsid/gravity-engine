@@ -13,6 +13,10 @@ import { Scene } from '@babylonjs/core/scene.js'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
+    // Exercise the single-camera WebGPU placement policy on NullEngine
+    // without constructing the device or substituting any batch logic.
+    if (name === '../light/pipeline' && context.parentURL?.endsWith('/port/raise.ts?flight'))
+      return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf=()=>true' }
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
       if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name)) name += '.ts'
@@ -29,6 +33,7 @@ const { Works, tile } = await import('../src/sandbox/port/kit.ts')
 const { Yard, pitch } = await import('../src/sandbox/port/fabrication.ts')
 const { Blocks } = await import('../src/sandbox/port/blocks.ts')
 const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
+const { raiseAtOnce: raiseFlight } = await import('../src/sandbox/port/raise.ts?flight')
 const { Fronts } = await import('../src/sandbox/port/fronts.ts')
 const { instanceBounds } = await import('../src/sandbox/port/instanceBounds.ts')
 const { installWorks, uploadWorks } = await import('../src/sandbox/port/upload.ts')
@@ -83,6 +88,65 @@ function countWalks(mesh) {
 
 const plain = { material: null, street: null, apron: null }
 const body = g => g.box(0x777777, [1, 6, 3], [24, 19, 32])
+
+test('a fast pass keeps entering static rows, checks the real lens and never freezes traffic', t => {
+  const { root, camera, scene } = setup(t)
+  camera.position.setAll(0)
+  camera.maxZ = 32000
+  const yard = new Yard(new Works())
+  const poses = Array.from({ length: 300 }, (_, i) => [i * 9 - 1350, 0, 1050])
+  yard.order('Platforms', body, ...poses)
+  yard.order('Taxi', body, ...Array.from({ length: 48 }, (_, i) => [i * 8, 0, 6]))
+  yard.detail('Taxi', body, 50)
+  yard.motion('Service', body, t => [t * 10, 0, 12])
+  openWeb(scene).hide(root)
+  const port = raiseFlight(yard, root, plain)
+  const mesh = name => scene.meshes.find(m => m.name.startsWith(name))
+  const rows = name => {
+    const m = mesh(name)
+    return m.isVisible ? Array.from({ length: m.thinInstanceCount }, (_, i) =>
+      m._thinInstanceDataStorage.matrixData[i * 16 + 12]) : []
+  }
+  const view = (frame, move, pan = 0) => {
+    root.position.x = -move
+    camera.rotation.y = pan
+    const planes = Frustum.GetPlanes(camera.getViewMatrix(true).multiply(camera.getProjectionMatrix(true)))
+    port.update(frame * .04, true)
+    const drawn = new Set(rows('Platforms'))
+    for (const [x, y, z] of poses) {
+      const p = new Vector3(x - move, y - fall(Math.hypot(x - move, z)), z)
+      if (planes.every(plane => plane.dotCoordinate(p) > 0)) assert.ok(drawn.has(x), String(x))
+    }
+    assert.deepEqual(rows('Service'), [Math.fround(frame * .4)])
+    const close = rows('Taxi • close')
+    assert.deepEqual(close, Array.from({ length: 48 }, (_, i) => i * 8)
+      .filter(x => (x - move)**2 + 36 < 50**2))
+    return port.flyby.current
+  }
+  assert.equal(view(0, 0), undefined)
+  const first = view(1, 20)
+  assert(first)
+  const visible = rows('Platforms')
+  assert.equal(view(2, 40, .0001), first)
+  assert.equal(view(3, 60, .0002), first)
+  assert.deepEqual(rows('Platforms'), visible)
+  assert.equal(view(4, 60), undefined, 'instant brake')
+  const next = view(5, 80)
+  camera.fov *= .25
+  assert.notEqual(view(6, 100), next, 'zoom')
+  assert(rows('Platforms').length < visible.length / 2)
+  const turned = view(7, 120, -.44)
+  assert(turned)
+  assert.notEqual(view(8, 140), turned, 'pan')
+  scene.activeCameras = [camera]
+  assert.equal(view(9, 160), undefined)
+  assert.equal(rows('Platforms').length, poses.length)
+  scene.activeCameras = null
+  const again = view(10, 180)
+  assert(again)
+  scene.getEngine().onContextRestoredObservable.notifyObservers(scene.getEngine())
+  assert.notEqual(view(11, 200), again, 'device restoration')
+})
 
 test('shared cells reject only placements already excluded by the full curved frustum', () => {
   const blocks = new Blocks()

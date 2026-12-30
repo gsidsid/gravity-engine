@@ -107,6 +107,8 @@ function instrument(code, file) {
     code = mark(code, '    lower.finish()', '    lower.finish()\n    })')
   }
   if (file === 'port/raise') {
+    const held = 'if (retained && retained === this.flyby.current) return'
+    code = mark(code, held, held + ' globalThis.__flightWork.placements(true, buffer.length/16, 0, 0, mesh.thinInstanceCount, steps, true)')
     code = mark(code, 'let nearest = Infinity', 'let nearest = Infinity, rejected = 0')
     code = mark(code, 'if (cells && !cells[i / 16].visible) continue',
       'if (cells && !cells[i / 16].visible) {rejected++;continue}')

@@ -15,7 +15,7 @@ import { earthContact } from './contact'
 import { pitch, type Yard } from './fabrication'
 import { Fronts } from './fronts'
 import { instanceBounds } from './instanceBounds'
-import { Blocks, outside, stretch } from './blocks'
+import { Blocks, Flyby, outside, stretch, travel } from './blocks'
 import { Works } from './kit'
 import { portPaint } from './sheets'
 import { bakeWorks, installWorks, uploadWorks, type ShellMaterial } from './upload'
@@ -87,6 +87,8 @@ export function* raise(yard: Yard, root: TransformNode, materials: Materials) {
 
 class Raised {
   private readonly blocks = new Blocks()
+  private readonly flyby = new Flyby()
+  private recording?: Flyby['current']
   private detailRoot?: TransformNode
   private planes?: Plane[]
   private culling = false
@@ -109,10 +111,10 @@ class Raised {
     const world = root?.computeWorldMatrix(true).m
     const scene = root?.getScene(),
       camera = scene?.activeCamera
-    // All poses and optics still advance in absolute time. Only the
-    // draw buffers of small dynamic instances depend on the viewing
-    // frustum, with a guard for the close shadow map and reflection cube.
+    // Poses and optics advance in absolute time even when the pilot
+    // can keep distant fixed draw lists from a previous survey.
     this.culling = false
+    this.recording = undefined
     if (
       singleObserver &&
       world &&
@@ -136,8 +138,16 @@ class Raised {
       this.focal = pipelineOf(scene)
         ? camera.getProjectionMatrix().m[5] * scene.getEngine().getRenderHeight() * 0.5
         : 0
-      if (this.focal > 0) this.blocks.select(world, camera.globalPosition, this.planes, this.unitScale, fall(1))
+      if (this.focal > 0) {
+        const last = this.flyby.current
+        const pass = this.flyby.update(seconds, world, camera.globalPosition, this.planes, this.focal, fall(1))
+        if (!pass || pass !== last) {
+          this.recording = pass
+          this.blocks.select(world, camera.globalPosition, this.planes, this.unitScale, fall(1), pass)
+        }
+      }
     }
+    if (!this.culling || !(this.focal > 0)) this.flyby.current = undefined
     for (const refresh of this.timers) refresh(seconds)
     if (this.resident.size > 8) {
       for (const [model, release] of this.resident) {
@@ -150,6 +160,8 @@ class Raised {
   }
   *raise(root: TransformNode, materials: Materials) {
     if (this.yard.lively || pipelineOf(root.getScene())) this.detailRoot = root
+    const restored = root.getScene().getEngine().onContextRestoredObservable.add(() => { this.flyby.current = undefined })
+    root.onDisposeObservable.addOnce(() => restored.remove())
     const facade=new Fronts()
     facade.collect(this.yard.lights.faces)
     const source = this.yard.parts()
@@ -276,7 +288,10 @@ class Raised {
           compiled = false
           active = false
         }
+        let retained: Flyby['current']
         this.timers.push((seconds) => {
+          if (retained && retained === this.flyby.current) return
+          retained = undefined
           if (!scene.activeCamera) {
             if (fixed) buffer.set(fixed)
             else {
@@ -291,6 +306,8 @@ class Raised {
             for (const step of steps) step.used = 0
             const crop = this.culling ? this.planes : undefined
             const lensOnly = shell && this.focal > 0
+            const pass = staticSite ? this.recording : undefined
+            const lead = pass ? travel : 0
             const cells = crop && lensOnly ? staticSite?.cells : undefined
             const source = fixed ?? buffer
             const bend = lensOnly ? fall(1) : 0
@@ -310,7 +327,7 @@ class Raised {
               const dy = world[1] * x + world[5] * y + world[9] * z + world[13] - p.y
               const dz = world[2] * x + world[6] * y + world[10] * z + world[14] - p.z
               const distance2 = dx * dx + dy * dy + dz * dz
-              if (approach && distance2 < nearest) nearest = distance2
+              if ((approach || pass) && distance2 < nearest) nearest = distance2
               if (detail && close && distance2 < detail.radius ** 2) {
                 if (tracks && pose && closeDrive)
                   writeDrive(tracks[i / 16], seconds, pose, closeDrive, near / 4, closeDemand)
@@ -322,12 +339,13 @@ class Raised {
                     zz = dz + p.z
                   const scale = this.unitScale * (staticSite ? staticSite.scales[i / 16] : stretch(source, i))
                   const radius = modelRange * scale
-                  const keep = lensOnly ? 160 : Math.max(160, 24 * radius)
-                  if (xx * xx + yy * yy + zz * zz > keep * keep && outside(crop, xx, yy, zz, radius, bend))
+                  const keep = lensOnly ? 160 + lead : Math.max(160, 24 * radius)
+                  if (xx * xx + yy * yy + zz * zz > keep * keep && outside(crop, xx, yy, zz, radius, bend, pass))
                     continue instances
                   if (this.focal) {
-                    const lens = this.focal / Math.sqrt(distance2)
-                    if (radius * lens < 0.8) continue instances
+                    const distance = Math.sqrt(distance2)
+                    const lens = this.focal / distance
+                    if (radius * this.focal < 0.8 * (distance - lead)) continue instances
                     const pixels = girth * scale * lens
                     const step = steps.find((s) => pixels < s.below)
                     if (step) {
@@ -345,6 +363,9 @@ class Raised {
                 for (let k = i; k < i + 16; k++) buffer[far++] = source[k]
               }
             }
+            // Stay outside every high-detail approach. On the simplified
+            // tiers size at the retained centre can grow by at most 1/9.
+            if (pass && nearest > Math.max(10 * travel, (detail?.radius ?? 0) + travel) ** 2) retained = pass
             mesh.isVisible = far > 0
             mesh.thinInstanceCount = far / 16
             for (const { mesh: simple, used, upload } of steps) {
