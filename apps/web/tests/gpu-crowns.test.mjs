@@ -104,6 +104,28 @@ if (process.argv.includes('--gpu')) {
   if (!paired || limbs) test('real branch tables, sprouts and trunks hand their pixels to the adjacent forms', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-limbs-browser.mjs')).exercise(window.fixture)))
   })
+  if (!paired) test('a broadleaf keeps its pigment between live sprays and its own measured body', async () => {
+    const probe = {id:'aspen', d:155, stages:[0,.19,.37]}
+    const [limbs,crowns] = await withGPU(async probe => [
+      await (await import('/tests/gpu-limbs-browser.mjs')).exercise(window.fixture,probe),
+      await (await import('/tests/gpu-crowns-browser.mjs')).exercise(window.fixture,probe),
+    ],probe)
+    function green(row) {
+      const [,base,meta] = decode(row)
+      let count = 0, sum = 0
+      for (let i = 0; i < meta.length; i += 4) if (meta[i+3]) {
+        count++
+        sum += base[i+1]
+      }
+      assert.ok(count > 32)
+      return sum/count
+    }
+    for (const stage of probe.stages) {
+      const key = probe.id+'.'+stage
+      const a = green(limbs[key]), b = green(crowns[key])
+      assert.ok(Math.abs(a-b) < 12,key+' '+a+' vs '+b)
+    }
+  })
   if (!paired || cards) test('crossed plants keep all axes, weather and partial emergence', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-crossed-browser.mjs')).crossed(window.fixture)))
   })

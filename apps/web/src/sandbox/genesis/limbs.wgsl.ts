@@ -116,12 +116,12 @@ fn build() {
     let light = blade.light;
     body = vec2f(saturate(light.x + dot(light.yzw,uniforms.sun)),.5 + .5*saturate(light.x + .5*light.z));
     tint *= mix(vec3f(.72,.84,.84),vec3f(1.16,1.08,.88),smoothstep(.06,.55,light.x));
-    // Retain the close leaf's warm bias until the near exchange ends.
-    // At the far boundary its projected crown has the same pigment.
-    if (genes && broad && d > ${handover.near[1]}.) {
+    // The close leaf's warm bias yields to the distant crown. Where the
+    // seasonal palette mixes in bare twigs, match only the surviving leaves.
+    if (broad && d > ${handover.near[1]}.) {
       let rim = saturate(length(blade.position.xz)/max(.02,width));
       let tone = crownToneAt(rim,0.,saturate(h));
-      tint = mix(tint,leaf*(1.12/1.2)*tone,smoothstep(${handover.near[1]}.,${handover.far[0]}.,d));
+      tint = mix(tint,leaf*(1.12/1.2)*tone,select(1. - bare,1.,genes)*smoothstep(${handover.near[1]}.,${handover.far[0]}.,d));
     }
   } else {
     if (open) { body = vec2f(1.,mix(1.,blade.profile.y*1.604,.6)); }
