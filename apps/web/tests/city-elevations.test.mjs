@@ -25,7 +25,8 @@ const { metal }=await import('../src/sandbox/port/metalwork.ts')
 const { survey, album, size, pages, roofSurface }=await import('../src/sandbox/urban/daylight/roofs.ts')
 const { elevationFace }=await import('../src/sandbox/urban/daylight/elevations.ts')
 const { profileError, streetLens }=await import('../src/sandbox/urban/profileError.ts')
-const { distantChords, fall, routeRegions, trusses }=await import('../src/sandbox/urban/motorways/section.ts')
+const { distantChords, distantDecks, fall, routeRegions, trusses }=await import('../src/sandbox/urban/motorways/section.ts')
+const { deck }=await import('../src/sandbox/urban/motorways/deck.ts')
 const { mapRoofs, roofStudy, heightOffset }=await import('../src/sandbox/urban/daylight/relief.ts')
 const { roofLight }=await import('../src/sandbox/urban/daylight/lamps.ts')
 const { district, house }=await import('../src/sandbox/urban/commons/district.ts')
@@ -117,6 +118,48 @@ test('distant spans follow the actual parabola through bends and reverse without
         const average=(fall(panel,i/n)+fall(panel,(i+1)/n))/2
         assert.ok(Math.abs(fall(panel,(i+.5)/n)-average)<=.6*px+1e-9)
       }
+    }
+  }
+})
+
+test('a distant deck follows the lens and leaves room for the entire retained approach',()=>{
+  const select=distantDecks(),{panels}=trusses([[0,0,0,1,1],[250,0,0,0,0],[600,0,0,2,1]])
+  const span=panels[1],pixel=.001
+  assert.equal(select(span,8100,pixel),false)
+  assert.equal(select(span,8300,pixel),true)
+  assert.equal(select(span,7500,pixel),true)
+  assert.equal(select(panels[2],7500,pixel),false)
+  assert.equal(select(span,7500,pixel*.5),false)
+  assert.equal(select(span,7500,pixel),false)
+  assert.equal(select(span,7500,pixel*2),true)
+  assert.equal(select(span,1070,.02),false)
+})
+
+test('distant steel preserves the open cross section and every heated lane marking',()=>{
+  for(const theme of ['alpine','ice','badlands']){
+    function build(level){
+      const g=new Works()
+      deck(g,theme,level)
+      const {data,panel}=finish(prepareWorks(g))
+      const {position,indices}=data
+      const heated=[],ends=[[],[]]
+      for(let i=0;i<position.length/3;i++){
+        const x=position[3*i],y=position[3*i+1],z=position[3*i+2]
+        if(panel[4*i]===-1)heated.push([x,y,z,...panel.subarray(4*i,4*i+4)])
+        if(Math.abs(x)===18)ends[Number(x>0)].push([y,z])
+      }
+      const limits=ends.map(rows=>[Math.min(...rows.map(r=>r[0])),Math.max(...rows.map(r=>r[0])),
+        Math.min(...rows.map(r=>r[1])),Math.max(...rows.map(r=>r[1]))])
+      return {limits,heated,indices,position}
+    }
+    const full=build(0),simple=build('outline')
+    assert.ok(full.heated.length>32)
+    assert.deepEqual(simple.heated,full.heated)
+    assert.deepEqual(simple.limits,full.limits)
+    assert.ok(simple.indices.length<full.indices.length*.45)
+    for(let i=0;i<simple.indices.length;i+=3){
+      const xs=Array.from(simple.indices.slice(i,i+3),v=>simple.position[3*v])
+      assert.ok(Math.min(...xs)<Math.max(...xs),'capped transverse joint')
     }
   }
 })

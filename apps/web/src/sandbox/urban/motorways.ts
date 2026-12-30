@@ -6,7 +6,7 @@ import { Works } from '../port/kit'
 import { worksMesh } from '../port/upload'
 import { place, type Streets, type Prototype } from './batches'
 import type { Capital } from './chart'
-import { distantChords, fall, footing, routeRegions, spring } from './motorways/section'
+import { distantChords, distantDecks, fall, footing, routeRegions, spring } from './motorways/section'
 import { grain } from '../view/detail'
 import { route, departures, registration, type Route } from './motorways/timetable'
 import { cap, fork, intake, pier, tower } from './motorways/bearings'
@@ -111,6 +111,8 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
   const open = stock('transfer arch', (g, t, lod) => haunch(g, t, false, lod))
   const closed = stock('crew crossing', (g, t, lod) => haunch(g, t, true, lod))
   const chords = distantChords()
+  const distantGirder = streets.part('Expressway distant girder', g => deck(g, theme, 'outline'))
+  const decks = distantDecks()
 
   const regions = routeRegions(paths, orbital.joins)
   function retain(eye: Eye) {
@@ -242,6 +244,7 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
         // The orbital mouth has custom openings and keeps its exact cuts.
         const nearest = d - len * .5 - 40
         const remote = panel.drop && !cuts ? chords(panel, nearest > 1070 ? nearest * pixel : 0) : 0
+        const simple = !mouth && decks(panel, nearest, pixel)
         const n = cuts?.length ?? (distant ? 1 : remote || Math.max(1, Math.round(len / 36)))
         const bow = !mouth&&n===1?profilesByRoad.get(p)![i]:0
         for (let k = 0; k < n; k++) {
@@ -269,7 +272,8 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
               districts[owner||road[i-1][3]||road[0][3]],0):undefined
           const chord=worn&&altered(streets,'Expressway steel '+bow+'/'+worn.seed,
             range,162,(g,lod)=>deck(g,theme,lod,0,0,bow,worn))
-          streets.add(chord??(bow ? curve(bow,range) : module(range)),matrix)
+          const model = simple && !repair ? distantGirder : chord ?? (bow ? curve(bow,range) : module(range))
+          streets.add(model, matrix)
           if (!panel.drop) continue
           // Only the wearing deck is cut. The two deep chords run
           // inside the wells, continuously between crossheads.
