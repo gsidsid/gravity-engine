@@ -33,6 +33,7 @@ function premises(yard:Yard, lot:UrbanLot, theme:PortTheme){
   const make=family<5?habitat:tower
   const shell=(g:Works)=>make(g,family,variant,u,v,h,theme,false)
   yard.order(name,shell,[x,y,z,heading(c,s)])
+  yard.skyline.add(name)
   yard.detail(name,g=>{
     shell(g)
     make(g,family,variant,u,v,h,theme,true)

@@ -85,6 +85,8 @@ export function stand(poses: Pose[]) {
 // keeps shadow draws bounded as more floors and launch arms are fitted.
 // This is only the plan, for any thread. ./raise.ts builds it.
 export class Yard {
+  /** Enclosed, repeated buildings with an opaque outer shell. */
+  readonly skyline = new Set<string>()
   readonly imprints: Imprint[] = []
   readonly liftedImprints: { marks: Imprint[], height: () => number }[] = []
   private readonly orders = new Map<string, Order>()
@@ -141,6 +143,7 @@ export class Yard {
   /** Let go of the plan once it stands, and keep the lamps. */
   clear() {
     this.ready = undefined
+    this.skyline.clear()
     this.imprints.length = 0
     this.levels.clear()
     this.paths.clear()

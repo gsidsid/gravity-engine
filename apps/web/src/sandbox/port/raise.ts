@@ -21,6 +21,7 @@ import { instanceBounds } from './instanceBounds'
 import { Blocks, Flyby, outside, stretch, travel } from './blocks'
 import { Works } from './kit'
 import { portPaint } from './sheets'
+import { skyline } from './projected'
 import { bakeWorks, installWorks, uploadWorks, type ShellMaterial } from './upload'
 import { wholeDeck } from './weathering'
 
@@ -292,7 +293,8 @@ class Raised {
         const closeDemand = demand && detail ? new Float32Array(demand.length) : undefined
         // Seen from afar a tractor covers a few pixels, so a few hundred
         // triangles stand in for its several thousand, and then a few dozen.
-        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive, sourceRows) : []
+        const building = ready.rigid && !tracks && this.yard.skyline.has(name)
+        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive, building, sourceRows) : []
         let hero: typeof mesh | undefined
         let uploadClose: (() => void) | undefined
         let active = false, compiled = false
@@ -466,7 +468,7 @@ class Raised {
 
 /** Simpler copies of a crowded mesh, the coarsest first. `below` is the radius
  * in pixels under which a copy may stand in: its cells then span about 2.5. */
-function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean, source?: Float32Array) {
+function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean, building: boolean, source?: Float32Array) {
   let least = mesh.getTotalIndices()
   const steps = []
   for (const [below, cells, loose] of [
@@ -476,7 +478,7 @@ function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean, sourc
   ] as const) {
     if (least < 120) break
     yield
-    const simple = standIn(mesh, girth / cells, least * 0.67, loose)
+    const simple = standIn(mesh, girth / cells, least * 0.67, loose, building)
     if (!simple) continue
     least = simple.getTotalIndices()
     const step = {
@@ -494,14 +496,16 @@ function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean, sourc
   return steps
 }
 
-function standIn(mesh: Mesh, cell: number, most: number, loose: boolean) {
+function standIn(mesh: Mesh, cell: number, most: number, loose: boolean, building: boolean) {
   const position = mesh.getVerticesData('position')!,
     normal = mesh.getVerticesData('normal')!,
     uv = mesh.getVerticesData('uv')
-  const lumped = loose ? lump(position, normal, mesh.getIndices()!, cell) : undefined
+  const triangles = mesh.getIndices()!
+  const form = loose ? lump(position, normal, triangles, cell) : undefined
+  const lumped = building ? skyline(position, triangles, cell, form) ?? form : form
   const { index, source } =
     lumped ??
-    coarsen(position, normal, mesh.getIndices()!, cell, (i) =>
+    coarsen(position, normal, triangles, cell, (i) =>
       uv ? Math.round(uv[i * 2] * 8) * 4096 + Math.round(uv[i * 2 + 1] * 8) : 0,
     )
   if (!index.length || index.length > most) return

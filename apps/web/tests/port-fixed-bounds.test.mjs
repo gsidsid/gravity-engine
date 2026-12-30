@@ -39,6 +39,8 @@ const { Fronts } = await import('../src/sandbox/port/fronts.ts')
 const { instanceBounds } = await import('../src/sandbox/port/instanceBounds.ts')
 const { installWorks, uploadWorks } = await import('../src/sandbox/port/upload.ts')
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
+const { skyline } = await import('../src/sandbox/port/projected.ts')
+const { bazaar } = await import('../src/sandbox/urban/bazaars.ts')
 const { finish } = await import('../src/sandbox/view/slices.ts')
 const { installVisibility } = await import('../src/sandbox/visibility/index.ts')
 const { chartBounds } = await import('../src/sandbox/visibility/charts.ts')
@@ -91,6 +93,63 @@ function countWalks(mesh) {
 
 const plain = { material: null, street: null, apron: null }
 const body = g => g.box(0x777777, [1, 6, 3], [24, 19, 32])
+
+test('the skyline keeps complete authored triangles on all four hall profiles in every climate', () => {
+  const flat = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+  assert.equal(skyline(flat, [0, 1, 2], 0.1), undefined)
+  for (const theme of ['alpine', 'ice', 'badlands']) for (let role = 0; role < 4; role++) {
+    const g = new Works()
+    bazaar(g, theme, role, false)
+    const { position, indices } = finish(prepareWorks(g)).data
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
+    position.forEach((v, i) => {
+      low[i % 3] = Math.min(low[i % 3], v)
+      high[i % 3] = Math.max(high[i % 3], v)
+    })
+    const radius = Math.hypot(...high.map((v, i) => v - low[i])) / 2
+    const { place, index, source } = skyline(position, indices, radius / 11)
+    assert.deepEqual(place, source)
+    assert.ok(index.length > 0 && index.length < indices.length / 5)
+    // No reordered winding, invented joins or interpolated facade codes.
+    let cursor = 0
+    for (let i = 0; i < indices.length; i += 3) {
+      if (source[index[cursor]] === indices[i] && source[index[cursor + 1]] === indices[i + 1] &&
+          source[index[cursor + 2]] === indices[i + 2]) cursor += 3
+    }
+    assert.equal(cursor, index.length)
+    for (let turn = 0; turn < 16; turn++) {
+      const x = Math.cos(turn * Math.PI / 8), z = Math.sin(turn * Math.PI / 8)
+      const extent = rows => {
+        let maximum = -Infinity
+        for (const v of rows)
+          maximum = Math.max(maximum, x * position[3 * v] + position[3 * v + 1] + z * position[3 * v + 2])
+        return maximum
+      }
+      assert.ok(extent(indices) - extent(place) < radius * 0.15, [theme, role, turn].join(' '))
+    }
+  }
+})
+
+test('only the tagged stationary hall uses projected geometry, with its ordinary close model intact', t => {
+  const { root, scene } = setup(t)
+  const yard = new Yard(new Works()), make = g => bazaar(g, 'alpine', 2, false)
+  const poses = Array.from({ length: 6 }, (_, i) => [i * 24, 0, 2400])
+  yard.order('Ordinary', make, ...poses)
+  yard.order('Tagged', make, ...poses)
+  yard.motion('Moving', make, ...poses.map(p => () => p))
+  yard.skyline.add('Tagged')
+  yard.skyline.add('Moving')
+  openWeb(scene).hide(root)
+  raiseFlight(yard, root, plain)
+  const levels = name => root.getChildMeshes().filter(m => m.name.startsWith(name))
+    .map(m => m.getTotalIndices()).sort((a, b) => b - a)
+  const full = levels('Ordinary'), projected = levels('Tagged')
+  assert.equal(yard.skyline.size, 0)
+  assert.deepEqual(levels('Moving'), full)
+  assert.equal(projected[0], full[0])
+  assert.equal(projected.length, 4)
+  assert.ok(projected[1] < full[1] * 0.8 && projected[2] < full[2] * 0.8)
+})
 
 test('a fast pass keeps entering static rows, checks the real lens and never freezes traffic', t => {
   const { root, camera, scene } = setup(t)
