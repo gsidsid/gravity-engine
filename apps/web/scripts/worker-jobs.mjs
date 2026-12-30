@@ -38,24 +38,17 @@ function measured(name, call) {
 }
 
 export function workerJobs() {
-  let built = false
+  // workerEntries emits workers as chunks of the application's own graph.
+  // Verify the emitted marker as well as the source, including on a clean build.
   return {
     name: 'flight-worker-jobs',
-    config(config) {
-      const existing = config.worker.plugins
-      config.worker.plugins = () => [...existing(), {
-        name: 'landscape-job-marks',
-        enforce: 'pre',
-        transform(code, id) {
-          if (id.split('?')[0].endsWith('/view/landscape.worker.ts')) return markLandscape(code)
-        },
-        generateBundle(_, bundle) {
-          if (Object.values(bundle).some(chunk => chunk.code?.includes('flight-job:end'))) built = true
-        },
-      }]
+    enforce: 'pre',
+    transform(code, id) {
+      if (id.split('?')[0].endsWith('/view/landscape.worker.ts')) return markLandscape(code)
     },
-    generateBundle() {
-      assert(built, 'Missing instrumented terrain worker')
+    generateBundle(_, bundle) {
+      assert(Object.values(bundle).some(chunk => chunk.code?.includes('flight-job:end')),
+        'Missing instrumented terrain worker')
       this.emitFile({ type: 'asset', fileName: 'worker-jobs.json', source: JSON.stringify(stages) })
     },
   }

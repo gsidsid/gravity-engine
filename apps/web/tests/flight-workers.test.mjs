@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { workerSummary } from '../scripts/flight-workers.mjs'
-import { markLandscape } from '../scripts/worker-jobs.mjs'
+import { markLandscape, workerJobs } from '../scripts/worker-jobs.mjs'
 
 const event = (tid, name, data) => ({ name, pid: 12, tid, args: { data } })
 const header = [
@@ -65,4 +65,13 @@ test('synchronous job spans belong to individual workers without charging them t
   assert.equal(flight.jobs['decode.unseat'].occupied, 6)
   assert.equal(flight.rows['all workers'].tasks, 2)
   assert.throws(() => workerSummary([...tasks, marks[2]], 2, frames), /Unpaired/)
+})
+
+test('landscape instrumentation follows workers emitted in the shared application graph', () => {
+  const plugin = workerJobs()
+  const files = []
+  assert.equal(plugin.transform('unchanged','/view/shelf.worker.ts'),undefined)
+  assert.throws(() => plugin.generateBundle({}, { a:{ code:'terrain' } }), /Missing instrumented/)
+  plugin.generateBundle.call({emitFile:file=>files.push(file)}, {}, { a:{ code:'flight-job:end' } })
+  assert.equal(files[0].fileName,'worker-jobs.json')
 })
