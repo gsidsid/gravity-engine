@@ -134,7 +134,9 @@ test('the six worker queue shares the light table only on a low orbit', t => {
     partial ||= coverage.some(v => v > 0 && v < 1)
     const i = Math.floor(x / span)
     assert.equal(plotIndex(i, -2), (plotWrap - 2) * plotWrap + (i & (plotWrap - 1)))
-    if (coverage[plotIndex(i, -2)] === 0) gaps = true
+    // A plot three places beyond the moving eye has not yet been
+    // surveyed. A known bare patch at the eye must remain bare.
+    if (!empty.has(i - 3) && coverage[plotIndex(i - 3, -2)] === 0) gaps = true
     if (empty.has(i) && coverage[plotIndex(i, -2)] === 1) resolved = true
   }
   assert.ok(fields && plots, 'dispatch both forms under continuous motion')
