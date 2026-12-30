@@ -71,14 +71,27 @@ export const facadeInputs = ['blockFrame','blockField','blockRow','railCount','r
 export const reflectionSurvey=String.raw`
 uniform vec3 blockField; // count, curvature, oxidation
 uniform vec4 blockRow[${capacity*2}];
-float windowInterval(float p,float width,float blur){
-  return 1.-smoothstep(max(.0,width-blur),width+blur,abs(fract(p)-.5));
+// Box integral over a repeating cut-out. Wrapping the footprint (rather
+// than just its centre) keeps a distant mullion from shimmering as the
+// observer passes a column. Position and radius are in bays.
+float outerCut(float at,float radius,float halfWidth){
+  vec2 q=at+halfWidth+vec2(-radius,radius);
+  vec2 area=2.*halfWidth*floor(q)+min(fract(q),vec2(2.*halfWidth));
+  return max(0.,(area.y-area.x)*(.5/radius));
+}
+// Three independent channels per occupied suite. Use its address on
+// the surveyed wall, never the wall's distance-sorted uniform index.
+vec3 suiteLamp(vec2 room){
+  vec3 h=fract(room.xyx*vec3(.1031,.11369,.13787));
+  h+=dot(h,h.yzx+33.33);
+  return fract((h.xxy+h.yzz)*h.zyx);
 }
 vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,out float nearest){
   normal=vec3(0.);
   nearest=min(123.,limit+.65);
   if(blockField.x<.5)return vec4(0.);
   vec4 wall=vec4(0.);
+  vec2 frontage=vec2(0.);
   for(int j=0;j<${capacity};j++){
     if(float(j)>=blockField.x)break;
     vec4 axis=blockRow[j*2],box=blockRow[j*2+1];
@@ -99,22 +112,59 @@ vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,
     vec2 outward=side?-dx*sign(along.x):-dz*sign(along.z);
     normal=vec3(outward.x,0.,outward.y);
     nearest=t;
+    frontage=axis.xy;
     wall=vec4(side?q.z:q.x,q.y-box.z,side?box.y:box.x,box.w-box.z);
   }
   if(wall.w==0.)return vec4(0.);
-  // Four metres per floor with a continuous spandrel and recessed
-  // louvres. At distance preserve the average window area instead of
-  // aliasing a train of bright strips across a moving door.
-  float footprint=.025+.47*rough*rough*nearest;
-  float pitch=wall.w/max(1.,floor(wall.w*.245+.5));
-  vec2 bay=vec2((wall.x+wall.z)/3.26,wall.y/pitch);
+  // The aperture shares a floor datum across the elevation. Choose a
+  // whole number of bays so neither corner cuts through an open window.
   float variety=fract(dot(wall.zw,vec2(.1307,.053)));
-  float a=windowInterval(bay.x,.419,footprint*.24);
-  float b=windowInterval(bay.y-.047,.25+.085*variety,footprint/pitch);
-  float glass=mix(a*b,.42+.13*variety,smoothstep(.42,1.98,footprint));
-  float lit=fract(dot(floor(bay),vec2(.31137,.6951))+variety);
-  float pane=mix(smoothstep(.527,.77,lit),.36,smoothstep(.32,1.31,footprint));
-  float fade=(1.-smoothstep(88.,123.,nearest))*smoothstep(.012,.18,-dot(normal,ray));
+  vec2 span=vec2(2.*wall.z,wall.w);
+  vec2 cells=max(vec2(1.),floor(span*vec2(.284+.056*variety,.245)+.5));
+  vec2 rate=cells/span;
+  vec2 bay=vec2(wall.x+wall.z,wall.y)*rate;
+  float cosine=max(.012,-dot(normal,ray));
+  float fade=(1.-smoothstep(88.,123.,nearest))*smoothstep(.012,.18,cosine);
+  // Reflect the finite clearcoat lobe onto each axis of the wall. A
+  // shallow hit spreads horizontally along a street, a high one across
+  // storeys. A broad lobe sees only the area-average, including the
+  // reduced power of work lights behind the blinds.
+  vec2 slope=vec2(dot(ray.xz,normal.zx*vec2(1.,-1.)),ray.y)/cosine;
+  vec2 radius=(.052+.60*rough*rough*nearest)*rate*sqrt(1.+slope*slope);
+  float height=.269+.064*variety;
+  float mean=.844*2.*height;
+  if(min(radius.x,radius.y)>=.5)return vec4(mean,.184,variety,fade);
+  vec2 r=min(vec2(.5),radius);
+  vec2 f=fract(bay);
+  // Variable split between the vent leaf and fixed light. Form a
+  // single aperture so a full-width footprint sees the proper area.
+  float post=.355+.273*variety;
+  float opening=outerCut(f.x-.5,r.x,.438)-outerCut(f.x-post,r.x,.016);
+  float paneCut=outerCut(f.y-.545,r.y,height);
+  float glass=clamp(opening*paneCut,0.,1.);
+
+  float spread=max(r.x,r.y);
+  float pane=.184;
+  if(spread<.47&&glass>.002){
+    // Rooms occupy two to four bays under a common lighting circuit.
+    // Higher spandrels screen the fittings on the floor above. Under
+    // the lintel only a short length of the recessed light is visible.
+    float row=floor(bay.y);
+    float width=2.+floor(3.*fract(.421*row+variety));
+    vec2 suite=vec2(floor(bay.x/width),row);
+    vec3 lamp=suiteLamp(suite+floor(frontage+.5));
+    float on=smoothstep(.14,.52,lamp.x);
+    float rail=.708+.067*lamp.z;
+    float arc=outerCut(f.y-rail,r.y,.024)*outerCut(f.x-.5,r.x,.342);
+    float bounce=.062+.24*smoothstep(.215,.734,f.y)+.089*lamp.z;
+    float shade=.836-.478*lamp.y*lamp.y;
+    float visibleBand=1.-.64*smoothstep(shade-r.y,shade+r.y,f.y);
+    float room=.033+on*(.65+.43*lamp.z)*visibleBand*(bounce+.635*arc);
+    // A sample straddling two suites must cross-fade, never swap
+    // hashes midway across the frame. The exterior bands stay visible.
+    vec2 edge=smoothstep(vec2(0.),r,min(f,1.-f));
+    pane=mix(pane,room,edge.x*edge.y*(1.-smoothstep(.097,.47,spread)));
+  }
   return vec4(glass,pane,variety,fade);
 }
 `
