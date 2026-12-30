@@ -8,6 +8,7 @@ import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { prepareSurfaces, reserveSurfaces, surfacesPending } from '../src/gpu/surfaces.ts'
 import { selectSurfaceOutputs, surfaceMaterial, surfaceOrder, surfaceTarget } from '../src/gpu/surfaces.ts'
 import { splice, surfaceShader } from '../src/sandbox/light/splice.ts'
 import { withGPU } from './gpu-fixture.mjs'
@@ -76,6 +77,37 @@ test('Babylon reports both instanced plugin variants and cache hits before any m
   assert.ok(!material.getEffect())
   assert.ok(surfaceOrder(cached) < surfaceOrder(fading))
   await Promise.all([first, fading].map(part => part.effect.whenCompiledAsync()))
+})
+
+test('default opaque standard materials really reach their first draw before reveal', async t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  t.after(() => { scene.dispose(); engine.dispose() })
+  const mesh = new Mesh('deck', scene)
+  mesh.setVerticesData('position', [-1,-1,0, 1,-1,0, 0,1,0, 1,1,0])
+  mesh.setIndices([0,1,2, 1,3,2])
+  mesh.setEnabled(false)
+  const material = mesh.material = new StandardMaterial('apron', scene)
+  surfaceMaterial(material, 'cutout')
+  const part = mesh.subMeshes[0]
+  material.isReadyForSubMesh(mesh, part, false)
+  await part.effect.whenCompiledAsync()
+  assert.ok(!material.needAlphaBlendingForMesh(mesh))
+  const draws = []
+  const commands = {
+    frameId: 12, asynchronousPipelineCreation: false,
+    getAlphaMode: () => 0, getDepthWrite: () => true,
+    setAlphaMode() {}, setDepthWrite() {}, enableScissor() {}, disableScissor() {},
+  }
+  mesh.render = (sub, blend) => draws.push([sub.indexCount, blend, commands.asynchronousPipelineCreation])
+  reserveSurfaces(scene, mesh)
+  reserveSurfaces(scene, mesh)
+  assert.ok(surfacesPending(scene))
+  prepareSurfaces(scene, commands)
+  assert.deepEqual(draws, [[3, false, true]])
+  assert.equal(commands.asynchronousPipelineCreation, false)
+  assert.equal(mesh.isEnabled(), false)
+  assert.equal(part.indexCount, 6)
+  assert.ok(!surfacesPending(scene))
 })
 
 test('clears, restored views and resized targets select the actual layout for each draw', () => {

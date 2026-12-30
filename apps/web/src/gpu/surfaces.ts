@@ -112,8 +112,10 @@ export function prepareSurfaces(scene: Scene, engine: WebGPUEngine, blend = fals
     if (!budget--) break
     queue.delete(part)
     const mesh = part.getRenderingMesh()
+    // StandardMaterial can return undefined for an opaque surface if no
+    // Fresnel source exists. Use the same truth test as scheduling and drawing.
     if (mesh.isDisposed() || !mesh.material || part.indexCount < 3 || !effect.isReady() ||
-        scene.getActiveMeshes().contains(mesh) || mesh.material.needAlphaBlendingForMesh(mesh) !== blend) continue
+        scene.getActiveMeshes().contains(mesh) || !!mesh.material.needAlphaBlendingForMesh(mesh) !== blend) continue
     const count = part.indexCount, forced = mesh.forcedInstanceCount
     const alpha = engine.getAlphaMode(), depth = engine.getDepthWrite()
     const linking = engine.asynchronousPipelineCreation
