@@ -13,7 +13,10 @@ import { daylight } from '../valley/daylight'
 type Cut = [height: number, left: number, right: number, rear: number, front: number, mitre: number]
 export const panes = (edge: Coating, facing = tile.ribbon): Skin => ({ edge, facing })
 
-export function cast(b: Site, walls: Skin[], sections: Cut[], roof: Coating, kind: Shape = 'workshop', monitors = false) {
+export function cast(
+  b: Site, walls: Skin[], sections: Cut[], roof: Coating,
+  kind: Shape = 'workshop', monitors = false, crown?: (rim: V[]) => void,
+) {
   const { t } = b
   function ring([y, l, r, a, c, k]: Cut): V[] {
     if (k <= 0 || r - l <= k * 2 || c - a <= k * 2) throw Error('Folded corner')
@@ -59,7 +62,8 @@ export function cast(b: Site, walls: Skin[], sections: Cut[], roof: Coating, kin
     rim = next
     if (coping) lift(y, b.p.rib, true)
   }
-  if (monitors && b.mid) {
+  if (crown) crown(rim)
+  else if (monitors && b.mid) {
     const [h, , , rear, front] = sections[sections.length - 1]
     const a = rim[0][0], c = rim[1][0]
     daylight(b, [[a,h,rear],[c,h,rear],[c,h,front],[a,h,front]], roof, true)
