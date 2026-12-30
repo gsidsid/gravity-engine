@@ -9,6 +9,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { orderParts } from './islands'
 import { instanceBatch } from './instances'
 import { groundBatch } from './ground'
+import { weatherHorizon, type ViewAir } from './weather.ts'
 import { offChart } from './charts'
 
 // Cluster by material inside each opaque layer. Cover buildings and pavement
@@ -136,7 +137,9 @@ function prepare(mesh: Mesh, ground: boolean) {
 
 // A renderer supplying its own opaque ordering or GPU-generated foliage
 // can retain those passes and still select port instances.
-export function installVisibility(scene: Scene, camera: Camera, { order = true, ground = true } = {}) {
+export function installVisibility(scene: Scene, camera: Camera, {
+  order = true, ground = true, air,
+}: { order?: boolean; ground?: boolean; air?: ViewAir } = {}) {
   // Flight keeps inactive streets, tiles and prototypes resident. Exclude
   // them before Babylon consults per-camera LOD, geometry and readiness.
   // An attachment or its parent can change between two views of one frame.
@@ -164,6 +167,7 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
       scene.getTransformMatrix().multiplyToRef(guard, clip)
       Frustum.GetPlanesToRef(clip, planes, engine.isNDCHalfZRange)
     }
+    const horizon = primary ? weatherHorizon(air, camera.globalPosition.y) : undefined
     let count = 0
     for (let i = 0; i < length; i++) {
       const mesh = data[i]
@@ -173,7 +177,7 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
       // sources and intersection participants active even when invisible.
       if (!mesh.isVisible && mesh.metadata?.gravityMobile &&
           !mesh.hasInstances && !mesh.isAnInstance && !mesh.actionManager) continue
-      if (primary && offChart(mesh, planes, camera.globalPosition)) continue
+      if (primary && offChart(mesh, planes, camera.globalPosition, horizon)) continue
       candidates.data[count++] = mesh
     }
     candidates.length = candidates.data.length = count

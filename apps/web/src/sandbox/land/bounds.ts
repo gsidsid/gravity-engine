@@ -3,6 +3,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Geometry } from '@babylonjs/core/Meshes/geometry'
 import type { Scene } from '@babylonjs/core/scene'
+import { obscured, type Horizon } from '../visibility/weather.ts'
 import { chartBounds } from '../visibility/charts.ts'
 import { fall } from './curve.ts'
 
@@ -63,11 +64,13 @@ export class GroundBounds extends BoundingInfo {
 
   /** Translation-only ground can use the current parent chart before
    * Babylon updates every child and its eight world-space corners. */
-  inView(planes: Parameters<BoundingInfo['isInFrustum']>[0], eye: Vector3, m: ArrayLike<number>) {
+  inView(planes: Parameters<BoundingInfo['isInFrustum']>[0], eye: Vector3, m: ArrayLike<number>, air?: Horizon) {
     const west = this.minimum.x + m[12], east = this.maximum.x + m[12]
     const north = this.minimum.z + m[14], south = this.maximum.z + m[14]
     const low = this.lowest(Math.max(-west, east), Math.max(-north, south), m[13])
     const high = this.maximum.y + m[13]
+    if (air && obscured(air, (west+east)/2-eye.x, (low+high)/2-eye.y, (north+south)/2-eye.z,
+      (east-west)/2, (high-low)/2, (south-north)/2)) return false
     for (let i = 0; i < planes.length; i++) {
       const { normal: p, d } = planes[i]
       const upper = d + p.x * (p.x > 0 ? east : west) +

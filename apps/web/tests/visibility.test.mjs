@@ -170,7 +170,7 @@ test('only dormant published batches leave camera candidates, with no extra fram
   }
 })
 
-function chart(t) {
+function chart(t, air) {
   const engine = new NullEngine({ renderWidth: 1280, renderHeight: 720 })
   const scene = new Scene(engine), root = new TransformNode('chart', scene)
   const camera = new FreeCamera('pilot', Vector3.Zero(), scene)
@@ -188,7 +188,7 @@ function chart(t) {
     mesh.isReady = (...args) => { visited.push(mesh); return ready(...args) }
     return mesh
   }
-  const renderer = installVisibility(scene, camera)
+  const renderer = installVisibility(scene, camera, { air })
   const evaluate = (view = camera, pass = view.renderPassId) => {
     scene.activeCamera = view
     scene.incrementRenderId()
@@ -201,6 +201,30 @@ function chart(t) {
   t.after(() => { renderer.dispose(); scene.dispose(); engine.dispose() })
   return { scene, camera, other, root, geometry, evaluate }
 }
+
+test('dense air applies to the live pilot only and a high tracking camera immediately restores the view', t => {
+  const air = { haze: [1, .9, .15, 0], overview: 0 }
+  const { scene, camera, other, geometry, evaluate } = chart(t, air)
+  const mesh = geometry(), poses = new Float32Array(16 * 80)
+  rigidFootprint(mesh)
+  mesh.alwaysSelectAsActiveMesh = true
+  for (let i = 0; i < 80; i++) Matrix.Translation(i, 0, 760).copyToArray(poses, 16 * i)
+  mesh.thinInstanceSetBuffer('matrix', poses, 16, false)
+  assert.equal(evaluate(), 0)
+  assert.equal(evaluate(other), 1)
+  assert.equal(evaluate(camera, other.renderPassId), 1)
+  air.overview = .001
+  assert.equal(evaluate(), 1)
+  air.overview = 0
+  assert.equal(evaluate(), 0)
+  air.haze[2] = 70
+  assert.equal(evaluate(), 1)
+  air.haze[2] = .15
+  Matrix.Translation(0, 0, 230).copyToArray(poses, 16 * 79)
+  assert.equal(evaluate(), 1, 'retain an entire batch for even its last visible row')
+  assert.equal(mesh.thinInstanceCount, 80)
+  assert.equal(scene.getActiveMeshCandidates().data[0], mesh)
+})
 
 test('an extra lamp placement behind the pilot remains in the survey, never in the primary draw', t => {
   const { scene, camera, other, root, geometry, evaluate } = chart(t)

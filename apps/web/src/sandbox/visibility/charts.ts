@@ -3,6 +3,7 @@ import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { GroundBounds } from '../land/bounds.ts'
+import { obscured, type Horizon } from './weather.ts'
 import { fall } from '../land/curve.ts'
 
 type Box = { x: number; y: number; z: number; u: number; v: number; w: number; geometry: Mesh['geometry'] }
@@ -22,10 +23,10 @@ export function rigidFootprint(mesh: Mesh) {
 /** A street survey keeps an extra ring for turns, lamps and shadow casters.
  * Cull the whole draw only when every current placement misses the lens.
  * Larger sets already have a separate instance or district selection. */
-function outside(box: Box, mesh: Mesh, root: ArrayLike<number>, planes: Plane[]) {
+function outside(box: Box, mesh: Mesh, root: ArrayLike<number>, planes: Plane[], eye: Vector3, air?: Horizon) {
   const count = mesh.thinInstanceCount
   const m = mesh._thinInstanceDataStorage.matrixData
-  if (!count || count > 64 || !m || count * 16 > m.length || box.geometry !== mesh.geometry ||
+  if (!count || (!air && count > 64) || !m || count * 16 > m.length || box.geometry !== mesh.geometry ||
       mesh.isVerticesDataPresent('motorPhase') ||
       !mesh.material || !('terminalSurface' in mesh.material) || mesh.metadata?.cityShapes) return false
   const { x, y, z, u, v, w } = box
@@ -44,6 +45,7 @@ function outside(box: Box, mesh: Mesh, root: ArrayLike<number>, planes: Plane[])
     const U = Math.abs(root[0])*ex + Math.abs(root[8])*ez
     const W = Math.abs(root[2])*ex + Math.abs(root[10])*ez
     const V = ey + curve*(U*(2*Math.abs(X)+U) + W*(2*Math.abs(Z)+W))
+    if (air && obscured(air, X-eye.x, Y-eye.y, Z-eye.z, U,V,W)) continue
     // Only the four sides. Reserve a metre for shader and matrix rounding.
     for (let p = 2; p < 6; p++) {
       const { normal: n, d } = planes[p]
@@ -56,7 +58,7 @@ function outside(box: Box, mesh: Mesh, root: ArrayLike<number>, planes: Plane[])
   return true
 }
 
-export function offChart(candidate: AbstractMesh, planes: Plane[], eye: Vector3) {
+export function offChart(candidate: AbstractMesh, planes: Plane[], eye: Vector3, air?: Horizon) {
   const box = chartBounds.get(candidate)
   if (!box) return false
   const mesh = candidate as Mesh
@@ -71,6 +73,6 @@ export function offChart(candidate: AbstractMesh, planes: Plane[], eye: Vector3)
   if (root[5] !== 1 || root[1] || root[4] || root[6] || root[9]) return false
   if ('inView' in box)
     return !mesh.alwaysSelectAsActiveMesh && mesh.getBoundingInfo() === box &&
-      root[0] === 1 && root[10] === 1 && !root[2] && !root[8] && !box.inView(planes, eye, root)
-  return outside(box, mesh, root, planes)
+      root[0] === 1 && root[10] === 1 && !root[2] && !root[8] && !box.inView(planes, eye, root, air)
+  return outside(box, mesh, root, planes, eye, air)
 }

@@ -6,6 +6,7 @@ import { gpu } from '../../gpu/device.ts'
 import { reserveVertices } from '../../gpu/vertices.ts'
 import { fall } from '../land/curve.ts'
 import { DispatchSlots, lightView } from '../light/dispatch.ts'
+import { weatherHorizon, type ViewAir } from './weather.ts'
 import { districtVisibility } from './districts.wgsl.ts'
 
 const label = 'District visibility'
@@ -70,10 +71,10 @@ type Batch = {
 
 /** One pass break for all large surveyed batches in the current primary
  * view. A shadow or reflection sees the complete original placements. */
-export function districtBatches(meshes: Mesh[], bounds: Float32Array, light: { readonly opaquePixels: number }) {
+export function districtBatches(meshes: Mesh[], bounds: Float32Array, light: { readonly opaquePixels: number; readonly frame?: ViewAir }) {
   const scene = meshes[0].getScene(), engine = gpu(scene.getEngine()), device = engine._device
   const boxes = engine._bufferManager.createBuffer(bounds, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, label)
-  const batches: Batch[] = meshes.map(mesh => ({ mesh, active: false, slots: new DispatchSlots(engine, label, 36, 1) }))
+  const batches: Batch[] = meshes.map(mesh => ({ mesh, active: false, slots: new DispatchSlots(engine, label, 40, 1) }))
   let kernels: Programs | undefined, failure: Error | undefined
   const prepared = prepareDistrictVisibility(device)
   void prepared.then(p => { kernels = p }, cause => { failure = Error(label + ': ' + cause, { cause }) })
@@ -115,6 +116,8 @@ export function districtBatches(meshes: Mesh[], bounds: Float32Array, light: { r
     if (!pending || !kernels || !light.opaquePixels) return
     pending = false
     const depth = engine._currentRenderTarget!.depthStencilTexture!
+    const eye = scene.activeCamera!.globalPosition
+    const air = weatherHorizon(light.frame, eye.y)
     const { bindings, stages } = kernels
     compute(engine, { label }, pass => {
       for (const batch of batches) {
@@ -135,6 +138,9 @@ export function districtBatches(meshes: Mesh[], bounds: Float32Array, light: { r
         const words = new Uint32Array(data.buffer)
         words[33] = count
         words[34] = sub.indexCount
+        data[35] = Math.min(air?.above ?? 0, 1e30)
+        eye.toArray(data, 36)
+        data[39] = air?.below ?? 0
         device.queue.writeBuffer(slot.uniforms, 0, data)
         // Streets replaces both inputs together when the survey grows.
         const binding = slots.find(slot, houses, depth, () => device.createBindGroup({ label, layout: bindings, entries: [

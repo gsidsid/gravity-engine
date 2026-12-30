@@ -25,6 +25,10 @@ export async function exercise({ engine, device, scene, Matrix, Vector3, FreeCam
   // and coplanar windows across multiple scan lanes and the last partial block.
   for (let i = 0; i < n; i++) Matrix.Translation(i % 3 ? 0 : 40, -1, -8).copyToArray(houses, i * 16)
   for (const i of [1, 31, 32, 917, 22851, n - 1]) Matrix.Translation(2, 4, -8).copyToArray(houses, i * 16)
+  // One wholly behind, and a distant building centred exactly on the
+  // same one-pixel opening. The overview can see through dense weather.
+  Matrix.Translation(0, 0, 8).copyToArray(houses, 105 * 16)
+  Matrix.Translation(212.5, 412.5, -800).copyToArray(houses, 106 * 16)
   rows[n - 1] = 1
   Matrix.Translation(9, 0, -.2).copyToArray(houses, 104 * 16)
   mesh.thinInstanceSetBuffer('matrix', houses, 16, false)
@@ -74,13 +78,13 @@ export async function exercise({ engine, device, scene, Matrix, Vector3, FreeCam
     layout: 'auto', vertex: { module, entryPoint: 'plane' }, fragment: { module, entryPoint: 'window', targets: [] },
     depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'always' },
   })
-  const data = device.createBuffer({ size: 40, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+  const data = device.createBuffer({ size: 60, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
   engine.beginFrame()
   engine.bindFramebuffer(target)
   engine.bindAttachments(masks.all)
   engine.setDepthFunctionToLessOrEqual()
   const checks = []
-  const projection = Matrix.PerspectiveFovRH(Math.PI / 2, 1, .1, 100, true)
+  const projection = Matrix.PerspectiveFovRH(Math.PI / 2, 1, .1, 1500, true)
   function draw(view, offset) {
     scene.setTransformMatrix(view, projection)
     engine.clearAttachments({ r: 0, g: 0, b: 0, a: 0 }, masks.all, true, true)
@@ -104,7 +108,10 @@ export async function exercise({ engine, device, scene, Matrix, Vector3, FreeCam
   draw(Matrix.Identity())
   scene.metadata = {}
   draw(Matrix.Translation(0, -4, 0), 0)
+  lens.frame = { haze: [1, 1, .15, 0], overview: 0 }
   draw(Matrix.Identity(), 20)
+  lens.frame.overview = 1
+  draw(Matrix.Identity(), 40)
   engine.unBindFramebuffer(target)
   engine.endFrame()
   await data.mapAsync(GPUMapMode.READ)

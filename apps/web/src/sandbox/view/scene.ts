@@ -176,7 +176,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  const gear=ship.undercarriage(scene,vessel.root,ship.wheels)
  const surfaces=createSurface(scene,camera,fault)
  lumen.frame.ship=vessel.root
- const releaseVisibility=sceneVisibility(scene,camera)
+ const releaseVisibility=sceneVisibility(scene,camera,lumen.frame)
  const radiance=createRadiance(scene,port.root)
  const sunlight=V.Zero()
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined

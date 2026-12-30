@@ -10,6 +10,9 @@ struct View {
   bend: f32,
   count: u32,
   indices: u32,
+  risingLimit: f32,
+  eye: vec3f,
+  levelLimit: f32,
 }
 struct Box { center: vec3f, halfSize: vec3f }
 struct Block { bits: u32, start: u32 }
@@ -32,9 +35,21 @@ fn visible(i: u32) -> bool {
   // The surface shader bends individual vertices after applying world.
   r.y += dot(2.*abs(c.xz)+r.xz,r.xz) * abs(view.bend);
   c.y -= dot(c.xz,c.xz) * view.bend;
+  // The terrain depth buffer may itself omit mountains inside a whiteout.
+  // Test the whole roof against the same air column before querying depth.
+  if (view.levelLimit > 0.) {
+    let q = c - view.eye;
+    let nearest = max(abs(q) - r, vec3f(0.));
+    let limit = select(view.levelLimit,view.risingLimit,q.y+r.y > 0.);
+    if (dot(nearest,nearest) > limit) { return false; }
+  }
   let p = view.clip * vec4f(c,1.);
   let w = vec3f(view.clip[0].w,view.clip[1].w,view.clip[2].w);
-  let nearW = p.w - dot(abs(w),r);
+  // A box crossing the eye cannot safely be divided by W. A box wholly
+  // behind the eye, on the other hand, cannot contribute even one sample.
+  let extent = dot(abs(w),r);
+  if (p.w + extent < -1.) { return false; }
+  let nearW = p.w - extent;
   if (nearW <= 1.) { return true; }
 
   // Bound (p.xyz + d.xyz)/(p.w + d.w) - p.xyz/p.w over the entire
