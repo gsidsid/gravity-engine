@@ -71,10 +71,10 @@ fn outline(data: texture_2d<f32>, grid: vec4f, place: vec4f, p: vec2f, dx: vec2f
   }
   return ink;
 }
-fn readPrint(data: texture_2d<f32>, page: texture_2d<f32>, reader: sampler, grid: vec4f, place: vec4f,
-             span: vec2f, uv: vec2f, ux: vec2f, uy: vec2f) -> vec4f {
-  let dx = ux*span;
-  let dy = uy*span;
+// Outlines have their own address space. A runway can span several
+// regions of the paint atlas while its markings stay in site metres.
+fn readMarks(data: texture_2d<f32>, page: texture_2d<f32>, reader: sampler, grid: vec4f, place: vec4f,
+             p: vec2f, dx: vec2f, dy: vec2f, uv: vec2f, ux: vec2f, uy: vec2f) -> vec4f {
   let lx = length(dx);
   let ly = length(dy);
   let wide = max(lx,ly);
@@ -92,8 +92,12 @@ fn readPrint(data: texture_2d<f32>, page: texture_2d<f32>, reader: sampler, grid
   let sy = select(dy/count,dy,lx>ly);
   var near = vec4f(0.);
   for (var i=0.; i<count; i+=1.) {
-    near += outline(data,grid,place,uv*span+along*((i+.5)/count-.5),sx,sy);
+    near += outline(data,grid,place,p+along*((i+.5)/count-.5),sx,sy);
   }
   return mix(near/count,distant,away);
+}
+fn readPrint(data: texture_2d<f32>, page: texture_2d<f32>, reader: sampler, grid: vec4f, place: vec4f,
+             span: vec2f, uv: vec2f, ux: vec2f, uy: vec2f) -> vec4f {
+  return readMarks(data,page,reader,grid,place,uv*span,ux*span,uy*span,uv,ux,uy);
 }
 `

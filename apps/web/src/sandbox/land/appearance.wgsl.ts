@@ -1,3 +1,4 @@
+import { routes } from '../districts/routes.wgsl.ts'
 import { encodeNormal } from '../light/normal.wgsl.ts'
 import { roofSize, roofTexel, tints } from '../genesis/forest.ts'
 import { extinction } from './extinction.wgsl.ts'
@@ -213,47 +214,13 @@ fn forestLight(p: vec2f, n: vec3f, view: vec3f, range: f32, span: f32, big: vec4
 `
 const paving = /* wgsl */ `
 #ifdef STREETS
-var guideways: texture_2d<f32>;
-
-fn route(index: i32) -> vec4f {
-  return textureLoad(guideways,vec2i(index % 256,index / 256),0);
-}
-
+${routes}
 fn street(p: vec2f, width: f32, wear: f32, surface: ptr<function, Surface>) {
-  let cell = vec2i(floor(p / 80. + 128.));
-  if (any(cell < vec2i(0)) || any(cell >= vec2i(256))) { return; }
-  let head = vec2i(textureLoad(guideways,cell,0).xy);
-  if (head.y == 0) { return; }
-  var nearest = 1e6f;
-  var lane = 0.f;
-  var phase = 0.f;
-  var pad = false;
-  for (var i = 0; i < head.y; i++) {
-    let line = route(head.x + i * 2);
-    let attr = route(head.x + i * 2 + 1);
-    let q = p - line.xy;
-    let delta = line.zw - line.xy;
-    let reach = max(.001,length(delta));
-    let axis = delta / reach;
-    let along = clamp(dot(q,axis),0.,reach);
-    let offset = length(q - along * axis);
-    let gap = select(offset - mix(attr.x,attr.z,along / reach),length(q) - attr.x,attr.z < 0.);
-    if (gap < nearest) {
-      nearest = gap;
-      lane = offset;
-      phase = along;
-      pad = attr.z < 0.;
-    }
-  }
-  let road = 1. - smoothstep(-width,.18 + width,nearest);
-  (*surface).soil *= smoothstep(0.,3.1 + width,nearest);
+  let finish = surveyedRoad(p,width,wear);
+  (*surface).soil *= smoothstep(0.,3.1 + width,finish.w);
+  let road = roadCoverage(finish.w,width);
   if (road <= 0.) { return; }
-  let thin = (1. - smoothstep(.08,.6,width)) * (1. - smoothstep(.026,.074 + width,abs(nearest + .39)));
-  let paint = select(.4, 1., fract(phase / 8.) < .52 && !pad);
-  let centre = select(1. - smoothstep(.025,.06 + width,lane),0.,pad);
-  let stripes = max(thin,centre * paint * (1. - smoothstep(.12,.45,width)));
-  let paving = mix(vec3f(.066,.061,.053),vec3f(.139,.124,.101),wear);
-  (*surface).tone = mix((*surface).tone,mix(paving,vec3f(.61,.47,.26),stripes),road);
+  (*surface).tone = mix((*surface).tone,finish.rgb,road);
   (*surface).roughness = mix((*surface).roughness,.78,road);
   (*surface).slope *= 1. - .86 * road;
 }
