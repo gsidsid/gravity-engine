@@ -1,0 +1,93 @@
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import { afterDraws } from '../src/gpu/commands.ts'
+import { canopyGPU, canopyReady } from '../src/sandbox/genesis/canopyGPU.ts'
+import { reedSpan, shrubSpan } from '../src/sandbox/genesis/order.ts'
+
+// One submission holds a turn, a zoom, an empty view and a return. Inspect
+// both the real indexed draw and every selected source ID in stable order.
+export async function exercise({ scene, engine, device, RawTexture, Constants, ShaderLanguage, Vector3, FreeCamera, read }) {
+  const camera = scene.activeCamera = new FreeCamera('turn',Vector3.Zero(),scene)
+  const mesh = new Mesh('Canopy',scene)
+  mesh.setVerticesData('position', [-1,-1,0, 1,-1,0, 1,1,0, -1,1,0])
+  mesh.setIndices([0,1,2,2,3,0])
+  const material = mesh.material = new ShaderMaterial('test visible IDs',scene,{
+    vertexSource: `
+      attribute position: vec3f;
+      attribute pick: f32;
+      @vertex fn main(input: VertexInputs) -> FragmentInputs {
+        // Only the very last tree in the first partial page paints the target.
+        let shown = vertexInputs.pick == 32768.;
+        vertexOutputs.position = select(vec4f(2.,2.,2.,1.),vec4f(vertexInputs.position,1.),shown);
+      }`,
+    fragmentSource: `
+      @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
+        fragmentOutputs.color = vec4f(1.,.5,.25,1.);
+      }`,
+  }, { shaderLanguage: ShaderLanguage.WGSL, attributes: ['position','pick'] })
+  material.backFaceCulling = false
+  const stands = [
+    { x:0, z:650, start:0, end:32769, yMin:0, yMax:17 },
+    { x:0, z:-650, start:32769, end:33027, yMin:0, yMax:17 },
+    { x:0, z:1200, start:33027, end:34625, yMin:0, yMax:17 },
+  ]
+  const count = stands.at(-1).end
+  const rows = Math.ceil(count / 1024)
+  const info = new Float32Array(rows * 1024 * 8), ranges = new Uint8Array(count)
+  for (const s of stands) {
+    for (let i = s.start; i < s.end; i++) {
+      info.set([i % 10,0,s.z,i % 4 === 0 ? .42 : 12],8*i)
+      ranges[i] = i % 4 === 0 ? shrubSpan(.42,.4) : i % 4 === 1 ? reedSpan(16) : 0
+    }
+  }
+  const records = new RawTexture(info,2048,rows,Constants.TEXTUREFORMAT_RGBA,scene,false,false,1,Constants.TEXTURETYPE_FLOAT)
+  const cards = canopyGPU(mesh,records,ranges,stands)
+  const sub = mesh.subMeshes[0]
+  engine.currentRenderPassId = camera.renderPassId
+  material.isReadyForSubMesh(mesh,sub,true)
+  await Promise.all([cards.prepared,sub.effect.whenCompiledAsync()])
+  if (!canopyReady(engine)) throw Error('Canopy kernel not published')
+  const views = [[1,.001],[-1,.001],[1,.00001],[1,.00001,10000],[1,.00001]]
+  const stride = (5 + count) * 4
+  const staging = device.createBuffer({ size: stride * views.length, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+  const target = engine.createRenderTargetTexture({ width:4,height:4 }, { generateDepthBuffer:false,generateMipMaps:false })
+  engine.beginFrame()
+  engine.bindFramebuffer(target)
+  const expected = []
+  for (const [k,[sign,pixel,z=0]] of views.entries()) {
+    const gaze = { x:0,y:0,z:sign }, edges = Float64Array.from(Array(4).fill([0,0,sign]).flat())
+    cards.update({ x:0,y:0,z, gaze, cone:.8, edges, pixel })
+    mesh.render(sub,false)
+    const args = sub._indirectDrawBuffers?.get(camera.renderPassId)
+    if (!args) throw Error('Missing indirect command')
+    const encoder = afterDraws(engine)
+    encoder.copyBufferToBuffer(args.buffer.underlyingResource,0,staging,k*stride,20)
+    encoder.copyBufferToBuffer(cards.picks.underlyingResource,0,staging,k*stride+20,count*4)
+    const ids = []
+    for (const s of stands) {
+      if (z || s.z * sign < 0) continue
+      for (let i=s.start; i<s.end; i++) if (i%4 >= 2 || i%4 === 0 && pixel < .001) ids.push(i)
+    }
+    expected.push(ids)
+  }
+  engine.unBindFramebuffer(target)
+  engine.endFrame()
+  await staging.mapAsync(GPUMapMode.READ)
+  const bytes = staging.getMappedRange()
+  const counts = expected.map((ids,k) => {
+    const command = [...new Uint32Array(bytes,k*stride,5)]
+    if (command.join() !== [6,ids.length,0,0,0].join()) throw Error('View '+k+' expected '+ids.length+', got '+command)
+    const selected = new Float32Array(bytes,k*stride+20,ids.length)
+    const bad = ids.findIndex((id,i) => id !== selected[i])
+    if (bad >= 0) throw Error('View '+k+' expected ID '+ids[bad]+' at '+bad+', got '+selected[bad])
+    return ids.length
+  })
+  const pixel = [...await read(target.texture, {x:2,y:2,width:1,height:1})]
+  cards.dispose()
+  if (sub._indirectDrawBuffers?.size) throw Error('Leaked indirect command')
+  staging.destroy()
+  target.dispose()
+  records.dispose()
+  mesh.dispose()
+  return { counts, pixel }
+}

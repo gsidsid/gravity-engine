@@ -20,6 +20,7 @@ import { Fields } from '../../gpu/fields.ts'
 import { crownKernel } from '../land/crownField'
 import { lightWellKernel } from '../urban/daylight/wells'
 import { contactPipelines } from '../land/contactGPU'
+import { canopyReady } from '../genesis/canopyGPU'
 import { horizonKernel } from '../view/horizonField'
 import { prepareDistricts } from '../port/districts'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
@@ -529,7 +530,7 @@ export class Pipeline {
 
   ready() {
     return (this.visibility ?? this.paths)!.ready() && this.survey.ready() && this.fields.ready() && this.geometry.ready() && contactPipelines(this.engine).ready() &&
-      (!this.temporal || this.temporal.ready()) && this.haze.ready &&
+      canopyReady(this.engine) && (!this.temporal || this.temporal.ready()) && this.haze.ready &&
       Object.values(this.stages).every((s) => !s || s.effect.isReady())
   }
 

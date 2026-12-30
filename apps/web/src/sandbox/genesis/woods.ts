@@ -1,5 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -12,7 +12,8 @@ import { across, bodyRoom, bundles, grownBit, handover, quadsFrom, tile } from '
 import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
-import { ahead, glance, inFrame, misses, passage, reedSpan, shrubSpan, turn, type Eye } from './order'
+import { canopyGPU } from './canopyGPU.ts'
+import { ahead, inFrame, misses, passage, reedSpan, shrubSpan, turn, type Eye } from './order'
 import { cameraEdges } from './sight'
 import { grain } from '../view/detail'
 import { inSight } from '../land/footprint'
@@ -104,7 +105,7 @@ export function woods(...args: Parameters<typeof growingWoods>) {
   return finish(growingWoods(...args))
 }
 
-export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world), previous?: readonly Stand[]) {
+export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world), previous?: readonly Stand[], cards = canopyGPU) {
   let source = previous && residents.get(previous)
   previous = undefined
   if (source && (source.world !== world || source.scene !== scene || source.handoff)) source = undefined
@@ -139,9 +140,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     first.push(total)
     total += s.trees.length / 8
   }
-  // All records and the slots of each tree, in rows, and a list of the trees
-  // to draw. The list comes back from its own worker, so it is a frame late
-  // and holds a margin around the picture.
+  // The GPU selects the card list from these records. The branch worker
+  // receives root positions once, independent of the number of cameras.
   const rows = Math.max(1, Math.ceil(total / across)),
     all_ = new Float32Array(rows * across * 8),
     places = new Float32Array(total * 4),
@@ -179,31 +179,21 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const plots = new RawTexture(plot, across, rows, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_SHORT)
   plots.name = 'Woods • slots'
   painted.setTexture('records', records).setTexture('plots', plots)
-  const list = new Float32Array(Math.max(1, total))
-  // The initial warm-up draws only record zero. Subsequent views upload
-  // their compact pick list, with no startup transfer for unselected plants.
-  const listed = new Buffer(engine, engine.createVertexBuffer(list.byteLength, true, 'Woods • picks'), true, 1, false, true)
-  canopy.setVerticesBuffer(new VertexBuffer(engine, listed, 'pick', true, false, 1, true, 0, 1, VertexBuffer.FLOAT, false, false))
-  // One is enough to prepare the shader. The first view brings the others.
-  canopy.forcedInstanceCount = Math.min(1, total)
-  canopy.setEnabled(total > 0)
-  yield
-  const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
-  // The cards shrink to nothing at 3860 m, where the roof of forest.ts has taken over.
-  const far = 3900
-  // One byte per plant also stays on this thread for synchronous cuts.
   const plan: Survey = {
     kind, bodies: bodyRoom - 200, limbs: limbRoom - 2 * batch,
     stands: stands.map(({ x, z, yMin, yMax }, i) => ({ x, z, yMin, yMax, start: first[i], end: first[i + 1] ?? total })),
   }
-  // A sparse survey can request its first branches immediately, without
-  // waiting for the card worker. Large surveys keep one copy of the roots.
+  const picker = cards(canopy, records, spans, plan.stands)
+  yield
+  // Only expensive branch growth needs an asynchronous survey. The pick
+  // list stays on the GPU for both sparse and dense landscapes.
   const sparse = total <= 4096 ? branchSurvey(places, plan) : undefined
-  sorter.postMessage({ trees: places, spans, far, survey: sparse ? undefined : plan } satisfies Ask, sparse ? [] : [places.buffer, kind.buffer])
+  const sorter = sparse ? undefined : new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
+  sorter?.postMessage({ trees: places, survey: plan } satisfies Ask, [places.buffer, kind.buffer])
   const latest: Eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
   const edges = new Float64Array(12)
   let awaiting = false
-  let requested: Eye | undefined, sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
+  let requested: Eye | undefined, sorting: Eye | undefined, ordered: Eye | undefined
   const margin = 0.35, zoom = 1.125
   function covers(from: Eye, distance = from.travel ?? ahead, rotation = margin, allowance = from.swing ?? turn) {
     const g = latest.gaze
@@ -215,46 +205,23 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   }
   const snapshot = (): Eye => ({ ...latest, gaze: { ...latest.gaze }, edges: latest.edges?.slice() })
   const withMargin = (eye: Eye) => ({ ...eye, cone: eye.cone + margin, pixel: (eye.pixel ?? 0) / zoom })
-  function draw(data: Float32Array) {
-    if (data.length) listed.updateDirectly(data, 0, undefined, true)
-    canopy.forcedInstanceCount = stats.drawn = data.length
-    canopy.setEnabled(data.length > 0)
-  }
   function sort() {
-    if (!total) return
-    // A late reply for the previous heading must never hide the new view.
-    // Whole stands cover a cut without submitting the entire forest.
-    if (ordered && !covers(ordered)) ordered = undefined
-    if (!ordered && (!preview || !covers(preview))) {
-      preview = snapshot()
-      const n = glance(stands, first, withMargin(preview), far, list, spans)
-      draw(list.subarray(0, n))
-    }
-    // Refresh from the last real camera, not the predicted centre. The
-    // worker can answer between frames even when the camera has stopped.
-    if (sorting || (ordered && requested && covers(requested, ahead / 2, 0.12, turn / 2)
+    if (!sorter || sorting || (ordered && requested && covers(requested, ahead / 2, 0.12, turn / 2)
       && (latest.pixel ?? 0) <= (ordered.pixel ?? 0) * zoom)) return
     const now = snapshot()
     sorting = passage(now, requested)
     const lead = branchLead(now, sorting, requested)
-    awaiting = !!(now.edges && requested && !sparse && (!ordered || !covers(ordered, ordered.branchTravel)))
+    awaiting = !!(now.edges && requested && (!ordered || !covers(ordered, ordered.branchTravel)))
     requested = now
     stats.sorting = true
     sorter.postMessage({ eye: withMargin(sorting), lead } satisfies Ask)
   }
-  sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer> | Selection>) => {
-    if (!(data instanceof Float32Array)) {
-      if (sorting && covers(sorting, sorting.branchTravel)) {
-        awaiting = false
-        survey(data, sorting)
-      }
-      return
-    }
-    if (sorting && covers(sorting)) {
+  if (sorter) sorter.onmessage = ({ data }: MessageEvent<Selection>) => {
+    if (sorting && covers(sorting, sorting.branchTravel)) {
+      awaiting = false
       ordered = sorting
-      preview = undefined
-      draw(data)
-    }
+      survey(data, sorting)
+    } else ordered = undefined
     sorting = undefined
     stats.sorting = false
     sort()
@@ -335,7 +302,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     all = slots(bodyRoom)
   const asked = new Map<number, true>()
   const { worker } = study
-  const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0 }
+  const stats = { records: total, get candidates() { return canopy.forcedInstanceCount }, sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0 }
   let clock = 1,
     cursor = 0,
     wanted: Uint32Array = new Uint32Array(),
@@ -434,8 +401,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   function ask() {
     // Only the visible survey may write to the shared textures.
     if (source) return
-    // The near list arrives before the full card order. If the old list
-    // no longer covers the lens, avoid refilling both batches from it
+    // If the previous branch selection no longer covers the lens,
+    // avoid refilling both batches from it
     // while the replacement is already on the way.
     if (awaiting) {
       stats.waiting = asked.size
@@ -637,6 +604,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       latest.gaze.x = gaze.x
       latest.gaze.y = gaze.y
       latest.gaze.z = gaze.z
+      picker.update(latest)
       sort()
       if (resume) {
         resume = false
@@ -645,8 +613,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       }
       const now = [x / 5, y / 5, z / 5, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
       if (sparse && now !== view) survey(sparse(latest))
-      // Reuse a list while it still covers a steady camera. Its worker
-      // may have sent the branches but still be ordering the cards.
+      // Reuse deferred growth while it still covers a steady camera.
       else if (reveal && deferred && (!deferred.eye ||
         ((!sorting || sorting === deferred.eye) && covers(deferred.eye, deferred.eye.branchTravel))))
         survey(deferred.selection, deferred.eye)
@@ -723,9 +690,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (disposed) return
       disposed = true
       study.stop()
-      sorter.onmessage = null
-      sorter.terminate()
-      listed.dispose()
+      if (sorter) { sorter.onmessage = null; sorter.terminate() }
+      picker.dispose()
       for (const r of rings) r.stream.dispose()
       residents.delete(stands)
       if (source) {
