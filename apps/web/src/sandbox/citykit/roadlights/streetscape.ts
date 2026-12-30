@@ -88,18 +88,20 @@ vec3 suiteLamp(vec2 room){
 }
 // Coverage of a surveyed wall and its occupants is separate from
 // how much of a wide lacquer return the fitted envelope may replace.
-vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,out float nearest,out float authority);
+vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,out float nearest,out float authority,out vec4 corner);
 vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,out float nearest){
-  float unused;
-  return reflectedWall(survey,ray,rough,limit,normal,nearest,unused);
+  float unused;vec4 edge;
+  return reflectedWall(survey,ray,rough,limit,normal,nearest,unused,edge);
 }
-vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,out float nearest,out float authority){
+vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,out float nearest,out float authority,out vec4 corner){
   authority=0.;
+  corner=vec4(0.);
   normal=vec3(0.);
   nearest=min(123.,limit+.65);
   if(blockField.x<.5)return vec4(0.);
   vec4 wall=vec4(0.);
   vec2 frontage=vec2(0.);
+  float transverse=0.;
   for(int j=0;j<${capacity};j++){
     if(float(j)>=blockField.x)break;
     vec4 axis=blockRow[j*2],box=blockRow[j*2+1];
@@ -120,6 +122,7 @@ vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,
     vec2 outward=side?-dx*sign(along.x):-dz*sign(along.z);
     normal=vec3(outward.x,0.,outward.y);
     nearest=t;
+    transverse=side?along.z:along.x;
     frontage=axis.xy;
     wall=vec4(side?q.z:q.x,q.y-box.z,side?box.y:box.x,box.w-box.z);
   }
@@ -139,6 +142,18 @@ vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,
   vec2 inset=vec2(wall.z-abs(wall.x),min(wall.y,wall.w-wall.y));
   vec2 shoulder=min(vec2(.48*wall.z,.24*wall.w),1.72*spreadM);
   vec2 spanWeight=smoothstep(vec2(0.),shoulder,inset);
+  // At a convex crease both lease walls occupy the cone. The second
+  // slab entry has to be in front of the ray origin. An exit edge
+  // still tapers to the real trace, as do roofs and open decks.
+  if(inset.x<shoulder.x&&wall.x*transverse<0.){
+    float cosineB=abs(transverse);
+    float sideEntry=nearest-inset.x/max(.0001,cosineB);
+    float sheltered=smoothstep(.035,.181,cosineB)*smoothstep(.32,.49,sideEntry);
+    vec2 tangent=normal.zx*vec2(1.,-1.);
+    vec2 outward=-sign(dot(ray.xz,tangent))*tangent;
+    corner=vec4(outward.x,0.,outward.y,sheltered*(1.-spanWeight.x));
+    spanWeight.x+=corner.w;
+  }
   float barrier=min(3.6+ray.y*nearest,limit+.65-nearest);
   float retained=smoothstep(0.,min(.63,shoulder.y),barrier);
   authority=spanWeight.x*spanWeight.y*retained*smoothstep(.32,.47,nearest);
@@ -216,16 +231,27 @@ vec4 streetElevation(vec3 world,vec3 reflection,float rough,float limit){
   vec3 normal;
   float nearest,authority;
   vec3 dir=mat3(blockFrame)*reflection;
-  vec4 data=reflectedWall(survey,dir,rough,limit,normal,nearest,authority);
+  vec4 corner=vec4(0.);
+  vec4 data=reflectedWall(survey,dir,rough,limit,normal,nearest,authority,corner);
   vec4 road=vec4(0.);
   if(railCount>.5)road=deckImage(survey,dir,rough,nearest);
   if(data.w<=0.||road.w>.999)return road;
   normal=normal*mat3(blockFrame);
-  float glass=data.x,pane=data.y,variety=data.z;
+  // Integrate the two projected areas, not an invented round face.
+  // The return at the seam is flashed metal: it carries no office
+  // aperture. Keep the diffuse sky at its broadest mip throughout.
+  float join=corner.w;
+  float glass=data.x*(1.-join),pane=data.y,variety=mix(data.z,.5,join);
+  float face=max(0.,dot(normal,sunward));
+  vec3 skyAxis=normal;
+  if(join>0.){
+    vec3 next=corner.xyz*mat3(blockFrame);
+    face=mix(face,max(0.,dot(next,sunward)),.5*join);
+    skyAxis=mix(normal,next,.5*join);
+  }
   vec3 metal=mix(vec3(.178,.201,.219),vec3(.246,.101,.061),blockField.z*(.49+.51*variety));
   vec3 plate=mix(metal,vec3(.042,.071,.098),glass);
-  float face=max(0.,dot(normal,sunward));
-  vec3 bounce=skyGain*skyward(normalize(normal+vec3(0.,.47,0.)),skyMips-1.);
+  vec3 bounce=skyGain*skyward(normalize(skyAxis+vec3(0.,.47,0.)),skyMips-1.);
   vec3 incoming=plate*(sunLight*face*.253+bounce*(.258+.124*max(0.,reflection.y)));
   float angle=1.-clamp(dot(-normal,reflection),0.,1.);
   incoming+=glass*(.063+.141*angle*angle)*skyward(reflect(reflection,normal),rough*skyMips+.6);
