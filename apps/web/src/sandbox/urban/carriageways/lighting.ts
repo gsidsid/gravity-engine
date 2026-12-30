@@ -100,7 +100,21 @@ export function spill(root: TransformNode) {
         if (guide) lampPair(pair, p, gap, h, lens + sign*.085, pitch)
         const beam = beams[i * 2 + end],
           length = (end ? 0.43 : 3.56) * pitch
-        surfaceLamp(beam.from, world, pair[0], pair[1], pair[2])
+        // The Riva grille is blind between two staggered projectors.
+        // Begin the shared road pool at their first overlap (26° lateral
+        // half-angle), not 85 mm in front of its centre camera. Keep the
+        // two visible sources, flux, axis and far end of the pool intact.
+        // Compensate for shortening the tube in the area-light falloff
+        // at the measured 466 mm mean height over the lit road.
+        const overlap = slot === 0 && !end ? 2.05 * gap : 0
+        const run = overlap * pitch
+        beam.radius = overlap ? Math.sqrt(.32 * .32 + .5 * .466 * overlap) : .32
+        surfaceLamp(
+          beam.from, world,
+          pair[0] + run * p.dx,
+          pair[1] + run * (p.grade - .08),
+          pair[2] + run * p.dz,
+        )
         surfaceLamp(
           beam.to, world,
           pair[0] + sign * length * p.dx,
