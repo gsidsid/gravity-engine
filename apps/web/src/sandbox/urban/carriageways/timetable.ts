@@ -110,6 +110,10 @@ function course(roads: Waypoint[][], id: number, calling: boolean) {
     dz = channel(),
     yaw = channel(),
     limit = channel()
+  // This class shares its course across the compact register. Distances
+  // beyond sixteen metres carry full support. Round down so interpolation
+  // can never extend the flat portion over a break in the grade.
+  const bearing = family[id] === 0 ? new Uint8Array(n) : undefined
   const origin = points[0],
     gear = Int8Array.from(gears),
     mode = Uint8Array.from(modes)
@@ -123,6 +127,7 @@ function course(roads: Waypoint[][], id: number, calling: boolean) {
     dx[i] = p.dx
     dz[i] = p.dz
     limit[i] = p.limit
+    if (bearing) bearing[i] = Math.min(255, 16 * (p.flatRun ?? 0))
     const angle = Math.atan2(p.dx, p.dz)
     yaw[i] = angle + (i ? tau * Math.round((yaw[i - 1] - angle) / tau) : 0)
     if (!i) continue
@@ -153,7 +158,7 @@ function course(roads: Waypoint[][], id: number, calling: boolean) {
     claims[j++] = left
     claims[j++] = right
   }
-  return { x, y, z, dx, dz, yaw, gear, distance, wheel, limit, mode, origin, claims }
+  return { x, y, z, dx, dz, yaw, gear, distance, wheel, limit, mode, origin, claims, bearing }
 }
 
 // Envelope speeds vary by duty and driver. Keep a reusable dry run, then
@@ -368,7 +373,7 @@ function pavement({ distance, y }: Course, i: number, d: number) {
 
 // Motion is an absolute-time function. Rewind and time warp do not lose
 // wheel phase or reset the vehicle on a different side of an intersection.
-export function drive({ time, trip, period }: Driver, seconds: number): State {
+export function drive({ time, trip, period }: Driver, seconds: number): State & { deflection: number } {
   const { track, duration, speed, arrival, dwell } = trip
   const { x, yaw, z, gear, distance, mode, origin, wheel } = track
   const cycle = (seconds - time) / period
@@ -411,6 +416,19 @@ export function drive({ time, trip, period }: Driver, seconds: number): State {
     d = distance[i] + dist * t
   const rearY = pavement(track, i, d + back),
     rise = pavement(track, i, d + front) - rearY
+  // Same rolling datum as the expressway. Interpolate in metres so a
+  // stop on the crossing, or time played backwards, has the same seat.
+  // The complete 6.26 m receiver and both wheels leave the knuckle
+  // before compression starts. Calling and through paths own this same
+  // flat surface. Retain the independent two-axle solution on grades.
+  let supported = 0
+  const bed = track.bearing
+  if (bed && rise === 0) {
+    const clear = (bed[i] + t * (bed[j] - bed[i])) / 16
+    const f = Math.max(0, Math.min(1, (clear - 4.25) / 7.5))
+    supported = f * f * (3 - 2 * f)
+  }
+  const deflection = .0119 * supported
   const indicator = (k: number) =>
     mode[k] === pullingIn ? -1 : mode[k] >= lift && mode[k] !== exit ? 1 : 0
   const blink = indicator(i) || indicator(j)
@@ -418,7 +436,8 @@ export function drive({ time, trip, period }: Driver, seconds: number): State {
   return {
     x: origin.x + along(x, track.dx),
     z: origin.z + along(z, track.dz),
-    y: origin.y + rearY - (rise * back) / length + 0.014,
+    y: origin.y + rearY - (rise * back) / length + .014 - .0136 * supported - deflection,
+    deflection,
     grade: rise / Math.sqrt(length * length - rise * rise),
     dx: Math.sin(angle),
     dz: Math.cos(angle),

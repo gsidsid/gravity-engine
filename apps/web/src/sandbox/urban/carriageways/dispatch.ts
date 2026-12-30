@@ -143,7 +143,7 @@ export function* dispatch(
         const p = drive(driver, time)
         const d = (p.x - eye.x) ** 2 + (p.y - eye.y) ** 2 + (p.z - eye.z) ** 2
         if (d > range ** 2 || (d > 92 ** 2 && !streets.visible(p.x, p.y + 1, p.z, 4.8))) continue
-        near.push({ p, id: driver.trip.id, number: driver.trip.number, range: d, local: true })
+        near.push({ p, id: driver.trip.id, number: driver.trip.number, range: d, local: true, deflection: p.deflection })
       }
     }
     while (resident.size > 72) {
