@@ -1,4 +1,4 @@
-name: Capital kerbcrossfall30 study
+name: Capital kerbcant30 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,44 +45,33 @@ jobs:
           run-id: 52578821441
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: streetshoe
+      - name: garage
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/streetshoe.mjs seatplan/live.json 2>&1 | tee streetshoe.txt
-      - name: pressureRun
+          SHEET=1 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee garage.txt
+      - name: vaultEdge
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureRun.mjs seatplan/live.json 2>&1 | tee pressureRun.txt
-      - name: pressureFit
+          PLATES=1 THEMES=$name node tools/capital/dispatch/vaultEdge.mjs 2>&1 | tee vaultEdge.txt
+      - name: tunnelGrit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureFit.mjs 2>&1 | tee pressureFit.txt
-      - name: pressureGL
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureGL.mjs 2>&1 | tee pressureGL.txt
+          PLATES=1 THEMES=$name node tools/capital/dispatch/tunnelGrit.mjs 2>&1 | tee tunnelGrit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcrossfall30-${{ matrix.mission }}
+          name: kerbcant30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
