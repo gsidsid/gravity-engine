@@ -5,7 +5,8 @@ import { openTrim } from './marqueTrim'
 import { roadPane } from '../../../urban/fleet/cabin'
 import { glasshouse } from '../motor/glasshouse'
 import { mix, nrm, sheet } from '../motor/die'
-import { type Body, cast, chalk, orbit, silver, teal } from './marqueShell'
+import { press } from '../motor/pressingDie'
+import { type Body, cast, chalk, flint, orbit, silver, teal } from './marqueShell'
 import { namiPost, namiSail, namiYoke } from './namiYoke'
 import { namiBack, namiDisplayY } from './namiPlan'
 
@@ -15,6 +16,28 @@ const wool=metal.cord(0x493e35)
 
 function strip(p:Hole,u:number,v:number):V{
   return mix(mix(p[0],p[1],u),mix(p[3],p[2],u),v)
+}
+
+// Fold the fixed channel into the actual lintel. Its inner edge meets
+// the headliner while the outer face continues the rear door seal.
+function header(b:Car,p:Hole){
+  const {fine,mid,t}=b
+  const stations=fine?[0,.053,.182,.481,.821,.951,1]:mid?[0,.134,.876,1]:[0,1]
+  const rows=stations.map(u=>{
+    const at=(v:number,d:number):V=>add(strip(p,u,v),[-d,0,0])
+    const root=at(-.005,-.019)
+    if(!fine)return [root,at(.007,0),at(.057,.003),at(.088,-.017),at(.076,-.041),root]
+    return [root,at(.002,-.004),at(.017,.002),at(.053,.004),at(.067,.002),
+      at(.075,-.002),at(.089,-.012),at(.094,-.025),at(.083,-.039),at(.041,-.047),root]
+  })
+  if(!fine)press(b,seal,rows,-1)
+  else{
+    press(b,seal,rows,-1,0,2)
+    press(b,orbit,rows,-1,2,3)
+    press(b,flint,rows,-1,3,4)
+    press(b,seal,rows,-1,4)
+  }
+  for(const i of [0,rows.length-1])t.face(rows[i].slice(0,-1),seal,[0,0,i?1:-1])
 }
 
 // The driver's sash has no fixed horizontal bar across its daylight
@@ -27,17 +50,17 @@ function lowered(b:Car,p:Hole){
   const at=(u:number,v:number,d:number):V=>add(strip(p,u,v),[-d,0,0])
   for(const q of [0,1]){
     const x=q?1-.048:.048
-    const a=at(x,0,-.028),c=at(x,1,-.028)
-    t.beam(seal,at(q,0,-.026),at(q,1,-.026),q?.048:.064,q?.047:.061,mid?.009:0)
+    const a=at(x,.064,-.028),c=at(x,.968,-.028)
+    t.beam(seal,at(q,.041,-.026),at(q,.978,-.026),q?.048:.064,q?.047:.061,mid?.009:0)
     t.beam(iron,a,c,.029,.037)
-    if(fine)t.beam(cast,at(x,.028,-.004),at(x,.957,-.004),.008,.012)
+    if(fine)t.beam(cast,at(x,.074,-.004),at(x,.951,-.004),.008,.012)
     // The forward guide seats directly against the windscreen pillar.
     // Keep the wide restraint on the B post.
     const lining=q?-.036:-.051
-    t.beam(fibre,at(q,0,lining),at(q,1,lining),q?.046:.083,q?.044:.079,mid?(q?.008:.014):0)
+    t.beam(fibre,at(q,.052,lining),at(q,.964,lining),q?.046:.083,q?.044:.079,mid?(q?.008:.014):0)
   }
-  t.beam(seal,at(.017,.029,-.036),at(.987,.029,-.036),.074,.066)
-  t.beam(iron,at(.021,.966,-.026),at(.979,.966,-.026),.062,.079)
+  header(b,p)
+  t.beam(iron,at(.021,.974,-.035),at(.979,.974,-.035),.041,.053)
   const uv=t.content().uv
   const k=fine?5:mid?3:2
   const drop=.584
