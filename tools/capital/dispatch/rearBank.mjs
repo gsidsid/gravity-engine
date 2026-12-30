@@ -191,13 +191,13 @@ try{
       gl_Position=vec4(vec2(dot(skew,R),dot(skew,U))*lens,0.,z);
     }`
     const fs=lib=>`precision highp float;
-    uniform vec3 eye;uniform float roughness;uniform vec3 receiver;
+      uniform vec3 eye;uniform float roughness,vertical;uniform vec3 receiver;
     in vec3 at,normalW;in vec2 vDiffuseUV;out vec4 result;
     ${frame}
     ${lib}
     void main(){
       vec3 dpx=dFdx(at)*2.,dpy=dFdy(at)*2.,n=normalize(normalW),wn=n,N=n,bump=vec3(0.);
-      vec2 q=vec2(0.,-vDiffuseUV.y-10.),duv=dFdx(vDiffuseUV)*2.,duw=dFdy(vDiffuseUV)*3.;
+      vec2 q=vec2(0.,-vDiffuseUV.y-10.),duv=dFdx(vDiffuseUV)*2.,duw=dFdy(vDiffuseUV)*vertical;
       vec4 roadWindow=vec4(1.);
       ${optical}
       vec3 a1=dpx,a2=dpy;
@@ -298,6 +298,12 @@ try{
         insist(id!==4,'Ordo rear missing')
         continue
       }
+      // Keep the original archive mismatch separately reproducible. Every
+      // result, threshold, and picture below uses the actual 2x2 footprint.
+      gl.uniform1f(loc(program,'vertical'),3)
+      row.archive=0
+      for(let j=-46;j<=46;j++)row.archive=Math.max(row.archive,metric(draw(i,2,-eye[2],j*.5)).bright)
+      gl.uniform1f(loc(program,'vertical'),scale)
       for(const [lod,distance,offset,col] of [[2,30,0,0],[2,-eye[2],0,2],[2,-eye[2],1,3],[1,-eye[2],0,4],[1,55,0,5]]){
         let registered,worst,samples=0,over=0,energy=0,maxCover=0
         const stations=[]
