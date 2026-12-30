@@ -308,6 +308,21 @@ const lockLight = String.raw`
   }
 `
 
+// Test a single casting's unscaled extent. A row of many small instances can
+// have a larger world bound than the harbour. Only the kilometre-scale leaves
+// and street plates use the additional depth check.
+function terminalSheet(mesh: AbstractMesh, site?: string) {
+  const meta = mesh.metadata
+  // Range is the default port and supplies no site. In that case only
+  // its city street batches opt in, never other site-less traffic.
+  if (site === undefined ? !meta?.streetInstances :
+      site !== 'FROST' && site !== 'RANGE' && site !== 'COPPER') return false
+  if (!meta?.gravityMobile || (!meta.streetInstances && meta.movingRoof === undefined) ||
+      meta.cityShapes || !mesh.hasThinInstances) return false
+  const box = mesh.geometry?.extend
+  return !!box && Math.max(box.maximum.x - box.minimum.x, box.maximum.z - box.minimum.z) >= 1000
+}
+
 export class PortFinish extends MaterialPluginBase {
   private readonly field: Flux
   private readonly surfaces?: ReturnType<typeof substances>
@@ -316,7 +331,7 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, INTERCITY_TRACK: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, PORT_SHEET: false, MOTOR_TRACTION: false, INTERCITY_TRACK: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
@@ -372,6 +387,7 @@ export class PortFinish extends MaterialPluginBase {
       PORT_ROUTES: Boolean(this.guide),
       PORT_FINISH: this.name === 'PortDeck' ? 1 : this.name === 'PortStreet' ? 2 : 3,
       PORT_STYLE: this.style,
+      PORT_SHEET: !!this.surfaces && this.name === 'PortMetal' && terminalSheet(mesh, this.field.site?.name),
       MOTOR_TRACTION: mesh.isVerticesDataPresent('motorPhase'),
       // Hero and distant carriages are separate meshes with a common
       // chart parent. Only Scene UBO programs supply the projection row.
@@ -614,6 +630,13 @@ export class PortFinish extends MaterialPluginBase {
         // The preview and the real terminal partition the very same pixels.
         // This also works when a new facade is in front of its old footprint.
         CUSTOM_FRAGMENT_MAIN_BEGIN: String.raw`
+          #if defined(PORT_SHEET) && defined(THIN_INSTANCES)
+            // Almost edge-on terminal strips can collapse during raster setup.
+            // An unordered window depth beats even a solid foreground wall on
+            // some drivers. Reject only impossible clip coordinates, retaining
+            // the hardware depth and ordinary coverage of every valid sample.
+            if(!(gl_FragCoord.z>=0.&&gl_FragCoord.z<=1.&&gl_FragCoord.w>0.))discard;
+          #endif
           #ifndef CITY_OPAQUE
             if(portShare<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>=portShare)discard;
           #endif`,
