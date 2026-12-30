@@ -8,7 +8,7 @@ import { seas } from '../src/sandbox/ocean/liquids.ts'
 // The early material exit must preserve every channel, including open leads.
 function lateIce(source) {
   const start = source.indexOf('  var packRim = 0.;')
-  const read = source.indexOf('    let pack = seeIce(')
+  const read = source.indexOf('    if (pack.on)')
   const end = source.indexOf('    packRim = pack.under;')
   const lean = source.indexOf('  // Lean a face')
   const rim = source.indexOf('    // Under the rim')

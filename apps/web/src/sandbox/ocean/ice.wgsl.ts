@@ -207,25 +207,29 @@ fn seeRidge(chart: vec2f, v: vec3f, toSun: vec3f, plate: Floe, force: f32, board
   return Pack(true,n,tone,mix(.25,.88,saturate(cap)),1.-saturate(dark),ao,0.);
 }
 
-// The ice boundary and submerged views may leave the open-water side
-// of a quad inactive. Take the rim gradient before any ridge can return.
-@diagnostic(off, derivative_uniformity)
-fn seeIce(chart: vec2f, v: vec3f, toSun: vec3f, down: vec2f, pixel: f32) -> Pack {
+// Each lane takes the rim gradient before a ridge or a submerged view
+// can exit. Unfrozen lanes contribute zero relief and skip the floe search.
+fn seeIce(chart: vec2f, v: vec3f, toSun: vec3f, down: vec2f, pixel: f32, live: bool) -> Pack {
   var o = Pack(false,vec3f(0.,1.,0.),vec3f(0.),.9,1.,1.,0.);
   let dense = density(chart);
   let board = uniforms.ice.w*.13;
   let up = max(.05,v.y);
   let wear = .42*(1.-smoothstep(.35,.9,dense));
-  let plate = plateAt(chart,dense,wear);
-  let force = pressed(chart,plate,dense);
   let at = chart+v.xz*board/up;
-  let floe = iceAt(at,plate,dense,wear);
+  var plate: Floe;
+  var floe: vec2f;
+  if (live) {
+    plate = plateAt(chart,dense,wear);
+    floe = iceAt(at,plate,dense,wear);
+  }
   let ax = dpdx(at);
   let ay = dpdy(at);
   let area = ax.x*ay.y-ax.y*ay.x;
   var inward = vec2f(ay.y*dpdx(floe.x)-ax.y*dpdy(floe.x),ax.x*dpdy(floe.x)-ay.x*dpdx(floe.x))
     /max(1e-9,abs(area))*sign(area);
+  if (!live) { return o; }
   inward /= max(1.,length(inward));
+  let force = pressed(chart,plate,dense);
   if (force>.02 && pixel<2.5) {
     let ridge = seeRidge(chart,v,toSun,plate,force,board,up);
     if (ridge.on) { return ridge; }

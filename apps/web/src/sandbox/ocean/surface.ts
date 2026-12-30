@@ -267,7 +267,20 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   var n = normalize(vec3f(-slope.x,1.,-slope.y));
   let fp = chart+.35*slope;
   let grain = FoamGrain(fp,dpdx(fp),dpdy(fp),slope);
-  if (v.y<0. && dot(n,v)<0.) {
+  let submerged = v.y<0. && dot(n,v)<0.;
+  var pack: Pack;
+  if (uniforms.ice.x>0. || any(uniforms.ice.yz!=vec2f(0.))) {
+    pack = seeIce(chart,v,sun,wind.down,pixel,icy>0. && !submerged);
+  }
+  let facingEye = normalize(n+v*max(0.,.02-dot(n,v)));
+  // Pixels touching a lead still contribute to the footprint of the
+  // refracted samples on its open side. A frozen quad needs no bed.
+  let blocked = pack.on || submerged;
+  let boundary = fwidthFine(select(0.,1.,blocked))>0.;
+  var column = refracted(at,water,v,facingEye,!blocked || boundary);
+  column.dx = dpdxFine(column.network);
+  column.dy = dpdyFine(column.network);
+  if (submerged) {
     let ray = refract(-v,-n,1./uniforms.body.w);
     let deep = .33*water.sends/(water.takes+water.sends);
     surface(-n,deep+.25*step(.5,dot(ray,ray))*exp(-water.takes*dist),.4,0.,.6,1.,1.);
@@ -277,7 +290,6 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   // needs neither foam nor the refracted water column.
   var packRim = 0.;
   if (icy>0.) {
-    let pack = seeIce(chart,v,sun,wind.down,pixel);
     if (pack.on) {
       surface(pack.n,pack.tone,pack.rough,0.,pack.sun,pack.ao,1.);
       return fragmentOutputs;
@@ -285,10 +297,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     packRim = pack.under;
   }
   // Lean a face turned away by filtering just far enough to see it.
-  n = normalize(n+v*max(0.,.02-dot(n,v)));
+  n = facingEye;
   let wake = Disturbance(wash,marked.y,splash,gale,blow);
   let f = froth(at,s,wind,waves,crest,wave,wake,grain);
-  var colour = belowSurface(at,s,water,f,v,n);
+  var colour = belowSurface(at,s,water,f,column);
   let toward = pow(saturate(dot(-v.xz,sun.xz)/max(.05,length(sun.xz))),3.);
   let peak = saturate(.28*crest.height+.5*waves.large.z*.3+waves.middle.z*.9+.5*wave.x/max(.1,s.tall));
   let sends = water.sends;
