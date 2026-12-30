@@ -1,0 +1,27 @@
+--- a/apps/web/src/sandbox/view/crew.ts
++++ b/apps/web/src/sandbox/view/crew.ts
+@@ -90,10 +90,15 @@
+    // the contact worker leapfrog a still-queued coarse sibling. Only
+    // prepare() seeds packets without a pending subscriber set.
+    const parents=launching&&now<contactUntil&&queue.some(q=>q.kind==='tile'&&q.tile.level>0&&!pending.has(q))
++   // Diagnostic only. During replacement surveys leave one execution slot
++   // for new terrain jobs. Never cancel work or skip a contact patch.
++   const limit=moved&&covered&&!blind&&!departing?1:Infinity
++   let free=limit-hands.filter(h=>h.busy).length
+    const depth=blind?ahead:departing||launching||flying?2:1
+    for(let deep=0;deep<depth;deep++)hands.forEach((h,i)=>{
+      // Nothing waits behind the pictures, which take seconds.
+      if(h.busy>deep||h.busy&&h.paints)return
++     if(limit!==Infinity&&h.busy)return
+      if(!blind&&h.busy!==h.tiles)return
+      if(!blind&&!departing&&h.busy){
+        // Keep a single unassigned request easy to redirect. A short
+@@ -152,6 +157,8 @@
+        if(best<0||rank(q)<rank(queue[best]))best=k
+      })
+      if(best<0)return
++     if(free<=0&&queue[best].kind!=='detail')return
++     free--
+      // Respect the same ordering as an idle hand. If the next task is
+      // a survey strip or stones, let the tile finish before dispatching
+      // it. Continually filling the reserve would otherwise starve it.
