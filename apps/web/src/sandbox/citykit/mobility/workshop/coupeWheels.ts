@@ -11,7 +11,7 @@ export function coupeWheels(b: Car) {
     const q = jig(b, s, z)
     upright(q)
     b.g.articulated(-32 - z, () => {
-      tyre(q)
+      tyre(q,true)
       if (b.mid) rotor(q)
       forging(q)
     }, b.r * .25)
