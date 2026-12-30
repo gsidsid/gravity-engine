@@ -185,6 +185,7 @@ export class Pipeline {
   private roof?: RenderTargetWrapper
   private sunlight: SurveyMaps['sun']
   private snowPending = false
+  private snowMargin = -Infinity
   private soaked = false
   private readonly groundRain = new GroundRain()
   /** Captures and launch warmups have no subsequent weather pass. */
@@ -426,7 +427,15 @@ export class Pipeline {
       const launching = status?.launch === 'preparing'
       const { ship, weather, site } = this.frame
       const snow = deepest(weather)
-      this.web.requestCoats(ship, fittedCoat(weather.shipSnow, snow), !!site && snow > 0)
+      // The mountain pack may start kilometres above a dry port. Only
+      // nearby receivers need arbitrary snow rays. Include the 260 m
+      // parked-vehicle search and leave the hull to its own thermometer.
+      this.snowMargin = site && snow > 0
+        ? snowClearance(weather, this.frame.ice, camera().getWorldMatrix().m, this.toSolids.m,
+            RADIUS, Math.max(bankReach('near'), bankReach('wide'), 260))
+        : -Infinity
+      const local = !!site && snow > 0 && this.snowMargin <= 128
+      this.web.requestCoats(ship, fittedCoat(weather.shipSnow, snow), local, local || weather.snowDepth > 0)
       this.web.update(launching ? 26 : 6, launching, launching && status.scenery === 'loading')
       if (launching && this.web.complete && this.web.hasStatic && this.solidRevision !== this.web.revision) {
         // The first full tree resets temporal history. Maps report actual
@@ -701,7 +710,7 @@ export class Pipeline {
     this.canopy()
     const { ice } = this.frame
     const survey = this.frame.site ?? this.frame.incoming
-    const traced = web.usable
+    const traced = web.usable && !!web.texture
     const { weather } = this.frame
     const { hoar, shipSnow, shipWet, deposit, liquid, yard } = weather
     const t = this.targets!
@@ -734,10 +743,7 @@ export class Pipeline {
         traced && fittedCoat(shipSnow, snowDepth) ? this.shipCoat() : undefined,
         parked,
         weather.blow,
-        traced && !preparing
-          ? snowClearance(weather, ice, this.scene.activeCamera!.getWorldMatrix().m, this.toSite.m,
-              RADIUS, Math.max(bankReach('near'), bankReach('wide')))
-          : -Infinity,
+        this.snowMargin,
       )
     }
     const effect = this.bind('soak', t.weather())
@@ -894,9 +900,8 @@ export class Pipeline {
     if (!web.usable) return true
     const basis = site ? this.toSite : Matrix.Invert(incoming!.computeWorldMatrix(true))
     const sun = Vector3.TransformNormal(frame.sunward, basis).normalize()
-    const snow = deepest(weather) > 0 || weather.shipSnow > 0
-    maps.update({ root: web.root, revision: web.staticRevision, texture: web.texture!.getInternalTexture()! },
-      sun, plan, surveyBudget, surveyBudget.limit * (snow ? .625 : 1))
+    const snow = deepest(weather) > 0 && this.snowMargin <= 128 || weather.shipSnow > 0
+    maps.update(web.surveySource(), sun, plan, surveyBudget, surveyBudget.limit * (snow ? .625 : 1))
     if (!site) return false
     this.roof = maps.roof
     this.sunlight = maps.sun
@@ -1297,7 +1302,7 @@ export class Pipeline {
     this.geometry.dispose()
     this.images.dispose()
     for (const s of Object.values(this.stages)) s?.dispose()
-    this.maps.clear()
+    this.maps.dispose()
     this.survey.dispose()
     this.snow?.dispose()
     this.drifts?.dispose()

@@ -1,5 +1,6 @@
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Survey } from '../src/sandbox/light/survey.ts'
+import { Silhouettes } from '../src/sandbox/light/silhouettes.ts'
 import { traversal } from '../src/sandbox/light/trace.ts'
 import { openWeb } from '../src/sandbox/light/web.ts'
 import { settleShader } from '../src/sandbox/light/snow.ts'
@@ -104,13 +105,17 @@ async function settle({ scene, engine, Constants, RawTexture, fragment, read }, 
 export async function exercise(fixture) {
   const { scene, engine, Matrix, Constants, read, fragment } = fixture
   const survey = new Survey(engine), web = openWeb(scene)
+  const projection = new Silhouettes(engine), silhouettes = []
   const ship = new TransformNode('ship', scene)
   function plate(x, y, z, moving = false) {
     const mesh = new TransformNode('roof', scene)
     mesh.getVerticesData = () => [0, 0, 0, 0, 0, 1.71, 2.13, 0, .23]
     mesh.getIndices = () => [0, 1, 2]
     const matrix = new Float32Array(Matrix.Translation(x, y, z).m)
-    if (!moving) web.fix(mesh, matrix, () => {})
+    if (!moving) {
+      web.fix(mesh, matrix, () => {})
+      silhouettes.push({ position: mesh.getVerticesData(), index: mesh.getIndices(), matrices: matrix })
+    }
     else {
       mesh.parent = ship
       const points = mesh.getVerticesData()
@@ -159,8 +164,11 @@ export async function exercise(fixture) {
   for (const x of [128, 0]) for (const p of batch) for (let y = 0; y < height; y += 37)
     survey.write(web.texture.getInternalTexture(), p.target.texture, p, x, y, 128, Math.min(37, height - y))
 
-  const results = []
-  for (const { kind, target, fx } of batch) {
+  await projection.prepared
+  projection.upload(silhouettes)
+  const results = [], projected = []
+  for (const p of batch) {
+    const { kind, target, fx } = p
     const expected = await fx.read(), actual = await read(target.texture)
     const empty = { roof: -50, sun: -4000, skyline: -200, outline: -200 }[kind]
     let hits = 0, mismatch = 0, error = 0
@@ -170,11 +178,28 @@ export async function exercise(fixture) {
       error = Math.max(error, Math.abs(expected[i] - actual[i]))
     }
     results.push({ kind, hits, mismatch, error })
+    if (kind === 'sun' || kind === 'roof') {
+      projection.draw(target.texture, p, 0, 1)
+      projection.draw(target.texture, p, 1, 3)
+      const raster = await read(target.texture)
+      let missed = 0, extra = 0, worst = 0, interior = 0, invalid = 0
+      for (let i = 0; i < expected.length; i++) {
+        const delta = Math.abs(expected[i] - raster[i])
+        if (!Number.isFinite(delta)) invalid++
+        if (expected[i] !== empty && raster[i] === empty) missed++
+        if (expected[i] === empty && raster[i] !== empty) extra++
+        if (delta <= .004) continue
+        const edge = [-1, 1, -width, width].some(d => expected[i + d] !== expected[i])
+        if (!edge) { interior++; worst = Math.max(worst, delta) }
+      }
+      projected.push({ kind, missed, extra, interior, worst, invalid })
+    }
     fx.dispose()
     target.dispose()
   }
   const settlement = await settle(fixture, survey, web)
   survey.dispose()
+  projection.dispose()
   web.dispose()
-  return { results, settlement }
+  return { results, settlement, projected }
 }

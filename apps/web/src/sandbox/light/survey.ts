@@ -18,19 +18,21 @@ const stripePixels = 256 * 1024
 
 /** Shared across the complete view, including the first frame of a new
  * survey. Costs are upper bounds on BVH queries, with a minimum one unit
- * per output for filters. They are not a prediction of GPU milliseconds. */
+ * per output for filters or per posed triangle for parallel projections.
+ * They are not a prediction of GPU milliseconds. */
 export class SurveyBudget {
   limit = 0
   used = 0
   queued = 0
   readonly encoded = counters()
   readonly pending = counters()
+  projected = 0
 
   begin(launching: boolean, allowance = launching ? 1024 * 1024 : 512 * 1024) {
     if (!Number.isFinite(allowance) || allowance < 0)
       throw RangeError('Invalid survey allowance')
     this.limit = Math.floor(allowance)
-    this.used = this.queued = 0
+    this.used = this.queued = this.projected = 0
     for (const key in this.encoded) this.pending[key as Producer] = this.encoded[key as Producer] = 0
   }
 
@@ -40,6 +42,16 @@ export class SurveyBudget {
     if (count <= 0) return
     this.queued += count
     this.pending[kind] += pixels
+  }
+
+  project(kind: 'sun' | 'roof', sweep: Sweep, grant: number, encode: (first: number, count: number) => void) {
+    // One render pass per map and turn. Each load/store of a wide
+    // attachment can be expensive even when only a few boxes remain.
+    const done = sweep.advance(Math.min(grant, this.remaining), encode)
+    this.used += done
+    this.projected += done
+    this.encoded[kind] += done
+    if (!sweep.complete) this.defer(kind, 1, sweep.pending)
   }
 
   advance(kind: Producer, sweep: Sweep, cost: number, encode: (row: number, rows: number) => void, grant = this.remaining) {

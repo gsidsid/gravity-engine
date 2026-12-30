@@ -401,6 +401,68 @@ test('a dry flight needs neither a hull tree nor a placeholder texture for launc
   assert.equal(reads, 0)
 })
 
+test('parallel charts retain static poses, exclude cutouts and keep haze without building a ray texture', t => {
+  const { web, node, calls } = rig(t, 'survey')
+  const parent = node('streets'), mesh = node('lamp', parent, 3)
+  mesh.getIndices = () => [0, 1, 2, 0, 2, 1, 1, 2, 0]
+  const poses = pose(7)
+  web.hide(parent)
+  web.aboveSeaLevel(parent, 20)
+  web.fix(mesh, poses, (t, index, out) => {
+    if (t === 1) { paint(t, index, out); out.clear = true }
+  })
+  poses.fill(0)
+  for (const _ of web.prepare(parent)) { /* hidden */ }
+  assert(!web.hasStatic && !web.usable)
+  web.show(parent)
+  assert(web.update(Infinity) && web.hasStatic && web.complete && web.usable)
+  assert.equal(web.root, -1)
+  assert.equal(calls.uploads + calls.writes.length, 0)
+  const [shape] = web.surveySource().drawings
+  assert.deepEqual([...shape.index], [0, 1, 2, 1, 2, 0])
+  assert.deepEqual([...shape.matrices.slice(12)], [7, -20, 0, 1])
+  assert.equal([...web.glowing()].length, 1)
+  web.requestCoats(node('ship'), false, true)
+  assert(!web.complete && web.usable && web.surveySource().drawings.has(shape))
+  web.stageForLaunch(Infinity)
+  mesh.dispose()
+  assert(web.update(Infinity) && !web.hasStatic && !web.usable)
+  assert.equal(calls.uploads + calls.writes.length + web.triangles, 0)
+})
+
+test('an approaching snowy site builds its precise solids just once and leaves parked craft asleep', t => {
+  const { web, node } = rig(t, 'survey')
+  const parent = node('port'), hull = node('ship')
+  web.requestCoats(hull, false, false, true)
+  let painted = 0
+  web.hide(parent)
+  web.fix(node('roof', parent), pose(), () => { painted++ })
+  web.follow(node('van', parent), pose(), () => 1, () => assert.fail('parked van'))
+  for (const _ of web.prepare(parent)) { /* hidden */ }
+  web.show(parent)
+  assert(web.update(Infinity) && web.complete && web.surveySource().texture)
+  assert.equal(painted, 1)
+  parent.dispose()
+  web.requestCoats(hull, false, false, false)
+  web.fix(node('warm roof'), pose(), paint)
+  assert(web.update(Infinity) && web.surveySource().drawings.size === 1)
+})
+
+test('a thaw cannot split a hidden site across two incomplete survey sources', t => {
+  const { web, node } = rig(t, 'survey')
+  const parent = node('port'), ship = node('ship')
+  web.hide(parent)
+  web.requestCoats(ship, false, false, true)
+  web.fix(node('hangar', parent), pose(), paint)
+  for (const _ of web.prepare(parent)) { /* hidden */ }
+  web.requestCoats(ship, false, false, false)
+  web.fix(node('terminal', parent), pose(3), paint)
+  web.show(parent)
+  assert(web.update(Infinity) && web.complete && web.surveySource().texture)
+  assert.equal(web.triangles, 2)
+  assert.equal([...web.glowing()].length, 2)
+})
+
 test('snow wakes a hull and a parked craft separately, without publishing a moving ray tree', (t) => {
   const { web, node, calls } = rig(t, 'survey')
   const ship = node('ship'), hull = node('Kestrel', ship), vehicle = node('shuttle')
@@ -426,6 +488,7 @@ test('snow wakes a hull and a parked craft separately, without publishing a movi
   assert(calls.writes.length > cut)
   web.requestCoats(ship, true, true)
   assert(web.update(Infinity))
+  assert(web.surveySource().texture && !web.surveySource().drawings)
   assert.equal(web.triangles, 3)
   assert.equal(web.staticRevision, roof)
   assert.equal(web.moving, 0)

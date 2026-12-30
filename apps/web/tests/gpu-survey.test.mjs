@@ -5,6 +5,7 @@ import { Sweep } from '../src/gpu/work.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { SurveyBudget } from '../src/sandbox/light/survey.ts'
 import { SurveyMaps, sunSpread } from '../src/sandbox/light/sunmap.ts'
+import { projectRange } from '../src/sandbox/light/silhouettes.ts'
 import { withGPU } from './gpu-fixture.mjs'
 
 test('a rejected encode consumes no rows, stale requests can be superseded', () => {
@@ -147,13 +148,69 @@ test('the moving sun finishes in bounded turns without publishing an obsolete pl
   assert(maps.sun && !maps.pending)
 })
 
+test('bounded height projection visits the exact indexed triangles at every split and instance boundary', () => {
+  const batch = { first: 5, last: 40, triangles: 7, vertex: 13, index: 15, pose: 4 }
+  for (let grant = 1; grant < 50; grant++) {
+    const seen = []
+    const pass = { drawIndexed(n, count, start, base, pose) {
+      assert(n && n % 3 === 0 && start + n <= 36 && start >= 15 && base === 13)
+      for (let i = 0; i < count; i++) for (let k = 0; k < n; k += 3)
+        seen.push((pose + i - 4) * 7 + (start + k - 15) / 3)
+    } }
+    for (let first = 0; first < 50; first += grant) projectRange(pass, batch, first, first + grant)
+    assert.deepEqual(seen, Array.from({ length: 35 }, (_, i) => i))
+  }
+})
+
+test('snow replaces a projection without dropping complete images or extending a partially drawn chart', () => {
+  for (const finish of [false, true]) {
+    const { calls, maps, step, web } = mapsFixture()
+    let ready = false, disposed = false
+    const projected = [], half = 512 * 1024
+    maps.projection = {
+      triangles: 3 * half, ready: () => ready,
+      draw: (_, p, a, n) => projected.push([p.kind, a, n]),
+      upload() {}, dispose() { disposed = true },
+    }
+    web.drawings = []
+    const compiling = step()
+    assert.equal(compiling.used, 0)
+    assert.equal(compiling.queued, 2)
+    ready = true
+    assert.equal(step().projected, 2 * half)
+    assert(!maps.roof && !maps.sun && maps.pending)
+    assert.equal(step().projected, 2 * half)
+    assert.deepEqual(projected, [['roof', 0, 2 * half], ['roof', 2 * half, half], ['sun', 0, half]])
+    const roof = maps.roof
+    assert(roof && !maps.sun && maps.pending)
+    if (finish) step()
+    assert.equal(!!maps.sun, finish)
+    delete web.drawings
+    const first = step()
+    assert(disposed && maps.roof === roof)
+    assert.equal(first.used, finish ? 0 : 2 * half)
+    if (!finish) {
+      assert.equal(calls[0].kind, 'sun')
+      assert.equal(calls[0].y, 0)
+      for (let i = 0; i < 7; i++) step()
+    }
+    assert(maps.sun && !maps.pending)
+  }
+})
+
 if (process.argv.includes('--gpu'))
   test('striped native surveys match the visible ray tree for all projections and both formats', async () => {
-    const { results: reports, settlement } = await withGPU(async () => {
+    const { results: reports, settlement, projected } = await withGPU(async () => {
       const { exercise } = await import('/tests/gpu-survey-browser.mjs')
       return exercise(window.fixture)
     })
-    console.log(JSON.stringify({ reports, settlement }))
+    console.log(JSON.stringify({ reports, settlement, projected }))
+    assert.deepEqual(projected.map(p => p.kind), ['roof', 'sun'])
+    for (const p of projected) {
+      assert.equal(p.invalid, 0, JSON.stringify(p))
+      assert.equal(p.interior, 0, JSON.stringify(p))
+      assert(p.missed + p.extra <= 8, JSON.stringify(p))
+    }
     assert(settlement.untouched && settlement.changed > 100 && !settlement.outside, JSON.stringify(settlement))
     assert(settlement.error <= .0005, JSON.stringify(settlement))
     assert.equal(reports.length, 4)
