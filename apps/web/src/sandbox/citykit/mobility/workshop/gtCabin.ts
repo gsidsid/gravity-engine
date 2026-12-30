@@ -1,7 +1,7 @@
 import { type Car, fibre, iron, seal, sides, steel } from '../../../urban/fleet/schedule'
 import { roadPane } from '../../../urban/fleet/cabin'
 import { brake } from '../../../motorpool/shop'
-import { type V, type Coating, mul, add, sub } from '../../../vessel/geometry'
+import { type V, type Coating, mul, add, sub, cross, unit } from '../../../vessel/geometry'
 import { mix, nrm, sheet, black, obsidian, rubber } from '../motor/die'
 import { permit, sensor } from '../motor/screenKit'
 import { type Landing, blend, press } from '../motor/pressingDie'
@@ -189,19 +189,31 @@ function sail(b:Car,q:number){
   const rows:V[][]=[]
   const a=head(0,q),c=head(1,q),d=foot(0,q),k=foot(1,q)
   const h=b.fine?6:b.mid?3:2
-  for(let i=0;i<=n;i++){
-    const u=i/n,x=joint(q,lerp(a[2],c[2],u)),y=mix(d,k,u)
-    const row:V[]=[]
-    for(let j=0;j<=h;j++){
-      const v=j/h,p=mix(x,y,v)
-      const f=Math.sin(Math.PI*u)*Math.sin(Math.PI*v)
-      p[0]+=q*f*.049
-      p[1]+=.012*f
-      row.push(p)
-    }
-    rows.push(row)
+  // The quarter glass and backlight constrain two straight rails.
+  // Roll a broad, shallow crown into the sail between them. Its
+  // maximum height follows the changing span, with no central blister.
+  const shape=(u:number,v:number):V=>{
+    const top=joint(q,lerp(a[2],c[2],u))
+    const base=mix(d,k,u),p=mix(top,base,v)
+    const arc=16*u*(1-u)*v*(1-v)
+    p[0]+=q*arc*(.006+.004*v)
+    p[1]+=.002*arc
+    return p
   }
+  for(let i=0;i<=n;i++)rows.push(Array.from({length:h+1},(_,j)=>shape(i/n,j/h)))
+  const start=b.t.pos.length
   press(b,b.ink,rows,q)
+  // Tangents at the four borders matter more to the highlight than
+  // extra segments. Use the same derivative on every level of detail.
+  const e=.0005
+  for(let i=0;i<=n;i++)for(let j=0;j<=h;j++){
+    const u=i/n,v=j/h
+    const along=sub(shape(Math.min(1,u+e),v),shape(Math.max(0,u-e),v))
+    const down=sub(shape(u,Math.min(1,v+e)),shape(u,Math.max(0,v-e)))
+    const nrm=unit(cross(along,down))
+    const off=start+3*(i*(h+1)+j)
+    for(let l=0;l<3;l++)b.t.norm[off+l]=nrm[l]*q
+  }
   if(!b.mid)return
   const row=rows[n]
   const inset=row.map(([x,y,z]):V[]=>[[x-q*.027,y,z-.033],[x+q*.002,y,z-.008],[x,y,z],[x-q*.019,y,z+.017]])
