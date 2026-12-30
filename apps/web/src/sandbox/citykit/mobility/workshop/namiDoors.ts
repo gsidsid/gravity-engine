@@ -6,17 +6,18 @@ import { flank } from '../heavy/form'
 import { metal } from '../../../port/metalwork'
 import { cast } from './marqueShell'
 import { coal, edge, scrub, nickel } from './shop'
+import { namiRails } from './namiPlan'
 
 // Pressing stations in vehicle coordinates. The hinge centres, both
 // hand pockets and the detachable stone shield share the same datums.
-// The rolled metal changes section across the car, never in height.
-const posts=[-.94,-.184,.944]
+// Keep the handles level below the rising line of the rear shoulder.
+const posts=namiRails.slice(2,5).map(r=>r[0])
 const pulls=[-.704,.044]
 const wear=metal.satin(0x858780)
 const cap=metal.satin(0x98938a)
 const shut=.008
-const railHeight=.864
 const handHeight=.683
+const shoulder=(z:number)=>.895-.040*(z+1.09)/2.16
 
 // The traction tray has two jack shoes at ±.662 m. Wrap their exposed
 // outside corners with the lower blade. A rolled stainless witness runs
@@ -80,12 +81,16 @@ function skin(s:number,z:number,inset=0,draw=0){
   const travel=forward?1.07-z:1.09+z
   const a=Math.max(0,Math.min(1,travel/.22))
   const t=a*a*(3-2*a),toe=forward?.889:.894
-  const p=(x:number,y:number,k=0):V=>{
-    const base=y<.812
-      ? toe+(.919-toe)*Math.max(0,y-.343)/.469
-      : y<.825?.919-(y-.812)*.0042/.013
-      : y<.835?.9148-(y-.825)*1.38
-      : .901+(.838-.901)*(y-.835)/(forward?.076:.115)
+  const crest=shoulder(z)
+  const p=(x:number,h:number,k=0):V=>{
+    // Stretch just the painted draw above the pull pocket. Its final
+    // 23 mm fold and both spring stations follow the pressed wings.
+    const y=h+(crest-.812)*Math.max(0,Math.min(1,(h-.719)/.093))
+    const base=y<crest
+      ? toe+(.919-toe)*Math.max(0,y-.343)/(crest-.343)
+      : h<.825?.919-(h-.812)*.0042/.013
+      : h<.835?.9148-(h-.825)*1.38
+      : .901+(.838-.901)*(h-.835)/(forward?.068:.082)
     const metal=x-.008*z*z-inset*k
     return [s*(base+t*(metal-base)-draw),y,z]
   }
@@ -177,22 +182,21 @@ function pull(b:Car,s:number,z:number){
   }
 }
 
-// A horizontal glazing scraper and its satin undercut span both leaves.
-// The upper rubber follows the actual glass edge. Only the black infill
-// widens under the rear quarter. The blade stays level to the mirror.
+// A narrow satin undercut follows the shoulder before the scraper
+// returns to the actual window slot. Stop at the new mirror shoe.
 function belt(b:Car,s:number,f:Frame){
   const spans=!b.mid?[
-    [-2.058,-1.972,-1.712,-1.09,-.184,.944,1.358,1.591],
+    [-2.058,-1.972,-1.712,-1.09,-.184,.944,1.358,f.front-.02],
   ]:[
     [-2.058,-2.017,-1.972,-1.819,-1.712,-1.51,-1.09,-.944],
-    [-.936,-.63,-.188],[-.18,.108,.94],[.948,1.07,1.358,1.49,1.591],
+    [-.936,-.63,-.188],[-.18,.108,.94],[.948,1.07,1.358,f.front-.02],
   ]
   for(const span of spans){
     const rows=span.map(z=>{
-      const [,,,ledge,,rail,h]=rib(f,z)
+      const [,,,ledge,crest,rail,h]=rib(f,z)
       const aft=Math.min(1,Math.max(0,(-z-1.71)/.332))
-      const forward=Math.max(0,(z-1.36)/.231)
-      const root=railHeight+.102*aft-.036*forward
+      const forward=Math.max(0,(z-1.28)/.19)
+      const root=Math.min(h-.032,(z< -1.09||z>1.07?crest:shoulder(z))+.052)
       // Swage the moulding into the cheek before the rear light.
       // At this end the outer skin comes up from the wheelhouse,
       // so a normal square cut would break through the painted corner.
