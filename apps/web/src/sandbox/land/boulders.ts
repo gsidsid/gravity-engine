@@ -2,6 +2,7 @@ import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { Vector3, type Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
@@ -33,9 +34,7 @@ import { approachingLand, nearRockFaces } from '../renderer/shore.ts'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
 import { surveyBounds } from './bounds.ts'
-import { rubbleShader, shadeShader } from './rubble.glsl'
-import { stones } from '../light/stones'
-import { pipelineOf } from '../light/pipeline'
+import { rubbleShader, shadeShader } from './rubble.wgsl'
 import { follow, grain } from '../view/detail'
 import { forms } from '../view/forms'
 
@@ -92,6 +91,7 @@ export function createBoulders(
     options = {
       ...common,
       attributes,
+      shaderLanguage: ShaderLanguage.WGSL,
       uniforms: [
         ...common.uniforms,
         'soil',
@@ -107,16 +107,11 @@ export function createBoulders(
       ],
       samplers: [...common.samplers, 'stones', 'cover', 'grit', 'rock_tone', 'rock_form'],
     }
-  const lit = !!pipelineOf(scene)
-  const rock = new ShaderMaterial(
-    'Loose rock',
-    scene,
-    lit ? stones(rubbleShader) : rubbleShader,
-    options,
-  )
-  if (lit) surfaceMaterial(rock, 'cutout')
+  const rock = new ShaderMaterial('Loose rock', scene, rubbleShader, options)
+  surfaceMaterial(rock, 'cutout')
   const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
     ...options,
+    attributes: ['position', 'normal'],
     needAlphaBlending: true,
   })
   // Triangles turn counter-clockwise seen from outside.

@@ -47,9 +47,8 @@ async function sweep({ first, size, streetsOnly }) {
     fragmentSource: (await load('land/appearance.wgsl')).fragmentSource,
     shaderLanguage: window.fixture.ShaderLanguage.WGSL,
   }
-  const { rubbleShader, shadeShader } = await load('land/rubble.glsl')
+  const { rubbleShader, shadeShader } = await load('land/rubble.wgsl')
   const water = await load('ocean/surface')
-  const rock = (await load('light/stones')).stones(rubbleShader)
   const streets = [], streetSamplers = new Map()
   // Register the actual instancing includes before linking street furniture.
   await load('streetscape/index')
@@ -93,8 +92,8 @@ async function sweep({ first, size, streetsOnly }) {
     ['ground of ice', lit, 'TILED', 'GLACIAL', 'GRADED_SITE'],
     ['contact terrain', lit, 'CONTACT_GROUND', 'GLOBE', 'STREETS'],
     ['cut terrain', lit, 'CUT'],
-    ['grounded stone', rock, 'DRAWN_GROUND'],
-    ['grounded stone shade', shadeShader, 'DRAWN_GROUND'],
+    ['grounded stone', { ...rubbleShader, shaderLanguage: lit.shaderLanguage }, 'DRAWN_GROUND', 'GLOBE', 'WOODLAND'],
+    ['grounded stone shade', { ...shadeShader, shaderLanguage: lit.shaderLanguage, attachments: 1 }, 'DRAWN_GROUND'],
     ...low.map(([name, material]) => [name, material, 'TILED']),
     ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, crowns, crossed, limbs, stock, herbs, timber, leaves })
       .map(([name, source]) => [name + ' ' + environment, { ...source, shaderLanguage: lit.shaderLanguage },
