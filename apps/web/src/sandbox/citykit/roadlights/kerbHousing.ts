@@ -2,6 +2,7 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import type { V,Coating } from '../../vessel/geometry'
 import { X,Y,Z } from '../../vessel/geometry'
+import { serviceLoop, streetFork } from './kerbResident'
 import { formedTube,metal } from '../../port/metalwork'
 
 const down:V=[0,-1,0]
@@ -40,19 +41,26 @@ export function kerbHousing(g:Works,theme:PortTheme,lod:number,optic:Coating,
   const face=cut(.38,.422,0,0)
   const lip=cut(.471,.471,-.011,.034)
   t.face(face,optic,down)
-  if(!lod)skirt(face,lip,drain)
-  else for(let i=0;i<4;i++){
+  // The lip is 11 mm below the glass. Its inner return faces the
+  // pavement, unlike the outward folds above the seal. This holds for
+  // the rectangular resident seat as well as the clipped cartridges.
+  for(let i=0;i<4;i++){
     const j=(i+1)%4
-    t.face([face[i],face[j],lip[2*i+1],lip[2*i]],strip,down)
-    t.face([face[j],lip[2*j],lip[2*i+1]],drain,down)
+    if(!lod)t.face([face[i],face[j],lip[j],lip[i]],drain,down)
+    else{
+      t.face([face[i],face[j],lip[2*i+1],lip[2*i]],strip,down)
+      t.face([face[j],lip[2*j],lip[2*i+1]],drain,down)
+    }
   }
   const bead=cut(.488,.483,.026,.043)
   const deck=cut(ice?.408:ore?.353:.291,ice?.439:ore?.389:.422,crown,.04)
   skirt(lip,bead,drain,finish)
   if(!lod){
-    const seam=cut(.491,.49,.057,0)
-    skirt(bead,seam,edge)
-    skirt(seam,deck,finish)
+    // Catch a narrow glint at the lower return of the cast skid.
+    // The deeper cold hood sheds snow past both ends of the lens.
+    const seam=cut(ice?.525:ore?.506:.494,ice?.51:.489,ice?.091:.062,0)
+    skirt(bead,seam,ice?frost:drain,edge)
+    skirt(seam,deck,finish,ice?slate:ore?dust:green)
   }else{
     const gasket=cut(.474,.479,.033,.047)
     const eave=cut(ice?.533:.498,ice?.506:.489,ice?.083:.059,.048)
@@ -64,17 +72,21 @@ export function kerbHousing(g:Works,theme:PortTheme,lod:number,optic:Coating,
   }
   t.face(deck,finish,Y)
 
+  if(!lod){
+    streetFork(g,theme,x,z,y+crown,axis,w,l)
+    return
+  }
+
   // Daylight shows between the two trunnions. Keep the plinth
   // horizontal even though the support rolls away towards the end.
   const bridge=(d:number,depth:number)=>{
     const p=z+d*l
     t.loft(drain,[
-      [y+crown-.011,w*.243,depth,lod?.011:0,x*.863,p],
-      [axis+.047,.093,depth*.727,lod?.011:0,0,p],
+      [y+crown-.011,w*.243,depth,.011,x*.863,p],
+      [axis+.047,.093,depth*.727,.011,0,p],
     ],[0,0,0],[Y,X,Z])
   }
-  for(const s of sign)bridge(s*.229,lod?.047:.065)
-  if(!lod)return
+  for(const s of sign)bridge(s*.229,.047)
   for(const s of sign){
     const faceX:V=[s,0,0]
     if(ore){
@@ -134,7 +146,8 @@ export function kerbHousing(g:Works,theme:PortTheme,lod:number,optic:Coating,
       t.box(ice?strip:edge,at(q,crown+k*.5+.008,pos),[w*.114,k,.012])
     }
   }
-  if(high){
+  if(!high)serviceLoop(g,theme,x,z,y+crown,axis,l)
+  else{
     const left=x>0?-1:1
     const p=at(left*w*.043,crown+.007,-.041*l)
     formedTube(t,metal.cord(),[p,at(left*w*.06,crown+.04,.039*l),

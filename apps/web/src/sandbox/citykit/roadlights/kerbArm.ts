@@ -3,6 +3,7 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Coating,V } from '../../vessel/geometry'
 import { X,Y,Z } from '../../vessel/geometry'
 import { formedTube, metal } from '../../port/metalwork'
+import { finderDrop, iceHeel, oreTruss, rainHeel, walkSocket } from './kerbResident'
 import { sweep } from '../../urban/terminal/profiles'
 
 const sides=[-1,1]
@@ -55,7 +56,7 @@ function stayed(b:Mill){
     [1.069,0,0,.161,.169],[h-.769,0,0,.132,.143],
     [h+.086,0,0,.145,.157],[h+1.167,0,0,.109,.112],
   ])
-  clamp(iron,h+.095,.061,.197,.302,.292)
+  if(lod)clamp(iron,h+.095,.061,.197,.302,.292)
   section(box,scale,[
     [h+.104,.167,right,.166,.145],[h+.113,1.438,right,.16,.136],
     [h+.116,4.465,right,.103,.084],
@@ -67,7 +68,7 @@ function stayed(b:Mill){
   clamp(iron,h+.237,3.578,.151,.134,.134)
   const a:V=[0,h+1.111,.136],c:V=[0,h+.292,3.58]
   if(!lod){
-    t.beam(steel,a,c,.089,.114)
+    oreTruss(b.g,h)
     return
   }
   key(steel,.226,h+.079,.189,.116)
@@ -119,7 +120,8 @@ function flume(b:Mill){
   }
   rings.push([h+.098,4.479,right,.096,.073])
   section(ocean,pewter,rings)
-  clamp(strip,start-.738,0,.167,.147,.191)
+  if(lod)clamp(strip,start-.738,0,.167,.147,.191)
+  else rainHeel(g,h,start)
   section(iron,steel,[
     [start-.821,.055,.49,.108,.091],[start-.46,.361,.69,.092,.069],
     [h-.313,1.632,.781,.069,.066],[h+.033,2.018,1.061,.087,.083]
@@ -167,7 +169,8 @@ function covered(b:Mill){
     [1.057,0,0,.159,.177],[h-.864,0,0,.147,.171],
     [h+.244,-.017,0,.186,.224],
   ])
-  clamp(iron,h-.773,.119,.22,.607,.234)
+  if(lod)clamp(iron,h-.773,.119,.22,.607,.234)
+  else iceHeel(g,h)
   section(blue,shell,[
     [h+.086,-.247,right,.254,.188],[h+.118,1.458,right,.238,.199],
     [h+.111,4.392,right,.148,.111],
@@ -219,7 +222,8 @@ function promenade(b:Mill,theme:PortTheme){
   const {t,walk:y,lod,near,clamp,key,section}=b
   const cold=theme==='ice',sand=theme==='badlands'
   const body=cold?nickel:sand?box:ocean,clip=cold?blue:sand?copper:pewter
-  clamp(body,y-.187,-.047,.191,.279,.199)
+  if(lod)clamp(body,y-.187,-.047,.191,.279,.199)
+  else walkSocket(b.g,theme,y)
   if(sand){
     section(iron,scale,[[y+.064,.083,right,.122,.112],[y+.076,1.587,right,.071,.057]],-1)
     t.beam(copper,[0,y-.487,-.067],[0,y+.041,-.923],.101,.117)
@@ -250,4 +254,5 @@ export function kerbArm(g:Works,theme:PortTheme,lod:number,h:number,y:number){
   else if(theme==='ice')covered(b)
   else flume(b)
   promenade(b,theme)
+  finderDrop(g,theme,lod,y)
 }
