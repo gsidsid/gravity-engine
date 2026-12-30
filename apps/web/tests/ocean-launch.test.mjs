@@ -9,9 +9,18 @@ if (process.argv.includes('--gpu')) for (const dry of [true, false]) {
       const { exercise } = await import('/tests/ocean-launch-browser.mjs')
       return exercise(window.fixture, dry)
     }, dry, { width: 64, height: 64 })
-    const { first, blocked, linked, ready, coast, requests, late, sea } = result
+    const { first, blocked, linked, ready, coast, requests, layouts, changes, late, sea } = result
     const diagnostic = JSON.stringify(result)
-    assert.equal(requests, 1, diagnostic)
+    assert.equal(requests, 4, diagnostic)
+    assert.deepEqual(layouts.sort(), [
+      [0, 15, 15, 15, 15], [0, 15, 15, 15, 15], [8, 0, 0, 0, 0], [8, 0, 0, 0, 0],
+    ], diagnostic)
+    assert.notEqual(changes[0].id, changes[1].id, diagnostic)
+    for (const [i, selected] of changes.entries()) {
+      assert.equal(selected.open, i % 2 === 0, diagnostic)
+      assert.deepEqual(selected, changes[i % 2], diagnostic)
+      assert.deepEqual(selected.samplers, changes[0].samplers, diagnostic)
+    }
     assert.deepEqual(late, [], diagnostic)
     for (const frame of [first, blocked]) {
       assert.equal(frame.prepared || frame.drawn, false, diagnostic)
@@ -24,5 +33,6 @@ if (process.argv.includes('--gpu')) for (const dry of [true, false]) {
     else assert.equal(linked.film, 0, diagnostic)
     assert.equal(coast.drawn, true, diagnostic)
     assert(sea > 0, diagnostic)
+    assert(result.firstIce > 0, diagnostic)
   })
 }

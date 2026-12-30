@@ -1,16 +1,67 @@
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture.js'
+import type { IVector4Like } from '@babylonjs/core/Maths/math.like.js'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import type { SubMesh } from '@babylonjs/core/Meshes/subMesh.js'
 import { geometryPass } from '../../gpu/commands.ts'
 import { gpu } from '../../gpu/device.ts'
 import { selectSurfaceOutputs } from '../../gpu/surfaces.ts'
 import { cameraReady } from '../../gpu/warmup.ts'
+import { oceanDepthBias } from '../renderer/ocean-depth.ts'
 import { prepareWaveMips } from './mipmaps.ts'
 
 /** A float shelf can change a pipeline key on a core WebGPU device.
  * Use the same textures as the sheet, including an arriving survey. */
 export class SeaMaterial extends ShaderMaterial {
   private readonly charts = new Map<string, BaseTexture>()
+  // Start on the complete material. Only exact zeros in every input can
+  // rule out a local effect. A survey can arrive between flight updates.
+  private readonly features = new Set(['ice', 'lake', 'seaState', 'stir', 'impact'])
+
+  private feature(name: string, active: boolean) {
+    const previous = this.features.size === 0
+    if (active) this.features.add(name)
+    else this.features.delete(name)
+    const open = this.features.size === 0
+    if (open !== previous) this.setDefine('OPEN_WATER', open)
+  }
+
+  override setVector4(name: string, v: IVector4Like) {
+    if (name === 'ice') this.feature(name, v.x !== 0 || v.y !== 0 || v.z !== 0)
+    else if (name === 'impact') this.feature(name, v.y !== 0)
+    else if (name === 'seaState' || name === 'stir') this.feature(name, v.w !== 0)
+    return super.setVector4(name, v)
+  }
+
+  override setArray4(name: string, values: number[]) {
+    if (name === 'lake') this.feature(name, values.some((v, i) => i % 4 === 3 && v !== 0))
+    return super.setArray4(name, values)
+  }
+
+  // Without a submesh ShaderMaterial retains one reference to each
+  // compiled effect. Leave the actual camera wrapper untouched.
+  programs(mesh: Mesh) {
+    const open = !this.features.size
+    this.setDefine('OPEN_WATER', !open)
+    let other
+    try {
+      if (this.isReady(mesh, false)) other = this._drawWrapper.effect
+    } finally {
+      this.setDefine('OPEN_WATER', open)
+    }
+    if (this.isReady(mesh, false) && this._drawWrapper.effect && other) return [this._drawWrapper.effect, other]
+  }
+
+  override isReadyForSubMesh(mesh: AbstractMesh, part: SubMesh, copies?: boolean) {
+    // Replacing the wrapper's effect acquires a cache reference. Return
+    // the superseded one, including repeated transitions over an ice edge.
+    const previous = part.effect
+    const ours = previous && part._drawWrapper.materialContext === this._materialContext
+    const ready = super.isReadyForSubMesh(mesh, part, copies)
+    if (ours && previous !== part.effect) previous.dispose()
+    return ready
+  }
 
   override setTexture(name: string, texture: BaseTexture) {
     this.charts.set(name, texture)
@@ -30,28 +81,44 @@ export function seaLaunch(mesh: Mesh, water: SeaMaterial, light: { readonly opaq
   const first = mesh.onAfterRenderObservable.add(() => {
     // Babylon also sends this notification when an asynchronous pipeline
     // omitted the mesh. Neither that frame nor the grouped hold qualifies.
-    if (!light.opaquePixels || scene.metadata?.portCapture || !cameraReady(gpu(scene.getEngine()))) return
+    const engine = gpu(scene.getEngine())
+    if (!light.opaquePixels || scene.metadata?.portCapture || !cameraReady(engine) ||
+        (engine.asynchronousPipelineCreation && !ready)) return
     drawn = true
     first.remove()
     prepare.remove()
   })
   const prepare = scene.onBeforeDrawPhaseObservable.add(() => {
-    if (!light.opaquePixels || mesh.isEnabled()) return
+    if (!light.opaquePixels || scene.metadata?.portCapture) return
     const engine = gpu(scene.getEngine())
-    if (!engine.asynchronousPipelineCreation || !water.isReadyForSubMesh(mesh, part, false) || !part.effect) return
+    if (!engine.asynchronousPipelineCreation) return
+    const programs = water.programs(mesh)
+    if (!programs) return
     // The attachments are installed lazily at pass creation. Deriving this
     // pipeline on the default framebuffer would leave a miss at the coast.
     geometryPass(engine)
-    selectSurfaceOutputs(engine, part.effect)
-    const pending = engine.createRenderPipelineAsync({
-      mesh, subMesh: part, effect: part.effect, cullEnabled: water.backFaceCulling, textures: water.bindings(),
-    })
+    selectSurfaceOutputs(engine, programs[0])
+    const textures = water.bindings()
+    const sheets = programs.map(effect => ({ mesh, subMesh: part, effect, cullEnabled: water.backFaceCulling, textures }))
+    const pending = engine.createRenderPipelineAsync(sheets)
+    // The masked prepass must use the same linked vertex program as the
+    // colour draw. Warm its two layouts before the first visible switch.
+    const bias = engine.getZOffsetUnits()
+    try {
+      engine.setZOffsetUnits(oceanDepthBias)
+      pending.push(...engine.createRenderPipelineAsync(sheets.map(sheet => ({ ...sheet, writeMask: 0 }))))
+    } finally {
+      engine.setZOffsetUnits(bias)
+    }
     prepare.remove()
     void Promise.all([...pending, prepareWaveMips(engine._device)])
       .then(() => { ready = true }, error => { failure = error })
   })
   return {
-    get drawn() { return drawn },
+    get drawn() {
+      if (failure) throw failure
+      return drawn
+    },
     get prepared() {
       if (failure) throw failure
       return ready || drawn

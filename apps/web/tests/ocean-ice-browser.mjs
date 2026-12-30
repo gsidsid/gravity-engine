@@ -43,12 +43,12 @@ export async function compare({ scene, fragment, RawTexture, Constants }, captur
   chart('shelf', 64, 128, 6)
   for (const name of ['terrain', 'shallows']) chart(name, 1, 1, 0)
   textures.washMap = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
-  const render = source => fragment({
-    name: 'Ice study', source, width, height, shaderLanguage,
+  const render = (source, defines) => fragment({
+    name: 'Ice study', source, width, height, shaderLanguage, defines,
     outputs: ['rgba16float', 'rgba8unorm', 'rgba8unorm', 'rgba8unorm'],
     samplers: Object.keys(textures),
     uniforms: ['shelfBox','absorbs','scatters','bed','sun','patchAt','surf','roller','metres',
-      'cameraPosition','body','seaState','airflow','seaLevel','ice','shoreOrigin'],
+      'cameraPosition','body','seaState','airflow','seaLevel','ice','shoreOrigin','rain','detailGrain'],
     vertexShader: `
       attribute position: vec2f;
       varying location: vec3f;
@@ -80,7 +80,7 @@ export async function compare({ scene, fragment, RawTexture, Constants }, captur
     [1, 0, 0, [0, 0, 0, 0], false],
   ]) {
     const sun = low ? [.96,.15,.236] : [.3,.94,.16]
-    async function sample(fx) {
+    async function sample(fx, pitch = metres, rain = 0, grazing = low) {
       fx.draw(e => {
         for (const name in textures) e.setTexture(name, textures[name])
         e.setFloat4('shelfBox', -100000, -100000, .000005, 64).setFloat('seaLevel', 0)
@@ -89,8 +89,9 @@ export async function compare({ scene, fragment, RawTexture, Constants }, captur
         e.setArray4('patchAt', patchAt).setFloat4('surf', 7.5, .25, sea.gravity, sea.foams).setFloat('roller', 1)
         e.setFloat4('body', ...waves.layers.map(l => l.cascade.variance), sea.index)
         e.setFloat4('seaState', 0, 17, 12.53, 0).setFloat2('airflow', 11, 6)
-        e.setFloat('metres', metres).setFloat4('ice', ...ice).setFloat2('shoreOrigin', x, z)
-        e.setFloat3('cameraPosition', 0, (low ? 50 : 350) * metres, (low ? -240 : 0) * metres)
+        e.setFloat('metres', pitch).setFloat4('ice', ...ice).setFloat2('shoreOrigin', x, z)
+        e.setFloat('rain', rain).setFloat('detailGrain', .001)
+        e.setFloat3('cameraPosition', 0, (grazing ? 50 : 350) * pitch, (grazing ? -240 : 0) * pitch)
       }, { clear: [0, 0, 0, 0] })
       const images = []
       for (let i = 0; i < 4; i++) images.push(await fx.read(i))
@@ -114,8 +115,32 @@ export async function compare({ scene, fragment, RawTexture, Constants }, captur
       else if (liquid.some((plane,i) => plane.some((v,j) => next[i][j] !== v)))
         throw Error('Diagnostic control altered open water')
     }
+    // Compare matching camera samples before reconstruction. Exercise the
+    // finest visible rain rings and their transition to roughness at range.
+    const open = []
+    if (!ice[0]) {
+      const compact = await render(fragmentSource, '#define OPEN_WATER true')
+      for (const [pitch, rain, grazing] of [[.04, 28, true], [.2, 0, false], [1, 28, true], [14, 28, false]]) {
+        const full = await sample(ordered, pitch, rain, grazing)
+        const quick = await sample(compact, pitch, rain, grazing)
+        // A different program can contract multiply-adds differently.
+        // Measure in stored codes, including the half-float glow channel.
+        const codes = a => new Uint16Array(Float16Array.from(a).buffer)
+        open.push(full.map((plane, i) => {
+          const a = i ? plane : codes(plane), b = i ? quick[i] : codes(quick[i])
+          let changed = 0, largest = 0
+          for (let k = 0; k < a.length; k++) {
+            if (!Number.isFinite(plane[k] + quick[i][k])) throw Error('Non-finite water attachment')
+            if (a[k] !== b[k]) changed++
+            largest = Math.max(largest, Math.abs(a[k] - b[k]))
+          }
+          return { changed, largest, length: a.length }
+        }))
+      }
+      compact.dispose()
+    }
     const planes = capture && next.map(a => new Uint8Array(a.buffer,a.byteOffset,a.byteLength).toBase64())
-    reports.push({ metres, x, z, low, tags, exact, shadow, planes })
+    reports.push({ metres, x, z, low, tags, exact, shadow, planes, open })
   }
   original.dispose()
   ordered.dispose()

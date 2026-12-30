@@ -28,6 +28,9 @@ export function broadWater(
 
 type Parts = { length: number; data: SubMesh[] }
 
+/** Shared with the two masked WebGPU layouts prepared at launch. */
+export const oceanDepthBias = 8
+
 /** Seed depth under open water before the expensive terrain pass. The sea
  * still writes every material channel in its original position in the queue,
  * so equal-depth pixels at the waterline keep their original owner. Use the
@@ -102,7 +105,7 @@ export function seaDepth(
     // shorten indexCount. Restore it immediately, even on interruption.
     scene.resetCachedMaterial()
     try {
-      water.zOffsetUnits = 8
+      water.zOffsetUnits = oceanDepthBias
       water.disableColorWrite = true
       if (trial) {
         // One real triangle, no writes. The ring selector only substitutes

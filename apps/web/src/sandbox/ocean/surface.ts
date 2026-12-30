@@ -37,6 +37,15 @@ uniform detailGrain: f32;
 var pattern: texture_2d<f32>;
 var patternSampler: sampler;
 
+// A uniform branch still keeps the ice, crater chemistry and wake code
+// live on open water. The two camera programs have identical bindings.
+// Keep the displacement, chart, rain, optical column and all derivatives.
+#ifdef OPEN_WATER
+const localFeatures = false;
+#else
+const localFeatures = true;
+#endif
+
 fn surface(n: vec3f, tone: vec3f, rough: f32, metal: f32, sun: f32, ao: f32, kind: f32) {
   fragmentOutputs.fragData1 = encodeNormal(n);
   fragmentOutputs.fragData2 = vec4f(sqrt(saturate(tone)),rough);
@@ -61,6 +70,7 @@ struct WaterSample {
 struct Liquid { takes: vec3f, sends: vec3f, floorTone: vec3f, mineral: f32 }
 fn liquidAt(chart: vec2f) -> Liquid {
   var water = Liquid(uniforms.absorbs,uniforms.scatters,uniforms.bed,0.);
+  if (!localFeatures) { return water; }
   for (var i=0; i<${lakeCount}; i++) {
     let w = inLake(chart,i);
     if (w==0.) { continue; }
@@ -224,7 +234,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     still -= min(.34,2.6*slant+.05)*lumps*(1.-smoothstep(.2,1.5,still));
   }
   let depth = still+location.y;
-  let icy = iced(chart);
+  var icy = 0.;
+  if (localFeatures) { icy = iced(chart); }
   let longest = grown(s.fetch*(1.-.97*icy));
   let blow = input.blow;
   let wind = windAt(p,chart,pixel,blow.w);
@@ -239,11 +250,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
   // Exhaust, wake and rain. Move unresolved rings into the variance of
   // the reflection at each of the three pitches.
-  let marked = marks(p);
+  var marked = vec2f(0.);
+  if (localFeatures) { marked = marks(p); }
   let wash = min(1.,1.5*marked.x);
   let gale = blow.w*blow.w/(blow.w*blow.w+90.);
   slope += waves.fine.xy*(1.8*wash+1.6*gale)-blow.xz/max(1.,length(blow.xz))*.07*gale;
-  if (pixel<1.5) { slope += jetRings(p).yz; }
+  if (localFeatures && pixel<1.5) { slope += jetRings(p).yz; }
   if (wash>.004 && pixel<1.) {
     let q = chart*1.3+t*vec2f(1.9,-1.3);
     let r = chart*3.7-t*vec2f(2.6,3.1);
@@ -251,7 +263,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   }
   var splash = 0.;
   let impact = uniforms.impact;
-  if (impact.y>0.) {
+  if (localFeatures && impact.y>0.) {
     splash = wake(p,impact.x)*impact.y;
     let d = p-uniforms.contactPoint;
     slope -= d/max(.01,length(d))*.57*splash*sin(front(p,impact.x)*1.38);
@@ -269,7 +281,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let grain = FoamGrain(fp,dpdx(fp),dpdy(fp),slope);
   let submerged = v.y<0. && dot(n,v)<0.;
   var pack: Pack;
-  if (uniforms.ice.x>0. || any(uniforms.ice.yz!=vec2f(0.))) {
+  if (localFeatures && (uniforms.ice.x>0. || any(uniforms.ice.yz!=vec2f(0.)))) {
     pack = seeIce(chart,v,sun,wind.down,pixel,icy>0. && !submerged);
   }
   let facingEye = normalize(n+v*max(0.,.02-dot(n,v)));

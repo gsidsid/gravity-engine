@@ -56,6 +56,7 @@ for (const key of ['ocean', 'estuary']) test('a weather change at the same secon
   })
   const ocean = createOcean(scene, seas[key])
   const water = scene.getMaterialByName('Swell and whitecaps')
+  const open = () => water.options.defines.includes('OPEN_WATER true')
   assert.ok(!water.options.samplers.includes('mirrorMap'))
   assert.ok(!water.options.samplers.includes('early') && !water.options.samplers.includes('late'))
   const names = ['long_', 'middle_', 'fine_']
@@ -68,6 +69,7 @@ for (const key of ['ocean', 'estuary']) test('a weather change at the same secon
   ocean.update(cold)
   assert.equal(uploads, count, 'an ordinary pause repeats no uploads')
   assert.ok(water._vectors4.ice.x > .5)
+  assert.equal(open(), false)
   ocean.restart()
   ocean.update(storm)
   const after = images(water)
@@ -84,15 +86,38 @@ for (const key of ['ocean', 'estuary']) test('a weather change at the same secon
   }
   fresh.dispose()
   assert.equal(water._vectors4.ice.x, 0, 'no residual frozen water on a high arrival')
+  assert.equal(open(), true)
   // A held frame must keep its propulsion marks, even if thrust has stopped.
   ocean.update(frame(.25, cold.wind, .95))
   assert.ok(spray.isEnabled())
   ocean.update(frame(.25, cold.wind))
   assert.ok(spray.isEnabled())
+  assert.equal(open(), false)
   ocean.restart()
   ocean.update(frame(.25, cold.wind))
   assert.ok(!spray.isEnabled())
   assert.equal(water._vectors4.seaState.w, 0)
+  assert.equal(open(), true)
+  // Any one nonzero input must restore the complete shader. Gradients
+  // can cross ice with a warm origin, long after the previous remap.
+  for (const [name, components] of [['ice', 'xyz'], ['impact', 'y'], ['seaState', 'w'], ['stir', 'w']]) {
+    const saved = water._vectors4[name]
+    for (const component of components) {
+      const changed = saved.clone()
+      changed[component] = .000001
+      water.setVector4(name, changed)
+      assert.equal(open(), false, name + '.' + component)
+      water.setVector4(name, saved)
+      assert.equal(open(), true)
+    }
+  }
+  const lakes = water._vectors4Arrays.lake.slice()
+  lakes.splice(-4, 4, 17, -43, 132, 1)
+  water.setArray4('lake', lakes)
+  assert.equal(open(), false)
+  lakes[lakes.length - 1] = 0
+  water.setArray4('lake', lakes)
+  assert.equal(open(), true)
   const impact = { ...cold, contact: { time: 0, speed: 2 } }
   ocean.update(impact)
   ocean.restart()

@@ -28,6 +28,14 @@ if (process.argv.includes('--gpu')) test('opaque ice skips water shading without
   assert(rows.some(row => row.tags[1] > 0 && row.tags[5] > 0))
   assert(rows.some(row => row.metres < .2 && row.shadow > 100))
   assert(rows.some(row => row.tags[6] > 0))
+  const open = rows.flatMap(row => row.open)
+  assert.equal(open.length, 4)
+  for (const [glow, normals, colour, material] of open) {
+    assert.equal(colour.changed + material.changed, 0)
+    for (const plane of [glow, normals]) {
+      assert(plane.largest <= 1 && plane.changed < plane.length / 1000, JSON.stringify(plane))
+    }
+  }
   for (const row of rows) {
     assert.equal(row.tags[0], undefined)
     assert.deepEqual(row.exact, [0, 0, 0, 0])
