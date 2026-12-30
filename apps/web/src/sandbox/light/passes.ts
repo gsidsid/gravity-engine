@@ -650,6 +650,25 @@ void main(){
   float far=texelFetch(depthMap,q,0).r,depth=surfaceDepth(far,drawn.a);
   vec3 P=worldAt((vec2(q)+.5)/full,depth),eye=observer[3].xyz,V=normalize(eye-P);
   vec3 plain=normalize(cross(dFdx(P),dFdy(P))+1e-9);
+  // The vehicle may be centimetres from the lens but kilometres from
+  // chart zero. Differencing world XYZ then stair-steps its diffuse sky
+  // return. Device depth is affine on a projected triangle. In camera
+  // rays (u,v,-1), reciprocal distance is proportional to
+  //   1 - far + near/(horizon-near).
+  // Its two derivatives give the plane normal directly. Differentiate
+  // on a full quad, before rejecting the other receivers in that quad.
+  if(streetLens.x>.01&&skyMips>0.){
+    vec2 change=vec2(dFdx(far),dFdy(far));
+    if(code==249&&depth<39.&&drawn.a==0.){
+      vec2 slope=change*(.5*full/lens.xy);
+      float axis=1.-far+clip.x/(clip.y-clip.x);
+      vec2 projected=viewRay((vec2(q)+.5)/full).xy;
+      vec3 panel=normalize(mat3(observer)*vec3(slope,axis+dot(slope,projected)));
+      if(dot(panel,plain)<0.)panel=-panel;
+      float settle=smoothstep(.01,.35,streetLens.x)*(1.-smoothstep(19.,39.,depth));
+      plain=normalize(mix(plain,panel,settle));
+    }
+  }
   if(kind==0||drawn.a>.5){
     vec3 light=adopt(drawn.rgb);
     // Heavy snow, rain or dust also hides the sky. In clear air it has its haze.

@@ -86,7 +86,15 @@ vec3 suiteLamp(vec2 room){
   h+=dot(h,h.yzx+33.33);
   return fract((h.xxy+h.yzz)*h.zyx);
 }
+// Coverage of a surveyed wall and its occupants is separate from
+// how much of a wide lacquer return the fitted envelope may replace.
+vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,out float nearest,out float authority);
 vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,out float nearest){
+  float unused;
+  return reflectedWall(survey,ray,rough,limit,normal,nearest,unused);
+}
+vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,out float nearest,out float authority){
+  authority=0.;
   normal=vec3(0.);
   nearest=min(123.,limit+.65);
   if(blockField.x<.5)return vec4(0.);
@@ -116,6 +124,24 @@ vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,
     wall=vec4(side?q.z:q.x,q.y-box.z,side?box.y:box.x,box.w-box.z);
   }
   if(wall.w==0.)return vec4(0.);
+  // Project the reflection cone onto each wall axis in metres. A
+  // shallow hit spreads along the street, a high one across storeys.
+  float cosine=max(.012,-dot(normal,ray));
+  vec2 slope=vec2(dot(ray.xz,normal.zx*vec2(1.,-1.)),ray.y)/cosine;
+  vec2 stretch=sqrt(1.+slope*slope);
+  float halfCone=.052+.60*rough*rough*nearest;
+  vec2 spreadM=halfCone*stretch;
+  // The trace owns the edge of an approximate building envelope. As
+  // the lobe starts to cross that edge, return smoothly to the trace,
+  // including where the ray finds a real occluder before the wall.
+  // Never widen the geometry test: the rail, underside, nearest wall
+  // and real openings must still agree on the first intersection.
+  vec2 inset=vec2(wall.z-abs(wall.x),min(wall.y,wall.w-wall.y));
+  vec2 shoulder=min(vec2(.48*wall.z,.24*wall.w),1.72*spreadM);
+  vec2 spanWeight=smoothstep(vec2(0.),shoulder,inset);
+  float barrier=min(3.6+ray.y*nearest,limit+.65-nearest);
+  float retained=smoothstep(0.,min(.63,shoulder.y),barrier);
+  authority=spanWeight.x*spanWeight.y*retained*smoothstep(.32,.47,nearest);
   // The aperture shares a floor datum across the elevation. Choose a
   // whole number of bays so neither corner cuts through an open window.
   float variety=fract(dot(wall.zw,vec2(.1307,.053)));
@@ -123,14 +149,10 @@ vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,
   vec2 cells=max(vec2(1.),floor(span*vec2(.284+.056*variety,.245)+.5));
   vec2 rate=cells/span;
   vec2 bay=vec2(wall.x+wall.z,wall.y)*rate;
-  float cosine=max(.012,-dot(normal,ray));
   float fade=(1.-smoothstep(88.,123.,nearest))*smoothstep(.012,.18,cosine);
-  // Reflect the finite clearcoat lobe onto each axis of the wall. A
-  // shallow hit spreads horizontally along a street, a high one across
-  // storeys. A broad lobe sees only the area-average, including the
-  // reduced power of work lights behind the blinds.
-  vec2 slope=vec2(dot(ray.xz,normal.zx*vec2(1.,-1.)),ray.y)/cosine;
-  vec2 radius=(.052+.60*rough*rough*nearest)*rate*sqrt(1.+slope*slope);
+  // A broad lobe sees only the area-average, including the reduced
+  // power of work lights behind the blinds.
+  vec2 radius=halfCone*rate*stretch;
   float height=.269+.064*variety;
   float mean=.844*2.*height;
   // Conditional mean behind one open pane, integrating both the cove
@@ -192,9 +214,9 @@ ${deckMirror}
 vec4 streetElevation(vec3 world,vec3 reflection,float rough,float limit){
   vec3 survey=(blockFrame*vec4(world+vec3(0.,dot(world.xz,world.xz)*blockField.y,0.),1.)).xyz;
   vec3 normal;
-  float nearest;
+  float nearest,authority;
   vec3 dir=mat3(blockFrame)*reflection;
-  vec4 data=reflectedWall(survey,dir,rough,limit,normal,nearest);
+  vec4 data=reflectedWall(survey,dir,rough,limit,normal,nearest,authority);
   vec4 road=vec4(0.);
   if(railCount>.5)road=deckImage(survey,dir,rough,nearest);
   if(data.w<=0.||road.w>.999)return road;
@@ -210,7 +232,7 @@ vec4 streetElevation(vec3 world,vec3 reflection,float rough,float limit){
   incoming+=urbanNight.x*glass*pane*mix(vec3(.586,.313,.149),vec3(.244,.397,.482),variety);
   // Metal seen through the louvres is still backed by the opposing
   // wall. Both terms are coverage, not a second coat of lighting.
-  float wallAlpha=data.w*(1.-road.w),alpha=road.w+wallAlpha;
+  float wallAlpha=data.w*authority*(1.-road.w),alpha=road.w+wallAlpha;
   return vec4((incoming*wallAlpha+road.rgb*road.w)/max(alpha,.00001),alpha);
 }
 `
