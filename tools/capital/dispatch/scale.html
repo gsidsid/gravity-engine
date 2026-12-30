@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravity · Three approaches to a smaller capital</title>
+<style>
+:root{color-scheme:dark;--ink:#eef3f0;--sub:#a5b5bd;--line:#263238;--mint:#77dfc9;--sand:#ffc880;--blue:#97bde9;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{background:#101619;color:var(--ink);margin:auto;padding:28px 4vw 42px;max-width:1660px}
+a{color:var(--mint);text-underline-offset:4px;text-decoration-color:#48766d}header,.tools,.key,.places,.cap,.head{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding-bottom:16px}.mono,button,.key,th,figcaption{font:500 11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;text-transform:uppercase;letter-spacing:.085em}
+header b,.mint{color:var(--mint)}header span{color:var(--sub)}h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(31px,4.2vw,72px);line-height:1.03;letter-spacing:-.054em;font-weight:580;margin:32px 0 14px}p{color:var(--sub);max-width:82ch}nav{display:flex;gap:3px;flex-wrap:wrap}
+button{border:0;padding:10px 16px;border-radius:3px;background:#243036;color:var(--ink);cursor:pointer;min-height:39px}button:hover,button:focus-visible{background:#39505a}button[aria-pressed=true]{color:#101619;background:var(--mint)}
+.tools{position:sticky;top:0;background:#101619f7;z-index:4;padding:20px 0 15px;border-bottom:1px solid var(--line);margin:14px 0 10px}
+section{margin:30px 0 66px}.head{margin-bottom:18px}.head h2{font-size:clamp(30px,3.6vw,50px);letter-spacing:-.04em;line-height:1.08;font-weight:600}.head strong{color:var(--mint);font-size:32px;font-weight:560;letter-spacing:-.04em}.head p{font-size:15px;margin-top:6px;max-width:72ch}
+.pair,.columns{display:grid;gap:12px;grid-template-columns:1fr 1fr}
+figure{position:relative;background:#0c141d;overflow:hidden;border:1px solid var(--line);border-radius:6px;min-width:0}
+.chart{aspect-ratio:1;position:relative;overflow:hidden;cursor:zoom-in;touch-action:pan-y}.chart img{position:absolute;inset:0;width:100%;height:100%;transform-origin:50% 50%;pointer-events:none;user-select:none;display:block}
+.cap{padding:14px 22px 12px;color:var(--sub);border-bottom:1px solid var(--line);gap:5px}.cap strong{font:560 clamp(20px,2vw,31px)/1.18 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.025em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.scale{position:absolute;bottom:16px;left:16px;color:var(--sub);pointer-events:none;white-space:nowrap;font-size:10px;text-shadow:0 0 4px black}
+.scale i{display:block;border:1px solid currentColor;height:6px;border-top:none}
+.key{justify-content:flex-start;gap:8px 20px;color:var(--sub);font-size:10px;letter-spacing:.055em}.key span:before{content:"";display:inline-block;background:var(--c);height:8px;width:8px;margin-right:7px;border-radius:50%}figcaption{pointer-events:none}
+.columns{margin:20px 0;gap:2vw;align-items:start}
+.metrics{display:grid;grid-template-columns:repeat(2,1fr);gap:18px 26px}.metrics div{padding:12px 0;border-top:1px solid var(--line)}.metrics strong{display:block;font-size:clamp(21px,2.6vw,40px);letter-spacing:-.04em;font-weight:520;font-variant-numeric:tabular-nums;margin:2px 0;color:var(--ink)}.metrics span,th{color:var(--sub)}.metrics small{color:var(--sub)}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums}
+th{font-size:10px}td,th{padding:7px 4px;border-bottom:1px solid var(--line)}td:first-child,th:first-child{text-align:left}td:nth-child(3){color:var(--mint)}td.bar{width:15%}td.bar i{display:block;background:var(--mint);height:4px}.notes{font-size:14px;color:var(--sub);padding-top:22px;border-top:1px solid var(--line)}.notes p{margin:8px 0;max-width:98ch}
+.gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.gallery a{display:block;text-decoration:none;color:var(--sub)}.gallery img{width:100%;display:block;margin-bottom:9px;border-radius:4px;aspect-ratio:16/9;background:#0c141d;object-fit:cover}.gallery a:hover{color:var(--mint)}
+@media(max-width:880px){.columns{grid-template-columns:1fr;gap:24px}.tools{position:static;gap:10px}.metrics{gap:0 20px}.cap{padding:10px 12px}.head{gap:8px}button{padding:9px 11px}td.bar{display:none}.scale{bottom:8px;left:8px}.gallery{grid-template-columns:1fr 1fr}.gallery a:last-child{grid-column:1/-1}}
+@media(max-width:540px){body{padding:18px 13px}.key{gap:5px 10px}.head strong{font-size:24px}.cap{align-items:start;flex-direction:column}.cap span{font-size:9px}.head p{font-size:14px}.chart{touch-action:auto}.scale{font-size:9px}.gallery a{font-size:11px}table{font-size:12px}.pair{gap:5px}button{padding:8px 10px}.metrics span{font-size:10px}}
+</style></head>
+<body>
+<header class="mono"><div><b>Gravity</b> &nbsp; / &nbsp; Regional plans</div><span>30 December 2026 &nbsp; · &nbsp; <a href="streets.html">Street gallery ↗</a></span></header>
+<h1>Three smaller capitals</h1><p>Each city keeps about one in five occupied addresses. The towers cluster around the spaceport. Beyond them, homes become lower and farther apart. Both maps in a pair share one centre and scale.</p>
+<div class="tools"><nav id="cities" aria-label="Choose city"></nav><nav id="zoom" aria-label="Map extent"></nav></div>
+<div class="key"><span style="--c:#36c9b8">Homes</span><span style="--c:#80a1cb">Other buildings</span><span style="--c:#f9c06f">Other over 120 m</span><span style="--c:#a48153">Trunks &amp; expressways</span></div>
+<main id="atlas"></main>
+<footer class="notes"><b>Reading the plans</b><p>Each dot marks an occupied building address in the capital plan. Dense areas brighten as points overlap. Rings are 10 km apart. Counts exclude 12 addresses replaced by civic plazas in each city and the separate terrain settlement layer. Routes show the principal links. This is a plot of the generated site data.</p>
+<p>The table groups blocks by their centres’ distance from the port. Height is the mean building height. Gap is the median nearest footprint separation on the same block, excluding lone buildings. Residential share uses the actual house or estate programme. The photographs show the reduced city plan before the last balcony and feeder-stop changes.</p>
+<p><a href="https://github.com/gsidsid/gravity-engine/commit/e1d47358296cd9825f96843be36a4bff0af3bbb9">Earlier main</a> &nbsp; / &nbsp; <a href="https://github.com/gsidsid/gravity-engine/commit/7f6f3863d2c722683d315504adc90cdedd091cc8">Revised layout</a> &nbsp; / &nbsp; <a href="https://github.com/gsidsid/gravity-engine/commit/08d66718a9f6a05b98bcdda35920128c4bc5b4f8">Feeder access</a></p></footer>
+<script>
+const info={"Range":[{"path":"../dispatch/kerbprintold1811/kerbprintold1811-spaceport/field-Range.png","count":695698,"wards":59016,"res":30.41,"small":3472,"mean":58.77,"median":51,"tall":102,"gap":7,"clearance10":4,"area":6899.63,"built":49.32,"repeat":0.06,"sameFamily":0.12,"perKm":100.83,"r90":67346,"rMax":108501,"bands":[[6,9089,21.21,85.38,4],[10,26306,38.81,52.56,4],[14,23398,31.19,66.17,4],[18,30044,23.33,81.53,4],[22,37405,21.02,77.25,4],[30,97977,25.61,68.89,4],[40,135582,29.97,60.32,7],[null,335897,33.21,50.35,7]],"settlements":0,"other":3181},{"path":"../dispatch/kerbprint1811/kerbprint1811-spaceport/field-Range.png","count":138346,"wards":10813,"res":69.48,"small":29984,"mean":40.92,"median":32,"tall":76,"gap":21,"clearance10":3,"area":1126.75,"built":32.68,"repeat":0.01,"sameFamily":0.02,"perKm":122.78,"r90":25652,"rMax":38327,"bands":[[6,8408,24.76,76.88,4],[10,26481,39.25,51.73,4],[14,23808,53.23,51.88,12],[18,27956,83.31,37.5,22],[22,24230,91.15,27.9,28],[30,20371,93.17,25.37,30],[40,7092,93.37,23.8,30]],"settlements":8,"other":3032}],"Frost":[{"path":"../dispatch/kerbprintold1811/kerbprintold1811-snowport/field-Frost.png","count":451938,"wards":38343,"res":31.82,"small":3352,"mean":58.99,"median":51,"tall":103,"gap":7,"clearance10":4,"area":4445.94,"built":49.34,"repeat":0.06,"sameFamily":0.15,"perKm":101.65,"r90":74184,"rMax":107395,"bands":[[6,7976,27.7,58.87,5],[10,23117,39.7,63.74,4],[14,23319,30.02,62.38,4],[18,24154,22.23,75.13,4],[22,28696,24.62,76.5,4],[30,61390,28.89,70.24,4],[40,73659,30.26,58.73,7],[null,209627,34.81,50.63,7]],"settlements":0,"other":2385},{"path":"../dispatch/kerbprint1811/kerbprint1811-snowport/field-Frost.png","count":88306,"wards":6943,"res":55.32,"small":9638,"mean":53.27,"median":42,"tall":95,"gap":8,"clearance10":3,"area":686.99,"built":44.69,"repeat":0,"sameFamily":0.01,"perKm":128.54,"r90":19689,"rMax":23408,"bands":[[6,7294,30.26,59.73,5],[10,22577,39.83,60.44,4],[14,21402,39.33,57.35,6],[18,19379,66.9,52.48,13],[22,16491,91.81,37.8,18],[30,1163,97.25,31.41,21]],"settlements":0,"other":2368}],"Copper":[{"path":"../dispatch/kerbprintold1811/kerbprintold1811-dustport/field-Copper.png","count":750951,"wards":63395,"res":31.49,"small":3299,"mean":55.69,"median":50,"tall":88,"gap":7,"clearance10":4,"area":7343.76,"built":48.46,"repeat":0.06,"sameFamily":0.11,"perKm":102.26,"r90":73341,"rMax":109383,"bands":[[6,7569,19.86,90.26,4],[10,26129,34.92,52.24,4],[14,21684,33.96,67.31,4],[18,24239,20.94,80.49,4],[22,24686,21.33,78.89,4],[30,51817,29.08,68.61,4],[40,116025,30.4,58.86,7],[null,478802,32.96,50.19,7]],"settlements":0,"other":2736},{"path":"../dispatch/kerbprint1811/kerbprint1811-dustport/field-Copper.png","count":150837,"wards":13674,"res":73.57,"small":39202,"mean":37.33,"median":29,"tall":63,"gap":33,"clearance10":3,"area":1450.77,"built":25.05,"repeat":0,"sameFamily":0.01,"perKm":103.97,"r90":33792,"rMax":53232,"bands":[[6,7319,24.13,81.56,4],[10,26220,36.09,51.4,4],[14,22657,58.83,48.86,17],[18,23404,88.82,31.38,33],[22,22267,93.95,26.61,39],[30,24536,93.66,25.91,39],[40,18999,89.95,24.99,45],[null,5435,85.35,26.1,48]],"settlements":30,"other":2637}]}
+const brief={
+ Range:['Eight settlements follow the approaches through the valley. Timber screens and sheltered galleries face the quieter streets.','spaceport',3717,10088],
+ Frost:['A single compact city keeps homes and transfer stops together behind the wind screens.','snowport',6857,6196],
+ Copper:['Thirty settlements extend into the basin. The largest gaps occur between the lower homes of the outer communities.','dustport',5512,13155]}
+const extent=[232,112,48], labels=['Full region','112 km','48 km'], fmt=n=>n.toLocaleString('en-US')
+const el=id=>document.getElementById(id)
+let city=info[location.hash.slice(1)]?location.hash.slice(1):'Range',level=0
+function buttons(id,list,selected,fn){
+ el(id).replaceChildren(...list.map((s,i)=>{let b=document.createElement('button');b.textContent=s;b.setAttribute('aria-pressed',String(i===selected));b.onclick=()=>fn(i);return b}))
+}
+const pictures=(city,d,k)=>'<figure><div class="cap"><span class="mono">'+(k?'Revised plan':'Earlier main')+'</span><strong>'+fmt(d.count)+'</strong></div><div class="chart" title="Click to change scale"><img src="'+d.path+'" alt="'+city+' '+(k?'revised':'earlier')+' plan"><figcaption class="scale"><i></i><span></span></figcaption></div></figure>'
+function metric(what,v,small){return '<div><span class="mono">'+what+'</span><strong>'+v+'</strong><small>'+small+'</small></div>'}
+function block(name){
+ const [a,b]=info[name],[title,p,inner,outer]=brief[name]
+ const first=b.bands[0],end=b.bands.at(-1),retained=(100*b.count/a.count).toFixed(1)
+ const path='../review/flight425/'+p+'/'+p+'/'+name.toLowerCase()+'-ward-'
+ const frame=(url,txt)=>'<a href="'+url+'"><img loading="lazy" src="'+url+'" alt="'+name+' '+txt+'">'+txt+' ↗</a>'
+ return '<section><div class="head"><div><h2>'+name+'</h2><p>'+title+'</p></div><div><strong>'+retained+'%</strong> <span class="mono">retained</span></div></div><div class="pair">'+pictures(name,a,0)+pictures(name,b,1)+'</div>'+
+ '<div class="columns"><div class="metrics">'+metric('Residential share',b.res.toFixed(1)+'%','Previously '+a.res.toFixed(1)+'%')+
+ metric('Outer settlements',b.settlements,'Connected to the capital')+
+ metric('Height · core to edge',Math.round(first[3])+' → '+Math.round(end[3])+' m','Mean across each band')+
+ metric('Gap · core to edge',first[4]+' → '+end[4]+' m','Between nearby footprints')+'</div>'+
+ '<table aria-label="'+name+' revised city by distance"><thead><tr><th>Port · km</th><th>Buildings</th><th>Homes</th><th></th><th>Height</th><th>Gap</th></tr></thead><tbody>'+
+ b.bands.map(([upper,n,h,t,g],i)=>'<tr><td>'+(upper?((b.bands[i-1]?.[0]||0)+'–'+upper):'40+')+'</td><td>'+fmt(n)+'</td><td>'+h.toFixed(1)+'%</td><td class="bar"><i style="width:'+h+'%"></i></td><td>'+t.toFixed(1)+' m</td><td>'+g+' m</td></tr>').join('')+
+ '</tbody></table></div><div class="gallery">'+frame(path+inner+'.jpg','From above · '+inner)+frame(path+outer+'.jpg','Outer blocks · '+outer)+frame('flight426/'+p+'/'+p+'/rowhouses-0.jpg','At street level')+'</div></section>'
+}
+function scale(n){
+ level=n
+ buttons('zoom',labels,level,scale)
+ for(const map of document.querySelectorAll('.chart')){
+   map.querySelector('img').style.transform='scale('+(232/extent[n])+')'
+   const line=n===2?5:20
+   map.querySelector('.scale').style.width=100*line/extent[n]+'%'
+   map.querySelector('.scale span').textContent=line+' km'
+   map.style.cursor=n===2?'zoom-out':'zoom-in'
+   map.onclick=()=>scale((level+1)%3)
+ }
+}
+function draw(){
+ const names=[...Object.keys(info),'All three']
+ buttons('cities',names,names.indexOf(city),i=>{city=names[i];history.replaceState(null,'','#'+(i<3?city:'all'));draw()})
+ el('atlas').innerHTML=(info[city]?[city]:names.slice(0,3)).map(block).join('')
+ scale(level)
+}
+if(location.hash==='#all')city='All three'
+draw()
+</script></body></html>
