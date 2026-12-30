@@ -11,7 +11,7 @@ import { advance, patient } from '../view/slices'
 import type {Daylight} from './daylight'
 import { copyPlacement,place,type Placements,type Source } from './placements'
 import { grain } from '../view/detail'
-import { distantView } from './distantView'
+import { streetView } from './distantView'
 import { fall } from '../land/curve'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
@@ -100,13 +100,16 @@ export class Streets {
   private tick=0
   private crossing=false
   private singleView=false
-  private changed=false
+  private sample=NaN
+  private flyby?:ReturnType<typeof streetView>
+  private expires=0
+  private arrived=false
   private cut=false
   get newView(){return this.cut}
   private dockVisible=false
   private aligned=false
-  private recording?:ReturnType<typeof distantView>
-  private retained?:ReturnType<typeof distantView>
+  private recording?:ReturnType<typeof streetView>
+  private retained?:ReturnType<typeof streetView>
   get reusing(){return !!this.retained}
   private backlog:Prototype[]=[]
   private refresh=false
@@ -314,7 +317,7 @@ export class Streets {
     const bend=this.curve*radius*(2*Math.sqrt(a*a+c*c)+radius)
     // Keep the entire pan and motion allowance until the next survey,
     // including the far corner of an offset or very large piece.
-    const margin=this.recording?.margin(range+radius+ey)??(12+(this.crossing ? .015 : .055)*(range+radius+ey))
+    const margin=(this.recording??this.flyby)?.margin(range+radius+ey)??(12+(this.crossing ? .015 : .055)*(range+radius+ey))
     for(const plane of this.planes!){
       const n=plane.normal
       const distance=n.x*a+n.y*b+n.z*c+plane.d
@@ -324,7 +327,7 @@ export class Streets {
     }
     return true
   }
-  begin(eye:Eye,dockVisible=false,sheltered=false){
+  begin(eye:Eye,dockVisible=false,sheltered=false,flightTime=NaN){
     const scene=this.root.getScene()
     const camera=scene.activeCamera
     if(!camera)return false
@@ -334,9 +337,13 @@ export class Streets {
     this.oz=world[14]
     // The world origin follows the ship. Transform it back through the
     // chart's yaw for reservations independent of the current camera.
+    const {x,y,z}=this.vessel
     this.vessel.x=-(world[0]*this.ox+world[2]*this.oz)
     this.vessel.y=-this.oy
     this.vessel.z=-(world[8]*this.ox+world[10]*this.oz)
+    const dt=flightTime-this.sample
+    this.sample=flightTime
+    const flying=dt>0&&dt<.2&&Math.hypot(this.vessel.x-x,this.vessel.y-y,this.vessel.z-z)>150*dt
     // On an adjoining chart the port is yawed as well as translated.
     // Cache both horizontal world columns once for every culling test.
     const rotated=this.xx!==world[0]||this.xz!==world[2]||
@@ -350,7 +357,7 @@ export class Streets {
     const singleView=!camera.cameraRigMode&&!scene.activeCameras?.length
     let change=rotated||camera.uniqueId!==this.camera||singleView!==this.singleView||
       dockVisible!==this.dockVisible||sheltered!==this.sheltered||
-      Math.abs(grain()-this.pixel)>.05*this.pixel||motion>streetMotion
+      Math.abs(grain()-this.pixel)>.05*this.pixel
     // Moving traffic also queries the current lens between surveys.
     const halfZ=scene.getEngine().isNDCHalfZRange
     if(!this.planes)this.planes=Frustum.GetPlanes(clip,halfZ)
@@ -381,6 +388,16 @@ export class Streets {
       this.retained=undefined
       change=true
     }
+    // Static blocks stay valid across several moving frames, including
+    // a bounded interval for coalescing newly finished facades. Keep
+    // immediate camera, bay, device and brake transitions. The parked or
+    // slow observer always returns to the six-metre survey.
+    if(this.flyby){
+      if(!change&&!this.refresh&&flying&&this.aligned&&flightTime<this.expires&&
+          this.flyby.holds(eye,this.vessel,a,grain(),fall(1)))return false
+      this.flyby=undefined
+      change=true
+    }
     // A camera cut replaces most of the list. Refill its existing storage
     // directly instead of moving those houses twice, out and back in.
     this.cut=motion>4096
@@ -390,9 +407,8 @@ export class Streets {
       if(turn>.65**2)this.cut=true
     }
     if(Math.abs(a[20]-b[20])>1)change=true
-    this.changed=this.refresh||change
-    if(!this.changed)return false
-    this.refresh=false
+    if(!change&&!this.refresh&&!this.arrived&&motion<=streetMotion)return false
+    this.refresh=this.arrived=false
     this.singleView=singleView
     this.crossing=singleView&&motion>streetMotion&&Number.isFinite(motion)
     this.camera=camera.uniqueId
@@ -402,6 +418,10 @@ export class Streets {
     this.pixel=grain()
     this.last.x=eye.x;this.last.y=eye.y;this.last.z=eye.z
     b.set(a)
+    if(this.aligned&&flying&&!this.cut){
+      this.flyby=streetView(eye,this.vessel,a,this.pixel,this.curve,48)
+      this.expires=flightTime+.09
+    }
     this.tick++
     this.backlog.length=0
     for(const part of this.models.values()){
@@ -421,7 +441,7 @@ export class Streets {
   // buffer. Near streets append to that prefix in ordinary survey order.
   beginDistant(){
     if(!this.aligned||this.retained)return false
-    this.recording=distantView(this.last,this.vessel,this.turn,this.pixel,this.curve)
+    this.recording=streetView(this.last,this.vessel,this.turn,this.pixel,this.curve)
     return true
   }
   endDistant(){
@@ -457,7 +477,7 @@ export class Streets {
     const b=y+this.oy-this.curve*(a*a+c*c)
     const dx=x-this.last.x,dy=y-this.last.y,dz=z-this.last.z
     const range=Math.sqrt(dx*dx+dy*dy+dz*dz)
-    const margin=radius+(this.recording?.margin(range+radius)??(35+.055*range))
+    const margin=radius+((this.recording??this.flyby)?.margin(range+radius)??(35+.055*range))
     for(const plane of this.planes){
       const n=plane.normal
       if(n.x*a+n.y*b+n.z*c+plane.d < -margin)return false
@@ -528,7 +548,7 @@ export class Streets {
       if(!advance(this.pending,2.1-(performance.now()-start)))break
       this.loading=undefined
       this.pending=undefined
-      this.refresh=true
+      this.arrived=true
     }
   }
 }

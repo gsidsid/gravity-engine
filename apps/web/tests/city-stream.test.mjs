@@ -287,6 +287,45 @@ test('a fast approach keeps the six metre guard and invalidates on bay and camer
   assert(begin(47), 'different camera with identical projection')
 })
 
+test('overflight retains guarded blocks and respects a brake, a pan, a bay and restoration', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const root = new TransformNode('capital', scene)
+  const camera = scene.activeCamera = new FreeCamera('chase', Vector3.Zero(), scene)
+  const streets = new Streets(root, { material: new StandardMaterial('port', scene) })
+  t.after(() => { scene.dispose(); engine.dispose() })
+  let time = 0
+  function begin(x, dt = .03, bay = false) {
+    root.position.x = -x
+    time += dt
+    return streets.begin({ x, y: 0, z: 0 }, true, bay, time)
+  }
+  assert(begin(0))
+  assert(begin(15))
+  // A point ahead of the next eye, outside the current frustum, must
+  // already have survived both the sector test and instance rejection.
+  assert(streets.visible(59, 0, 8, 0))
+  streets.arrived = true
+  assert.equal(begin(30), false, 'coalesces the completed upload')
+  assert.equal(begin(59), false)
+  assert(begin(65), 'outside the measured displacement')
+  assert(begin(65), 'brake')
+  assert(begin(80))
+  camera.rotation.y += .1
+  assert(begin(95), 'panning through the side plane')
+  assert.equal(begin(110), false)
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  assert(begin(125), 'no stale GPU bindings on restore')
+  assert(begin(140, .03, true), 'bay occlusion')
+  assert(begin(155, .03, true), 'six metres even in flight')
+  assert(begin(170))
+  assert(begin(196, .11), 'time budget expires before distance')
+  assert(begin(211, -.03), 'rewind')
+  assert(begin(226))
+  assert(begin(241, .03, true))
+  assert(begin(256))
+  assert.equal(begin(271), false)
+})
+
 test('a changing field of view uploads newly visible instances and reuses unchanged placements', t => {
   const engine = new NullEngine(), scene = new Scene(engine)
   const root = new TransformNode('capital', scene)
