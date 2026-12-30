@@ -1,3 +1,4 @@
+import { eaveLintel } from '../../citykit/fitout/eaveLintel'
 import { arcade, arcadeFront, mezzanine } from '../../citykit/stackskin/arcade'
 import { flank } from '../flanks'
 import { stackBays } from '../promenade/openings'
@@ -123,6 +124,7 @@ export function lobby(site: Address) {
         Z,
       )
       if (site.fine) shop(site, center, front, width, service, s * (k + 1))
+      else eaveLintel(site, center, front, width, service, s * (k + 1))
       arcade(site, column, false, pelmet)
       const r = ice ? 1.233 : copper ? 0.485 : 0.768
       t.box(
