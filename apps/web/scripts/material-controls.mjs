@@ -29,12 +29,15 @@ const cases = {
     // remove grain and slope. Skip canopy, route and floor decoration.
     source = section(source, '  let view = -fragmentInputs.sight / range;', '#ifdef CUT', `
   let diagnosticGround = vec4f(.5);
+  let footprint = 8.;
   let mid = diagnosticGround;
   let fine = diagnosticGround;
 `)
-    source = section(source, '  var surface = ground(p,n,footprint,big,mid,fine);', '#ifdef CONTACT_GROUND',
-      '  var surface = ground(p,n,8.,diagnosticGround,mid,fine);\n')
-    return section(source, '  floorDetail(p,n,range,', '  if (pooled > -.09)', '  let crowns = 0.;\n')
+    return section(source, '  if (hidden < 1.) {', '  if (pooled > -.09)', `
+  if (hidden < 1. && pooled < .18) {
+    surface = ground(p,n,footprint,diagnosticGround,mid,fine);
+  }
+`)
   }],
 }
 
