@@ -1,5 +1,4 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
-import { prepareWorld } from '../src/gpu/device.ts'
 
 // One pixel per world matrix. The same owners reappear with a second pose
 // in one submission, so the two phases must never alias even with caching.
@@ -32,7 +31,6 @@ export async function worlds({ engine, scene, fragment, Matrix }) {
       for (let pass = 0; pass < 2; ++pass) {
         for (let i = 0; i < count; ++i) {
           const index = epoch === 2 ? count - 1 - i : i, mesh = meshes[index]
-          if (index) prepareWorld(mesh)
           const block = mesh.getMeshUniformBuffer()
           mesh.visibility = pass ? .375 : .75
           mesh.transferToEffect(Matrix.Translation(i + count * pass, epoch, index + 1))

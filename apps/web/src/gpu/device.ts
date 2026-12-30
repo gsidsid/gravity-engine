@@ -3,7 +3,6 @@ import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { WebGPUPipelineContext } from '@babylonjs/core/Engines/WebGPU/webgpuPipelineContext.js'
 import { WebGPUShaderProcessingContext } from '@babylonjs/core/Engines/WebGPU/webgpuShaderProcessingContext.js'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
-import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
 import { MaterialProcessor } from './materials.ts'
 import { compile, prepareMaterials } from './shader.ts'
 import { selectSurfaceOutputs } from './surfaces.ts'
@@ -19,23 +18,11 @@ class Renderer extends WebGPUEngine {
   private readonly preparing = new WeakMap<WebGPUPipelineContext, symbol>()
 
   private readonly uniforms = new DrawUniforms()
-  private world?: AbstractMesh['_uniformBuffer']
-
-  prepareWorld(mesh: AbstractMesh) {
-    // Claim the first world slot only. A different pose in another pass
-    // retains Babylon's separate allocation and its own lifetime.
-    const previous = this.world
-    this.world = mesh._uniformBuffer
-    try { mesh.getMeshUniformBuffer() } finally { this.world = previous }
-  }
 
   override createUniformBuffer(...args: Parameters<WebGPUEngine['createUniformBuffer']>) {
     // Both shader front ends build the same LeftOver block. Pool only
-    // additional slots owned by the current effect. World blocks share
-    // a layout across materials, so group them by device.
+    // additional slots owned by the current effect.
     const [data] = args
-    if (data instanceof Float32Array && this.world?.getData() === data)
-      return this.uniforms.allocate(this, this, data)
     const pipeline = this._currentEffect?.getPipelineContext() as WebGPUPipelineContext | null
     if (data instanceof Float32Array && pipeline?.uniformBuffer?.getData() === data &&
         pipeline.uniformBuffer._numBuffers > 0 && pipeline.shaderProcessingContext.availableBuffers.LeftOver)
@@ -55,7 +42,7 @@ class Renderer extends WebGPUEngine {
     if (name === 'LeftOver') {
       const pipeline = this._currentEffect?.getPipelineContext() as WebGPUPipelineContext
       if (pipeline?.uniformBuffer && pipeline.shaderProcessingContext.availableBuffers.LeftOver)
-        this.uniforms.bind(pipeline, name, buffer)
+        this.uniforms.bind(pipeline, buffer)
     }
     super.bindUniformBufferBase(...args)
   }
@@ -87,27 +74,18 @@ class Renderer extends WebGPUEngine {
     }
   }
 
-  private selectDraw() {
-    // A world block can be bound before its effect becomes active. Use
-    // the exact owner recorded by this draw, including non-pooled meshes.
-    const pipeline = this._currentEffect?.getPipelineContext() as WebGPUPipelineContext | null
-    if (pipeline?.shaderProcessingContext.availableBuffers.Mesh)
-      this.uniforms.bind(pipeline, 'Mesh', this._currentDrawContext.buffers.Mesh)
-    selectSurfaceOutputs(this, this._currentEffect)
-  }
-
   // Visibility can shorten a batch after Babylon has prepared its draw.
   // Avoid building or binding a pipeline when no primitive survived.
   override drawElementsType(mode: number, start: number, count: number, instances?: number) {
     if (count) {
-      this.selectDraw()
+      selectSurfaceOutputs(this, this._currentEffect)
       super.drawElementsType(mode, start, count, instances)
     }
   }
 
   override drawArraysType(mode: number, start: number, count: number, instances?: number) {
     if (count) {
-      this.selectDraw()
+      selectSurfaceOutputs(this, this._currentEffect)
       super.drawArraysType(mode, start, count, instances)
     }
   }
@@ -151,13 +129,6 @@ class Renderer extends WebGPUEngine {
       if (current()) throw error
     }
   }
-}
-
-/** Called by materials that bind a Mesh block, just before their first use. */
-export function prepareWorld(mesh: AbstractMesh) {
-  if (!mesh._uniformBuffer?.useUbo || mesh._uniformBuffer.getBuffer()) return
-  const engine = mesh.getScene().getEngine()
-  if (engine instanceof Renderer) engine.prepareWorld(mesh)
 }
 
 /** Keep Babylon's device access and backend check at the engine boundary. */

@@ -44,10 +44,10 @@ export class DrawRange extends WebGPUDataBuffer {
 }
 
 export class DrawUniforms {
-  private readonly tails = new WeakMap<WebGPUPipelineContext | WebGPUEngine, Page>()
+  private readonly tails = new WeakMap<WebGPUPipelineContext, Page>()
   private readonly dirty = new Set<Page>()
 
-  allocate(engine: WebGPUEngine, owner: WebGPUPipelineContext | WebGPUEngine, data: Float32Array) {
+  allocate(engine: WebGPUEngine, owner: WebGPUPipelineContext, data: Float32Array) {
     const device = engine._device, alignment = device.limits.minUniformBufferOffsetAlignment
     const stride = Math.ceil(data.byteLength / alignment) * alignment
     let page = this.tails.get(owner)
@@ -72,9 +72,9 @@ export class DrawUniforms {
   // Babylon 9.40 fills buffer and size from the owner when it builds the
   // group. The preallocated descriptor's offset also needs to follow the
   // owner, including a switch back to the original standalone buffer.
-  bind(pipeline: WebGPUPipelineContext, name: 'Mesh' | 'LeftOver', buffer: unknown) {
+  bind(pipeline: WebGPUPipelineContext, buffer: unknown) {
     const c = pipeline.shaderProcessingContext
-    const { groupIndex: group, bindingIndex: binding } = c.availableBuffers[name].binding
+    const { groupIndex: group, bindingIndex: binding } = c.availableBuffers.LeftOver.binding
     const { index } = c.bindGroupLayoutEntryInfo[group][binding]
     const range = c.bindGroupEntries[group][index].resource as GPUBufferBinding
     range.offset = buffer instanceof DrawRange ? buffer.offset : 0
