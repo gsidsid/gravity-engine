@@ -75,8 +75,6 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const sizes:number[]=[]
   const slots=new Uint32Array(count)
   const landmarks=new Uint8Array(wards.length)
-  const exposed=new Uint8Array(wards.length)
-  for(const [i] of city.bearings??[])exposed[i]=1
   const {previous,seen,finish}=residency(wards.length)
   const distant=new Set<Sector>(),settled=new Uint8Array(wards.length)
   const roofBook: (Study|undefined)[]=[]
@@ -141,10 +139,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     }
     const sector=sectors.at(x,y,z,d,tallest[j])
     sector.streets.push(j)
-    if(plaza||landmarks[j]){
-      exposed[j]=1
-      sector.special.push(j)
-    }
+    if(plaza||landmarks[j])sector.special.push(j)
     if((j&255)===255)yield
   }
   const outward=new Float32Array(walks.length*4)
@@ -286,10 +281,9 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         }
         const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
         const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
-        // A solid foundation cannot replace an open crossing or an
-        // occupied canyon wall seen from below the street.
-        const level=seen[i]=paving(i,previous[i],distance,eye.y-y,!!exposed[i])
-        if(level!==street.base)deck(i,use,distance,eye,level===street.quarter)
+        const level=seen[i]=paving(i,previous[i],distance)
+        if(previous[i]===street.skyline)horizonBase.set(i,false)
+        deck(i,use,distance,eye,level===street.quarter)
         if(use>=4&&distance<530&&eye.y>=y-48){
           const seats=streetLife.visit(i,eye)
           walkers.visit(i,eye,seats)
@@ -349,12 +343,12 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     // Retire exactly those wards that left the view or went behind a closed
     // bay. A stationary distant ward never revisits its individual addresses.
     finish((i,level)=>{
-      if(level>=street.base)horizonBase.set(i,false)
+      if(level===street.skyline)horizonBase.set(i,false)
       const w=wards[i],end=w[8]+w[9]
       for(let j=w[8];j<end;j++)if(slots[j])horizon[templates[j]]!.set(j,false)
     },(i,level)=>{
-      horizonBase.set(i,level>=street.base)
       if(level!==street.skyline)return
+      horizonBase.set(i,true)
       const w=wards[i],end=w[8]+w[9],plaza=plazas.at.get(w)
       for(let j=w[8];j<end;j++)if(!plaza||!retired(plaza,j))horizon[templates[j]]?.set(j,true)
     })
