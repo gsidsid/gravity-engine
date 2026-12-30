@@ -1,26 +1,41 @@
-# The flight sandbox draws in 3D and needs a graphics card, which the Linux
-# runners do not have. This runs apart from the engine checks until it has
-# proved reliable on GitHub's Macs.
-name: Sandbox check
+name: Capital kerbpanel1929 views
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  # On main a run always finishes, or frequent merges would leave no result at
-  # all. GitHub keeps only the newest commit that waits behind it.
-  cancel-in-progress: ${{ github.ref_name != 'main' }}
+  group: capital-review-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  sandbox:
-    runs-on: macos-15
-    timeout-minutes: 60
+  photographs:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: ["dustport"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 176
     env:
-      RUSTUP_TOOLCHAIN: 1.90.0
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: never
       GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1456
+      H: 819
+      VIEWS: grand
+      FRAMES: 3
+      HOLD_CAMERA: "1"
+      BOOT_SMALL: "1"
+      PREVIEW_WIDTH: "336"
+      FLEET: "1"
+      CONVOY_LIMIT: "34"
+      PICK: "fleet-vesper-intake,fleet-vesper-lip"
+      MODEL_LOG: "1"
+      WORKSHOP: "local"
+      SETTLE: "1"
+      COACH_MACRO: "vesper"
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -30,24 +45,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - run: rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-      # Compiled dependencies come from the last run on main. Branches only read them.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@v8
         with:
-          save-if: ${{ github.ref_name == 'main' }}
-      - name: Prepare tools
+          github-token: ${{ github.token }}
+          run-id: 52800248081
+          name: capital-worker
+          path: apps/web/src/pkg
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52800248081
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           apps/web/node_modules/.bin/playwright install chromium
-          cargo install wasm-bindgen-cli --locked --version 0.2.105
-      - name: Fly the sandbox
-        run: tools/ci.sh sandbox
-      - name: Keep the pictures
-        if: always()
+      - name: Visit the capital
+        run: |
+          cd tools/capital
+          PLAN="$MISSION-poses.json" node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
+        shell: bash
+      - name: Keep flight plates
         uses: actions/upload-artifact@v7
+        if: always()
         with:
-          name: browser-sandbox
-          path: apps/web/artifacts
-          if-no-files-found: ignore
-          retention-days: 7
+          name: ${{ matrix.mission }}
+          path: |
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2

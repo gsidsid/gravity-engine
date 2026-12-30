@@ -385,8 +385,12 @@ function frontPress(b:Car){
       return [s*(x-u*d-.017*corner*skirt),y,z-v*d-step*lead+blade]
     }
     const foot=(y:number):V=>[s*w,y,back]
-    const turn=x===.543||x===.628||x===.739?.011:x===.506?.004:0
-    const mouth=.248+.94*r+turn,deck=.429+.5*r-.74*turn
+    // Both exposed edges of the bumper follow the rise of the sill.
+    // Round the three duct corners in the back of the draw only. A
+    // varying setback at the outer fold dimples the painted bridge
+    // over the brake vanes, and pulls the lower stone lip up with it.
+    const mouth=.248+.94*r,deck=.429+.5*r
+    const relief=x===.543||x===.628||x===.739?.011:x===.506?.004:0
     const aperture=Math.min(1,Math.max(0,(x-.211)/.049),Math.max(0,(z-2.224)/.086))
     const mount=.011+.044*aperture
     const bridge=x<=.172
@@ -399,7 +403,7 @@ function frontPress(b:Car){
       foot(split+.024),p(.052,split-.004),p(.015,split),
       p(.01,split+.009),p(.011,split+.019),p(.016,split+.023),
       p(.037,split+.027),p(.033,mouth-.011),p(.029,mouth),
-      p(.036,mouth+.01),p(draw,mouth+.025),p(draw+.004,deck-.024),
+      p(.036,mouth+.01),p(draw,mouth+.025+relief),p(draw+.004,deck-.024-.74*relief),
       p(.023,deck-.009),p(.014,deck+.001),p(.01,deck+.014),
       p(.014,lo-.026),p(.013,lo-.011),p(.013,lo),
       p(.019,lo+.004),p(mount+.011,lo+.009),p(mount,hi-.008),
