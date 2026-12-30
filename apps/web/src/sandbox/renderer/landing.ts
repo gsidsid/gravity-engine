@@ -15,10 +15,10 @@ const seedHeads = new WeakMap<TransformNode, { mesh?: Mesh; finished: boolean }>
 const rockFaces = new WeakSet<TransformNode>()
 
 // The trial's submeshes may be the last owners of this effect. Acquire the
-// same variant on the material before retiring them. Both trials use their
-// own attribute streams, without Babylon's INSTANCES shader define.
+// same variant on the material before retiring them. A custom plant stream
+// sets forcedInstanceCount, which selects INSTANCES even without a matrix.
 function retire(mesh: Mesh) {
-  if (mesh.subMeshes[0]?.effect) mesh.material?.isReady(mesh, false)
+  if (mesh.subMeshes[0]?.effect) mesh.material?.isReady(mesh, mesh.hasThinInstances)
   mesh.dispose()
 }
 

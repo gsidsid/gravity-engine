@@ -10,7 +10,9 @@ import { launchFence } from '../src/sandbox/view/launch.ts'
 import { reveal } from '../src/sandbox/view/reveal.ts'
 import { cameraStream } from '../src/sandbox/visibility/stream.ts'
 import { createRadiance } from '../src/sandbox/view/radiance.ts'
-import { landingPending, prepareLanding } from '../src/sandbox/renderer/landing.ts'
+import { landingPending, prepareLanding, prepareSeedHeads } from '../src/sandbox/renderer/landing.ts'
+import { canopyTriangle } from '../src/sandbox/renderer/shore.ts'
+import { emptyCanopy } from '../src/sandbox/genesis/crownMaterial.ts'
 import { contactAttributes, contactStride } from '../src/sandbox/renderer/contactStreams.ts'
 import { installGpuProfile } from '../scripts/flight-gpu-profile.mjs'
 
@@ -151,7 +153,7 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
 
 // Exercise the real cube and primary target, then bring in the first live
 // patch after the disposable trial's submeshes have released their effects.
-export async function exerciseLanding({ scene, engine, canvas, device, FreeCamera, Vector3 }) {
+export async function exerciseLanding({ scene, engine, canvas, device, FreeCamera, Vector3, RawTexture }) {
   installGpuProfile(true)
   const trace = window.__commandTrace
   Object.assign(canvas.dataset, { launch: 'preparing', scenery: 'whole', shadows: 'ready' })
@@ -168,6 +170,13 @@ export async function exerciseLanding({ scene, engine, canvas, device, FreeCamer
   // This isolated scene has no landscape shadow worker.
   scene.onAfterRenderObservable.add(() => { canvas.dataset.shadows = 'ready' })
   prepareLanding(ground, patch.material)
+  const cover = RawTexture.CreateRGBATexture(new Uint8Array(4),1,1,scene,false,false,1)
+  const stand = new Mesh('stand',scene)
+  stand.parent = ground
+  stand.setEnabled(false)
+  stand.metadata = { skipRadiance: true }
+  stand.material = emptyCanopy(ground, ['#define BADLANDS','#define GRADED_SITE','#define SHORE 100.'], cover)
+  prepareSeedHeads(ground, stand, canopyTriangle)
   const fence = launchFence(device.queue, done => engine.onEndFrameObservable.addOnce(done))
   const records = () => trace.pipelines.filter(p => p.material === patch.material.name)
   async function draw(live = false) {
@@ -185,18 +194,22 @@ export async function exerciseLanding({ scene, engine, canvas, device, FreeCamer
     let published = false
     for (let i = 0; i < 120 && !published; i++) published = await draw()
     const covered = records().map(({ id, kind, first }) => ({ id, kind, first }))
+    const canopy = trace.pipelines.filter(p => p.material === 'Canopy').map(({id,first}) => ({id,first}))
     delete canvas.dataset.launch
     await draw(true)
     await draw(true)
     patch.setEnabled(true)
+    canopyTriangle(stand)
+    stand.material = emptyCanopy(ground, ['#define BADLANDS','#define SHORE 41.'], cover)
+    stand.setEnabled(true)
     await scene.whenReadyAsync()
     const before = trace.submitted
     await draw(true)
     const used = trace.recent.filter(item => item.id > before)
       .flatMap(item => item.buffers.flatMap(b => b.passes ?? []))
-      .flatMap(pass => Object.entries(pass.materials ?? {}).filter(([name]) => name.startsWith('Contact ecology / ')))
-      .flatMap(([, row]) => row.pipelines ?? [])
-    return { published, covered, live: [...new Set(used)] }
+      .flatMap(pass => Object.entries(pass.materials ?? {}))
+    const live = prefix => [...new Set(used.filter(([name]) => name.startsWith(prefix)).flatMap(([, row]) => row.pipelines ?? []))]
+    return { published, covered, live: live('Contact ecology / '), canopy, stand: live('Canopy / ') }
   } finally {
     cube.dispose()
     pipe.dispose()

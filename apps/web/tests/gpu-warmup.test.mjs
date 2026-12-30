@@ -67,6 +67,10 @@ if (process.argv.includes('--gpu')) {
     assert.ok(main.first.id < cube.first.id && main.first.callback <= cube.first.at, diagnostic)
     assert.ok(cube.first.callback > 0, diagnostic)
     assert.deepEqual(new Set(result.live), new Set([main.id, cube.id]), diagnostic)
+    assert.equal(result.canopy.length, 1, diagnostic)
+    assert.match(result.canopy[0].first.pass, /surfaces/, diagnostic)
+    assert.ok(result.canopy[0].first.callback > 0, diagnostic)
+    assert.deepEqual(result.stand, [result.canopy[0].id], diagnostic)
   })
 
   test('only a complete, queue-confirmed camera frame can reveal the launch', async () => {

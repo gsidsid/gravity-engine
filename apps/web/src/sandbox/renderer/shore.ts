@@ -44,13 +44,22 @@ export function fieldTriangle(mesh: Mesh) {
   mesh.onDisposeObservable.addOnce(() => buffer.dispose())
 }
 
+function instance(mesh: Mesh, attribute: 'plot' | 'pick') {
+  triangle(mesh)
+  const buffer = new Buffer(mesh.getScene().getEngine(), new Float32Array(1), true, 1, false, true)
+  mesh.setVerticesBuffer(buffer.createVertexBuffer(attribute, 0, 1, 1, true))
+  mesh.onDisposeObservable.addOnce(() => buffer.dispose())
+}
+
+/** Projected crowns normally receive the index from the GPU picker. */
+export function canopyTriangle(mesh: Mesh) {
+  instance(mesh, 'pick')
+}
+
 /** Individual trees in genesis/woods. */
 export function limbTriangle(mesh: Mesh) {
-  triangle(mesh)
+  instance(mesh, 'plot')
   mesh.setVerticesData('corner', new Float32Array(12), false, 4)
-  const buffer = new Buffer(mesh.getScene().getEngine(), new Float32Array(1), true, 1, false, true)
-  mesh.setVerticesBuffer(buffer.createVertexBuffer('plot', 0, 1, 1, true))
-  mesh.onDisposeObservable.addOnce(() => buffer.dispose())
 }
 
 /** The second crown pass in land/stands. */

@@ -5,7 +5,6 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
@@ -26,7 +25,7 @@ import { grow } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
 import { herbRange, seedHeadTriangle, stock, stocked, stockPad, stockReach } from '../genesis/stock'
 import { prepareSeedHeads, type LaunchPlant } from '../renderer/landing'
-import { approachingLand, branchTriangle, fieldTriangle, limbTriangle } from '../renderer/shore'
+import { approachingLand, branchTriangle, canopyTriangle, fieldTriangle, limbTriangle } from '../renderer/shore'
 import { company, drought, shading } from './company'
 import { grown as genes, like, natives, wooded } from '../genesis/natives'
 import { shrubReach } from '../genesis/kinds'
@@ -36,7 +35,7 @@ import { draw as drawSprigs, sprigCover } from '../genesis/sprigmap'
 import { barkless, sprays } from '../genesis/spray'
 import { frost, lawn } from '../genesis/lawn'
 import { burden, limbs, type Source } from '../genesis/farview'
-import { crowns } from '../genesis/crowns.wgsl.ts'
+import { crownMaterial, emptyCanopy } from '../genesis/crownMaterial.ts'
 import { growingWoods, studyWoods } from '../genesis/woods'
 import { longest, tipped } from '../genesis/fallen'
 import type { Felled } from '../simulation/schema'
@@ -282,25 +281,15 @@ export function* stands(
     const own = index === 0 && !!hire
     const airy = !own && (index >= 9 || !!traits)
     const snowed = index > 0 && shaded
-    const shader = own ? crowns : snowed ? growth.snowy(lit(drawn)) : drawn
-    const mat = new ShaderMaterial(name, scene, shader, {
+    const mat = own ? crownMaterial(scene, common.defines) : new ShaderMaterial(name, scene, snowed ? growth.snowy(lit(drawn)) : drawn, {
       ...common,
-      shaderLanguage: own ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,
-      attributes: [
-        'position',
-        ...(own ? ['pick'] : ['origin', 'detail']),
-        ...(traits ? ['trait'] : []),
-        ...(normals ? ['treeNormal'] : []),
-      ],
-      uniforms: [...common.uniforms, 'layer', 'planting', 'bounds', 'extent', 'nested', 'focus', ...(own || index >= 9 ? ['detailGrain'] : []), ...(own ? ['plantFrame', 'treeDensity', 'sprigCover', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
-      samplers: [...common.samplers, 'atlas', 'heightfield', 'terrain', 'cover',
-        ...(own ? ['bodies', 'habits', 'records', 'plots', 'roots'] : ['relief', 'shoots', 'shadows'])],
+      attributes: ['position', 'origin', 'detail', ...(traits ? ['trait'] : []), ...(normals ? ['treeNormal'] : [])],
+      uniforms: [...common.uniforms, 'layer', 'planting', 'bounds', 'extent', 'nested', 'focus',
+        ...(index >= 9 ? ['detailGrain'] : []), ...(airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
+      samplers: [...common.samplers, 'atlas', 'heightfield', 'terrain', 'cover', 'relief', 'shoots', 'shadows'],
     })
-    if (shaded) surfaceMaterial(mat, phase)
-    if (own) {
-      bindPlantKinds(mat)
-      painted = { mesh, mat }
-    }
+    if (own) painted = { mesh, mat }
+    else if (shaded) surfaceMaterial(mat, phase)
     if (index === 1) branchMaterial = mat
     if (index === 0 || index === 1) mat.setVector2('planting', progress)
     if (airy) windy.push(mat)
@@ -448,13 +437,17 @@ export function* stands(
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
   const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, study, inherited) : undefined
-  if (shelf && approachingLand(root, data)) {
+  if (shelf && scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
+    const shore = approachingLand(root, data)
     const approach: LaunchPlant[] = []
-    if (turf?.field) approach.push({ material: turf.field, triangle: fieldTriangle })
-    if (wild) approach.push({ material: wild.material, triangle: limbTriangle })
-    if (branchMaterial) approach.push({ material: branchMaterial, triangle: branchTriangle })
-    prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle, approach)
-  } else if (shelf && data.theme === 'badlands') prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle)
+    if (!trees && data.globe) approach.push({ material: emptyCanopy(root, common.defines, cover), triangle: canopyTriangle })
+    if (shore) {
+      if (turf?.field) approach.push({ material: turf.field, triangle: fieldTriangle })
+      if (wild) approach.push({ material: wild.material, triangle: limbTriangle })
+      if (branchMaterial) approach.push({ material: branchMaterial, triangle: branchTriangle })
+    }
+    if (shore || approach.length || data.theme === 'badlands') prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle, approach)
+  }
   inherited = undefined
   if (wild) {
     laden.push(painted!.mat)

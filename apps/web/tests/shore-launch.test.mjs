@@ -11,7 +11,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { initSync, ground_rocks, landscape } from '../src/pkg/gravity.js'
 import { groundOf } from '../src/sandbox/land/groundwork.ts'
 import { landingPending, prepareRockFace, prepareSeedHeads } from '../src/sandbox/renderer/landing.ts'
-import { approachingLand, branchTriangle, fieldTriangle, limbTriangle } from '../src/sandbox/renderer/shore.ts'
+import { approachingLand, branchTriangle, canopyTriangle, fieldTriangle, limbTriangle } from '../src/sandbox/renderer/shore.ts'
 import { unpack } from '../src/sandbox/simulation/survey.ts'
 
 function rig(t) {
@@ -61,6 +61,7 @@ function plants(scene, root) {
     { material: make('fields', ['position', 'place', 'form', 'turn', 'rest']), triangle: fieldTriangle },
     { material: make('limbs', ['corner', 'plot']), triangle: limbTriangle },
     { material: make('cards', ['position', 'origin', 'detail']), triangle: branchTriangle },
+    { material: make('canopy', ['position', 'pick']), triangle: canopyTriangle },
   ]
   prepareSeedHeads(root, source, branchTriangle, layouts)
   return { source, layouts }
@@ -83,6 +84,7 @@ test('launch uses one exact instanced layout at a time, drawing repeated indices
     [['place', 16, 0, 5123, true, 1], ['turn', 16, 4, 5121, true, 1], ['form', 16, 8, 5121, true, 1], ['rest', 16, 12, 5121, true, 1]],
     [['corner', 16, 0, 5126, false, 0], ['plot', 4, 0, 5126, false, 1]],
     [['origin', 32, 0, 5126, false, 1], ['detail', 32, 16, 5126, false, 1]],
+    [['pick', 4, 0, 5126, false, 1]],
     [],
   ]
   const retained = []
@@ -91,7 +93,7 @@ test('launch uses one exact instanced layout at a time, drawing repeated indices
     const live = scene.meshes.filter(m => m.isEnabled())
     assert.equal(live.length, 1)
     const mesh = live[0]
-    if (i < 3) assert.equal(mesh.material, layouts[i].material)
+    if (i < layouts.length) assert.equal(mesh.material, layouts[i].material)
     assert.deepEqual(mesh.getIndices(), new Uint16Array(3))
     assert.ok(mesh.metadata.skipRadiance)
     for (const [name, ...fields] of layout[i]) {
@@ -111,8 +113,8 @@ test('launch uses one exact instanced layout at a time, drawing repeated indices
   assert.ok(!landingPending(root))
   delete flags.launch
   scene.render()
-  assert.equal(draws.length, 4)
-  assert.equal(retained.length, 4)
+  assert.equal(draws.length, layout.length)
+  assert.equal(retained.length, layout.length)
   assert.ok(retained.every(effect => effect && !effect.isDisposed))
 })
 
