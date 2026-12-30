@@ -1,8 +1,8 @@
 import type { Pose } from './fabrication'
 import { vent, type Outlet } from './vapour'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Constants } from '@babylonjs/core/Engines/constants'
+import { overlay } from '../renderer/overlay.ts'
+import { apronOptics } from './optics.wgsl.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { effects } from '../terrain/effects'
@@ -40,55 +40,11 @@ export function lighting(
 // A satellite neighbourhood shares the photometry of the terminal.
 // It has no launch exhaust or ground blast simulation of its own.
 export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works){
-  const glowing = new ShaderMaterial(
-    'Apron • approach optics',
-    scene,
-    {
-      vertexSource: String.raw`
-      precision highp float;
-      attribute vec3 position,color;
-      attribute vec4 uv;
-      uniform mat4 worldView,projection;
-      uniform float t;
-      varying vec2 q;
-      varying vec3 flux;
-      void main(){
-        vec4 p=worldView*vec4(position,1.);
-        float mode=uv.w;
-        float level=mode<0.?.046:1.;
-        if(mode>2.5){
-          float pulse=max(0.,cos((mode-3.)*18.84956+t*9.));
-          level=.72+1.02*pow(pulse,9.);
-        }else if(mode>1.5)level=.89+.145*cos(t*3.);
-        else if(mode>.5)level=.28+.82*pow(max(.0,cos(t*4.+(mode-1.)*12.56637)),8.);
-        float range=-p.z;
-        float size=uv.z+min(21.,max(.0,range*.0084-uv.z));
-        float fog=exp(-.000000173*range*range);
-        q=uv.xy;
-        flux=color*(level*fog);
-        p.xy+=uv.xy*size;
-        p.z+=min(.144,size*.057);
-        gl_Position=projection*p;
-      }`,
-      fragmentSource: String.raw`
-      precision highp float;
-      varying vec2 q;
-      varying vec3 flux;
-      void main(){
-        float d=dot(q,q);
-        float glow=.155*exp(-5.1*d)+.694*exp(-35.*d)+2.73*exp(-132.*d);
-        gl_FragColor=vec4(flux*glow,1.);
-      }`,
-    },
-    {
-      attributes: ['position', 'color', 'uv'],
-      uniforms: ['worldView', 'projection', 't'],
-      needAlphaBlending: true,
-    },
-  )
-  glowing.disableDepthWrite = true
-  glowing.backFaceCulling = false
-  glowing.alphaMode = Constants.ALPHA_ONEONE
+  if (!works.lamps.length && !moving?.lamps.length) return { update() {}, dispose() {} }
+  const glowing = overlay('Apron • approach optics', scene, apronOptics, {
+    attributes: ['position', 'color', 'uv'],
+    uniforms: ['worldView', 'projection', 't'],
+  })
   function group(lights: Works, dynamic = false) {
     const p: number[] = [],
       rgb: number[] = [],
@@ -128,7 +84,7 @@ export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works
       lamps.updateVerticesData('position', positions)
     }
   }
-  group(works)
+  if (works.lamps.length) group(works)
   const refresh = moving?.lamps.length ? group(moving, true) : undefined
   return {
     update(time:number){
