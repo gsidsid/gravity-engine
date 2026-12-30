@@ -77,6 +77,8 @@ export class SurveyMaps {
     this.survey = survey
   }
 
+  /** Rolling snow tiles use the same uncut static geometry as sunlight. */
+  get shelter() { return this.projection }
   get roof() { return this.roofs?.sweep.complete ? this.roofs.image : undefined }
   get sun() { return this.solar?.sweep.complete ? this.solar : this.held }
   get refreshing() { return !!this.held }
@@ -97,8 +99,7 @@ export class SurveyMaps {
     const stop = budget.used + grant
     const flat = 'drawings' in web
     const changed = web.revision !== this.revision
-    // Snow can enable ray queries without changing a single building.
-    // Only unfinished maps need to restart in the new producer's units.
+    // A new source measures its sweep in different units.
     const switching = flat !== !!this.projection
     this.revision = web.revision
     if (changed || switching) {

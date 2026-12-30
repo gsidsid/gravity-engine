@@ -109,10 +109,10 @@ test('a launch can reuse exact snow and roof heights without showing old banks o
     snow.lend(effect)
     return masks.nearTiles.slice(2).reduce((n, v) => n + v.toString(2).replaceAll('0', '').length, 0)
   }
-  function settle(depth, count = 1) {
+  function settle(depth, count = 1, allowance) {
     stages.length = 0
     while (count-- > 0) {
-      budget.begin(true)
+      budget.begin(true, allowance)
       snow.advance(stage, noop, web, eye, depth, 1, deposits.snow)
     }
   }
@@ -124,11 +124,12 @@ test('a launch can reuse exact snow and roof heights without showing old banks o
     assert.fail('the beds did not settle')
   }
   function firstPiece(depth) {
-    settle(depth)
+    const stripe = 128 * 1024
+    settle(depth, 1, stripe)
     assert.equal(held(), 0, 'a stripe alone must remain unpublished')
     for (let i = 0; i < 20 && !held(); i++) {
       assert.ok(stages.includes('settle') && !stages.includes('skyline'))
-      settle(depth)
+      settle(depth, 1, stripe)
     }
     assert.equal(held(), 1)
   }

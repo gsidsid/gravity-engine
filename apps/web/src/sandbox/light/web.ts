@@ -53,7 +53,7 @@ type Placement = {
   base?: number
 }
 type Job = { work: Slices<() => void>; enter?: () => void }
-type Drawing = Silhouette & { embers: Float32Array; trace: () => void; count: () => number }
+type Drawing = Silhouette & { embers: Float32Array; count: () => number }
 
 // A parallel map needs only occupied faces. Keep luminous faces for haze
 // even when the painter omits a label's transparent support from the map.
@@ -91,8 +91,6 @@ export class Web {
   private readonly shapes = new Set<Shape>()
   private readonly still = new Set<Placement>()
   private readonly drawings = new Set<Drawing>()
-  private fixed = 0
-  private snowSurvey = false
   private readonly movers = new Set<Placement>()
   private readonly coats = new Set<{ mesh: AbstractMesh; start: () => void }>()
   private readonly missing = new WeakMap<AbstractMesh, (triangle: number) => boolean>()
@@ -218,13 +216,10 @@ export class Web {
     let entry: Placement | undefined
     let drawing: Drawing | undefined
     const build = function* (this: Web): Slices<() => void> {
-      if (!placement.mesh && this.use === 'survey' && !this.snowSurvey) {
+      if (!placement.mesh && this.use === 'survey') {
         const sheet = yield* silhouette(position, index, paint)
         return () => {
-          // Snow may start while a chart is still hidden. Let the same
-          // cancellable job build the true solid before it joins that chart.
-          if (this.snowSurvey) return trace()
-          drawing = { ...sheet, matrices: placement.matrices, count: placement.count, trace }
+          drawing = { ...sheet, matrices: placement.matrices, count: placement.count }
           this.drawings.add(drawing)
           this.triangles += index.length / 3
           this.changedRoof = this.stale = true
@@ -237,7 +232,7 @@ export class Web {
       const low: Shape['low'] = [Infinity, Infinity, Infinity],
         high: Shape['high'] = [-Infinity, -Infinity, -Infinity]
       const p: Paint = { r: 0, g: 0, b: 0, rough: 0.6, metal: 0, glow: 0 }
-      const kindling = drawing ? undefined : new Kindling()
+      const kindling = new Kindling()
       const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)))
       for (let i = 0; i < n; i++) {
         if (i % 16384 === 16383) yield
@@ -260,31 +255,22 @@ export class Web {
         triangles[k + 3] = byte(p.r) * 65536 + byte(p.g) * 256 + byte(p.b)
         triangles[k + 7] = Math.round(p.metal * 2) + Math.min(0.98, Math.max(0.02, p.rough))
         triangles[k + 11] = p.glow
-        if (p.glow > 0) kindling?.add(position, a, b, c, [p.r, p.g, p.b], luminanceOf(p.glow))
+        if (p.glow > 0) kindling.add(position, a, b, c, [p.r, p.g, p.b], luminanceOf(p.glow))
       }
-      const embers = drawing?.embers ?? kindling!.take()
+      const embers = kindling.take()
       return () => {
         const shape = { id: this.nextId++, tree, low, high, triangles, root: 0, embers,
           gone: placement.mesh && this.missing.get(placement.mesh) }
         entry = { shape, ...placement }
         entries.add(entry)
         this.shapes.add(shape)
-        if (drawing) {
-          this.drawings.delete(drawing)
-          drawing = undefined
-        } else {
-          if (!placement.mesh) this.changedRoof = true
-          this.triangles += n
-        }
+        if (!placement.mesh) this.changedRoof = true
+        this.triangles += n
         this.stale = true
       }
     }.bind(this)
     const stage = solid ? undefined : this.stageOf(mesh)
     const job: Job = { work: build() }
-    const trace = () => {
-      job.work = build()
-      this.waiting.add(job)
-    }
     const queue = solid ? this.late : (stage ?? this.waiting)
     queue.add(job)
     // A mesh can retire while queued, prepared, awaiting its batch, or already live.
@@ -329,11 +315,7 @@ export class Web {
     if (base !== undefined)
       for (let i = 13; i < copy.length; i += 16) copy[i] -= base
     const retire = this.shape(mesh, paint, { matrices: copy, base, count: () => copy.length / 16 })
-    this.fixed++
-    mesh.onDisposeObservable.addOnce(() => {
-      this.fixed--
-      retire()
-    })
+    mesh.onDisposeObservable.addOnce(() => retire())
   }
   /** Street and rail assets publish heights above sea level. The terminal
    * and air traffic already measure from the port datum. */
@@ -372,18 +354,7 @@ export class Web {
   /** Snow uses object-local outlines. The player's hull and parked
    * vehicles can accumulate snow independently. Keep a finished outline
    * on a thaw, since its geometry survives changes of weather. */
-  requestCoats(ship: TransformNode, hull: boolean, parked: boolean, drifts = parked) {
-    // A first snowfall requires arbitrary rays for drifts. Keep the
-    // projected site until every corresponding solid can publish together.
-    // During approach the weather is available before the site. Build the
-    // correct representation once, without waking parked vehicles early.
-    // Hidden and prepared buildings may already own real trees. Do
-    // not mix two incomplete representations if they thaw on approach.
-    if (!drifts && !this.fixed) this.snowSurvey = false
-    if (this.use === 'survey' && drifts && !this.snowSurvey) {
-      this.snowSurvey = true
-      for (const drawing of this.drawings) drawing.trace()
-    }
+  requestCoats(ship: TransformNode, hull: boolean, parked: boolean) {
     if (!hull && !parked) return
     for (const coat of this.coats) {
       if (!(coat.mesh.isDescendantOf(ship) ? hull : parked)) continue

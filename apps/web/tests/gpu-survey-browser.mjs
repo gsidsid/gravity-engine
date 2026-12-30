@@ -45,7 +45,7 @@ function reference(kind) {
 
 // Compare a complete receiver against the same part computed in several
 // turns with a nonzero wrapping-sheet origin. Only publication may alter it.
-async function settle({ scene, engine, Constants, RawTexture, fragment, read }, survey, web) {
+async function settle({ scene, engine, Constants, RawTexture, fragment, read }, survey) {
   const size = 64, piece = 16, x = 16, y = 32, texel = 1 / 16
   const data = Float32Array.from({ length: size * size }, (_, i) => {
     const a = i % size, b = Math.floor(i / size)
@@ -56,8 +56,8 @@ async function settle({ scene, engine, Constants, RawTexture, fragment, read }, 
   const surface = width => fragment({
     source: settleShader.replace('in vec2 vUV', 'varying vec2 vUV'),
     width, height: width, outputs: ['rgba16float'],
-    uniforms: ['piece', 'texel', 'bed', 'scars', 'deposit', 'roots', 'WIND'],
-    samplers: ['heights', 'web'],
+    uniforms: ['piece', 'texel', 'bed', 'scars', 'deposit', 'WIND'],
+    samplers: ['heights'],
   })
   const atlas = await surface(size), part = await surface(piece)
   const sheet = engine.createRenderTargetTexture({ width: size, height: size }, {
@@ -66,12 +66,10 @@ async function settle({ scene, engine, Constants, RawTexture, fragment, read }, 
   })
   function draw(fx, u, v) {
     fx.draw(e => {
-      e.setTexture('web', web.texture)
       e.setTexture('heights', heights)
       e.setFloat4('piece', -1 + u * texel, -2 + v * texel, u, v)
       e.setFloat('texel', texel)
       e.setFloat4('bed', .23, 1, 0, 0)
-      e.setFloat4('roots', web.root, 0, 0, 1)
       e.setFloat2('WIND', .8, .6)
       e.setFloatArray4('deposit', packDeposit(deposits.snow))
       e.setFloatArray4('scars', new Array(24).fill(0))
@@ -178,10 +176,23 @@ export async function exercise(fixture) {
       error = Math.max(error, Math.abs(expected[i] - actual[i]))
     }
     results.push({ kind, hits, mismatch, error })
-    if (kind === 'sun' || kind === 'roof') {
-      projection.draw(target.texture, p, 0, 1)
-      projection.draw(target.texture, p, 1, 3)
-      const raster = await read(target.texture)
+    if (kind !== 'outline') {
+      if (kind === 'skyline') {
+        // Replace every texel, including empty sky, in two adjacent patches.
+        // Use a fresh target so a missing copy cannot reuse the trace result.
+        target.dispose()
+        p.target = engine.createRenderTargetTexture({ width, height }, {
+          generateDepthBuffer: false, generateMipMaps: false, samplingMode: 1,
+          format: Constants.TEXTUREFORMAT_R, type: Constants.TEXTURETYPE_FLOAT,
+        })
+        const [a, b, i, j] = p.piece
+        for (const x of [128, 0])
+          projection.skyline(p.target.texture, [a + (x - i) * texel, b - j * texel, x, 0], texel, 128)
+      } else {
+        projection.draw(target.texture, p, 0, 1)
+        projection.draw(target.texture, p, 1, 3)
+      }
+      const raster = await read(p.target.texture)
       let missed = 0, extra = 0, worst = 0, interior = 0, invalid = 0
       for (let i = 0; i < expected.length; i++) {
         const delta = Math.abs(expected[i] - raster[i])
@@ -195,9 +206,9 @@ export async function exercise(fixture) {
       projected.push({ kind, missed, extra, interior, worst, invalid })
     }
     fx.dispose()
-    target.dispose()
+    p.target.dispose()
   }
-  const settlement = await settle(fixture, survey, web)
+  const settlement = await settle(fixture, survey)
   survey.dispose()
   projection.dispose()
   web.dispose()

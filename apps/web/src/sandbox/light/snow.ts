@@ -10,10 +10,10 @@ import { bankLimit, Ledger, sheets, slotOf, type Piece, type Sheet } from './led
 import { bankReach, bedClearance, windSize } from './rings'
 import { detailGLSL, grain } from '../view/detail.ts'
 import { depositGLSL, packDeposit, type Deposit } from './matter'
-import { traversal } from './trace'
+import type { Silhouettes } from './silhouettes.ts'
 
 // Settled snow has a thickness, worked out once per piece of ground and kept.
-// Rays from above find what lies under the sky. From those heights follows
+// A top-down projection finds the exposed surface. From those heights follows
 // where snow holds, where it slides off, how it rounds off at an edge and
 // where it banks up against a wall. The frame then only reads the result.
 //
@@ -109,7 +109,6 @@ vec2 lanes(vec2 at,float yard){
  * trodden, and the slope of its form (ba). */
 export const settleShader =
   head +
-  traversal +
   depositGLSL +
   snowNoise +
   cleared +
@@ -182,56 +181,43 @@ float worked(float s,vec2 at,float level,inout float crust){
   }
   return max(0.,s);
 }
-// What the wind does around solids. In their lee the snow fills up to a long
-// tail that falls one in six. Before a wall stands a low bank with a scoured
-// hollow behind it, and where the air squeezes past a corner little stays.
-const float FEEL=14.;
-float topAt(ivec2 t,vec2 way,float d){
-  float a=H(t+ivec2(round(way*(d+1.2*texel+.08)/texel))),b=H(t+ivec2(round(way*(d+1.2*texel+.7)/texel)));
-  return max(a,b);
+// The same local height field drives the upper crust and the wind shadow.
+// Sample out to the end of a lee slope (1.1 m at a gradient of .13).
+// Each piece has at least 16 m of completed neighbours. A high, narrow
+// overhang shelters the ground without turning into a solid wall.
+float obstacle(ivec2 t,vec2 way,float h,float d){
+  ivec2 offset=ivec2(round(way*max(d/texel,1.)));
+  float rise=H(t+offset)-h;
+  return smoothstep(.12,.38,rise)*clamp(rise,0.,3.);
 }
-// How high a wall is that a ray has met. Seen from above, an open shelter looks
-// like a block as tall as its roof, so a second ray feels for its upper part.
-float riseOf(ivec2 t,vec3 from,vec2 way,float d,float h){
-  float rise=topAt(t,way,d)-h;
-  if(rise>1.3&&!blocked(from+vec3(0.,1.,0.),normalize(vec3(way.x,.015,way.y)),d+1.))return .7;
-  return max(0.,rise);
-}
-float drifted(ivec2 t,vec2 at,float h,float open_){
-  float supply=min(1.1,bed.x*4.),tail=0.,bank=0.,keep=1.,sum=0.;
+float drifted(ivec2 t,vec2 at,float h,float plain){
+  float supply=min(1.1,bed.x*4.),tail=0.,bank=0.,keep=1.;
   vec2 across=vec2(-WIND.y,WIND.x);
-  vec3 from=vec3(at.x,h+.28,at.y);
-  // Many ways the wind has blown. A few would draw their rays into the snow.
-  for(int i=0;i<9;i++){
-    float u=float(i-4),a=.13*u,w=exp(-.09*u*u);sum+=w;
-    vec2 up=-vec2(WIND.x*cos(a)-WIND.y*sin(a),WIND.x*sin(a)+WIND.y*cos(a));
-    vec3 o=from;o.xz+=across*u*.05;
-    Hit k=castRay(o,normalize(vec3(up.x,.015,up.y)),FEEL);
-    if(k.solid<0)continue;
-    float rise=min(9.,riseOf(t,o,up,k.t,h));
-    float high=max(0.,min(rise*.5,supply)-k.t*.13);
-    // The air also turns back at the foot of the wall and keeps it a little free.
-    tail+=w*high*mix(.45,1.,smoothstep(.0,.3+.2*min(rise,3.),k.t));
+  for(int k=-1;k<=1;k++){
+    vec2 dir=normalize(WIND+.33*float(k)*across);
+    float leeward=0.,lip=0.,scour=0.;
+    for(int i=0;i<8;i++){
+      float d=.24+.10*float(i)+.15*float(i*i);
+      float wall=obstacle(t,-dir,h,d);
+      leeward=max(leeward,(min(.5*wall,supply)-.13*d)*mix(.45,1.,smoothstep(.0,.85,d)));
+      if(i>=6)continue;
+      float rise=obstacle(t,dir,h,d);
+      float span=.35+.85*min(rise,2.4),q=(d-span)/(.55*span);
+      lip=max(lip,min(.36*rise,.6*supply)*exp(-q*q));
+      scour=max(scour,(1.-smoothstep(.12*span,.8*span,d))*smoothstep(.2,.7,rise));
+    }
+    float share=k==0?.5:.25;
+    tail+=share*leeward;
+    bank+=share*lip;
+    keep-=share*.8*scour;
   }
-  tail/=sum;
-  for(int i=-1;i<=1;i++){
-    float a=.3*float(i);
-    vec2 way=vec2(WIND.x*cos(a)-WIND.y*sin(a),WIND.x*sin(a)+WIND.y*cos(a));
-    Hit k=castRay(from,normalize(vec3(way.x,.015,way.y)),6.);
-    if(k.solid<0)continue;
-    float rise=min(2.4,riseOf(t,from,way,k.t,h)),far=.35+.85*rise,share=i==0?.5:.25;
-    float u=(k.t-far)/(.55*far);
-    bank+=share*min(rise*.36,supply*.6)*exp(-u*u);
-    keep-=share*.8*(1.-smoothstep(.12*far,.8*far,k.t))*smoothstep(.2,.7,rise);
-  }
-  for(int i=0;i<4;i++){
-    float a=.35*(float(i&1)-.5);
-    vec2 side=across*(i<2?1.:-1.);side=vec2(side.x*cos(a)-side.y*sin(a),side.x*sin(a)+side.y*cos(a));
-    Hit c=castRay(from,normalize(vec3(side.x,.015,side.y)),3.);
-    if(c.solid>=0)keep-=.13*(1.-smoothstep(.1,2.6,c.t))*smoothstep(.3,1.2,topAt(t,side,c.t)-h);
+  for(int k=-1;k<=1;k+=2){
+    vec2 side=float(k)*across;
+    float ridge=max(obstacle(t,side,h,.6),.6*obstacle(t,side,h,1.6));
+    keep-=.24*smoothstep(.3,1.2,ridge);
   }
   float uneven=.62+.5*smoothed(at*.36+17.)+.25*smoothed(at*1.1);
-  return open_*max(max(.05,keep),min(1.,tail*3.))+(tail+bank)*uneven;
+  return plain*max(max(.05,keep),min(1.,tail*3.))+(tail+bank)*uneven;
 }
 // Open ground: whalebacks a man lies behind, steep on the side the wind blows
 // to, and between them places where it has left nothing.
@@ -672,7 +658,7 @@ export class SnowSheets {
   advance(
     stage: (name: 'grain' | 'fern' | 'settle', target: RenderTargetWrapper) => Effect,
     draw: () => void,
-    web: { root: number; texture: InternalTexture; revision?: number },
+    web: { root: number; texture: InternalTexture; revision?: number; shelter?: Silhouettes },
     eye: { x: number; y: number; z: number },
     depth: number,
     yard: number,
@@ -720,9 +706,9 @@ export class SnowSheets {
     })
     const settle = (job: Settlement, from: RenderTargetWrapper, to: RenderTargetWrapper,
       box: number[], texel: number, object: boolean, grant: number) => {
-      // drifted casts 16 rays, plus at most 12 obstruction checks, on
-      // the exposed surface and potentially once more beneath a shelter.
-      const cost = !object && job.material[11] > 0 ? 56 : 1
+      // A windy site reads a wider neighbourhood, at most twice per
+      // texel under an eave. Object-local deposits use the short stencil.
+      const cost = !object && job.material[11] > 0 ? 4 : 1
       return budget.advance(object ? 'coat' : 'settle', job.sweep, cost, (row, rows) => {
         const effect = stage('settle', to)
         effect.setFloat4('piece', box[0], box[1], box[2], box[3])
@@ -730,8 +716,6 @@ export class SnowSheets {
         effect._bindTexture('heights', from.texture!)
         effect.setFloat4('bed', job.depth, job.yard, object ? 1 : 0, 0)
         effect.setFloat2('WIND', job.wind[0], job.wind[1])
-        effect.setFloat4('roots', web.root, 0, 0, 1)
-        effect._bindTexture('web', web.texture)
         effect.setFloatArray4('deposit', job.material)
         effect.setFloatArray4('scars', job.scars)
         engine.enableScissor(0, row, job.sweep.width, rows)
@@ -746,10 +730,14 @@ export class SnowSheets {
       const { ledger } = pair
       const { texel, piece, size } = ledger.sheet
       // No site survey for wilderness snow, airborne ice or a dry apron.
-      if (yard < -.5 || web.root < 0 || !depth || clearance > bankReach(name) * 1.2) {
+      if (yard < -.5 || (!web.shelter && web.root < 0) || !depth || clearance > bankReach(name) * 1.2) {
         this.share[name] = 0
         pair.working = undefined
         ledger.hide()
+        continue
+      }
+      if (web.shelter && !web.shelter.ready()) {
+        pending = true
         continue
       }
       // The seasonal pack can still be visible on high mountains. Here
@@ -773,6 +761,10 @@ export class SnowSheets {
           const { i, j } = slotOf(ledger.sheet, p)
           const box = [p.x * piece * texel, p.z * piece * texel, i * piece, j * piece]
           budget.advance('skyline', new Sweep(piece, piece), 1, (row, rows) => {
+            if (web.shelter) {
+              web.shelter.skyline(h.texture!, box, texel, piece)
+              return
+            }
             survey.write(web.texture, h.texture!, { kind: 'skyline', root: web.root, piece: box, texel },
               i * piece, j * piece + row, piece, rows)
           })

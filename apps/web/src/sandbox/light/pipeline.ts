@@ -3,7 +3,7 @@ import { RADIUS } from '../simulation/body'
 import { snowClearance } from '../renderer/snowReach'
 import { GroundRain } from '../renderer/rainGround'
 import { TerrainAir } from '../renderer/terrainAir'
-import { bankReach } from './rings'
+import { bankReach, bedClearance } from './rings'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
@@ -336,7 +336,7 @@ export class Pipeline {
       ),
       grain: stage('snow grain', grainShader, [], []),
       fern: stage('frost feathers', frostShader, [], []),
-      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'roots', 'WIND'], ['heights', 'web']),
+      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'WIND'], ['heights']),
       // Compile the reference shaders only during an explicit development comparison.
       smooth: !controls || (this.denoise && !this.waveletCheck) ? undefined : stage(
         'wavelet',
@@ -445,8 +445,9 @@ export class Pipeline {
         ? snowClearance(weather, this.frame.ice, camera().getWorldMatrix().m, this.toSolids.m,
             RADIUS, Math.max(bankReach('near'), bankReach('wide'), 260))
         : -Infinity
-      const local = !!site && snow > 0 && this.snowMargin <= 128
-      this.web.requestCoats(ship, fittedCoat(weather.shipSnow, snow), local, local || weather.snowDepth > 0)
+      const local = !!site && weather.snowDepth > 0 && this.snowMargin <= 128 &&
+        bedClearance(Vector3.TransformCoordinates(camera().globalPosition, this.toSolids), weather.yard) <= 388
+      this.web.requestCoats(ship, fittedCoat(weather.shipSnow, snow), local)
       this.web.update(launching ? 26 : 6, launching, launching && status.scenery === 'loading')
       if (launching && this.web.complete && this.web.hasStatic && this.solidRevision !== this.web.revision) {
         // The first full tree resets temporal history. Maps report actual
@@ -510,7 +511,7 @@ export class Pipeline {
       if (!lens) return
       // Its first beds come from the frame before.
       const tall = this.targets?.h ?? engine.getRenderHeight(true)
-      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare)
+      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture() ?? this.engine.emptyTexture, this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare)
     })
     const restored = engine.onContextRestoredObservable.add(() => {
       this.projected = 0
@@ -748,9 +749,12 @@ export class Pipeline {
       this.snowPending = snow.advance(
         (name, target) => this.bind(name, target),
         () => this.draw(),
-        traced
-          ? { root: web.hasStatic ? web.root : -1, texture: web.texture!.getInternalTexture()!, revision: web.staticRevision }
-          : { root: -1, texture: engine.emptyTexture },
+        {
+          root: traced && web.hasStatic ? web.root : -1,
+          texture: traced ? web.texture!.getInternalTexture()! : engine.emptyTexture,
+          revision: web.staticRevision,
+          shelter: web.usable && web.hasStatic && this.frame.site ? this.maps.shelter : undefined,
+        },
         eye,
         Math.max(snowDepth, shipSnow),
         yard,

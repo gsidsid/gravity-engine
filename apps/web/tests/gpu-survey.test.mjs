@@ -205,7 +205,7 @@ if (process.argv.includes('--gpu'))
       return exercise(window.fixture)
     })
     console.log(JSON.stringify({ reports, settlement, projected }))
-    assert.deepEqual(projected.map(p => p.kind), ['roof', 'sun'])
+    assert.deepEqual(projected.map(p => p.kind), ['roof', 'sun', 'skyline'])
     for (const p of projected) {
       assert.equal(p.invalid, 0, JSON.stringify(p))
       assert.equal(p.interior, 0, JSON.stringify(p))
