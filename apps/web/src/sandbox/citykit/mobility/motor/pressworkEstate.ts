@@ -2,7 +2,7 @@ import { type Car, sides, steel, seal, iron } from '../../../urban/fleet/schedul
 import { type V, X, Y, Z } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { black, edge, sheet } from './die'
-import { press, roll } from './pressingDie'
+import { press } from './pressingDie'
 import { estateSocket } from './pressingEstate'
 import type { Post } from './glasshouse'
 
@@ -64,69 +64,172 @@ export function landau(b:Car,s:number,posts:Post[]){
     press(b,seal,[profile,lower],i?-s:s,3)
     t.face([r[3],profile[3],lower[3],[r[3][0],y,z]],iron,[s,0,0])
   }
+  rails(b,s,ridge)
 }
 
-function rails(b:Car,s:number){
+// The three straps land in the metal channel. The electrochromic
+// laminate starts another 45 mm inboard. Sample the drawn centre fold,
+// including the canopy's shallow camber and the two shoulder tapers.
+// This keeps the compressed gasket at the same depth in each drawing.
+function railRim(b:Car,s:number,ridge:V[][]){
+  const {t,mid,fine}=b
+  const p=(x:number,y:number,z:number):V=>[s*x,y,z]
+  const groove=(z:number)=>{
+    const j=ridge.findIndex(r=>r[7][2]>=z)
+    const [x0,y0,a]=ridge[j-1][7],[x1,y1,c]=ridge[j][7]
+    const k=(z-a)/(c-a)
+    return [s*(x0+k*(x1-x0)),y0+k*(y1-y0)]
+  }
+  // Sheet, elastomer and two pressed cheeks converge under the top
+  // channel. The inside foot stays clear of the panel at all stations.
+  const casting=(shape:number[][])=>{
+    const rows=shape.filter((_,i)=>fine||!(mid?[1,5]:[1,2,5,6]).includes(i)).map(([z,h,w])=>{
+      const [x,y]=groove(z),v=h-y
+      const bed=(dx:number,dh:number)=>p(x+w*dx,y+dh,z)
+      const wall=(dx:number,k:number)=>{
+        const lean=Math.min(1,v/.063)*k
+        return p(x+(.637-x)*lean+w*dx,y+.01+(v-.01)*k,z)
+      }
+      const a=bed(-.013,-.0023)
+      return [a,bed(.013,-.0023),bed(.029,.0035),bed(.032,.009),
+        wall(.033,.29),wall(.032,.394),wall(.026,.454),
+        wall(.025,.765),wall(.031,.891),wall(.027,1),
+        wall(-.021,1),wall(-.025,.812),bed(-.028,.01),a]
+    })
+    const short=rows.map(r=>mid?
+      [r[0],r[1],r[3],r[5],r[6],r[8],r[10],r[12],r[13]]:
+      [r[0],r[1],r[3],r[8],r[10],r[0]])
+    if(fine){
+      press(b,seal,rows,-s,0,3)
+      press(b,b.ink,rows,-s,3,5)
+      press(b,nickel,rows,-s,5,6)
+      press(b,iron,rows,-s,6,7)
+      press(b,b.ink,rows,-s,7,11)
+      press(b,black,rows,-s,11,13)
+    }else if(mid){
+      press(b,seal,short,-s,0,2)
+      press(b,b.ink,short,-s,2,3)
+      press(b,nickel,short,-s,3,4)
+      press(b,iron,short,-s,4,5)
+      press(b,b.ink,short,-s,5,7)
+      press(b,black,short,-s,7,8)
+    }else {
+      press(b,seal,short,-s,0,2)
+      press(b,b.ink,short,-s,2)
+    }
+    // Terminate each forged shoe in-line with the canted groove.
+    for(const i of [0,rows.length-1]){
+      const r=fine?rows[i]:short[i],a=r[0],c=fine?r[9]:mid?r[5]:r[3]
+      const centre:V=[(a[0]+c[0])*.5,(a[1]+c[1])*.5,a[2]]
+      for(let j=1;j<r.length;j++)t.face([centre,r[j-1],r[j]],iron,[0,0,i?1:-1])
+    }
+  }
+  casting([[-1.507,1.651,.46],[-1.485,1.678,.58],[-1.438,1.707,.93],[-1.36,1.729,1],
+    [-1.271,1.731,1],[-1.243,1.705,.97],[-1.213,1.674,.78],[-1.178,1.663,.51]])
+  casting([[-.312,1.664,.56],[-.277,1.679,.73],[-.257,1.705,.89],[-.241,1.737,.98],
+    [-.176,1.737,.98],[-.156,1.702,.9],[-.14,1.679,.72],[-.099,1.665,.54]])
+  casting([[.349,1.661,.46],[.386,1.677,.67],[.407,1.706,.82],[.43,1.733,1],
+    [.494,1.733,1],[.547,1.707,.9],[.586,1.677,.69],[.614,1.659,.44]])
+
+  // The anti-lift clamp is accessible from the street side, with a
+  // captive cylinder behind the stainless ferrule on the centre stay.
+  const pin=(d:number)=>p(.637+d,1.698,-.208)
+  if(mid){
+    t.pipe(black,pin(.013),pin(.031),.018,fine?11:9)
+    t.pipe(nickel,pin(.029),pin(.035),.013,fine?11:9)
+    if(fine){
+      t.pipe(iron,pin(.034),pin(.036),.009,10)
+      t.beam(black,p(.673,1.694,-.211),p(.673,1.702,-.205),.0025,.003)
+    }
+  }
+}
+
+// Load-bearing extrusion, with a sprung pressure strip inside its top
+// channel. One straight rail, two slim folded ends. All accessory lands
+// stay at the original 637 mm half-track and 1739 mm clamping datum.
+function rails(b:Car,s:number,ridge:V[][]){
   const {mid,fine,t,theme}=b
   const dry=theme==='badlands',ice=theme==='ice'
   const foot=(x:number,y:number,z:number):V=>[s*x,y,z]
-  // Straight extruded loading tracks with independent end shoes. Both
-  // crossbars bear at the same height even on the short front land.
-  const rail=[
-    [-1.496,.637,1.721],[-1.471,.637,1.738],[-1.319,.637,1.739],
-    [-1.121,.637,1.739],[-.781,.637,1.739],[-.463,.637,1.739],
-    [-.208,.637,1.739],[.061,.637,1.739],[.267,.637,1.739],
-    [.466,.637,1.739],[.586,.637,1.738],[.607,.637,1.721],
+  railRim(b,s,ridge)
+  // Z, transverse centre, undercut and upper edge, width ratio.
+  const path=[
+    [-1.491,.622,1.655,1.678,.61],[-1.47,.626,1.669,1.706,.75],
+    [-1.423,.634,1.699,1.738,.94],[-1.375,.637,1.711,1.754,1],
+    [-1.334,.637,1.714,1.758,1],[.487,.637,1.714,1.758,1],
+    [.508,.637,1.711,1.754,1],[.545,.635,1.7,1.736,.97],
+    [.585,.629,1.673,1.704,.73],[.602,.624,1.656,1.677,.54],
   ]
-  const draws=rail.filter((_,i)=>[0,1,2,9,10,11].includes(i)).map(([z,x,y])=>{
-    const p=(u:number,h:number)=>foot(x+u,y+h,z)
-    return [p(-.026,-.015),p(.021,-.017),p(.032,-.009),p(.032,.009),p(.024,.017),
-      p(.013,.019),p(.008,.013),p(-.013,.013),p(-.024,.019),p(-.031,.008),
-      p(-.031,-.009),p(-.026,-.015)]
+  const stations=path.filter((_,i)=>fine||!(mid?[1,8]:[1,3,6,8]).includes(i))
+  const draws=stations.map(([z,x,y,h,w])=>{
+    const p=(u:number,k:number)=>foot(x+u*w,y+(h-y)*k,z)
+    const a=p(-.022,.074)
+    return [a,p(.023,0),p(.033,.127),p(.035,.293),
+      p(.035,.487),p(.032,.812),p(.027,.95),p(.014,1),
+      p(.011,.823),p(-.012,.823),p(-.015,1),p(-.028,.93),
+      p(-.034,.747),p(-.032,.215),a]
   })
-  if(mid){
-    press(b,seal,draws,-s,0,2)
-    press(b,dry?warm:nickel,draws,-s,2,5)
-    press(b,black,draws,-s,5,8)
-    press(b,dry?warm:nickel,draws,-s,8,11)
-  }else press(b,iron,draws.map(r=>[r[0],r[2],r[4],r[8],r[0]]),-s)
-  for(const i of [0,draws.length-1]){
-    const row=draws[i]
-    const pivot=foot(rail[i?rail.length-1:0][1],rail[i?rail.length-1:0][2],row[0][2])
-    for(let j=0;j<11;j++)t.face([pivot,row[j],row[j+1]],iron,[0,0,i?1:-1])
+  const profile=fine?draws:draws.map(r=>mid?
+    [r[0],r[2],r[4],r[6],r[7],r[10],r[12],r[13],r[14]]:
+    [r[0],r[3],r[6],r[11],r[13],r[0]])
+  if(fine){
+    press(b,black,draws,-s,0,3)
+    press(b,warm,draws,-s,3,4)
+    press(b,dry?warm:edge,draws,-s,4,5)
+    press(b,nickel,draws,-s,5,7)
+    press(b,seal,draws,-s,7,10)
+    press(b,edge,draws,-s,10,13)
+    press(b,iron,draws,-s,13)
+  }else{
+    const start=mid?2:1
+    press(b,black,profile,-s,0,start)
+    press(b,dry?warm:nickel,profile,-s,start,mid?4:3)
+    press(b,iron,profile,-s,mid?4:3)
   }
-  for(const i of [2,6,9]){
-    const [z,x,y]=rail[i]
-    // Replaceable boot lands in the steel channel. The taller centre
-    // saddle contains the transverse anti-lift key and its lock.
-    const blocks=[[-.117,.034,-.018],[-.098,.047,-.005],[.092,.047,-.005],[.115,.035,-.018]]
-    roll(b,black,blocks.map(([w,r,h])=>[z+w,r,.084+h*.32,.009,x*s,y-.079+h*.48]))
-    if(mid){
-      t.box(iron,foot(x,y-.053,z),[.102,.049,.183],.006)
-      t.beam(nickel,foot(x+.05,y-.071,z-.071),foot(x+.05,y-.071,z+.07),.004,.005)
-    }
-    if(i===6){
-      // Rolled load stop, 73 mm above the rail centre at its crest.
-      // Folded ends capture the return without closing the T slot.
-      const trap=[[-.077,.013,-.009],[-.039,.049,.011],[.017,.053,.02],[.061,.023,-.003]]
-      roll(b,dry?warm:iron,trap.map(([u,h,k])=>[z+u,.042,h,.009,s*x,y+k]))
-      if(mid){
-        t.pipe(seal,foot(x+.033,y+.027,z),foot(x+.049,y+.027,z),.018,12)
-        t.pipe(nickel,foot(x+.045,y+.027,z),foot(x+.052,y+.027,z),.012,8)
-        if(fine)t.beam(black,foot(x+.052,y+.022,z-.006),foot(x+.052,y+.032,z+.006),.003,.003)
-      }
-    }
-    if(!fine)continue
-    const boss=(d:number)=>foot(x+d,y-.049,z-.018)
-    t.pipe(seal,boss(.045),boss(.055),.013,10)
-    t.pipe(steel,boss(.052),boss(.058),.009,6)
+  for(const i of [0,profile.length-1]){
+    const row=profile[i],[z,x,y,h]=stations[i]
+    const pivot=foot(x,(y+h)*.5,z)
+    for(let j=1;j<row.length;j++)t.face([pivot,row[j-1],row[j]],iron,[0,0,i?1:-1])
   }
+  // Central raised eye. A strap passes through the clear opening
+  // between the two cheeks, without obstructing either load station.
+  const ribs=[[-.082,1.746,1.735],[-.062,1.776,1.744],[-.034,1.806,1.78],
+    [-.023,1.812,1.786],[.024,1.812,1.786],[.035,1.807,1.781],
+    [.059,1.777,1.745],[.081,1.746,1.736]]
+  const buckle=ribs.filter((_,k)=>fine||![2,5].includes(k)).map(([d,h,l])=>{
+    const p=(x:number,y:number)=>foot(.637+x,y,-.208+d)
+    const a=p(-.016,l)
+    return [a,p(.016,l),p(.019,l+.004),p(.019,h-.004),
+      p(.014,h),p(-.014,h),p(-.019,h-.004),p(-.019,l+.004),a]
+  })
+  const ring=fine?buckle:buckle.map(r=>[r[0],r[1],r[4],r[5],r[0]])
+  press(b,iron,ring,-s,0,1)
+  press(b,dry?warm:edge,ring,-s,1,fine?4:2)
+  press(b,nickel,ring,-s,fine?4:2,fine?6:3)
+  press(b,iron,ring,-s,fine?6:3)
+  for(const i of [0,ring.length-1])t.face(ring[i].slice(0,-1),iron,[0,0,i?1:-1])
+  const beamSeats=[-1.319,.466]
+  const x=.637,y=1.739
   if(!mid)return
+  // Each accessory bears on the extrusion through a short rolled clip.
+  // The lower tongue enters the slot. Forward and aft clips are sealed
+  // by the same replaceable outer bead.
+  const clip=(z:number,length:number,width:number,cap:number)=>{
+    const wing=[-.5,.11,.5].map(k=>{
+      const p=(u:number,h:number)=>foot(x+width*u,y+cap*h,z+k*length)
+      const a=p(-.7,-.109)
+      return [a,p(.652,-.109),p(1,.195),p(.962,.622),
+        p(.591,k===.11?1:.86),p(-.664,k===.11?.964:.78),p(-.808,.224),a]
+    })
+    press(b,black,wing,-s,0,2)
+    press(b,dry?warm:edge,wing,-s,2,4)
+    press(b,iron,wing,-s,4,7)
+    for(const i of [0,2])t.face(wing[i].slice(0,-1),black,[0,0,i?1:-1])
+  }
   // Retractable aerofoil cross carriers on Frost use the forward and
   // aft fittings. A rubber crown keeps salt from sitting on the lock.
-  if(ice)for(const i of [2,9]){
-    const [z,x,y]=rail[i]
-    t.box(iron,foot(x,y+.021,z),[.103,.063,.141],.012)
+  if(ice)for(const z of beamSeats){
+    clip(z,.141,.049,.057)
     if(s<0)continue
     t.loft(steel,[
       [-x,.024,.054,.015,0,0],[-x*.812,.023,.053,.016,.014,0],
@@ -137,9 +240,8 @@ function rails(b:Car,s:number){
   }else if(dry){
     // Replaceable dusty-silver louvres shelter the rear luggage glass.
     // Their axle bosses all sit in one outer track.
-    for(const i of [3,4,5]){
-      const [z,x,y]=rail[i]
-      t.box(iron,foot(x,y+.012,z),[.076,.032,.084],.007)
+    for(const z of [-1.121,-.781,-.463]){
+      clip(z,.088,.043,.035)
       if(s<0)continue
       const k=y+.025
       const section=[-x,-x*.63,0,x*.63,x].map(u=>{
@@ -150,9 +252,8 @@ function rails(b:Car,s:number){
       t.beam(black,foot(-x,k-.014,z-.06),foot(x,k-.014,z-.06),.016,.026)
     }
   }else{
-    for(const i of [2,9]){
-      const [z,x,y]=rail[i]
-      t.box(warm,foot(x,y+.018,z),[.063,.034,.137],.007)
+    for(const z of beamSeats){
+      clip(z,.136,.037,.038)
       const lug=[[.026,-.056],[.055,-.026],[.055,.029],[.024,.054]]
       for(let k=1;k<lug.length;k++){
         const end=(j:number)=>foot(x,y+lug[j][0],z+lug[j][1])
@@ -167,7 +268,6 @@ function rails(b:Car,s:number){
 export function estateHardware(b:Car){
   estateSocket(b)
   for(const s of sides){
-    rails(b,s)
     const at=(x:number,y:number,z:number):V=>[x*s,y,z]
     // Twin concealed step pads sit on the outboard lip of a hollow
     // rocker. At the wheel return it turns inward and down to meet a
