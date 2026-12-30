@@ -33,7 +33,7 @@ export function coverTemporal(code) {
 
 export function coverImages(code) {
   // The display bank releases its own attachments on resize and shutdown.
-  const reference = 'resolveReference: filters.compareResolve ?'
+  const reference = 'image: [0, 1].map('
   assert(!code.includes('Surface before clouds'), 'Already instrumented')
   return once(code, reference, "audit: bank.single('Surface before clouds', size, true),\n    "+reference)
 }

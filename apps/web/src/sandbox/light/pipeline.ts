@@ -40,20 +40,12 @@ import { pathGrid } from './pathGrid'
 import { Paths } from './paths.ts'
 import { Visibility } from './visibility.ts'
 import { sceneRays } from './rays.ts'
-import { WaveletCheck } from './waveletCheck'
 import { ViewImages } from './images'
 import { Bloom } from './bloom'
 import { Temporal } from './temporal'
 import { cloudsOverShader } from '../sky/overlay.wgsl.ts'
 import { filmShader } from './film.wgsl.ts'
 import { shadeStage } from './shade.wgsl.ts'
-import {
-  smoothShader,
-  growShader,
-  meterShader,
-  resolveShader,
-  shrinkShader,
-} from './passes'
 import { coatingDepth, fittedCoat, mantle, uncovered } from './climate'
 import { calmWeather, copyWeather, rainPoints, weatherSurfaces, type Weather } from './rain'
 import { frostShader, grainShader } from './crystals.wgsl.ts'
@@ -174,14 +166,11 @@ export class Pipeline {
   private readonly quad: EffectRenderer
   private readonly paths?: Paths
   private readonly visibility?: Visibility
-  private readonly denoise: boolean
-  private readonly waveletCheck?: WaveletCheck
-  private readonly bloom?: Bloom
-  private readonly temporal?: Temporal
-  private readonly temporalCheck?: WaveletCheck
+  private readonly bloom: Bloom
+  private readonly temporal: Temporal
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'soak' | 'grain' | 'fern' | 'settle' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
-    EffectWrapper | undefined
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'soak' | 'grain' | 'fern' | 'settle' | 'shade' | 'film',
+    EffectWrapper
   >
   private readonly images: ViewImages
   private get targets() { return this.images.current }
@@ -257,32 +246,17 @@ export class Pipeline {
     prepareDistricts(this.geometry)
     contactPipelines(this.engine)
     this.fields = new Fields(this.engine, [horizonKernel, crownKernel, lightWellKernel])
-    // Keep these Vite constants directly visible to the bundler. A normal
-    // build needs neither the control shaders nor their comparison kernels.
-    const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
-    const experiments = controls ? new URLSearchParams(globalThis.location?.search) : undefined
-    const filter = experiments?.get('lightFilter')
-    this.denoise = filter !== 'fragment'
-    // The full stochastic integrator remains available to the laboratory.
-    // Flight uses the current camera, cached surveys and the sky probe.
-    const traced = controls && (!!filter || experiments?.get('light') === 'paths')
-    if (traced) this.paths = new Paths(this.engine, this.denoise)
+    // The laboratory can request full stochastic paths. Flight uses
+    // visibility, cached surveys and the current sky probe.
+    const traced = (import.meta.env.DEV || import.meta.env.MODE === 'test') &&
+      new URLSearchParams(globalThis.location?.search).get('light') === 'paths'
+    if (traced) this.paths = new Paths(this.engine)
     else this.visibility = new Visibility(this.engine)
-    if (controls && filter === 'compare') this.waveletCheck = new WaveletCheck(this.engine)
-    if (experiments?.get('lightBloom') !== 'fragment') this.bloom = new Bloom(this.engine)
-    const resolve = experiments?.get('lightResolve')
-    if (resolve !== 'fragment') this.temporal = new Temporal(this.engine)
-    if (controls && resolve === 'compare') this.temporalCheck = new WaveletCheck(this.engine, true)
-    this.images = new ViewImages(this.engine, {
-      direct: !traced, denoise: this.denoise, glare: !!this.bloom, resolve: !!this.temporal,
-      compareDenoise: !!this.waveletCheck, compareResolve: !!this.temporalCheck,
-    }, COARSE)
-    const status = this.engine.getRenderingCanvas()?.dataset
-    if (status) {
-      status.lightFilter = !traced ? 'probe' : this.waveletCheck ? 'compare' : this.denoise ? 'compute' : 'fragment'
-      status.lightBloom = this.bloom ? 'compute' : 'fragment'
-      status.lightResolve = this.temporalCheck ? 'compare' : this.temporal ? 'compute' : 'fragment'
-    }
+    this.bloom = new Bloom(this.engine)
+    this.temporal = new Temporal(this.engine)
+    this.images = new ViewImages(this.engine, traced ? 'paths' : 'probe', COARSE)
+    const canvas = this.engine.getRenderingCanvas()
+    if (canvas) canvas.dataset.lightFilter = traced ? 'compute' : 'probe'
     this.web = openWeb(scene, traced ? 'paths' : 'survey')
     this.haze = new Haze(scene, this.engine, this.web)
     this.quad = new EffectRenderer(this.engine)
@@ -307,15 +281,6 @@ export class Pipeline {
       char: 0,
       ice: 0,
     }
-    const stage = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
-      new EffectWrapper({
-        engine: this.engine,
-        name: 'Light • ' + name,
-        // The declared outputs replace the default one.
-        fragmentShader: fragmentShader.replace('in vec2 vUV', 'varying vec2 vUV'),
-        uniformNames,
-        samplerNames,
-      })
     const screen = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
       new EffectWrapper({
         engine: this.engine,
@@ -342,28 +307,12 @@ export class Pipeline {
       grain: screen('snow grain', grainShader, [], []),
       fern: screen('frost feathers', frostShader, [], []),
       settle: screen('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'WIND'], ['heights']),
-      // Compile the reference shaders only during an explicit development comparison.
-      smooth: !controls || (this.denoise && !this.waveletCheck) ? undefined : stage(
-        'wavelet',
-        smoothShader,
-        [...eye, 'full', 'stride', 'level', 'pathCorner'],
-        ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase'],
-      ),
       shade: new EffectWrapper({
         engine: this.engine,
         name: 'Light • shading',
         shaderLanguage: ShaderLanguage.WGSL,
         ...shadeStage(traced),
       }),
-      resolve: !controls || (this.temporal && !this.temporalCheck) ? undefined : stage(
-        'supersampling',
-        resolveShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
-        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway', 'emission'],
-      ),
-      shrink: !controls || this.bloom ? undefined : stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
-      grow: !controls || this.bloom ? undefined : stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
-      meter: !controls || this.bloom ? undefined : stage('exposure', meterShader, ['open', 'glareScale'], ['glare']),
       film: screen(
         'film',
         filmShader,
@@ -555,8 +504,8 @@ export class Pipeline {
   // An admitted frame must always bind its surface attachments.
   ready(launching = false) {
     return (this.visibility ?? this.paths)!.ready() && this.survey.ready() && this.fields.ready() && this.geometry.ready() && contactPipelines(this.engine).ready() &&
-      (!launching || canopyReady(this.engine)) && (!this.temporal || this.temporal.ready()) && this.haze.ready &&
-      Object.values(this.stages).every((s) => !s || s.effect.isReady())
+      (!launching || canopyReady(this.engine)) && this.temporal.ready() && this.haze.ready &&
+      Object.values(this.stages).every(s => s.effect.isReady())
   }
 
   private resize() {
@@ -660,14 +609,13 @@ export class Pipeline {
     for (let i = 0; i < times; i++) {
       this.engine.bindFramebuffer(this.drawn_.target)
       this.quad.setViewport()
-      this.quad.bindBuffers(this.stages[stage as keyof Pipeline['stages']]!.effect)
+      this.quad.bindBuffers(this.stages[stage as keyof Pipeline['stages']].effect)
       this.submit(points)
     }
   }
   private bind(name: keyof Pipeline['stages'], target: RenderTargetWrapper | null) {
     const { engine, quad } = this,
       wrapper = this.stages[name]
-    if (!wrapper) throw new Error(`Inactive light stage: ${name}`)
     this.drawn_.name = name
     this.drawn_.target = target
     if (target) engine.bindFramebuffer(target)
@@ -972,7 +920,6 @@ export class Pipeline {
     const { x, y, dx, dy } = this.grid
     const camera = this.scene.activeCamera!
     const reset = this.reset || this.freshPaths
-    const controls = !!this.waveletCheck || !this.denoise
     const view = {
       observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
       lens: this.lens, clip: [camera.minZ, camera.maxZ], full: [t.w, t.h], pathGrid: [x, y, dx, dy],
@@ -995,33 +942,10 @@ export class Pipeline {
         ...inputs, base: this.skin(2), web: this.web.texture?.getInternalTexture() ?? engine.emptyTexture,
         sky: sky?.getInternalTexture() ?? engine.emptyCubeTexture,
         previous: t.past[1 - now], history: t.past[now], paths: t.paths, wave: t.wave,
-        compare: controls,
       }, this.extra)
     }
     const bindAll = (names: string[], source: RenderTargetWrapper) =>
       names.forEach((n, i) => effect._bindTexture(n, source.textures![i]))
-    if (controls && from) {
-      // The dense reference has a separate destination. Only the
-      // intermediate scratch pair can be reused after the tiled dispatch.
-      let dense = t.past[now]
-      for (let level = 0; level < 4; level++) {
-        const to = level & 1 ? t.reference ?? t.wave[1] : t.wave[0]
-        effect = this.bind('smooth', to)
-        this.see(effect)
-        bindAll(['bounceMap', 'mirrorMap'], dense)
-        effect._bindTexture('guideMap', t.past[now].textures![2])
-        effect._bindTexture('countMap', t.past[now].textures![0])
-        effect._bindTexture('surfaceBase', this.skin(2))
-        effect.setFloat2('full', t.w, t.h)
-        effect.setFloat2('pathCorner', x, y)
-        effect.setFloat('stride', 1 << level)
-        effect.setFloat('level', level)
-        this.draw()
-        dense = to
-      }
-      if (t.reference) this.waveletCheck!.run(from, dense)
-      else from = dense
-    }
 
     // Light of every lamp on what stands around it, before the surfaces are shaded.
     const pooled = this.haze.active && this.haze.pools && !this.view
@@ -1157,85 +1081,22 @@ export class Pipeline {
     const camera = this.scene.activeCamera!, gale = Math.hypot(...frame.weather.wind)
     const aloft = this.view ? undefined : cloudCoverOf(this.scene),
       clouds = aloft?.view?.camera === camera ? aloft.view : undefined
-    const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
-    if (controls && (!this.temporal || t.resolveReference)) {
-      effect = this.bind('resolve', t.resolveReference ?? t.image[now])
-      this.see(effect)
-      effect._bindTexture('lit', lit.texture!)
-      effect._bindTexture('past', t.image[1 - now].texture!)
-      effect._bindTexture('emission', t.main.textures![0])
-      effect._bindTexture('surfaceMeta', t.main.textures![3])
-      effect._bindTexture('depthMap', t.depth)
-      effect.setMatrix('siteBefore', this.siteBefore)
-      effect.setMatrix('shipBefore', this.shipBefore)
-      effect.setFloat2('full', t.w, t.h)
-      effect.setFloat2('target', t.width, t.height)
-      effect.setFloat2('jitter', this.jitter[0], this.jitter[1])
-      effect.setFloat('age', this.historyAge)
-      effect.setFloat('moving', this.moving ? 1 : 0)
-      effect.setFloat('shipDepth', frame.cabin)
-      effect.setFloat('gale', gale)
-      effect.setFloat('bodies', this.motion.used)
-      if (this.motion.used) effect.setMatrices('bodyBefore', this.bodiesBefore)
-      if (aloft?.planet) effect.setVector4('planet', aloft.planet)
-      else effect.setFloat4('planet', 0, 0, 0, 0)
-      effect.setFloat('cloudy', clouds ? 1 : 0)
-      if (clouds) {
-        effect.setTexture('cloudLight', clouds.light)
-        effect.setTexture('cloudAway', clouds.away)
-        effect.setMatrix('cloudView', clouds.toScreen)
-      } else {
-        effect._bindTexture('cloudLight', engine.emptyTexture)
-        effect._bindTexture('cloudAway', engine.emptyTexture)
-      }
-      this.draw()
-    }
-    if (this.temporal) {
-      this.temporal.run({
-        lit, depth: t.depth, meta: t.main.textures![3], emission: t.main.textures![0],
-        previous: t.image[1 - now], output: t.image[now],
-        observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
-        clouds, planet: aloft?.planet, lens: this.lens, near: camera.minZ, far: camera.maxZ,
-        jitter: this.jitter, age: this.historyAge, moving: this.moving, cabin: frame.cabin, gale,
-        bodies: this.motion.used, transforms: this.bodiesBefore,
-      }, this.extra.stage === 'resolve' ? 1 + this.extra.times : 1)
-      if (controls && t.resolveReference) this.temporalCheck!.run(t.image[now], t.resolveReference)
-    }
+    this.temporal.run({
+      lit, depth: t.depth, meta: t.main.textures![3], emission: t.main.textures![0],
+      previous: t.image[1 - now], output: t.image[now],
+      observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
+      clouds, planet: aloft?.planet, lens: this.lens, near: camera.minZ, far: camera.maxZ,
+      jitter: this.jitter, age: this.historyAge, moving: this.moving, cabin: frame.cabin, gale,
+      bodies: this.motion.used, transforms: this.bodiesBefore,
+    }, this.extra.stage === 'resolve' ? 1 + this.extra.times : 1)
     this.historyAge = Math.min(this.historyAge + 1, 24)
 
     // The hour is already in the light, and a cabin is dark beside its windows.
     // So only daylight outside is judged by the view itself.
     const day = frame.haze[0] && !frame.cabin ? Math.min(1, Math.max(0, frame.sunward.y * 8 - 0.2)) : 0
     this.open = this.reset ? day : this.open + (day - this.open) * 0.06
-    let source = t.image[now]
     const lamps = this.haze.active && !this.view
-    if (this.bloom) {
-      source = this.bloom.run(source, t, lamps, this.open, this.extra)
-    } else if (controls) {
-      t.glow.forEach((target, i) => {
-        effect = this.bind('shrink', target)
-        effect._bindTexture('source', source.texture!)
-        effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
-        effect.setFloat('first', i ? 0 : lamps ? 2 : 1)
-        effect._bindTexture('lamps', !i && lamps ? t.core.texture! : engine.emptyTexture)
-        this.draw()
-        source = target
-      })
-      for (let i = t.wide.length - 1; i >= 0; i--) {
-        effect = this.bind('grow', t.wide[i])
-        effect._bindTexture('source', t.glow[i].texture!)
-        effect._bindTexture('below', source.texture!)
-        effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
-        effect.setFloat('spread', 0.62)
-        this.draw()
-        source = t.wide[i]
-      }
-      effect = this.bind('meter', t.meter)
-      effect._bindTexture('glare', t.glow[t.glow.length - 1].texture!)
-      effect.setFloat2('glareScale', ...t.glareScale)
-      effect.setFloat('open', this.open)
-      this.draw()
-    }
+    const source = this.bloom.run(t.image[now], t, lamps, this.open, this.extra)
     effect = this.bind('film', null)
     effect._bindTexture('source', t.image[now].texture!)
     effect._bindTexture('glow', source.texture!)
@@ -1322,15 +1183,13 @@ export class Pipeline {
     this.haze.dispose()
     this.visibility?.dispose()
     this.paths?.dispose()
-    this.waveletCheck?.dispose()
-    this.bloom?.dispose()
-    this.temporal?.dispose()
-    this.temporalCheck?.dispose()
+    this.bloom.dispose()
+    this.temporal.dispose()
     for (const undo of this.release) undo()
     this.fields.dispose()
     this.geometry.dispose()
     this.images.dispose()
-    for (const s of Object.values(this.stages)) s?.dispose()
+    for (const s of Object.values(this.stages)) s.dispose()
     this.maps.dispose()
     this.survey.dispose()
     this.snow?.dispose()

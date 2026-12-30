@@ -306,7 +306,7 @@ test('inner resolution changes keep every output texture but invalidate the half
   p.engine={createMultipleRenderTarget:create,createRenderTargetTexture:create,
     getRenderWidth:()=>width,getRenderHeight:()=>1080,getDeltaTime:()=>dt,
     getRenderingCanvas:()=>({dataset:{state:'ready'}})}
-  p.images=new ViewImages(p.engine,{denoise:true,resolve:true,glare:true},4)
+  p.images=new ViewImages(p.engine,'probe',4)
   p.budget=frameBudget()
   const next=()=>p.resize()
   const initial=next(),live=allocated.size

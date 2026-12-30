@@ -6,7 +6,7 @@ const half = Constants.TEXTURETYPE_HALF_FLOAT
 const byte = Constants.TEXTURETYPE_UNSIGNED_BYTE
 const storage = Constants.TEXTURE_CREATIONFLAG_STORAGE
 type Size = { width: number; height: number }
-type Filters = { direct?: boolean; denoise: boolean; resolve: boolean; glare: boolean; compareDenoise: boolean; compareResolve: boolean }
+type Lighting = 'probe' | 'paths'
 
 /** A set of images that are invalidated together. Only the owner releases
  * them, including targets requested for the first time mid-flight. */
@@ -64,16 +64,15 @@ export function glarePyramid(size: Size, target: (label: string, extent: Size) =
 
 // The output lens, exposure and temporal history do not follow the dynamic
 // internal resolution. Both histories must remain intact across a size step.
-function display(bank: Images, size: Size, filters: Filters) {
+function display(bank: Images, size: Size) {
   return {
     ...size,
-    ...glarePyramid(size, (label, extent) => bank.single(label, extent, filters.glare)),
-    image: [0, 1].map(() => bank.single('supersampled', size, filters.resolve)),
-    resolveReference: filters.compareResolve ? bank.single('temporal reference', size) : undefined,
+    ...glarePyramid(size, (label, extent) => bank.single(label, extent, true)),
+    image: [0, 1].map(() => bank.single('supersampled', size, true)),
   }
 }
 
-function surfaces(bank: Images, size: Size, coarse: number, filters: Filters) {
+function surfaces(bank: Images, size: Size, coarse: number, lighting: Lighting) {
   const { width: w, height: h } = size
   const halfSize = { width: w / 2, height: h / 2 }
   const low = { width: Math.ceil(w / coarse), height: Math.ceil(h / coarse) }
@@ -81,19 +80,18 @@ function surfaces(bank: Images, size: Size, coarse: number, filters: Filters) {
   const lit = bank.single('lit', size)
   // Once gathering has read the raw radiances, those two planes become
   // the second filter destination. Only the separate guide remains live.
-  const paths = filters.direct
+  const paths = lighting === 'probe'
     ? bank.single('visibility', halfSize, true)
     : bank.group('paths', halfSize, [half, half, half], false, true)
-  const wave = () => bank.group('wavelet', halfSize, [half, half], false, filters.denoise)
+  const wave = () => bank.group('wavelet', halfSize, [half, half], false, true)
   let air: Target | undefined, other: Target | undefined, wet: Target | undefined
   let pool: Target | undefined, halo: Target | undefined, lamps: Target | undefined
   return {
     w, h, main, lit, depth: main.depthStencilTexture!,
     paths,
-    get guide() { return filters.direct ? paths.texture! : paths.textures![2] },
-    past: filters.direct ? [] : [0, 1].map(() => bank.group('path history', halfSize, [half, half, half], false, true)),
-    wave: filters.direct ? [] : [wave(), filters.denoise ? paths : wave()],
-    reference: filters.compareDenoise ? bank.group('wavelet reference', halfSize, [half, half]) : undefined,
+    get guide() { return lighting === 'probe' ? paths.texture! : paths.textures![2] },
+    past: lighting === 'probe' ? [] : [0, 1].map(() => bank.group('path history', halfSize, [half, half, half], false, true)),
+    wave: lighting === 'probe' ? [] : [wave(), paths],
     // Optional producers allocate on first use. Never bind a texture that
     // is still the destination of the current pass.
     weather: () => wet ??= bank.group('weathered surfaces', size, [byte, byte, byte]),
@@ -111,15 +109,15 @@ function surfaces(bank: Images, size: Size, coarse: number, filters: Filters) {
 export class ViewImages {
   private readonly scene: Images
   private readonly output: Images
-  private readonly filters: Filters
+  private readonly lighting: Lighting
   private readonly coarse: number
   private screen?: ReturnType<typeof display>
   current?: ReturnType<typeof display> & ReturnType<typeof surfaces>
 
-  constructor(engine: WebGPUEngine, filters: Filters, coarse: number) {
+  constructor(engine: WebGPUEngine, lighting: Lighting, coarse: number) {
     this.scene = new Images(engine)
     this.output = new Images(engine)
-    this.filters = filters
+    this.lighting = lighting
     this.coarse = coarse
   }
 
@@ -130,10 +128,10 @@ export class ViewImages {
         this.current.w === w && this.current.h === h) return this.current
     if (!this.screen || this.screen.width !== width || this.screen.height !== height) {
       this.output.dispose()
-      this.screen = display(this.output, { width, height }, this.filters)
+      this.screen = display(this.output, { width, height })
     }
     this.scene.dispose()
-    const view = surfaces(this.scene, { width: w, height: h }, this.coarse, this.filters)
+    const view = surfaces(this.scene, { width: w, height: h }, this.coarse, this.lighting)
     return this.current = Object.assign(view, this.screen)
   }
 

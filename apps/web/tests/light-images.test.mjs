@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ViewImages } from '../src/sandbox/light/images.ts'
 
-function camera(options = {}) {
+function camera(lighting = 'paths') {
   const images = []
   function allocate({ width, height }, { label, textureCount = 1, types, generateDepthTexture, ...options }) {
     let live = true
@@ -13,7 +13,7 @@ function camera(options = {}) {
     return target
   }
   const engine = { createRenderTargetTexture: allocate, createMultipleRenderTarget: allocate }
-  const view = new ViewImages(engine, { denoise: true, resolve: true, glare: true, ...options }, 4)
+  const view = new ViewImages(engine, lighting, 4)
   return { images, view }
 }
 
@@ -32,8 +32,6 @@ test('an unlit view pays for its visible surfaces, history and display only', ()
     assert.ok(image.options.creationFlags.every(Boolean), 'compute writes ' + image.label)
   assert.ok(t.depth)
   assert.equal(t.hasWeather(), false)
-  assert.equal(t.reference, undefined)
-  assert.equal(t.resolveReference, undefined)
   const n = images.length
   const lit = t.lit
   for (let i = 0; i < 3; i++) {
@@ -55,30 +53,30 @@ test('an unlit view pays for its visible surfaces, history and display only', ()
 })
 
 test('internal size changes keep both display histories, while a new lens retires the complete view', () => {
-  const { images, view } = camera({ compareDenoise: true, compareResolve: true })
+  const { images, view } = camera()
   const a = view.resize(1451, 807, { width: 1451, height: 807 })
   assert.equal(a.w, 1452)
   assert.equal(a.h, 808)
-  assert.ok(a.reference && a.resolveReference)
+  assert.ok(a.wave.every(image => image.live) && a.image.every(image => image.live))
   const lamps = a.core, weather = a.weather()
   assert.equal(view.resize(1451, 807, { width: 1452, height: 808 }), a)
   const b = view.resize(1451, 807, { width: 1024, height: 600 })
-  assert.ok(!lamps.live && !weather.live && !a.main.live && !a.reference.live)
+  assert.ok(!lamps.live && !weather.live && !a.main.live && a.wave.every(image => !image.live))
   assert.ok(a.past.every(t => !t.live))
-  for (const group of ['image', 'glow', 'wide', 'meter', 'resolveReference']) assert.equal(a[group], b[group])
+  for (const group of ['image', 'glow', 'wide', 'meter']) assert.equal(a[group], b[group])
   assert.ok(b.image.every(t => t.live))
   assert.ok(!b.hasWeather())
   const c = view.resize(1650, 1000, { width: 1024, height: 600 })
   assert.notEqual(c.image, b.image)
   assert.ok(b.image.every(t => !t.live))
-  assert.ok(!b.meter.live && !b.resolveReference.live)
+  assert.ok(!b.meter.live && b.glow.every(t => !t.live))
   view.dispose()
   assert.equal(view.current, undefined)
   assert.ok(images.every(t => !t.live))
 })
 
 test('probe lighting retains only one writable guide without stochastic path buffers', () => {
-  const { view, images } = camera({ direct: true })
+  const { view, images } = camera('probe')
   const t = view.resize(1920, 1080, { width: 1280, height: 720 })
   assert.equal(t.past.length + t.wave.length, 0)
   assert.equal(t.paths.label, 'visibility')

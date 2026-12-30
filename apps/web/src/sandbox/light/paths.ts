@@ -23,7 +23,6 @@ export type PathImages = {
   previous: Target
   history: Target
   wave: Target[]
-  compare?: boolean
 }
 const visibility = pathCamera + publishTiles + pathOutputs + /* wgsl */ `
 @group(0) @binding(1) var depthMap: texture_depth_2d;
@@ -99,10 +98,10 @@ export class Paths {
   private readonly engine: WebGPUEngine
   private readonly tiles: ActiveTiles
   private readonly sky: GPUSampler
-  private kernels?: { classify: Kernel; trace: Kernel; gather: Kernel; denoise?: Kernel }
+  private kernels?: { classify: Kernel; trace: Kernel; gather: Kernel; denoise: Kernel }
   private failure?: Error
 
-  constructor(engine: WebGPUEngine, denoise = true) {
+  constructor(engine: WebGPUEngine) {
     this.engine = engine
     this.tiles = new ActiveTiles(engine, 'Light • visible tiles')
     this.slots = new DispatchSlots(engine, 'Light • camera', pathFloats, 1)
@@ -116,7 +115,7 @@ export class Paths {
     }
     this.prepared = Promise.all([
       kernel('classify', visibility), kernel('trace', trace), kernel('gather', gather),
-      denoise ? kernel('denoise', waveletShader(true)) : undefined,
+      kernel('denoise', waveletShader(true)),
     ]).then(([classify, trace, gather, denoise]) => {
       this.kernels = { classify, trace, gather, denoise }
     })
@@ -145,17 +144,14 @@ export class Paths {
         ...images(1, [f.depth, f.emission, f.meta, now[2]]), ...images(13, raw),
       ])
       const gather = bind(k.gather, [...images(1, [...raw, ...past, f.base]), ...images(13, now)])
-      const filters: GPUBindGroup[] = []
-      if (k.denoise) {
-        const pair = (input: Image[], out: Image[]) => bind(k.denoise!, images(1, [
-          input[0], input[1], now[2], now[0], f.base, out[0], out[1],
-        ]))
-        // Sky is already zero in the raw pair. Each filter writes only
-        // valid samples, so the last destination must remain this pair.
-        const work = f.wave[0].textures!
-        const forward = pair(work, raw)
-        filters.push(pair(now, work), forward, pair(raw, work), forward)
-      }
+      const pair = (input: Image[], out: Image[]) => bind(k.denoise, images(1, [
+        input[0], input[1], now[2], now[0], f.base, out[0], out[1],
+      ]))
+      // Sky is already zero in the raw pair. Each filter writes only
+      // valid samples, so the last destination must remain this pair.
+      const work = f.wave[0].textures!
+      const forward = pair(work, raw)
+      const filters = [pair(now, work), forward, pair(raw, work), forward]
       return { classify, gather, filters }
     })
     if (!b.trace || f.web !== b.web || f.sun !== b.sun || f.roof !== b.roof || f.sky !== b.sky) {
@@ -170,14 +166,6 @@ export class Paths {
     }
     const w = Math.ceil(f.paths.width / 16), h = Math.ceil(f.paths.height / 8)
     const encoder = afterDraws(engine)
-    // Only the dense reference reads radiance where the guide is invalid.
-    // Give it the canonical empty signal without touching the tiled result.
-    if (f.compare) encoder.beginRenderPass({
-      label: 'Light • reference invalid paths',
-      colorAttachments: now.slice(0, 2).map(image => ({
-        view: lightView(image), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0],
-      })),
-    }).end()
     tiles.reset(encoder, w, h)
     const pass = encoder.beginComputePass({ label: 'Light • visible paths' })
     const repeats = (stage: string) => extra?.stage === stage ? extra.times + 1 : 1
@@ -188,18 +176,16 @@ export class Paths {
       for (let j = 0, n = repeats('trace'); j < n; j++) tiles.dispatch(pass, k.trace.pipeline)
       pass.setBindGroup(0, b.gather)
       for (let j = 0, n = repeats('gather'); j < n; j++) tiles.dispatch(pass, k.gather.pipeline)
-      if (k.denoise) {
-        for (let j = 0, n = repeats('smooth'); j < n; j++) {
-          for (let i = 0; i < b.filters.length; i++) {
-            pass.setBindGroup(0, b.filters[i])
-            tiles.dispatch(pass, k.denoise.pipeline, i)
-          }
+      for (let j = 0, n = repeats('smooth'); j < n; j++) {
+        for (let i = 0; i < b.filters.length; i++) {
+          pass.setBindGroup(0, b.filters[i])
+          tiles.dispatch(pass, k.denoise.pipeline, i)
         }
       }
     } finally {
       pass.end()
     }
-    return k.denoise ? f.paths : f.history
+    return f.paths
   }
 
   dispose() {
