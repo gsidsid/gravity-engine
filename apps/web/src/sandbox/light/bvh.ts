@@ -295,7 +295,7 @@ export function transformBounds(
 }
 
 // Reference traversal. The tests compare it with a brute-force search, and it
-// has the same record layout and order of steps as the GLSL in trace.ts.
+// has the same record layout and order of steps as the WGSL in rays.wgsl.ts.
 export function traceTree(
   tree: Pick<Tree, 'nodes'>,
   origin: number[],

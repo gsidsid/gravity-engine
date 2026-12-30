@@ -1,3 +1,4 @@
+import { rainReceiverWGSL } from '../renderer/rainGround.ts'
 import { bodyLimit, restless } from './motion.ts'
 
 // Shared by the shipping kernel and the spatial comparison fixtures.
@@ -25,6 +26,7 @@ struct Camera {
 `
 
 export const temporalShader = /* wgsl */ `${temporalBindings}
+${rainReceiverWGSL}
 // A 16 x 8 block covers at most 17 x 9 source centres (even rounding on
 // an odd canvas). Include the one-texel halo before clamping the edges.
 var<workgroup> colour: array<vec4f, 209>;
@@ -214,10 +216,9 @@ fn resolve(id: vec2i, base: vec2i) -> vec4f {
   }
   // Motion uses the pre-weather surface. Tagged soil is stationary,
   // while a leaf keeps its wind response. Body tags never carry rain.
-  let rawSurface = textureLoad(surfaceMeta, s.front, 0);
-  let rawCode = i32(rawSurface.a * 255. + .5);
-  let receiver = i32(rawSurface.r * 255. + .5);
-  let code = select(rawCode, 1, rawCode == 3 && receiver > 128 && receiver < 255);
+  var material = textureLoad(surfaceMeta, s.front, 0);
+  _ = rainReceiver(&material);
+  let code = i32(material.a * 255. + .5);
   var sky = s.nearest >= 1.;
   let ship = !sky && (code / 8 == 1 || depth < camera.shipDepth);
   let centreUV = (vec2f(s.front) + .5) / camera.full;

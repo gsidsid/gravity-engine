@@ -58,7 +58,7 @@ function programs(device: GPUDevice, ground: boolean) {
 }
 
 /** Constant part of Material after its per-strip header. */
-function material(size: number, ground: number, i: number, { recipe, range, forms }: Layer) {
+export function packMaterial(size: number, ground: number, i: number, { recipe, range, forms }: Layer) {
   const data = new Float32Array(28 * 4)
   data.set([ground ? -1 : i, size, 100 + i * 977 + ground * 131, range])
   if (recipe) {
@@ -75,7 +75,7 @@ function material(size: number, ground: number, i: number, { recipe, range, form
 export function computeSurfaces(engine: WebGPUEngine, maps: InternalTexture[], size: number,
   ground: number, layers: Layer[]) {
   const device = engine._device
-  const data = layers.map((layer, i) => material(size, ground, i, layer))
+  const data = layers.map((layer, i) => packMaterial(size, ground, i, layer))
   const slots = new DispatchSlots<{ paint: GPUBindGroup; strip: GPUBindGroup }>(
     engine, 'Surface recipe', data[0].length + 4, 1)
   const [grain, finish] = maps.map(t => t._hardwareTexture as WebGPUHardwareTexture)

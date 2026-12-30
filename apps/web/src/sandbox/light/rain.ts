@@ -3,7 +3,6 @@ import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { afterDraws } from '../../gpu/commands.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
-import { portCoverage } from './glsl.ts'
 import { deposits, liquids, type Deposit, type Liquid } from './matter.ts'
 import { weatherTile, weatherVertex, soakShader } from './weather.wgsl.ts'
 
@@ -69,26 +68,6 @@ export const calmWeather = (): Weather => ({
   liquid: liquids.water,
   tide: [0, 0],
 })
-
-export const shelter = portCoverage + String.raw`
-bool roofPresent=true;
-uniform sampler2D roof;
-uniform vec4 plan;
-// Weights of three neighbours. The cells of the map are wider than a pipe, and
-// plain steps from one to the next would draw stairs along every edge.
-vec3 spread(float f){f-=.5;return vec3(.5*(.5-f)*(.5-f),.75-f*f,.5*(.5+f)*(.5+f));}
-float open(vec3 site){
-  if(!roofPresent)return 1.;
-  ivec2 size=textureSize(roof,0);
-  vec2 q=(site.xz-plan.xy)/plan.zw*vec2(size),i=floor(q);
-  if(any(lessThan(i,vec2(1.)))||any(greaterThan(i,vec2(size)-2.)))return 1.;
-  vec3 a=spread(q.x-i.x),b=spread(q.y-i.y);
-  float s=0.;
-  for(int y=0;y<3;y++)for(int x=0;x<3;x++)
-    s+=a[x]*b[y]*(1.-smoothstep(.25,.9,texelFetch(roof,ivec2(i)+ivec2(x-1,y-1),0).r-site.y));
-  return s;
-}
-`
 
 /** Copy the three raw RGBA8 attachments before overwriting exposed squares.
  * Use the render encoder because an independent queue submission would

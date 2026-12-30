@@ -68,18 +68,6 @@ export class GroundRain {
 // 1..127 are leaf fractions. 129..191 are soil fractions. 192..254 are
 // fully porous soil plus the resolved share of standing water. Leave
 // 0, 128 and 255 alone. Both weather and the raw motion guide restore it.
-export const rainReceiver = `
-int rainReceiver(inout vec4 material){
-  if(int(material.a*255.+.5)!=3)return 0;
-  int tag=int(material.r*255.+.5);
-  if(tag<=0||tag==128||tag==255)return 0;
-  material.r=0.;
-  if(tag<128)return -tag;
-  material.a=1./255.;
-  return tag-128;
-}
-`
-
 export const rainReceiverWGSL = /* wgsl */ `
 fn rainReceiver(raw: ptr<function,vec4f>) -> i32 {
   if (i32((*raw).a * 255. + .5) != 3) { return 0; }

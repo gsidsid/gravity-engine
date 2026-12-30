@@ -1,6 +1,6 @@
 // Port paint and natural ground use one measured spectrum and two finishes.
 // Specialise by library at pipeline creation. The recipe and strip vary per draw.
-export const surfaceShader = /* wgsl */ `
+export const surfaceRecipe = /* wgsl */ `
 override ground: bool;
 struct Material {
   strip: vec4f,                 // first row, exclusive end, layer, size
@@ -16,8 +16,6 @@ struct Surface {
   relief: f32, displacement: f32,
 }
 @group(0) @binding(0) var<uniform> m: Material;
-@group(0) @binding(1) var grainMap: texture_storage_2d_array<rgba8unorm, write>;
-@group(0) @binding(2) var finishMap: texture_storage_2d_array<rgba8unorm, write>;
 
 // Four independent seeds at one lattice point. The mixing order is part of
 // the surface definition, including unsigned wrap and the upper 24 bits.
@@ -382,6 +380,12 @@ fn surface(p: vec2f) -> Surface {
   }
   return s;
 }
+
+`
+
+export const surfaceShader = /* wgsl */ `${surfaceRecipe}
+@group(0) @binding(1) var grainMap: texture_storage_2d_array<rgba8unorm, write>;
+@group(0) @binding(2) var finishMap: texture_storage_2d_array<rgba8unorm, write>;
 
 // Each 16 x 16 group shares the right and lower neighbours used to
 // estimate slope. Preserve the outside tap across strip and tile seams.
