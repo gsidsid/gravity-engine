@@ -1,3 +1,4 @@
+import { primaryWeather } from './rainFrame'
 import { metal } from '../../port/metalwork'
 import { type Yard, iron, seal, steel, sides } from './yard'
 
@@ -102,6 +103,7 @@ export function deckScreen(b:Yard,l:number,r:number,primary:boolean){
   }
   box(iron,x,5.465,v-.661,w+.246,.223,.76)
   box(b.frame,x,8.263,v-.74,w+.318,.229,.862)
+  if(primary)return primaryWeather(b,l,r)
   if(ice)breakWind(b,l,r,primary)
   else if(dry)truss(b,l,r,primary)
   else cascade(b,l,r,primary)
