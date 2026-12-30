@@ -1,13 +1,7 @@
-import type { Material } from '@babylonjs/core/Materials/material'
-import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase'
-import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
-import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { Scene } from '@babylonjs/core/scene'
-import { pipelineOf } from './pipeline'
-import { facesOf, gatherLights, glassGLSL, roomLights, type Face, type WindowLight } from './rooms'
-import { paneInputs, paneVertex, paneFragment, verticalPanes } from '../renderer/profile'
+import { facesOf, gatherLights, roomLights, type Face, type WindowLight } from './rooms'
+import { verticalPanes } from '../renderer/profile'
 
 const known = new WeakMap<object, Face[]>()
 /** The walls of windows of a mesh, tagged for the shader on the first call. */
@@ -75,49 +69,3 @@ const instanceSeed = (x: number, y: number, z: number) => {
   return (a * 13 + b * 29) % 401
 }
 const glazed = 'Terminal • shell and glazing'
-
-/** Gives a port material the sun, the weather and the size of its windows. */
-export class Glazing extends MaterialPluginBase {
-  constructor(material: Material) {
-    super(material, 'Glazing', 130, { PANES: false, PROFILE_PANES: false }, true, true)
-  }
-  override prepareDefinesBeforeAttributes(defines: MaterialDefines, _scene: Scene, mesh: AbstractMesh) {
-    defines.PANES = glaze(mesh).length > 0
-    defines.PROFILE_PANES = mesh.isVerticesDataPresent('profilePane')
-  }
-  override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
-    if (mesh.isVerticesDataPresent('pane')) attributes.push('pane', 'paneRise')
-    if (mesh.isVerticesDataPresent('profilePane')) attributes.push('profilePane')
-  }
-  override getUniforms() {
-    return {
-      ubo: [
-        { name: 'paneSun', type: 'vec4', size: 4 },
-        { name: 'paneFall', type: 'vec4', size: 4 },
-      ],
-      fragment: 'uniform vec4 paneSun,paneFall;',
-    }
-  }
-  override bindForSubMesh(ubo: UniformBuffer, scene: Scene) {
-    const frame = pipelineOf(scene)?.frame
-    if (!frame) return
-    const { sunward: s, sun, weather: w } = frame
-    // A white wall in the sun returns this much.
-    ubo.updateFloat4('paneSun', s.x, s.y, s.z, 0.3183 * (0.21 * sun.r + 0.72 * sun.g + 0.07 * sun.b))
-    ubo.updateFloat4('paneFall', w.wet, w.rain, 0, w.time % 3600)
-  }
-  override getCustomCode(stage: string): Record<string, string> {
-    if (stage === 'vertex')
-      return {
-        CUSTOM_VERTEX_DEFINITIONS: paneInputs,
-        CUSTOM_VERTEX_MAIN_END: paneVertex,
-      }
-    return {
-      CUSTOM_FRAGMENT_DEFINITIONS: `
-        #ifdef PANES
-        ${paneFragment}
-        ${glassGLSL}
-        #endif`,
-    }
-  }
-}

@@ -13,6 +13,7 @@ import type { inkTextures } from '../../light/marks.ts'
 import type { LightFrame } from '../../light/pipeline.ts'
 import { wallView } from '../../renderer/walls.ts'
 import { RADIUS } from '../../simulation/schema.ts'
+import type { Daylight } from '../../urban/daylight.ts'
 import { lampGrid, type Flux } from '../irradiance.ts'
 import { plates } from '../plates.ts'
 import { exteriorSurface } from './surface.wgsl.ts'
@@ -133,7 +134,8 @@ export class TerminalMaterial extends PushMaterial {
   private signs?: Print
   private readonly layouts = new WeakMap<Effect, number>()
   private render = -1
-  private lastSurvey?: unknown
+  private lastSurvey?: Daylight
+  private transform = -1
   private readonly field: Flux
   private readonly view: View
   private readonly sheets: Sheets
@@ -164,6 +166,7 @@ export class TerminalMaterial extends PushMaterial {
       const scene = this.getScene(),
         engine = scene.getEngine()
       const spec = shellProgram(key)
+      const previous = effect
       effect = engine.createEffect(
         exteriorSurface,
         {
@@ -180,6 +183,10 @@ export class TerminalMaterial extends PushMaterial {
       )
       this.layouts.set(effect, key)
       part.setEffect(effect, spec.defines, this._materialContext)
+      // setEffect resets the draw context but leaves the old engine
+      // reference alive. Release only our own, after its last submission.
+      if (previous && !previous.isDisposed && this.layouts.has(previous))
+        engine.onEndFrameObservable.addOnce(() => previous.dispose())
       this._notifyEffectCreated(effect, part)
       scene.resetCachedMaterial()
     }
@@ -209,15 +216,18 @@ export class TerminalMaterial extends PushMaterial {
     }
     if (!(key & opaque))
       effect.setFloat('portShare', Math.min(this.view.portShare, meta?.cityEntry?.share ?? 1))
+    const transform = scene.getTransformMatrix()
     if (
       this.render !== scene.getRenderId() ||
+      this.transform !== transform.updateFlag ||
       this.lastSurvey !== meta?.daylight ||
       this._mustRebind(scene, effect, part, mesh.visibility)
     ) {
       this.render = scene.getRenderId()
+      this.transform = transform.updateFlag
       this.lastSurvey = meta?.daylight
       const frame = this.view.frame
-      effect.setMatrix('viewProjection', scene.getTransformMatrix())
+      effect.setMatrix('viewProjection', transform)
       effect.setMatrix('projection', scene.getProjectionMatrix())
       effect.setVector3('cameraPosition', scene.activeCamera!.globalPosition)
       effect.setFloat('curvature', 0.5 / RADIUS)

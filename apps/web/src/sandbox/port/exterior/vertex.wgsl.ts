@@ -1,9 +1,10 @@
+import { paneAddress, compactPane, completePane } from '../../renderer/profile.ts'
 import { curveWGSL } from '../../land/curve.ts'
 import { frames, steerLock } from '../../motorpool/chassis.ts'
 import { belts } from '../../motorpool/traction.ts'
 
 /** The same chassis dimensions and physical track offsets as the simulation. */
-const bogies = belts.map(role => {
+const bogies = belts.map((role) => {
   const { wheel, axles } = frames[role]
   return `vec3f(${wheel.toFixed(6)},${axles[0].toFixed(6)},${axles.at(-1)!.toFixed(6)})`
 })
@@ -210,31 +211,11 @@ fn main(input: VertexInputs) -> FragmentInputs {
   vertexOutputs.fitted = panel;
 #endif
 #ifdef PANES
-  // The room uses the same address as the CPU lights, including negative
-  // coordinates. In WGSL % is signed remainder, so wrap before hashing.
-  let address = floor(vec2f(parcel[3].x,parcel[3].y+parcel[3].z)+.5);
-  let period = vec2f(211.,199.);
-  let key = dot(address-period*floor(address/period),vec2f(13.,29.))%401.;
+${paneAddress}
 #ifdef PROFILE_PANES
-  let pane = input.profilePane;
-  var direction = vec2f(0.);
-  if (pane.w>0.) {
-    direction = normalize(mat2x2f(frame[0].xz,frame[2].xz)*pane.xz);
-  }
-  vertexOutputs.paneDirection = direction;
-  vertexOutputs.paneFace = vec3f(pane.w+key,length(mat2x2f(basis[0].xz,basis[2].xz)*pane.xz),pane.y);
+${compactPane}
 #else
-  let pane = input.pane;
-  let rise = input.paneRise;
-  var across = vec3f(0.);
-  var up = vec3f(0.,1.,0.);
-  if (pane.w>0.) {
-    across = normalize(frame*pane.xyz);
-    up = normalize(frame*rise);
-  }
-  vertexOutputs.paneAcross = across;
-  vertexOutputs.paneUp = up;
-  vertexOutputs.paneFace = vec3f(pane.w+key,length(basis*pane.xyz),length(basis*rise));
+${completePane}
 #endif
 #endif
 #endif

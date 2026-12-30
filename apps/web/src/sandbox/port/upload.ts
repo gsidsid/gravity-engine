@@ -6,7 +6,6 @@ import { prepareWorks, type Prepared } from './prepared'
 import { bakeShell, installShell } from '../vessel/upload'
 import { finish } from '../view/slices'
 import type { Works } from './kit'
-import type { PortFinish } from './finish'
 import { transfer } from './relief'
 
 // Apart from kit.ts, so that a thread which only plans a port does not load
@@ -49,8 +48,7 @@ export function installWorks(
   // coordinates. Only skip that buffer on this exact material, preserving
   // the skyline vertex atlas and the ordinary detail-map path.
   const native = m && 'terminalSurface' in m
-  const metal = m?.pluginManager?.getPlugin<PortFinish>('PortMetal')
-  const secondary = surveyed || (!native && (!m?.disableLighting || m.detailMap?.isEnabled !== false || !metal))
+  const secondary = surveyed || !native
   const mesh = installShell(
     data,
     name + (pavement ? ' • pavement' : ' • launch facilities'),
@@ -59,7 +57,7 @@ export function installWorks(
     m,
     secondary,
   )
-  if (relief && !native && metal?.forward !== false) transfer(mesh, relief)
+  if (relief && !native) transfer(mesh, relief)
   if (optical) mesh.hasVertexAlpha = true
   if (bands) mesh.metadata = { ...mesh.metadata, fittingBands: bands }
   if (panel) mesh.setVerticesData('portFace', panel, false, 4)

@@ -1,7 +1,6 @@
 import type { Prepared } from '../port/prepared'
 import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
-import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 
 // A roof terrace has four vertical walls and one roof. Opposing walls
 // cannot both face the lens. Select one of each pair at the vertex, using
@@ -77,31 +76,3 @@ export function wallView(scene: Scene, mesh: AbstractMesh) {
   const z = orthographic ? sign*view[10] : eye.z-world[14]
   return [x*world[0]+z*world[2],x*world[8]+z*world[10],orthographic?0:1,0] as const
 }
-
-export function bindWalls(ubo: UniformBuffer, scene: Scene, mesh: AbstractMesh) {
-  ubo.updateFloat4('cityEye', ...wallView(scene,mesh))
-}
-
-export const wallVertex = `
-  int row=int(cityDrawing+.5);
-  int strip=textureSize(cityShapes,0).x*2/3;
-  vec4 secondary=texelFetch(cityShapes,ivec2(gl_VertexIndex+strip,row),0);
-  vec2 axis_=world0.xz*normalUpdated.x+world2.xz*normalUpdated.z;
-  // Roof normals have a zero horizontal axis and threshold. When the
-  // eye is between two walls, fixed-function culling rejects both.
-  bool opposite=dot(axis_,cityEye.xy-world3.xz*cityEye.z)<secondary.z*cityEye.z;
-  int vertex_=gl_VertexIndex+(opposite?8:0);
-  if(opposite)normalUpdated=-normalUpdated;
-  vec4 corner=texelFetch(cityShapes,ivec2(vertex_*2,row),0);
-  vec4 paint=texelFetch(cityShapes,ivec2(vertex_*2+1,row),0);
-  positionUpdated=corner.xyz;
-  #ifdef VERTEXCOLOR
-    colorUpdated.rgb=paint.rgb;
-  #endif
-  #ifdef UV1
-    uvUpdated=vec2(corner.w,paint.w);
-  #endif
-  #ifdef UV2
-    uv2Updated=opposite?texelFetch(cityShapes,ivec2(vertex_+strip,row),0).xy:secondary.xy;
-  #endif
-`

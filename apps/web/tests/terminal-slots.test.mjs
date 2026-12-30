@@ -1,143 +1,123 @@
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
-import { registerHooks } from 'node:module'
 import test from 'node:test'
-import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
-import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
-import { Scene } from '@babylonjs/core/scene.js'
-import { TerminalMaterial } from '../src/sandbox/renderer/terminal.ts'
+import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
+import { shellLayout, shellProgram, terminal } from './terminal-fixture.mjs'
 
-const common = ['diffuseSampler', 'emissiveSampler', 'inkMap', 'inkFar', 'portFlux', 'grainMap', 'finishMap']
-const marked = [...common, 'legendMap', 'legendFar']
-const city = [...marked, 'citySurvey', 'cityRoofs', 'cityPosters']
+test('only requested surface streams are declared and the skyline omits all close material samplers', (t) => {
+  const { mesh } = terminal(t)
+  const program = () => shellProgram(shellLayout(mesh, true))
+  const base = program()
+  assert.equal(base, program())
+  assert.deepEqual(base.samplers, ['sheet', 'grainMap', 'finishMap', 'inkMap', 'inkFar', 'portFlux'])
+  for (const slot of [
+    'portHeights',
+    'portScene',
+    'portStar',
+    'portFocus',
+    'partSpan',
+    'lampBase0',
+    'lockAngle',
+  ])
+    assert.ok(!base.uniformsNames.includes(slot) && !base.samplers.includes(slot), slot)
+  for (const stream of [
+    'uv2',
+    'motorDemand',
+    'motorPhase',
+    'portFace',
+    'cityDrawing',
+    'pane',
+    'profilePane',
+  ])
+    assert.ok(!base.attributes.includes(stream), stream)
+  mesh.setVerticesData('portFace', new Float32Array(12), false, 4)
+  mesh.setVerticesData('motorPhase', new Float32Array(12), false, 4)
+  mesh.metadata = { daylight: {}, streetInstances: true }
+  const city = program()
+  assert.ok(city.attributes.includes('portFace') && city.attributes.includes('motorDemand'))
+  assert.ok(city.samplers.includes('legendFar') && city.samplers.includes('cityPosters'))
+  assert.ok(!city.uniformsNames.includes('portShare'))
+  mesh.metadata.cityShapes = {}
+  const distant = program()
+  assert.deepEqual(distant.attributes, [
+    'normal',
+    'cityDrawing',
+    'world0',
+    'world1',
+    'world2',
+    'world3',
+  ])
+  assert.deepEqual(distant.samplers, ['cityShapes', 'citySurvey', 'cityRoofs'])
+  assert.deepEqual(distant.phase, 'skyline')
+})
 
-test('the surface program shares stable material units and omits forward-only inputs', async () => {
-  const hooks = registerHooks({
-    resolve(name, context, next) {
-      if (context.parentURL?.includes('/src/sandbox/')) {
-        if (name === '../light/pipeline' && context.parentURL.endsWith('/port/finish.ts'))
-          return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf=s=>s.pipe' }
-        if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-        if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
-        if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name))
-          name += existsSync(new URL(name + '.ts', context.parentURL)) ? '.ts' : '/index.ts'
-      }
-      return next(name, context)
-    },
-  })
-  const { PortFinish } = await import('../src/sandbox/port/finish.ts').finally(() => hooks.deregister())
-  const list = (name, surfaces) => {
-    const units = []
-    PortFinish.prototype.getSamplers.call({ name, surfaces }, units)
-    return units
-  }
-  const forward = ['portFlux', 'portScene', 'legendMap', 'legendFar', 'portHeights']
-  const surface = [...city.slice(4), 'cityShapes']
-  assert.deepEqual(list('PortMetal', {}), surface)
-  assert.deepEqual(list('PortMetal'), forward)
-  for (const name of ['PortDeck', 'PortStreet']) {
-    assert.deepEqual(list(name), [...forward, 'guideways'])
-    assert.deepEqual(list(name, {}), [...surface, 'guideways'])
+test('interleaved layouts bind their own resources and release replaced references after submission', (t) => {
+  const { mesh, part, check, bind, wall, calls, engine } = terminal(t)
+  const other = wall()
+  assert.ok(check() && other.check())
+  const shared = part.effect
+  assert.equal(shared, other.part.effect)
+  mesh.metadata = { daylight: { bind: (e) => e.setTexture('citySurvey', 'west') } }
+  assert.ok(check())
+  assert.equal(shared.references, 2)
+  engine.onEndFrameObservable.notifyObservers(engine)
+  assert.equal(shared.references, 1)
+  assert.notEqual(part.effect, shared)
+  for (const draw of [bind, other.bind, bind, other.bind]) {
+    const values = draw()
+    assert.ok(values.has('sheet'))
+    const city = draw === bind
+    assert.equal(values.has('citySurvey'), city)
+    assert.ok(calls.every((c) => c.effect === (city ? part.effect : shared)))
   }
 })
 
-// Model the linked programs and sampler maps at the decision point. The
-// companion readiness tests exercise actual Babylon draws and activation.
-function setup(t) {
-  const engine = new NullEngine(), scene = new Scene(engine)
-  t.after(() => { scene.dispose(); engine.dispose() })
-  const camera = scene.activeCamera = new FreeCamera('main', Vector3.Zero(), scene)
-  engine.currentRenderPassId = camera.renderPassId
-  const material = new TerminalMaterial('terminal', scene)
-  material.disableLighting = true
-  material.fogEnabled = false
-  const state = { synced: true, version: 0 }
-  Object.defineProperties(material._uniformBuffer, {
-    useUbo: { get: () => true }, isSync: { get: () => state.synced },
-  })
-  t.mock.method(material, '_getTexturesVersion', () => state.version)
-  t.mock.method(StandardMaterial.prototype, 'isReadyForSubMesh', () => true)
-  function program(samplers, metadata = {}) {
-    const mesh = { hasThinInstances: true, material, visibility: 1, isVisible: true, isEnabled: () => true, metadata }
-    const effect = { getSamplers: () => samplers, getPipelineContext: () => effect.context, context: {} }
-    const wrapper = { effect, _forceRebindOnNextCall: false }
-    const part = { getMesh: () => mesh, getRenderingMesh: () => mesh, effect, _drawWrapper: wrapper }
-    assert.ok(material.isReadyForSubMesh(mesh, part, true))
-    return part
-  }
-  function bind(part, visibility = 1) {
-    // Every pipeline owns its bind groups. Terminal readiness caching must
-    // never suppress a rebind that the stock WebGPU material requires.
-    const expected = StandardMaterial.prototype._mustRebind.call(material, scene, part.effect, part, visibility)
-    const apply = material._mustRebind(scene, part.effect, part, visibility)
-    assert.equal(apply, expected)
-    scene._cachedMaterial = material
-    scene._cachedEffect = part.effect
-    scene._cachedVisibility = visibility
-    return apply
-  }
-  return { scene, state, material, program, bind }
-}
-
-test('separate pipelines always bind their own resources even when sampler lists match', t => {
-  const { scene, program, bind } = setup(t)
-  const plain = program(common), signs = program(marked), glass = program(marked)
-  const changed = program([...common].reverse())
-  assert.deepEqual([plain, signs, plain, glass, signs, plain].map(p => bind(p)),
-    [true, true, true, true, true, true])
-  assert.equal(bind(changed), true)
-  assert.equal(bind(signs), true)
-  assert.equal(bind(plain), true)
-  assert.equal(bind(signs), true)
-  scene.resetCachedMaterial()
-  assert.equal(bind(plain), true)
-  assert.equal(bind(signs), true)
+test('the world and opening share always follow the active mesh, including draws with one shared survey', (t) => {
+  const { mesh, check, bind, programs, view, field, scene, engine } = terminal(t)
+  const survey = (id) => ({ bind: (e, skyline) => e.setTexture('citySurvey', id + Number(skyline)) })
+  mesh.metadata = { daylight: survey(12), cityEntry: { share: 0.3 } }
+  assert.ok(check())
+  const first = bind()
+  assert.deepEqual(first.get('citySurvey'), [12])
+  assert.deepEqual(first.get('portShare'), [0.3])
+  assert.deepEqual(first.get('portFlux'), [engine.emptyTexture3D])
+  const world = Matrix.Translation(123, 0, 95)
+  mesh.metadata.cityEntry.share = 0.95
+  view.portShare = 0.5
+  assert.ok(check())
+  const next = bind(world)
+  assert.deepEqual(next.get('portShare'), [0.5])
+  assert.equal(next.get('world')[0], world)
+  assert.ok(!next.has('citySurvey'))
+  mesh.metadata.daylight = survey(55)
+  assert.ok(check())
+  assert.deepEqual(bind().get('citySurvey'), [55])
+  field.texture = { name: 'irradiance' }
   scene.incrementRenderId()
-  assert.equal(bind(plain), true)
-  assert.equal(bind(signs), true)
+  assert.deepEqual(bind().get('portFlux'), [field.texture])
+  assert.equal(programs.length, 1)
+  mesh.metadata.cityShapes = 'horizon'
+  assert.ok(check())
+  const skyline = bind()
+  assert.deepEqual(skyline.get('citySurvey'), [56])
+  assert.deepEqual(skyline.get('cityShapes'), ['horizon'])
+  assert.ok(!skyline.has('sheet') && !skyline.has('portFlux'))
+  mesh.metadata.cityShapes = 'next tile'
+  assert.deepEqual(bind().get('cityShapes'), ['next tile'])
 })
 
-test('the site, survey, opening share and pass must stay the same throughout a run', t => {
-  const { scene, program, bind } = setup(t)
-  const daylight = {}, cityEntry = { share: .31 }
-  const a = program(city, { daylight, cityEntry }), b = program(city, { daylight, cityEntry })
-  const ordinary = program(marked), other = program(city, { daylight: {}, cityEntry })
-  const shapes = program(city, { daylight, cityEntry, cityShapes: {} })
-  assert.deepEqual([a, b, a].map(p => bind(p)), [true, true, true])
-  cityEntry.share = .6
-  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, true])
-  for (const reset of [ordinary, other, shapes]) {
-    assert.deepEqual([reset, a, b, a].map(p => bind(p)), [true, true, true, true])
-  }
-  scene.metadata = { portCapture: true }
-  assert.equal(bind(b), true)
-  scene.metadata.portCapture = false
-  assert.equal(bind(a), true)
-  assert.equal(bind(b), true)
-})
-
-test('dirty, partial, observed or replaced draws force the ordinary bind', t => {
-  const { state, material, program, bind } = setup(t)
-  const a = program(common), b = program(marked)
-  assert.deepEqual([a, b, a].map(p => bind(p)), [true, true, true])
-  state.version++
-  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, true])
-  assert.equal(bind(a, .75), true)
-  assert.equal(bind(b), true)
-  state.synced = false
-  assert.equal(bind(a), true)
-  state.synced = true
-  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, true])
-  a._drawWrapper._forceRebindOnNextCall = true
-  assert.equal(bind(a), true)
-  a._drawWrapper._forceRebindOnNextCall = false
-  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, true])
-  a.effect.context = {}
-  assert.equal(bind(a), true)
-  const c = program(common)
-  assert.deepEqual([b, c, b].map(p => bind(p)), [true, true, true])
-  material.onBindObservable.add(() => {})
-  assert.equal(bind(c), true)
+test('an in-pass camera change, draw context reset or visibility change reacquires the live bindings', (t) => {
+  const { scene, camera, mesh, part, check, bind } = terminal(t)
+  assert.ok(check())
+  assert.ok(bind().has('projection'))
+  assert.ok(!bind().has('projection'))
+  camera.fov = 0.49
+  scene.setTransformMatrix(camera.getViewMatrix(), camera.getProjectionMatrix())
+  assert.equal(bind().get('projection')[0], camera.getProjectionMatrix())
+  part._drawWrapper._forceRebindOnNextCall = true
+  assert.ok(bind().has('sheet'))
+  assert.equal(part._drawWrapper._forceRebindOnNextCall, false)
+  mesh.visibility = 0.375
+  assert.ok(bind().has('sheet'))
+  scene.resetCachedMaterial()
+  assert.ok(bind().has('sheet'))
 })

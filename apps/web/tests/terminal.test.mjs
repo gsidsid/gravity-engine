@@ -30,6 +30,7 @@ const hooks = registerHooks({
 })
 const { daylight } = await import('../src/sandbox/urban/daylight.ts')
 const { Streets, place } = await import('../src/sandbox/urban/batches.ts')
+const { TerminalMaterial, shellLayout, shellProgram } = await import('../src/sandbox/port/exterior/material.ts')
 const { PortFinish } = await import('../src/sandbox/port/finish.ts')
 const { reliefs } = await import('../src/sandbox/port/relief.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
@@ -71,6 +72,12 @@ test('hidden city draws bind a neutral roof until the finished atlas is publishe
   const roofs = textures.get('cityRoofs')
   assert.equal(roofs.name, 'City • Roofs and elevations')
   assert.ok(roofs.getSize().width > 1)
+  assert.ok(textures.has('cityPosters'))
+  textures.clear()
+  sky.bind(ubo,true)
+  assert.equal(textures.get('cityRoofs'),roofs)
+  assert.equal(textures.get('citySurvey'),survey)
+  assert.ok(!textures.has('cityPosters'))
 })
 
 test('the bridge survey rejects only wholly unseen spans through yaw, grades, uneven scales and turns', t => {
@@ -155,31 +162,38 @@ test('only the forward terminal bakes contact heights and declares its own light
   const { scene, root } = district(t)
   for (const forward of [false, true]) {
     if (forward) delete scene.pipe
-    const material = new StandardMaterial('wall', scene, true)
-    const plugin = new PortFinish(material, 'metal', { time: 0, climate: 1 })
+    const field = { time:0, climate:1 }
+    const material = forward ? new StandardMaterial('wall',scene,true) : new TerminalMaterial(scene,field,scene.pipe,{})
+    const plugin = forward ? new PortFinish(material,'metal',field) : undefined
     const wall = new Works()
     wall.box(0x918888, [0, 1, 0], [1, 2, .2])
     wall.relief = { width: 2, height: 2, top: 1, bottom: -1 }
     const mesh = uploadWorks(wall, material, root, 'machined')
     assert.equal(reliefs.has(mesh), forward)
-    const program = plugin.getCustomCode('fragment').CUSTOM_FRAGMENT_DEFINITIONS
-    assert.equal(program.includes('portHeights'), forward)
-    const uniforms = plugin.getUniforms().ubo.map(u => u.name)
-    for (const name of ['partSpan', 'portStar', 'lampBase0', 'apronEye', 'lockLens'])
-      assert.equal(uniforms.includes(name), forward, name)
-    for (const name of ['citySun', 'projectionA', 'terminalOrigin', 'canopyNear'])
-      assert.equal(uniforms.includes(name), !forward, name)
-    // A surface draw of geometry that already has a preview map must
-    // still use the ordinary surface program.
-    if (!forward) reliefs.set(mesh, {})
-    const defines = {}
-    plugin.prepareDefines(defines, scene, mesh)
-    assert.equal(defines.SURVEYED_PARTS, forward)
+    const previewSlots = ['partSpan','portStar','lampBase0','apronEye','lockLens']
+    if (forward) {
+      const program = plugin.getCustomCode('fragment').CUSTOM_FRAGMENT_DEFINITIONS
+      assert.ok(program.includes('portHeights'))
+      const uniforms = plugin.getUniforms().ubo.map(u => u.name)
+      for (const name of previewSlots) assert.ok(uniforms.includes(name),name)
+      const defines = {}
+      plugin.prepareDefines(defines,scene,mesh)
+      assert.ok(defines.SURVEYED_PARTS)
+    } else {
+      // An existing preview relief must not leak into the flight material.
+      reliefs.set(mesh,{})
+      mesh.metadata = { daylight:{} }
+      const { uniformsNames, samplers } = shellProgram(shellLayout(mesh,false))
+      assert.ok(!samplers.includes('portHeights'))
+      for (const name of previewSlots) assert.ok(!uniformsNames.includes(name),name)
+      for (const name of ['sun','projectionA','terminalOrigin','canopyNear'])
+        assert.ok(uniformsNames.includes(name),name)
+    }
     mesh.dispose()
   }
 })
 
-test('the material pass keeps survey and weather inputs, while the forward draw owns its own lamps and probe', () => {
+test('the pavement pass keeps material and flux inputs, while the forward draw owns its own lamps and probe', () => {
   const bound = new Map()
   const write = (name, ...values) => bound.set(name, values)
   const ubo = { updateFloat4: write, updateFloat: write, setTexture: write }
@@ -208,11 +222,9 @@ test('the material pass keeps survey and weather inputs, while the forward draw 
   }
   bind()
   assert.deepEqual(bound.get('portFlux'), ['empty flux'])
-  assert.deepEqual(bound.get('citySurvey'), ['page'])
-  assert.deepEqual(bound.get('citySun'), [-.25, .75, -.5, 1])
+  assert.ok(!bound.has('citySurvey') && !bound.has('legendMap'))
   assert.deepEqual(bound.get('portShare'), [.375])
-  assert.deepEqual(bound.get('legendMap'), ['plates'])
-  assert.deepEqual(bound.get('portDust'), [.663, .436, .237, .317])
+  assert.deepEqual(bound.get('portClimate'), [2])
   assert.deepEqual(bound.get('grainMap'), ['grain'])
   assert.deepEqual(bound.get('finishMap'), ['finish'])
   for (const key of ['portScene', 'portFocus', 'lampBase0', 'lampPower0', 'apronEye', 'lockAngle', 'portHeights'])
@@ -222,6 +234,8 @@ test('the material pass keeps survey and weather inputs, while the forward draw 
   assert.deepEqual(bound.get('portFlux'), ['irradiance'])
   finish.surfaces = undefined
   bind()
+  assert.deepEqual(bound.get('legendMap'), ['plates'])
+  assert.deepEqual(bound.get('portDust'), [.663, .436, .237, .317])
   assert.deepEqual(bound.get('portScene'), [cube])
   assert.deepEqual(bound.get('portFocus'), [3, 5, 7, 1])
   assert.deepEqual(bound.get('lampBase0'), [1, 2, 3, 1.29])
@@ -233,13 +247,8 @@ test('the material pass keeps survey and weather inputs, while the forward draw 
 })
 
 test('only streets built without a preview are unconditionally opaque', () => {
-  const finish = Object.assign(Object.create(PortFinish.prototype), { name: 'PortMetal', surfaces: {} })
-  const mesh = { isVerticesDataPresent: () => false, metadata: { daylight: {}, streetInstances: true } }
-  const defines = {}
-  const opaque = () => {
-    finish.prepareDefines(defines, {}, mesh)
-    return defines.CITY_OPAQUE
-  }
+  const mesh = { getVerticesData:()=>null, isVerticesDataPresent:()=>false, metadata:{daylight:{},streetInstances:true} }
+  const opaque = () => shellProgram(shellLayout(mesh,true)).phase==='solid'
   assert.equal(opaque(), true)
   for (const share of [0, .2, .99999, 1]) {
     mesh.metadata.cityEntry = { share }

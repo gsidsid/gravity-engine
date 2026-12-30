@@ -1,19 +1,14 @@
-import { bindWalls, wallVertex } from '../renderer/walls'
 import { bend, curve } from '../land/curve'
-import type { Daylight } from '../urban/daylight'
-import { cityDefinitions, cityApply } from '../urban/daylight/shading'
 import { pipelineOf } from '../light/pipeline'
-import { Glazing } from '../light/glass'
-import { SiteMaterial, TerminalMaterial } from '../renderer/terminal'
+import { SiteMaterial } from '../renderer/terminal'
 import { substances } from '../light/substance'
-import { portDefinitions, portSurface, portVertex } from '../light/port'
+import { portDefinitions, portSurface } from '../light/port'
 import { beamBearing, beaconSites } from '../berths/operations'
 import airfields from '../berths/airfields.json' with { type:'json' }
 import { reliefs, transferShader } from './relief'
 import { lampUniforms, sockets, reflector, illuminate } from './practicals'
-import { legendGLSL, plates } from './plates'
+import { plates } from './plates'
 import { finishedStock } from './stock'
-import { roadDefinition, roadSurface } from './roadStock'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
@@ -39,11 +34,7 @@ import { halls, storage } from './layout'
 // fog, relief normal and standard texture pipeline.
 const functions = String.raw`
   varying vec3 siteP, siteN;
-  #ifdef PROFILE_PANES
-    #define componentP lumenP
-  #else
-    varying vec3 componentP;
-  #endif
+  varying vec3 componentP;
   #ifdef MOTOR_TRACTION
     varying vec2 motorLights;
   #endif
@@ -309,11 +300,8 @@ const lockLight = String.raw`
 
 // Babylon chooses the uniform layout before plugins attach. Select GLSL
 // source here for the flight compiler, leaving other materials on native WGSL.
-export function portMaterial(name: string, scene: Scene, terminal = false) {
-  const Surface = terminal ? TerminalMaterial : SiteMaterial
-  const material = new Surface(name, scene, true)
-  if (terminal) new Glazing(material)
-  return material
+export function portMaterial(name: string, scene: Scene) {
+  return new SiteMaterial(name, scene, true)
 }
 
 export class PortFinish extends MaterialPluginBase {
@@ -324,16 +312,15 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
     this.field = field
     const scene = material.getScene()
-    if (pipelineOf(scene)) {
+    if (kind !== 'metal' && pipelineOf(scene)) {
       this.surfaces = substances(scene)
-      surfaceMaterial(material, part => part?.materialDefines?.CITY_SHAPES
-        ? 'skyline' : part?.materialDefines?.CITY_OPAQUE ? 'solid' : 'cutout')
+      surfaceMaterial(material, 'cutout')
       material.disableLighting = true
       material.fogEnabled = false
     }
@@ -351,15 +338,14 @@ export class PortFinish extends MaterialPluginBase {
   private print?: ReturnType<typeof plates>
   // A forward preview shades machined seams and nearby fixtures here.
   // Flight records the surfaces for the shared lighting pass instead.
-  get forward() { return !this.surfaces }
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
     if (mesh.isVerticesDataPresent('portFace')) attributes.push('portFace')
-    if (mesh.metadata?.cityShapes) attributes.push('cityDrawing')
     if (mesh.isVerticesDataPresent('motorPhase')) attributes.push('motorPhase', 'motorDemand')
   }
-  // The light stage wants normals although no light is evaluated here.
+  // Both site-space weathering and the light stage use these, including
+  // previews with no lights or with an unlit inspection camera.
   override prepareDefinesBeforeAttributes(defines: MaterialDefines) {
-    if (this.surfaces) defines._needNormals = true
+    defines._needNormals = true
   }
   override prepareDefines(defines: MaterialDefines, _scene: Scene, mesh: AbstractMesh) {
     // Material plugins can inject distinct source into identical StandardMaterial
@@ -371,12 +357,6 @@ export class PortFinish extends MaterialPluginBase {
     }
     Object.assign(defines, {
       LUMEN: !!this.surfaces,
-      CITY_COVER:!!this.surfaces&&!!mesh.metadata?.daylight,
-      CITY_SHAPES:!!this.surfaces&&!!mesh.metadata?.cityShapes,
-      // A city assembled before control has no preview for its lifetime.
-      // A live arrival always carries the entry object, including once its
-      // share reaches one. Never switch programs in the middle of a fade.
-      CITY_OPAQUE:!!this.surfaces&&!!mesh.metadata?.daylight&&!!mesh.metadata?.streetInstances&&!mesh.metadata.cityEntry,
       SURVEYED_PARTS:!this.surfaces && reliefs.has(mesh),
       PORT_FACE: mesh.isVerticesDataPresent('portFace'),
       PORT_ROUTES: Boolean(this.guide),
@@ -386,27 +366,23 @@ export class PortFinish extends MaterialPluginBase {
     })
   }
   override getSamplers(samplers: string[]) {
-    // The surface program always shares its first three units. Optional
-    // markings and survey pages follow those stable bindings.
+    // Pavement uses the lamp volume, the grain library and its route map.
     if (this.surfaces)
-      samplers.push('portFlux','grainMap','finishMap','legendMap','legendFar',
-        'citySurvey','cityRoofs','cityPosters','cityShapes')
+      samplers.push('portFlux','grainMap','finishMap')
     else samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
     if (this.name !== 'PortMetal') samplers.push('guideways')
   }
   override getUniforms() {
     const fragment = ['legendGrid','legendPlace','portDust']
-    if (this.surfaces) fragment.push('citySun','terminalOrigin','canopyNear','canopyMid','canopyFar',
-      'projectionA','projectionB','projectionC')
-    else fragment.push('portFocus','portStar','partSpan','apronEye','lockLens','lockAngle','lockBay',...lampUniforms)
+    if (!this.surfaces) fragment.push('portFocus','portStar','partSpan','apronEye','lockLens','lockAngle','lockBay',...lampUniforms)
     return {
       ubo: [
-        ...['cityEye', ...fragment].map(name=>({name,type:'vec4',size:4})),
+        ...fragment.map(name=>({name,type:'vec4',size:4})),
         { name: 'portTime', type: 'float', size: 1 },
         { name: 'portClimate', type: 'float', size: 1 },
         { name: 'portShare', type: 'float', size: 1 },
       ],
-      vertex: 'uniform float portTime; uniform vec4 cityEye;',
+      vertex: 'uniform float portTime;',
       fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 '+fragment.join(', ')+';',
     }
   }
@@ -460,7 +436,7 @@ export class PortFinish extends MaterialPluginBase {
   }
   override bindForSubMesh(ubo: UniformBuffer, scene:Scene, engine:AbstractEngine, sub:SubMesh) {
     const mesh=sub.getMesh(),face=mesh.isVerticesDataPresent('portFace')
-    if(face){
+    if(face && !this.surfaces){
       const site=this.field.site?.name
       if(!this.print){
         this.print=plates(scene,site??'RANGE')
@@ -481,17 +457,6 @@ export class PortFinish extends MaterialPluginBase {
     // arrives the 3D sampler still needs its own unit, separate from ink.
     else sub.effect?._bindTexture('portFlux', engine.emptyTexture3D)
     if (this.surfaces) {
-      const light=mesh.metadata?.daylight as Daylight|undefined
-      if(light){
-        const d=(scene.getLightByName('Sun') as DirectionalLight|null)?.direction
-        light.bind(sub.effect!)
-        const shapes=mesh.metadata?.cityShapes
-        if(shapes){
-          ubo.setTexture('cityShapes',shapes)
-          bindWalls(ubo,scene,mesh)
-        }
-        ubo.updateFloat4('citySun',-(d?.x??0),-(d?.y??-1),-(d?.z??0),1)
-      }
       ubo.setTexture('grainMap', this.surfaces.grain)
       ubo.setTexture('finishMap', this.surfaces.finish)
     }
@@ -505,15 +470,9 @@ export class PortFinish extends MaterialPluginBase {
       return {
         // PortDeck and PortStreet inject the chart curvature into a
         // StandardMaterial. Supply the same coefficient as the terrain.
-        CUSTOM_VERTEX_DEFINITIONS: '\n#ifndef BEND\n' + bend() + '\n#endif\n' + curve + (this.surfaces ? portVertex.definitions : '') + String.raw`
+        CUSTOM_VERTEX_DEFINITIONS: '\n#ifndef BEND\n' + bend() + '\n#endif\n' + curve + String.raw`
           varying vec3 siteP,siteN;
-          #ifndef PROFILE_PANES
-            varying vec3 componentP;
-          #endif
-          #ifdef CITY_SHAPES
-            attribute float cityDrawing;
-            uniform highp sampler2D cityShapes;
-          #endif
+          varying vec3 componentP;
           #ifdef PORT_FACE
             attribute vec4 portFace;
             varying vec4 fitted;
@@ -530,10 +489,7 @@ export class PortFinish extends MaterialPluginBase {
         CUSTOM_VERTEX_UPDATE_POSITION:
           rotateDrive +
           String.raw`
-          #if defined(CITY_SHAPES) && defined(THIN_INSTANCES)
-          ${wallVertex}
-          #endif
-          #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && !defined(PROFILE_PANES)
+          #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL)
           if(uv.y < -1.87 && uv.y > -3.45){
             float phase=world3.x*.751+world3.z*.523;
             float scan=sin(phase+.987*portTime);
@@ -560,13 +516,7 @@ export class PortFinish extends MaterialPluginBase {
         // The picture of a distant street bends with its own ground vertex.
         CUSTOM_VERTEX_UPDATE_WORLDPOS: 'worldPos.y-=fall(worldPos.xyz);',
         CUSTOM_VERTEX_MAIN_END: String.raw`
-      #ifndef PROFILE_PANES
-        #ifdef CITY_SHAPES
-          componentP=positionUpdated;
-        #else
-          componentP=position;
-        #endif
-      #endif
+      componentP=position;
       #ifdef PORT_FACE
         fitted=portFace;
         installedUp=normalize(finalWorld[1].xyz);
@@ -585,7 +535,7 @@ export class PortFinish extends MaterialPluginBase {
         siteP=position;
         siteN=normal;
       #endif
-      ` + (this.surfaces ? portVertex.end : ''),
+      `,
       }
     const site = this.field?.site
     const regional = this.name !== 'PortMetal'
@@ -604,19 +554,10 @@ export class PortFinish extends MaterialPluginBase {
         // The preview and the real terminal partition the very same pixels.
         // This also works when a new facade is in front of its old footprint.
         CUSTOM_FRAGMENT_MAIN_BEGIN: String.raw`
-          #ifndef CITY_OPAQUE
-            if(portShare<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>=portShare)discard;
-          #endif`,
-        CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode + portDefinitions + cityDefinitions +
-          (regional ? '' : roadDefinition + '\n#if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES)\n' + legendGLSL + '\n#endif\n'),
-        CUSTOM_FRAGMENT_BEFORE_FOG:
-          (regional ? 'color.rgb=baseColor.rgb*.66;\n' : 'color.rgb=baseColor.rgb;\n') +
-          (this.name === 'PortMetal' ? chamber(site?.name) : '') +
-          marks +
-          (regional ? feeder : vehicleFinish) +
-          lampField(site),
-        CUSTOM_FRAGMENT_MAIN_END: (regional ? portSurface(deck ? 'deck' : 'street')
-          : roadSurface(portSurface('metal'))) + cityApply,
+          if(portShare<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>=portShare)discard;`,
+        CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode + portDefinitions,
+        CUSTOM_FRAGMENT_BEFORE_FOG: 'color.rgb=baseColor.rgb*.66;\n' + marks + feeder + lampField(site),
+        CUSTOM_FRAGMENT_MAIN_END: portSurface(deck ? 'deck' : 'street'),
       }
     }
     return {

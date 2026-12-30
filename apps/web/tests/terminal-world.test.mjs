@@ -7,9 +7,9 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { TerminalMaterial } from '../src/sandbox/renderer/terminal.ts'
+import { SiteMaterial } from '../src/sandbox/renderer/terminal.ts'
 
-// Observe the exact matrix and visibility handed to Babylon by real
+// For the preview and paving materials observe matrix and visibility from
 // Mesh.transferToEffect calls. Each pair compares against the stock path.
 function program(){
   const state={writes:0}
@@ -32,7 +32,7 @@ function fixture(t){
   const engine=new NullEngine(),scene=new Scene(engine)
   const camera=scene.activeCamera=new FreeCamera('flight',Vector3.Zero(),scene)
   engine.currentRenderPassId=camera.renderPassId
-  const material=new TerminalMaterial('terminal',scene)
+  const material=new SiteMaterial('terminal',scene)
   t.after(()=>{scene.dispose();engine.dispose()})
   const meshes=Array.from({length:5},(_,i)=>{
     const mesh=new Mesh('tower '+i,scene)

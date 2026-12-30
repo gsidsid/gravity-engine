@@ -494,13 +494,8 @@ export class InkPaint extends MaterialPluginBase {
       return {
         CUSTOM_FRAGMENT_DEFINITIONS: samplers,
         CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `{
-        bool painted=true;
-        #if defined(CITY_COVER) && defined(PORT_FACE) && PORT_FINISH==3
-          // Stock and glazing replace the paint with a measured material.
-          painted=fitted.z<63.5&&vDiffuseUV.x>=-.5&&!portPane(vDiffuseUV);
-        #endif
-        vec4 coat=inkFor(vDiffuseUV*vec2(${this.sheet.map((n) => n.toFixed(1)).join()}),vDiffuseUV,painted);
-        if(painted)baseColor.rgb=pow(pow(max(baseColor.rgb,vec3(0.)),vec3(2.2))*(1.-coat.a)+coat.rgb,vec3(1./2.2));
+        vec4 coat=inkFor(vDiffuseUV*vec2(${this.sheet.map((n) => n.toFixed(1)).join()}),vDiffuseUV,true);
+        baseColor.rgb=pow(pow(max(baseColor.rgb,vec3(0.)),vec3(2.2))*(1.-coat.a)+coat.rgb,vec3(1./2.2));
       }`,
       }
     return {

@@ -12,17 +12,24 @@ const cases = {
   vec3 glow=vec3(0.);
   vec3 side=vec3(local.xy,abs(local.z));
 `)],
-  terminal: ['light/port.ts', source => section(source,
-    '  float stockRough=-1.,finishMix=1.;', '  glow+=albedo*lumenLamps;', `
-  vec3 diagnosticTerminal=pow(max(baseColor.rgb,vec3(0.)),vec3(2.2));
-  vec3 albedo=diagnosticTerminal;
-  #if defined(DIFFUSE) && PORT_FINISH==3
-    if(vDiffuseUV.x<-.5 || vDiffuseUV.y<0.)albedo=pow(paint,vec3(2.2));
-    if(portPane(vDiffuseUV)){kindOut=2.;rough=.09;}
-  #endif
+  terminal: ['port/exterior/finish.wgsl.ts', source => section(source,
+    '  let body = normalize(fragmentInputs.body);','  // Preserve the slope across',`
+  let diagnosticTerminal = pow(max(fragmentInputs.paint,vec3f(0.)),vec3f(2.2));
+  var s = surface(diagnosticTerminal,n);
+  let mx = dx.xy;
+  let my = dy.xy;
+  let bump = vec2f(0.);
+  let id = i32(floor(uv.x*4.)+4.*floor(uv.y*8.));
+  if (panel.x < -.5) { s.kind=7.; }
+  if (panel.z==71. || panel.z==75.) {
+    s.kind=2.; s.rough=.09;
+  }
+#ifdef PANES
+  if (uv.y>=0. && uv.x>=0. && baySize(id).x>0.) { s.kind=2.; s.rough=.09; }
+#endif
 `)],
-  'city-light': ['urban/daylight/shading.ts', source => section(source,
-    '  cityLight(siteP,nCity);', '  terminalFlood(siteP,nCity,', '  // diagnosticCityLight\n')],
+  'city-light': ['port/exterior/surface.wgsl.ts', source => section(source,
+    '  s = cityLight(s,input.site,n);', '  s.light += terminalFlood(s,', '  // diagnosticCityLight\n#ifndef CITY_SHAPES\n')],
   ground: ['land/appearance.wgsl.ts', source => {
     // The biome mix, interpolated exposure, contact cuts, water coverage
     // and reflected colour still use the normal renderer. Neutral samples

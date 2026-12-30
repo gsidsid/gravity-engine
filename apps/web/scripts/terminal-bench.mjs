@@ -6,8 +6,8 @@ import { parseArgs } from 'node:util'
 import { withGPU } from '../tests/gpu-fixture.mjs'
 import { createServer } from 'vite'
 import { facesOf } from '../src/sandbox/light/rooms.ts'
-import { surfaceOutputs } from '../src/sandbox/light/glsl.ts'
-import { paneFragment, paneInputs, paneVertex, verticalPanes } from '../src/sandbox/renderer/profile.ts'
+import { encodeNormal } from '../src/sandbox/light/normal.wgsl.ts'
+import { paneAddress, compactPane, completePane, verticalPanes } from '../src/sandbox/renderer/profile.ts'
 
 const { values } = parseArgs({ options: { samples: { type: 'string' }, copies: { type: 'string' } } })
 const samples = Number(values.samples ?? 24)
@@ -32,9 +32,8 @@ const { faces, edges, rises } = facesOf(position, uv)
 const packed = edges.slice()
 assert(verticalPanes(uv, faces, packed, rises))
 const result = await withGPU(async ({ position, edges, rises, packed, indices,
-  paneInputs, paneVertex, paneFragment, surfaceOutputs, copies, samples }) => {
-  const { device, engine, read } = window.fixture
-  const { compile } = await import('/src/gpu/shader.ts')
+  paneAddress, compactPane, completePane, encodeNormal, copies, samples }) => {
+  const { device, read } = window.fixture
   const width = 640, height = 640
   const turns = Math.max(copies, 8)
   const world = new Float32Array(turns * 16)
@@ -69,17 +68,6 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
   ] })
   const bind = device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: framing } }] })
   const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] })
-  const location = { profilePane: 1, pane: 1, paneRise: 2, paneFace: 0, paneDirection: 1, paneAcross: 1, paneUp: 2 }
-  async function module(stage, compact, source) {
-    const body = source.replace(/attribute (vec\d) (\w+);/g,
-      (_, type, name) => 'layout(location=' + location[name] + ') in ' + type + ' ' + name + ';')
-      .replace(/flat varying (vec\d) ([\w, ]+);/g, (_, type, names) =>
-        names.split(',').map(name => 'layout(location=' + location[name] + ') flat ' +
-          (stage === 'vertex' ? 'out' : 'in') + ' ' + type + ' ' + name + ';').join('\n'))
-    const text = '#version 450\n#define PANES\n#define THIN_INSTANCES\n' +
-      (compact ? '#define PROFILE_PANES\n' : '') + body
-    return device.createShaderModule({ code: await compile(engine, text, stage), label: 'Terminal ' + stage })
-  }
   const layoutOf = (shaderLocation, size) => ({ arrayStride: 4 * size, attributes: [
     { shaderLocation, format: 'float32x' + size, offset: 0 },
   ] })
@@ -88,37 +76,59 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
   const resolved = gpuTimer && device.createBuffer({ size: 32, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC })
   const staging = gpuTimer && device.createBuffer({ size: 32, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
   async function setup(compact, deferred = false) {
-    const vertex = await module('vertex', compact, paneInputs + `
-      layout(location=0) in vec3 position;
-      layout(location=3) in vec4 world0;
-      layout(location=4) in vec4 world1;
-      layout(location=5) in vec4 world2;
-      layout(location=6) in vec4 world3;
-      layout(set=0,binding=0,std140) uniform Camera { vec3 framing; };
-      void main(){
-        mat4 finalWorld=mat4(world0,world1,world2,world3);
-        vec3 p=mat3(finalWorld)*position;
-        gl_Position=vec4(p.x*framing.x,(p.y-framing.y)*framing.z,.5+.5*p.z*framing.x,1.);
-        ${paneVertex}
-      }`)
-    const fragment = await module('fragment', compact, paneFragment + (deferred ? surfaceOutputs + `
-      layout(location=0) out vec4 glow;
-      void main(){
-        vec3 n=normalize(vec3(.17,.26,.84)+.4*paneAcross+.2*paneUp);
-        vec3 dx=dFdx(n),dy=dFdy(n);
-        float rough=sqrt(sqrt(.02+min(.18,.25*(dot(dx,dx)+dot(dy,dy)))));
-        if(any(greaterThanEqual(floatBitsToUint(abs(n)),uvec3(0x7f800000u))))rough=0.;
-        bool paneLit=paneFace.y>0.;
-        glow=vec4(paneLit?fract(paneFace.x*.03125):0.,.125,.25,1.);
-        lumenSurface(n,vec3(.18,fract(paneFace.y*.07),fract(paneFace.z*.019)),
-          rough,.3,.8,.9,paneLit?2.:1.,0.);
-      }` : `
-      layout(location=0) out vec4 result;
-      void main(){
-        if(paneFace.y==0.)discard;
-        result=vec4(fract(paneFace.x*.03125),fract(paneFace.y*.07),fract(paneFace.z*.019),
-                    .5+.25*dot(paneAcross+paneUp,vec3(.6,.2,.7)));
-      }`))
+    const varyings = `
+      struct Fragment {
+        @builtin(position) position: vec4f,
+        @location(0) @interpolate(flat) paneFace: vec3f,
+        ${compact ? '@location(1) @interpolate(flat) paneDirection: vec2f,' :
+          '@location(1) @interpolate(flat) paneAcross: vec3f, @location(2) @interpolate(flat) paneUp: vec3f,'}
+      }`
+    const vertex = device.createShaderModule({ label:'Terminal vertex',code: varyings + `
+      struct Input {
+        @location(0) position: vec3f,
+        ${compact ? '@location(1) profilePane: vec4f,' :
+          '@location(1) pane: vec4f, @location(2) paneRise: vec3f,'}
+        @location(3) world0: vec4f, @location(4) world1: vec4f,
+        @location(5) world2: vec4f, @location(6) world3: vec4f,
+      }
+      @group(0) @binding(0) var<uniform> framing: vec3f;
+      @vertex fn main(input: Input) -> Fragment {
+        var vertexOutputs: Fragment;
+        let parcel = mat4x4f(input.world0,input.world1,input.world2,input.world3);
+        let frame = mat3x3f(input.world0.xyz,input.world1.xyz,input.world2.xyz);
+        let basis = frame;
+        let p = frame*input.position;
+        vertexOutputs.position=vec4f(p.x*framing.x,(p.y-framing.y)*framing.z,.5+.5*p.z*framing.x,1.);
+        ${paneAddress}
+        ${compact ? compactPane : completePane}
+        return vertexOutputs;
+      }` })
+    const fragment = device.createShaderModule({ label:'Terminal fragment',code: varyings+encodeNormal+`
+      struct Result {
+        @location(0) glow: vec4f,
+        ${deferred ? '@location(1) normal: vec4f, @location(2) base: vec4f, @location(3) properties: vec4f,' : ''}
+      }
+      @fragment fn main(input: Fragment) -> Result {
+        let paneFace = input.paneFace;
+        let paneAcross = ${compact ? 'vec3f(input.paneDirection.x,0.,input.paneDirection.y)' : 'input.paneAcross'};
+        let paneUp = ${compact ? 'vec3f(0.,1.,0.)' : 'input.paneUp'};
+        var result: Result;
+        ${deferred ? `
+        let n=normalize(vec3f(.17,.26,.84)+.4*paneAcross+.2*paneUp);
+        let dx=dpdx(n);
+        let dy=dpdy(n);
+        let rough=sqrt(sqrt(.02+min(.18,.25*(dot(dx,dx)+dot(dy,dy)))));
+        let good=all(bitcast<vec3u>(abs(n)) < vec3u(0x7f800000u));
+        let paneLit=paneFace.y>0.;
+        result.glow=vec4f(select(0.,fract(paneFace.x*.03125),paneLit),.125,.25,1.);
+        result.normal=encodeNormal(n);
+        result.base=vec4f(sqrt(vec3f(.18,fract(paneFace.y*.07),fract(paneFace.z*.019))),select(0.,rough,good));
+        result.properties=vec4f(.3,.8,.9,select(1.,2.,paneLit)/255.);` : `
+        if(paneFace.y==0.){ discard; }
+        result.glow=vec4f(fract(paneFace.x*.03125),fract(paneFace.y*.07),fract(paneFace.z*.019),
+                          .5+.25*dot(paneAcross+paneUp,vec3f(.6,.2,.7)));`}
+        return result;
+      }` })
     const data = [positions, buffer(new Float32Array(compact ? packed : edges))]
     const buffers = [layoutOf(0, 3), layoutOf(1, 4)]
     if (!compact) {
@@ -213,7 +223,7 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
       : { clock: 'queue-completion', baselineMs: null, packedMs: null,
           baselineQueueMs: median(ms[0]), packedQueueMs: median(ms[1]) }) }
 }, { position: [...position], edges: [...edges], rises: [...rises], packed: [...packed],
-  indices: [...indices], paneInputs, paneVertex, paneFragment, surfaceOutputs, copies, samples })
+  indices: [...indices], paneAddress, compactPane, completePane, encodeNormal, copies, samples })
 console.log(JSON.stringify(result))
 assert.equal(result.timings, samples)
 for (const check of [...result.checks, ...result.deferred]) assert(check.lit > 512 && check.delta <= 1)

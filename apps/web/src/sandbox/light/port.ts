@@ -1,36 +1,23 @@
-import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
-import { buildingFinish } from '../citykit/fabric/finish'
 import { apron } from './apron'
-import { fixings } from './fixings'
 import { heatedFloorKind, surfaceOutputs, response } from './glsl'
-import { bays, paneIds } from './rooms'
-import { restless } from './motion'
 import { layers, metresPerTile, slopeRange } from './substance'
-import { fleetGLSL } from './vehicles'
 
-// Physical surfaces for the ports. This block runs at the end of the port's
-// StandardMaterial with its lights off, and reports what the surface is made
-// of. The light stage does the rest. ./stock.ts says which substance a colour is.
-
+// Pavement and apron markings are painted over physical aggregate.
+// Buildings publish their own measurements directly from WGSL.
 const list = (values: readonly number[]) => values.map((v) => v.toFixed(3)).join(',')
 export const portDefinitions =
   surfaceOutputs +
   response +
   apron +
-  fixings +
-  stockDefinitions +
   String.raw`
 precision highp sampler2DArray;
 uniform sampler2DArray grainMap,finishMap;
-varying vec3 lumenP,lumenN;
+#if defined(PORT_FACE) && defined(DIFFUSE)
+varying vec4 fitted;
+#endif
 const float tileMetres[8]=float[8](${list(metresPerTile)});
 const float slopeRange[8]=float[8](${list(slopeRange)});
 struct Skin{vec3 tint;float height;vec3 bump;float rough;float metal;};
-bool portPane(vec2 uv){
-  vec2 sheet=uv*vec2(4.,8.);
-  int id=int(floor(sheet.x))+4*int(floor(sheet.y));
-  return uv.y>=0.&&(${paneIds.map((id) => 'id==' + id).join('||')});
-}
 float lumenHash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 // Two reads of the tile at places picked by a slow noise, blended where the
 // pick changes, so that no patch ever comes back in rows (after I. Quilez).
@@ -72,37 +59,8 @@ Skin lumenSkin(int layer,vec3 p,vec3 n,vec3 dpx,vec3 dpy,float scale){
   s.bump=major==0?vec3(0.,t.y,t.x):major==1?vec3(t.x,0.,t.y):vec3(t.xy,0.);
   return s;
 }
-// Frame of the panel's own texture coordinates, in metres.
-void lumenFrame(vec3 dpx,vec3 dpy,vec2 dux,vec2 duy,out vec3 T,out vec3 B){
-  float det=dux.x*duy.y-dux.y*duy.x;
-  det=abs(det)<1e-14?1e-14:det;
-  T=(dpx*duy.y-dpy*dux.y)/det;
-  B=(dpy*dux.x-dpx*duy.x)/det;
-}
-` +
-  fleetGLSL
-
-export const portVertex = {
-  definitions: `varying vec3 lumenP,lumenN;`,
-  end: String.raw`
-  {
-    #if defined(THIN_INSTANCES) && !defined(PROFILE_PANES)
-      vec3 lumenScale=vec3(length(world0.xyz),length(world1.xyz),length(world2.xyz));
-    #else
-      vec3 lumenScale=vec3(1.);
-    #endif
-    lumenP=positionUpdated*lumenScale;
-    lumenN=normalUpdated/lumenScale;
-  }`,
-}
-
+`
 const L = layers
-/** Size of one bay of windows by sheet. */
-const units = Object.entries(bays).reduceRight(
-  (rest, [id, [w, h]]) => `id==${id}?vec2(${w.toFixed(2)},${h.toFixed(2)}):${rest}`,
-  'vec2(2.4,3.6)',
-)
-/** Ends the fragment. `kind` is the finish the port's plugin was made for. */
 // The same gravel as the ground beyond the pavement (land/palette.ts).
 const gravelled = String.raw`
       #if PORT_STYLE==0
@@ -112,161 +70,24 @@ const gravelled = String.raw`
         rough=mix(rough,.95,siteMargin);ao=mix(ao,1.,siteMargin);
       }
       #endif`
-export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
+export const portSurface = (kind: 'deck' | 'street') => String.raw`
 {
   vec3 N=normalize(vNormalW);
   if(dot(N,viewDirectionW)<0.)N=-N;
-  vec3 n=normalize(lumenN),dpx=dFdx(lumenP),dpy=dFdy(lumenP);
-  // Object axes to world: enough of the instance's rotation for a bump.
-  vec3 paint=vec3(1.);
-  float occlusion=1.;
-  #ifdef VERTEXCOLOR
-    paint=vColor.rgb;
-  #endif
   vec3 glow=vec3(0.);
   float rough=.6,metal=0.,sunlit=1.,ao=1.,kindOut=1.;
   bool deiced=false;
   #if defined(PORT_FACE) && defined(DIFFUSE)
     deiced=fitted.x<-.5;
   #endif
-  float stockRough=-1.,finishMix=1.;
   vec3 albedo=pow(max(baseColor.rgb,vec3(0.)),vec3(2.2)),bump=vec3(0.);
-  int layer=${L.enamel};float scale=1.,worn=0.;
+  int layer=${L.concrete};
   #ifdef DIFFUSE
-    vec2 duv=dFdx(vDiffuseUV),duw=dFdy(vDiffuseUV);
-  ${
-    kind === 'metal'
-      ? String.raw`
-    #ifdef CITY_SHAPES
-    // The surveyed elevations use enamel (72) and their roofs use grit
-    // (74). Match readStock without the terminals, signs or vehicle trim.
-    int stock=int(floor(fitted.z+.5));
-    albedo=pow(paint,vec3(2.2));
-    stockRough=fitted.w;
-    if(stock==74){layer=${L.concrete};scale=.86;finishMix=.96;}
-    else {scale=.44;finishMix=.41;}
-    #else
-    float code=vDiffuseUV.x<-.5?floor(-vDiffuseUV.x-.5):-1.;
-    ${readStock}
-    if(code>=0.){
-      int s=int(code);
-      albedo=pow(paint,vec3(2.2));
-      if(s==0){layer=${L.concrete};rough=.85;}
-      else if(s==2){layer=${L.steel};metal=.75;albedo=mix(albedo,vec3(.3,.31,.32),.35);}
-      else if(s==3){layer=${L.steel};metal=.95;albedo=mix(albedo,vec3(.68,.69,.7),.6);}
-      else if(s==4){layer=${L.rust};}
-      else if(s==5){layer=${L.rubber};}
-      else if(s==6){layer=${L.enamel};albedo=vec3(.02,.03,.035);rough=.06;kindOut=2.;}
-      else{layer=${L.enamel};}
-      if((s==0||s==1||s==2||s>6)&&abs(normalize(siteN).y)<.4&&abs(n.y)<.6){
-        Face face=Face(albedo,rough,metal,1.,vec2(0.),0.);
-        fixBare(face,vec2(abs(n.x)>abs(n.z)?lumenP.z:lumenP.x,lumenP.y),s==0,wearNoise(siteP.xz*.031+siteP.y*.05),max(1e-4,.5*(length(dpx)+length(dpy))));
-        albedo=face.albedo;metal=face.metal;ao*=face.ao;worn=face.rough-rough;
-      }
-    }else if(vDiffuseUV.y< -3.5&&vDiffuseUV.y> -23.08){
-      float band=-vDiffuseUV.y-4.,coatId=floor(.5*band+.025);
-      vec2 q=vec2((vDiffuseUV.x-.018)/.192,band-2.*coatId),e=min(q,1.-q);
-      float seam=min(e.x,e.y),px=max(1e-5,length(fwidth(q)));
-      albedo=pow(paint,vec3(2.2));
-      scale=.6;
-      if(coatId<.5){layer=${L.enamel};}
-      else if(coatId<1.5){layer=${L.steel};metal=.9;}
-      else if(coatId<2.5){layer=${L.rubber};}
-      else if(coatId<3.5||coatId>7.5&&coatId<8.5){
-        kindOut=2.;rough=.035;albedo=vec3(.012,.016,.018);
-        glow=vec3(.02,.024,.026)*smoothstep(.1,.6,q.y);
-        float seal=1.-smoothstep(.012,.02+px,seam);
-        if(seal>.5){kindOut=1.;rough=.7;albedo=vec3(.015);}
-      }else glow=unpack(adopt(color.rgb))*2.5;
-      if(coatId<2.5)albedo*=1.-.6*(1.-smoothstep(.004,.008+px,seam))*(1.-smoothstep(.02,.09,px));
-    }else if(vDiffuseUV.y<0.){
-      albedo=pow(paint,vec3(2.2));scale=.5;
-      layer=vDiffuseUV.y< -2.2?${L.rubber}:${L.enamel};
-      if(vDiffuseUV.y< -3.32&&vDiffuseUV.y> -3.45)glow=vec3(3.,.7,.1);
-      else if(vDiffuseUV.y< -2.72&&vDiffuseUV.y> -3.14){kindOut=2.;rough=.05;albedo=vec3(.02,.016,.01);metal=.4;}
-    }else{
-      vec2 sheet=vDiffuseUV*vec2(4.,8.);
-      int id=int(floor(sheet.x))+4*int(floor(sheet.y));
-      vec2 c=clamp((fract(sheet)-.02)/.96,0.,1.);
-      if(portPane(vDiffuseUV)){
-        #ifdef PANES
-        // Rebuilt in metres: storeys, bays, frames and rooms behind them.
-        // Pane widths come from the two measured edges. Keep the two
-        // screen footprints separate at grazing incidence. v runs from
-        // .025 to .975 in a full Works sheet (u runs from .02 to .98).
-        vec2 size=max(paneFace.yz,vec2(.16));
-        vec2 unitPixel=vec2(length(vec2(duv.x,duw.x))*4./.96,
-                           length(vec2(duv.y,duw.y))*8./.95);
-        vec2 footprint=unitPixel*size;
-        vec2 unit=${units};
-        vec2 many=max(vec2(1.),floor(size/unit+.5)),span=size/many;
-        // v runs down the face in the sheet; count up from the sill.
-        vec2 g=clamp(vec2(c.x,(.975-fract(sheet.y))/.95),0.,.99999)*many;
-        vec2 cell=floor(g),f=(g-cell)*span;
-        vec3 view=-viewDirectionW;
-        vec3 WT=paneAcross,WB=paneUp;
-        vec3 dir=normalize(vec3(dot(view,WT),dot(view,WB),max(.03,dot(view,-N))));
-        vec4 sunny=vec4(dot(paneSun.xyz,WT),dot(paneSun.xyz,WB),dot(paneSun.xyz,N),paneSun.w);
-        float day=.5*smoothstep(-.12,.3,paneSun.y);
-        Pane o=paneAt(f,span,cell,many.x,paneFace.x,dir,sunny,pow(paint,vec3(2.2))*.42,footprint,paneFall,day);
-        N=normalize(WT*o.normal.x+WB*o.normal.y+N*o.normal.z);
-        glow=o.glow;albedo=o.albedo;rough=o.rough;metal=o.metal;ao=o.ao;sunlit=o.sunlit;kindOut=o.kind;
-        layer=metal>.5?${L.steel}:${L.enamel};
-        #else
-        albedo=vec3(.02,.025,.027);rough=.09;kindOut=2.;
-        #endif
-      }else if(id==12||id>=30){
-        glow=unpack(adopt(baseColor.rgb))*5.;albedo=vec3(.3);
-      }else{
-        // Painted sheets keep their drawing and gain a profile.
-        vec3 T,B;lumenFrame(dpx,dpy,duv*vec2(4.,8.)/.96,duw*vec2(4.,8.)/.96,T,B);
-        vec2 size=clamp(vec2(length(T),length(B)),.05,900.);
-        vec3 tn=T/size.x,bn=B/size.y;
-        float line=length(abs(dpx)+abs(dpy));
-        vec2 m=c*size;
-        float wave=0.,pitchM=0.;
-        if(id==1||id==4||id==14){pitchM=.28;}
-        else if(id==5||id==2){pitchM=.45;}
-        else if(id==8){pitchM=.11;m=m.yx;}
-        if(pitchM>0.){
-          float x=fract(m.x/pitchM),sharp=1.-smoothstep(.12,.5,line/pitchM);
-          float up=smoothstep(.08,.2,x)-smoothstep(.5,.62,x);
-          float slope=(smoothstep(.06,.1,x)*(1.-smoothstep(.18,.22,x))-smoothstep(.48,.52,x)*(1.-smoothstep(.6,.64,x)));
-          vec3 axis=id==8?bn:tn;
-          bump-=axis*slope*1.3*sharp;
-          ao*=1.-.35*(1.-up)*sharp;
-        }
-        if(id==5||id==16||id==17||id==1||id==4){layer=${L.enamel};}
-        else if(id==28||id==29||id==9){layer=${L.steel};metal=.7;}
-        else if(id==23||id==24||id==10){layer=${L.tread};scale=1.4;}
-        // Lettered boards are printed on matt sheet. As bright as their
-        // drawing says, low sun would turn the pale ones into blank panels.
-        if(id==13||id==6||id==7){
-          float ink=dot(albedo,vec3(.3,.6,.1));
-          albedo*=ink>.2?mix(1.,.44,smoothstep(.2,.65,ink)):.6;
-          worn=.22;
-        }
-        // Walls carry their screws, laps, boxes and rain marks.
-        bool clad=id==1||id==4||id==16,shell=clad||id==0||id==2||id==8||id==14||id==17||id==20;
-        if(shell&&abs(normalize(siteN).y)<.4&&min(size.x,size.y)>.9&&line<.6){
-          Face face=Face(albedo,.5,metal,1.,vec2(0.),0.);
-          float age=wearNoise(siteP.xz*.031+siteP.y*.05);
-          fixFace(face,c*size,size,id==1||id==4?pitchM:0.,clad&&size.y>3.3?.62:id==0||id==17?.3:0.,age,max(1e-4,.6*line));
-          albedo=face.albedo;metal=face.metal;ao*=face.ao;worn=face.rough-.5;
-          bump=bump*(1.-face.cover)+tn*face.slope.x+bn*face.slope.y;
-        }
-        if(id==26||id==25||id==21||id==22)glow=albedo*step(.66,max(baseColor.r,baseColor.g))*.35;
-      }
-    }
-    #endif`
-      : String.raw`
     {
       // The authored paint, markings and stains are the albedo.
       albedo=pow(clamp(color.rgb,0.,1.),vec3(2.2));
       vec2 xz=siteP.xz;
       layer=${kind === 'deck' ? L.concrete : L.asphalt};
-      scale=1.;
-      n=vec3(0.,1.,0.);
       ${
         kind === 'deck'
           ? String.raw`
@@ -284,37 +105,15 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       albedo*=1.-.48*joint*keep;ao=1.-.32*joint*keep;`
           : ''
       }
-    }`
-  }
+    }
   #endif
-  if(kindOut<1.5){
-    Skin skin=lumenSkin(layer,${kind === 'metal' ? 'lumenP' : 'siteP'},${kind === 'metal' ? 'n' : 'vec3(0.,1.,0.)'},${
-    kind === 'metal' ? 'dpx,dpy' : 'dFdx(siteP),dFdy(siteP)'
-  },scale);
-    albedo*=mix(vec3(1.),skin.tint,finishMix);
-    float substrate=metal;
-    metal=clamp(metal*mix(1.,skin.metal,.6)+(1.-metal)*skin.metal*.6*step(float(layer),1.5),0.,1.);
-    if(layer==${L.steel}||layer==${L.tread})metal*=.35+.65*skin.metal;
-    rough=layer==${L.enamel}||layer==${L.steel}?clamp(skin.rough,.12,1.):skin.rough;
-    // Weathered building paint is satin. Small kit keeps its gloss.
-    if(layer==${L.enamel}&&scale>.99)rough=.36+.62*rough;
-    rough=clamp(rough+worn,.08,1.);
-    if(stockRough>=0.)metal=mix(substrate,metal,finishMix*.45);
-    ${kind === 'metal' ? finishStock + '\n#ifndef CITY_SHAPES\n' + buildingFinish + '\n#endif\n' : ''}
-    bump+=finishMix*skin.bump*(1.-smoothstep(.02,.4,length(dpx)+length(dpy)));
-    ao*=mix(1.,.72+.28*smoothstep(.1,.6,skin.height),finishMix);
-    // Rain washes dust down walls and leaves it on ledges.
-    vec3 up=normalize(siteN);
-    float ground=1.-smoothstep(.1,2.6,siteP.y);
-    ${kind === 'metal' ? 'if(deiced)heated=1.;\n' + portResidue : ''}
-    ${
-      kind === 'metal'
-        ? String.raw`
-    #ifdef MOTOR_TRACTION
-      // The brake light carries the vehicle's number in steps of two.
-      fleetWear(floor(motorLights.y*.5+.25),lumenP,n,.5*(length(dpx)+length(dpy)),layer==${layers.enamel}&&metal<.5,albedo,rough,metal,ao);
-    #endif`
-        : String.raw`
+  {
+    Skin skin=lumenSkin(layer,siteP,vec3(0.,1.,0.),dFdx(siteP),dFdy(siteP),1.);
+    albedo*=skin.tint;
+    metal=.6*skin.metal*step(float(layer),1.5);
+    rough=clamp(skin.rough,.08,1.);
+    bump+=skin.bump*(1.-smoothstep(.02,.4,length(dFdx(siteP))+length(dFdy(siteP))));
+    ao*=.72+.28*smoothstep(.1,.6,skin.height);
     if(siteN.y>.7){
       vec2 at=siteP.xz,far=abs(at);
       float px=max(1e-4,.5*(length(dFdx(at))+length(dFdy(at))));
@@ -332,18 +131,16 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       albedo=aged.albedo;rough=clamp(aged.rough,.2,.96);ao=aged.ao;
       bump+=vec3(aged.slope.x,0.,aged.slope.y);
       ${gravelled}
-    }`
     }
   }
-  // Tilt the world normal with the object's own frame.
-  vec3 wn=N,ln=${kind === 'metal' ? 'n' : 'vec3(0.,1.,0.)'};
+  vec3 wn=N;
   #ifdef DIFFUSE
   if(dot(bump,bump)>1e-7){
     vec3 a1=dFdx(vPositionW),a2=dFdy(vPositionW);
     // World gradient whose derivatives match the object-space ones.
     vec3 r1=cross(a2,wn),r2=cross(wn,a1);
     float det=dot(a1,r1);
-    vec3 dp1=${kind === 'metal' ? 'dpx' : 'dFdx(siteP)'},dp2=${kind === 'metal' ? 'dpy' : 'dFdy(siteP)'};
+    vec3 dp1=dFdx(siteP),dp2=dFdy(siteP);
     vec3 grad=(r1*dot(bump,dp1)+r2*dot(bump,dp2))/(abs(det)<1e-12?1e-12:det);
     float reach=length(grad);
     grad*=min(1.,1.2/max(1e-5,reach));
@@ -361,10 +158,5 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   // Keep the ordinary opaque finish through shading. Only weather needs
   // the distinction between an exposed apron and an actively heated lift.
   if(deiced&&kindOut==1.)kindOut=${heatedFloorKind}.;
-  // Vehicles are many copies of one mesh that report no motion of their own.
-  #ifdef MOTOR_TRACTION
-    lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,${restless}.);
-  #else
-    lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,0.);
-  #endif
+  lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,0.);
 }`

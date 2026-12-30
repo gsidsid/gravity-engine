@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { materialControls } from '../scripts/material-controls.mjs'
 
-const files = ['vessel/surface.ts', 'light/port.ts', 'urban/daylight/shading.ts', 'land/appearance.wgsl.ts']
+const files = ['vessel/surface.ts', 'port/exterior/finish.wgsl.ts', 'port/exterior/surface.wgsl.ts', 'land/appearance.wgsl.ts']
 const sources = files.map(name => readFileSync(new URL('../src/sandbox/' + name, import.meta.url), 'utf8'))
 const transform = plugin => sources.map((source,i) => plugin.transform(source, '/src/sandbox/' + files[i]))
 
@@ -14,11 +14,13 @@ test('isolated fragment controls preserve submission, coverage and all attachmen
   same(0, hull, '  testHullCoverage();')
   assert.ok(hull.includes('testHullCoverage();') && hull.includes('lumenSurface(N,base,rough,metal,1.,mix(.5,1.,ao),solid,1.);'))
   assert.ok(!hull.includes('Plate s=platingAt('))
-  same(1, port, '  bool deiced=false;')
-  assert.ok(port.includes('albedo*lumenLamps') && port.includes('lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,'))
-  assert.ok(!port.includes('Skin skin=lumenSkin('))
-  assert.ok(!city.includes('cityLight(siteP,nCity);'))
-  assert.ok(city.includes('terminalFlood(siteP,nCity') && city.includes('cityTop(vDiffuseUV'))
+  same(1, port, '  let site = fragmentInputs.site;')
+  assert.ok(port.includes('s.kind=7.;') && port.includes('s.kind=2.;'))
+  assert.ok(!port.includes('textureSampleGrad(grainMap,'))
+  assert.ok(!city.includes('  s = cityLight(s,input.site,n);'))
+  assert.ok(city.includes('terminalFlood(s,input.site') && city.includes('cityTop(s,eye,n'))
+  assert.ok(city.includes('discard;') && city.includes('textureSampleLevel(portFlux'))
+  for(const i of [0,1,2,3]) assert.ok(city.includes('fragmentOutputs.fragData'+i+' ='))
   assert.ok(!land.includes('  floorDetail(p,n,range,'))
   assert.ok(land.includes('discard;') && land.includes('waterDepth(p.xz);'))
   for (const i of [0,1,2,3]) assert.ok(land.includes('fragmentOutputs.fragData' + i + ' ='))

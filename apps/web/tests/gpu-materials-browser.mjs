@@ -13,9 +13,13 @@ function check(material, language, plugin) {
 }
 
 // Construct the actual plugin hosts. The fleet's one-part frame needs no skin.
-async function checkFlight(scene, portMaterial) {
+async function checkFlight(scene) {
   const { FleetView } = await import('../src/fleet/view.ts')
-  check(portMaterial(shell, scene, true), ShaderLanguage.GLSL, 'Glazing')
+  const { TerminalMaterial } = await import('../src/sandbox/port/exterior/material.ts')
+  const terminal = new TerminalMaterial(scene, {time:0,climate:0}, {}, {})
+  check(terminal, ShaderLanguage.WGSL)
+  if(terminal.pluginManager) throw Error('Unexpected terminal material plugin')
+  terminal.dispose()
   new FleetView(scene, { 1: {
     center: [0, 0, 0], parts: [{ at: [0, 0, 0], half: [1, 1, 1], turn: [0, 0, 0, 1] }],
     skin: { panels: [] },
@@ -66,7 +70,7 @@ async function open(flight) {
     return Array.from(await pixels).slice(0, 3)
   }
   return { sample, device, async close() {
-    try { if (flight) await checkFlight(scene, portMaterial) }
+    try { if (flight) await checkFlight(scene) }
     finally { await finish(); canvas.remove() }
   } }
 }
