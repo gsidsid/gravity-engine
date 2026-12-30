@@ -1,3 +1,4 @@
+import { projectorGlass } from '../citykit/mobility/motor/projectorGlass'
 import { floorDefinitions, roomFloor } from '../citykit/fitout/kitchenPaving'
 import { lineReflection } from '../citykit/merchants/lineSource'
 import { fixtureSurface } from '../citykit/merchants/fixtureLight'
@@ -259,7 +260,10 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
           if(vDiffuseUV.x>.96875&&vDiffuseUV.x<.984375&&coatId==3.)rough=.083+.059*(1.-roadWindow.a);
         }
         if(seal>.5){kindOut=1.;rough=.7;albedo=vec3(.015);}
-      }else glow=unpack(adopt(color.rgb))*2.5;
+      }else {
+        glow=unpack(adopt(color.rgb))*2.5;
+        ${projectorGlass}
+      }
       if(coatId<2.5)albedo*=1.-.6*(1.-smoothstep(.004,.008+px,seam))*(1.-smoothstep(.02,.09,px));
     }else if(vDiffuseUV.y<0.){
       albedo=pow(paint,vec3(2.2));scale=.5;
