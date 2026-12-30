@@ -5,7 +5,7 @@ import { type V, type Coating, Y, Z } from '../../vessel/geometry'
 import { dwelling } from '../../citykit/fitout/homestead'
 import { limbs, skin } from '../../headhouses/section'
 import stock from '../stock.json' with { type: 'json' }
-import { cottage, atrium, arcadeFloor, pitched } from './patterns'
+import { cottage, cottageDeck, atrium, arcadeFloor, pitched } from './patterns'
 
 type Band = [center: number, width: number, rear: number, front: number]
 
@@ -124,9 +124,11 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
       const q = cottage(u, v, h, k, s, ice, dry)
       shed(q.x, q.w, q.a, q.b, 0, q.deck, q.deck, q.high ? white : grey, dark, tile.windows)
       const levels = Math.round((q.deck - 1.336) / 3.94)
-      for (let i = 1; i < levels; i++)
-        gallery(q.x + s * .202, q.w - .366, q.b, q.lip - .284, .9725 + i * (q.deck - 1.336) / levels,
+      for (let i = 1; i < levels; i++) {
+        const seat = cottageDeck(q.x, q.w, q.lip, k, s, i)
+        gallery(seat.mid, seat.width, q.b, seat.edge, .9725 + i * (q.deck - 1.336) / levels,
           ice ? grey : dry ? accent : home!.fill)
+      }
       shed(
         q.x,
         q.w + 1.771,

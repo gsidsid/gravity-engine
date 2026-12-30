@@ -151,7 +151,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
   const at = (u: number, y: number, z: number): V => [x + u * sign, y + seat, z]
   const box = (mat: Coating, u: number, y: number, z: number, w: number, h: number, d: number) =>
     t.box(mat, at(u, y, z), [w, h, d])
-  const terrace = family === 2, narrow = family === 1
+  const terrace = family === 2, narrow = family === 1 || width < 8
   const cover = edge - b
   const top = ceiling - seat
   const wave = (variant + j + Number(sign < 0)) % 3
@@ -171,6 +171,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
     } else if (dry || !narrow) {
       box(dry ? m.field : m.fill, l + shield * .5, .855, edge - .042, shield, 1.763, .147)
     }
+    if (narrow) box(m.field, r, .438, b + cover * .497, .152, .974, cover + .043)
     if (terrace) {
       const wall = (wave === 0 ? -.169 : .164) * width
       box(m.white, wall, .873, b + cover * .492, .216, 1.829, cover + .066)
@@ -189,7 +190,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
   }
   if (!ice) box(m.zinc, 0, .897, edge - .089, r - l + .068, .061, .085)
   if (terrace || narrow) {
-    box(m.field, r, .438, b + cover * .497, .152, .974, cover + .043)
+    if (terrace) box(m.field, r, .438, b + cover * .497, .152, .974, cover + .043)
     box(m.zinc, r, 1.079, b + cover * .499, .098, .083, cover - .097)
     box(m.roof, r, .656, b + .079, .071, .883, .091)
   }

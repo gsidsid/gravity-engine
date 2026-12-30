@@ -2,7 +2,7 @@
 // at +v. The same section is cut twice, for the shell and its close fittings.
 import { dooryard } from '../citykit/fitout/dooryard'
 import { dwelling, foldedFrame, gallery, homeWalls } from '../citykit/fitout/homestead'
-import { cottage, atrium, arcadeFloor } from './roofline/patterns'
+import { cottage, cottageDeck, atrium, arcadeFloor } from './roofline/patterns'
 import { plant, collector, well } from './roofline/dwelling'
 import type { PortTheme } from '../berths/reserve'
 import { type Works, tile } from '../port/kit'
@@ -290,9 +290,7 @@ function maisonettes(p: Lot) {
     const floors = Math.round((deck - 1.336) / 3.94)
     for (let j = 1; j < floors; j++) {
       const y = 0.89 + (j * (deck - 1.336)) / floors
-      const edge = lip - 0.284,
-        mid = x + s * 0.202,
-        width = w - 0.366
+      const { edge, mid, width } = cottageDeck(x, w, lip, variant, s, j)
       if (!detail) {
         t.box(
           high ? white : accent,
