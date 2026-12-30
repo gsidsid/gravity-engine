@@ -73,8 +73,8 @@ function quarter(b:Car,s:number,shut:V[]){
   // carried across the intake, keeping the louvres parallel to the sill.
   const tie=[
     [.812,.834],[.824,.907],[.827,.932],[.832,.934],[.836,.932],
-    [.84,.915],[.842,.916],[.846,.937],[.855,.937],
-    [.86,.932],[.875,.935],[.889,.936],[.906,.937],
+    [.84,.921],[.842,.921],[.846,.947],[.855,.947],
+    [.86,.941],[.875,.947],[.889,.949],[.906,.947],
     [.913,.945],[.916,.946],[.918,.94],[.899,.905],
     [.811,.817],[.789,.796],
   ]
@@ -118,20 +118,21 @@ function quarter(b:Car,s:number,shut:V[]){
   for(let j=top-1;j>=underside;j--)perimeter.push(shell[right][j])
   for(let i=right-1;i>left;i--)perimeter.push(shell[i][underside])
   // The crease under the door carries through as the sill of a ram
-  // tunnel. Keep the rear collector tall. Downstream of the latch,
-  // bring the top in gently to meet the thinner leading edge.
+  // tunnel. Keep the long lips level, but rake the inlet forward.
+  // The heel rises against a swept cheek where it enters the arch.
+  // Die the throat into the recessed portion of the inner panel.
   const ring=(amount:number,land:number)=>{
     const row=perimeter.map(([x,y,z]):V=>{
       const u=Math.max(0,Math.min(1,(z+1.068)/.362))
       const v=(y-.397)/.214,lead=Math.max(0,(u-.593)/.407)
       const returnLine=Math.max(0,1-u/.282)
       const cut=Math.max(0,Math.abs(2*u-1)+Math.abs(2*v-1)-1.728)
-      const heel=.432+.004*lead,head=.562-.028*lead
-      const h=heel+(head-heel)*v+.036*cut*(1-2*v)
-      const length=-1.045+.318*u+.036*cut*(1-2*u)
-      const bed=.891+.007*lead+.005*returnLine
+      const heel=.421+.003*lead,head=.576-.005*lead
+      const h=heel+(head-heel)*v+.025*cut*(1-2*v)
+      const length=-1.043+.319*u+.022*cut*(1-2*u)-.054*(1-v)*u-.012*v*(1-u)
+      const bed=.873+.016*lead+.013*returnLine+.008*v
       const weight=Math.min(1,amount*1.32)
-      const foot=x*s+(.944-.019*lead-.001*returnLine-x*s)*weight
+      const foot=x*s+(.954-.021*lead-.007*returnLine-x*s)*weight
       return [s*(foot*(1-land)+bed*land),y+(h-y)*amount,z+(length-z)*amount]
     })
     row.push(row[0])
@@ -139,27 +140,28 @@ function quarter(b:Car,s:number,shut:V[]){
   }
   const well=ring(1,1),rim=perimeter.concat([perimeter[0]])
   if(mid){
-    const seam=ring(.518,0),lip=ring(.621,.103)
-    press(b,b.ink,[well,ring(.948,.538),lip],s)
+    const seam=ring(.498,0),lip=ring(.605,.079),rib=ring(.913,.446)
+    press(b,seal,[well,rib],s)
+    press(b,cast,[rib,lip],s)
     press(b,flint,[lip,seam],s)
     press(b,b.ink,[seam,ring(.278,.01),rim],s)
   }else press(b,coal,[well,rim],s)
-  const centre:V=[s*.888,.489,-.898]
+  const centre:V=[s*.873,.489,-.898]
   for(let i=1;i<well.length;i++)t.face([centre,well[i-1],well[i]],coal,[s,0,0])
 
   // A single hollow dividing blade. The outside crest is rigid over
   // the open collector, then draws back into the duct at the leading
   // edge. A folded land on the lower surface supports the filter pack.
   const foil=fine?[
-    [-1.06,.905],[-1.049,.93],[-1.028,.949],[-1.003,.951],
-    [-.958,.95],[-.894,.941],[-.806,.916],[-.75,.904],[-.719,.9],
-  ]:mid?[[-1.06,.91],[-1.021,.949],[-.918,.945],[-.801,.916],[-.719,.9]]:
-    [[-1.054,.91],[-1.009,.95],[-.718,.902]]
+    [-1.059,.898],[-1.047,.921],[-1.032,.943],[-1.006,.947],
+    [-.952,.941],[-.893,.929],[-.816,.908],[-.762,.898],[-.735,.894],
+  ]:mid?[[-1.059,.899],[-1.017,.947],[-.924,.94],[-.811,.906],[-.739,.893]]:
+    [[-1.054,.91],[-1.009,.949],[-.735,.897]]
   const vanes=foil.map(([z,x])=>{
     const w=Math.max(0,Math.min(1,(x-.9)/.036))
-    const p=(a:number,dy:number):V=>[s*(.882+(x-.882)*a),.487+dy*(.691+.309*w),z]
-    return [p(0,.011),p(.613,-.011),p(.89,-.012),p(.977,-.009),
-      p(1,-.003),p(.998,.003),p(.91,.012),p(0,.023)]
+    const p=(a:number,dy:number):V=>[s*(.863+(x-.863)*a),.487+dy*(.691+.309*w),z]
+    return [p(0,.007),p(.613,-.013),p(.89,-.01),p(.977,-.005),
+      p(1,-.002),p(.998,.002),p(.91,.008),p(0,.029)]
   })
   if(fine){
     press(b,coal,vanes,-s,0,2)
@@ -167,14 +169,25 @@ function quarter(b:Car,s:number,shut:V[]){
     press(b,steel,vanes,-s,4,5)
     press(b,flint,vanes,-s,5,7)
     for(const j of [0,vanes.length-1])t.face(vanes[j],cast,[0,0,j?1:-1])
-    for(let i=0;i<7;i++){
-      const z=-1.03+.021*i
+    // A recessed replaceable rib pack. The leading rib is the
+    // support of the splitter, its feet disappear into the plenum.
+    for(const z of [-1.004,-.968,-.932,-.896]){
       const post=(y:number)=>{
-        const p=(x:number,u:number):V=>[s*x,y,z+u]
-        return [p(.881,-.006),p(.903,-.003),p(.902,.002),p(.884,.005)]
+        const lean=(y-.486)*.207
+        const p=(x:number,u:number):V=>[s*x,y,z+u+lean]
+        return [p(.863,-.009),p(.894,-.004),p(.895,.001),p(.865,.009)]
       }
-      press(b,i?coal:flint,[post(.418),post(.569)],s)
+      press(b,coal,[post(.404),post(.594)],s)
     }
+    // Short upper cascade. The dark back end sits inside the casting,
+    // while only the turned edge catches the light from the street.
+    const guide=[[-1.037,.893],[-1.012,.917],[-.914,.914],[-.796,.899],[-.775,.887]]
+      .map(([z,x])=>[[s*.867,.554,z],[s*x,.546,z],
+        [s*(x+.002),.549,z],[s*.867,.568,z]] as V[])
+    press(b,coal,guide,-s,0,1)
+    press(b,flint,guide,-s,1,2)
+    press(b,cast,guide,-s,2,3)
+    for(const j of [0,4])t.face(guide[j],cast,[0,0,j?1:-1])
   }else{
     const blade=vanes.map(v=>mid?[v[0],v[2],v[4],v[6],v[7]]:[v[0],v[4],v[7]])
     press(b,flint,blade,-s)
@@ -192,13 +205,17 @@ function rocker(b:Car,s:number){
     [1.047,.914],[1.059,.856],
   ].filter((_,i)=>mid||![1,4,5,8].includes(i)).map(([z,x])=>{
     const p=(u:number,y:number):V=>[s*(x-u),y,z]
-    return [p(.121,.183),p(.023,.174),p(.005,.182),p(0,.192),p(0,.203),
-      p(.006,.211),p(.009,.216),p(.01,.262),p(.032,.281),p(.094,.283)]
+    // The bright folded edge only occupies the lower eight mm.
+    // A shadow channel above it collects jack pads under the seam.
+    return [p(.121,.183),p(.034,.174),p(.006,.184),p(0,.192),p(0,.202),
+      p(.004,.208),p(.027,.22),p(.031,.239),p(.014,.265),p(.094,.281)]
   })
   press(b,coal,rail,-s,0,3)
-  press(b,mid?flint:iron,rail,-s,3,5)
-  press(b,b.ink,rail,-s,5,8)
-  press(b,seal,rail,-s,8)
+  press(b,mid?flint:iron,rail,-s,3,4)
+  press(b,cast,rail,-s,4,6)
+  press(b,seal,rail,-s,6,7)
+  press(b,b.ink,rail,-s,7,8)
+  press(b,coal,rail,-s,8)
   for(const j of [0,rail.length-1])b.t.face(rail[j],cast,[0,0,j?1:-1])
   if(!mid)return
   const f=flank(s)
@@ -207,8 +224,8 @@ function rocker(b:Car,s:number){
   edge(b,[s*.942,.681,-.476],f,silver,.192,.021,.014,.005)
   if(fine){
     pin(b,[s*.944,.681,-.404],f,.005)
-    edge(b,[s*.951,.236,-.735],f,cast,.158,.032,.044,.007)
-    scrub(b,[s*.951,.237,-.735],f,.127,.014,171+s)
+    edge(b,[s*.94,.234,-.735],f,cast,.141,.026,.044,.006)
+    scrub(b,[s*.94,.235,-.735],f,.111,.012,171+s)
   }
 }
 

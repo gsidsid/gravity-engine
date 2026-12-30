@@ -734,27 +734,30 @@ function spat(b:Car,f:Frame,s:number){
   const {fine,mid}=b
   const outer=f.arch+f.welt
   const edge=b.axles[1]+outer+.0007
-  // Distance, lower hem height, cheek extension and flange height.
+  // This is the lower return of the front die, beginning behind
+  // the lamp and ending on the folded arch seam. The original short
+  // cover ended where the front casting was still pulling away. Carry
+  // the fold into the pressure slot so its end is inside the nose.
+  // Z, heel height, scuff line X, upper swage height, root.
   const shape=[
-    [edge,.201,.016,.365],[1.915,.194,.019,.371],
-    [1.942,.193,.021,.373],[1.986,.195,.022,.377],
-    [2.039,.204,.023,.378],[2.083,.213,.021,.377],
-    [2.122,.218,.019,.371],[2.163,.232,.015,.36],
+    [edge,.191,.855,.351,.37],[1.921,.189,.861,.352,.372],
+    [1.961,.191,.868,.354,.378],[2.026,.196,.873,.36,.391],
+    [2.099,.205,.874,.368,.403],[2.154,.211,.872,.381,.418],
+    [2.199,.214,.863,.389,.425],[2.247,.216,.832,.397,.431],
   ]
-  // Carry the distant die through the high station of the wing,
-  // covering the flange up to the same spring-line return at every LOD.
-  const stations=fine?shape:(mid?[0,2,5,7]:[0,4,7]).map(i=>shape[i])
-  const rows=stations.map(([z,bottom,depth,top])=>{
-    const h=mid?bottom:Math.min(bottom,.224)
-    const along=(z-edge)/(shape[7][0]-edge)
-    const shoulder=mid?b.r-.025+.014*along:b.r+.003+.002*along
-    const p=(k:number,y:number):V=>[s*(flank(b,f,z,Math.max(y,b.r))+k),y,z]
-    return [p(-.071,h+.014),p(depth-.026,h-.002),p(depth-.005,h),
-      p(depth,h+.006),p(depth,h+.018),p(depth-.006,h+.025),
-      p(depth-.013,h+.03),p(depth-.009,shoulder-.025),
-      p(depth-.011,shoulder-.006),p(depth-.004,shoulder),
-      p(depth-.006,shoulder+.009),p(.003,top-.012),
-      p(-.013,top)]
+  const stations=fine?shape:(mid?[0,2,4,6,7]:[0,4,7]).map(i=>shape[i])
+  const rows=stations.map(([z,h,width,crown,top])=>{
+    const foot=flank(b,f,z,b.r)
+    const upper=Math.max(foot+.004,width-.004)
+    // Break the reflection along a single flat scroll. A narrow
+    // dark heel separates the coloured cheek from the ground blade.
+    const p=(x:number,y:number):V=>[s*x,y,z]
+    return [p(foot-.066,h+.018),p(width-.029,h-.003),p(width-.009,h),
+      p(width-.002,h+.007),p(width,h+.014),p(width-.004,h+.019),
+      p(width-.013,h+.027),p(upper-.004,crown-.046),
+      p(upper-.001,crown-.017),p(upper+.001,crown),
+      p(upper-.002,crown+.006),p(foot+.001,top-.007),
+      p(foot-.024,top)]
   })
   const hand=-s
   const join=(endLine:V[])=>{
