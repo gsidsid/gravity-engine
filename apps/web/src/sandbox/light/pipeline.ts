@@ -110,6 +110,7 @@ export type LightFrame = {
   ice: number
   /** Haze over open ground: amount, wetness, sight in km, height of the ground. */
   haze: [number, number, number, number]
+  overview: number
   /** Fine dust in the same air. */
   dust: DustyAir
   creep: Creeping
@@ -290,6 +291,7 @@ export class Pipeline {
       weather: calmWeather(),
       airborne: stillSky(),
       haze: [0, 0, 80, 0],
+      overview: 0,
       dust: clearAir(),
       creep: stillGround(),
       air: { sight_m: 80000, cloud: 0, precipitation: 0, sunHeight: 0.5, sunshine: 1, forward: 0.6 },
@@ -322,7 +324,7 @@ export class Pipeline {
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
       cloudsOver: stage('clouds over the ground', cloudsOverShader,
-        [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'airMass'],
+        [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'airMass', 'overview'],
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       soak: stage(
@@ -345,7 +347,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader(traced),
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'overview', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, ...(traced ? ['bounceMap', 'mirrorMap'] : []), 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: !controls || (this.temporal && !this.temporalCheck) ? undefined : stage(
@@ -1032,7 +1034,7 @@ export class Pipeline {
     effect.setFloat('kindled', frame.kindled)
     effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
-    effect.setFloat4('airMass', ...frame.haze)
+    effect.setFloat4('airMass', ...frame.haze).setFloat('overview', frame.overview)
     effect.setMatrix('toSite', this.toSite)
     this.creeping(effect)
     effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
@@ -1058,7 +1060,7 @@ export class Pipeline {
     if ((land || clouds) && !this.view) {
       effect = this.bind('cloudsOver', t.lit)
       this.see(effect)
-      effect.setFloat4('airMass', ...frame.haze)
+      effect.setFloat4('airMass', ...frame.haze).setFloat('overview', frame.overview)
       effect._bindTexture('depthMap', t.depth)
       effect._bindTexture('surfaceMeta', this.skin(3))
       if (land) effect.setTexture('landLight', land.light)

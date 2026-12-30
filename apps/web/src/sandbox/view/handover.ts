@@ -19,6 +19,13 @@ export function localDaylight(height:number,range:number){
  return (1-smooth(low,high,height))*(1-smooth(wide,full,range))
 }
 
+/** Above a low-flying ship the tracking camera can climb through an
+ * entire cloud bank. Keep the approach legible. Only the height of the
+ * eye relative to the ship counts here, never the ship's altitude. */
+export function trackingClarity(lift:number,aboard:boolean){
+ return aboard?0:smooth(180,1950,lift)
+}
+
 export type Handover={ground:boolean,share:number,reach?:[number,number]}
 
 /** Who draws the land. Far land is the planet's first, and the higher the ship

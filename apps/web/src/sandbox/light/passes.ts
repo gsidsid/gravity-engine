@@ -398,6 +398,13 @@ void main(){
 // air keeps the thinner haze that the views were drawn with.
 const haze = String.raw`
 uniform vec4 airMass;    // haze per km at the ground, wetness, sight in km, ground height
+uniform float overview;
+// The near ground in a high tracking shot can be hidden by an entire
+// bank of cloud. Keep its shape readable. The sky, distant mountains,
+// the horizon and all onboard views retain their full atmospheric path.
+float detailThroughAir(float up,float km){
+  return overview*smoothstep(.04,.42,-up)*(1.-smoothstep(10.,34.,km));
+}
 float murk(){return mix(3.9,1.35,smoothstep(4.,20.,airMass.z))/airMass.z;}
 float skyPath(float up){return 1.35*exp(-max(0.,(observer[3].y-airMass.w)*.00074))/max(.03,up);}
 `
@@ -558,6 +565,7 @@ vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   vec3 clean=(.012+.35*murk()+.09*airMass.y)*low+km*exp(-up*.000125)*vec3(.0073,.0169,.0414);
   depth=mix(depth,clean,fair*(1.-smoothstep(.05,.2,fogTint.r-fogTint.b)))*airMass.x;
   vec3 left=exp(-depth);
+  left=mix(left,max(left,vec3(.72,.69,.65)),detailThroughAir(ray.y/max(1.,km*1000.),km));
   float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
   // Clouds that rain or snow hide the sun and with it the bright air around it.
   vec3 glow=fogLight(ray)+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));
@@ -595,6 +603,7 @@ vec3 throughFog(vec3 light,vec3 P,vec3 eye,bool open){
   vec2 at=(eye+ray*min(km*1000.,900.)*.6).xz-dust.zw;
   float banks=.45+1.1*(.6*smoothed(at*.0021+3.)+.4*smoothed(at*.0072));
   float left=exp(-fogBank.x*banks*layerPath(P,eye,ray,km,fogBank.y,open));
+  if(!open)left=mix(left,max(left,.81),detailThroughAir(ray.y,km));
   float toward=max(0.,dot(ray,sunward));
   return light*left+(fogLight(ray)+sunLight*(.03+.05*toward*toward+.2*pow(toward,12.)))*(1.-left);
 }
@@ -607,6 +616,7 @@ vec3 throughDust(vec3 light,vec3 P,vec3 eye,bool open){
   vec2 at=(eye+ray*min(km*1000.,2600.)*.6).xz-dust.zw;
   float patchy=.62+.76*(.6*smoothed(at*.0007)+.4*smoothed(at*.0023+7.));
   vec3 left=exp(-dust.x*path*patchy*vec3(.92,1.,1.12));
+  if(!open)left=mix(left,max(left,vec3(.79,.73,.66)),detailThroughAir(ray.y,km));
   return light*left+dustGlow(ray)*(1.-left);
 }
 // A whirl of hot air over bare ground, drawn as a leaning column of dust. The
@@ -849,7 +859,7 @@ void main(){
           vec4 seen=cloudOnto(bank,far,ice,up,aloft,km);
           float body=1.-seen.a;
           if(body>=.004){
-            alpha=(1.-share)*body;
+            alpha=(1.-share)*body*(1.-.68*detailThroughAir(up,km));
             colour=alpha*adopt(sqrt(max(seen.rgb,vec3(0.))/body));
           }
         }

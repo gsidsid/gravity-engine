@@ -51,7 +51,7 @@ import {offsetOn,sameChart} from '../simulation/stations'
 import {flightSun,sunOver} from '../simulation/sun'
 import {worldFor,type WorldKey} from '../simulation/worlds'
 import {createSurface,surfaceLens} from './surface'
-import {createHandover,localDaylight} from './handover'
+import {createHandover,localDaylight,trackingClarity} from './handover'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
 import {createPlanet} from './planet'
@@ -712,6 +712,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
       sightWithout(inAir.visibility_m*.001,env?.dust_kg_m3??0,fogOf(env??{},clearance)),
       frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)):80
     frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,sight,(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
+    frame.overview=inAir?trackingClarity(eye.y,seated):0
     const dusty=frame.haze[0]?frame.dust.loss_per_km+fogOf(air?.environment??{},clearance):0
     thicknessOf(scene).value=thicknessFor(frame.haze,withoutDust(scene.fogColor,plainAir))+dusty*.001
     // Lamps shine through the same air. Drops and flakes throw light ahead,
