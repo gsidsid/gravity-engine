@@ -64,10 +64,10 @@ export function headUnit(b:Car,q:number){
     for(let i=7;i<10;i++)t.face([r[11],r[i],r[i+1]],seal,out)
   }
 
-  const bar=(l:number,r:number,h:number,k:number,turn=false)=>{
+  const bar=(l:number,r:number,h:number,k:number)=>{
     const row=(d:number)=>[p(l,h,d),p(r,h,d),p(r,h+k,d),p(l,h+k,d)]
     const lens=row(.005),root=row(.033)
-    b.rig.skin(turn?0xffad3a:0xe4f4ff,lens,[0,0,1],turn?9:diode)
+    b.rig.skin(0xe4f4ff,lens,[0,0,1],diode)
     const n:V[]=[[0,-1,0],[q,0,0],[0,1,0],[-q,0,0]]
     for(let j=0;j<4;j++){
       const i=(j+1)%4
@@ -98,23 +98,44 @@ export function headUnit(b:Car,q:number){
         t.beam(iron,p(x+u,.564,.015),p(x+u,.576,.015),.003,.008)
     }
   }
-  bar(.778,.817,.601,.036,true)
+  // Cast a single amber guide around the outer bend. The broad
+  // forward indicator and the side emitter sit on the same optical
+  // axis, with a rolled lip and a real return behind both end faces.
+  // X, setback, aperture taper, direction (from +Z to the flank).
   const shoulder=[
-    [.811,.021],[.842,.019],[.878,.04],[.905,.068],
-    [.929,.107],[.941,.155],[.941,.186],[.932,.218],
+    [.778,.005,0,0],[.817,.005,0,.035],[.832,.0068,.035,.124],
+    [.849,.012,.175,.255],[.876,.027,.49,.427],
+    [.899,.048,.724,.604],[.922,.081,.943,.744],
+    [.939,.117,1,.869],[.945,.138,1,.948],[.947,.155,1,1],
+    [.947,.186,1,1],[.938,.218,1,1.096],
   ]
-  const side=shoulder.map(([x,d])=>{
-    const way=Math.min(1,Math.max(0,(d-.017)/.113))*Math.PI*.5
-    const at=(r:number,h:number)=>p(x-Math.sin(way)*r,h,d+Math.cos(way)*r)
-    return [at(.031,.598),at(-.002,.604),at(-.006,.609),
-      at(-.006,.628),at(-.002,.633),at(.033,.638)]
+  const path=shoulder.filter((_,i)=>fine||(mid?[0,1,3,4,5,6,7,9,10,11]:[0,1,4,6,7,9,10,11]).includes(i))
+  const side=path.map(([x,d,u,turn])=>{
+    const way=turn*Math.PI*.5
+    const l=.601+.008*u,h=.637-.009*u
+    const at=(r:number,y:number)=>p(x-Math.sin(way)*r,y,d+Math.cos(way)*r)
+    return [at(.044,l-.012),at(.011,l-.01),at(.004,l-.006),at(.0012,l-.003),
+      at(0,l),at(0,h),at(.0012,h+.003),at(.004,h+.006),at(.012,h+.01),at(.043,h+.012)]
   })
-  press(b,seal,side,q,0,2)
-  press(b,black,side,q,3,5)
+  if(fine){
+    press(b,seal,side,q,0,2)
+    press(b,pewter,side,q,2,3)
+    press(b,smoke,side,q,3,4)
+    press(b,smoke,side,q,5,6)
+    press(b,iron,side,q,6,7)
+    press(b,obsidian,side,q,7,9)
+  }else{
+    press(b,seal,side.map(a=>[a[0],a[2],a[4]]),q)
+    press(b,black,side.map(a=>[a[5],a[7],a[9]]),q)
+  }
   for(let i=0;i<side.length-1;i++){
     const a=side[i],c=side[i+1]
-    const n:V=[a[2][2]-c[2][2],0,c[2][0]-a[2][0]]
-    b.rig.skin(0xffa43e,[a[2],c[2],c[3],a[3]],unit([q*n[0],0,q*n[2]]),9)
+    const n=unit([q*(a[4][2]-c[4][2]),0,q*(c[4][0]-a[4][0])] as V)
+    b.rig.skin(i?0xffa43e:0xffad3a,[a[4],c[4],c[5],a[5]],n,9)
+  }
+  for(const i of [0,side.length-1]){
+    const k=side[i]
+    t.face(fine?k:[k[0],k[2],k[4],k[5],k[7],k[9]],seal,i?[0,0,-1]:[-q,0,0])
   }
   if(!mid)return
   t.beam(seal,p(.208,.669,.031),p(.77,.669,.031),.026,.037)

@@ -1,3 +1,5 @@
+import { wearingCourse } from './wearingCourse'
+import { throatPlant } from './throatPlant'
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import { roadWear, turningWear, climbRail } from './rampWear'
 import { bayFloor, rampHalf, rampX, step } from './plan'
@@ -82,7 +84,8 @@ export function roads(b:Yard){
     indexingFloor(b)
     slab(b.stone,h,u-.329,-v+.287,v-.406,3.651,landing)
     slab(b.stone,a,h,-v+.287,end,3.653,landing)
-    slab(b.asphalt,-3.38,3.38,-v,v,0,.039)
+    if(mid)wearingCourse(b)
+    else slab(b.asphalt,-3.38,3.38,-v,v,0,.039)
   })
   // A flush transverse slot at the foot of the grade and a second
   // collector along the upper deck. All grates have a backing channel.
@@ -94,6 +97,7 @@ export function roads(b:Yard){
   }
   if(!mid)return
   climbRail(b)
+  throatPlant(b)
   grate(rampX,bayFloor,v-1.656,rampHalf*2-.53)
   const crossing=()=>grate(-6.87,bayFloor,v-1.439,5.73)
   if(b.ice)g.heatedFloor(crossing)
