@@ -3,20 +3,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import commons from '../src/sandbox/urban/commons.json' with { type: 'json' }
+import { existsSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { adopt, look, seen, sharpen } from '../src/sandbox/view/detail.ts'
+import { finish } from '../src/sandbox/view/slices.ts'
 
 const root=new URL('../src/sandbox/',import.meta.url)
 const hooks=registerHooks({
   resolve(name,context,next){
     if(context.parentURL?.startsWith(root.href)&&name.startsWith('.')){
       if(name.endsWith('.json'))return {...next(name,context),importAttributes:{type:'json'}}
-      if(!name.endsWith('.ts'))name+='.ts'
+      if(!name.endsWith('.ts'))name+=existsSync(new URL(name+'.ts',context.parentURL))?'.ts':'/index.ts'
     }
     return next(name,context)
   },
 })
 const { Works, tile }=await import('../src/sandbox/port/kit.ts')
+const { prepareWorks }=await import('../src/sandbox/port/prepared.ts')
 const { skin }=await import('../src/sandbox/port/arcticSkin.ts')
 const { metal }=await import('../src/sandbox/port/metalwork.ts')
 const { survey, album, size, pages, roofSurface }=await import('../src/sandbox/urban/daylight/roofs.ts')
@@ -133,11 +136,11 @@ test('straight extrusions need no intermediate rings except at paint seams or ch
   assert.equal(build(line,shape.map(p=>[...p,tile.windows])).idx.length,96*4*6)
 })
 
-test('each direction sees its own material, glazing and reveals including the last atlas cell',()=>{
+for(const height of [15,60])test(`${height} m elevations keep directional materials, glazing and reveals through the last atlas cell`,()=>{
   const plan=album()
   assert.equal(plan.length,size*size*pages*4)
   const model=new Works()
-  const top=[[-20,15,-12],[20,15,-12],[20,15,12],[-20,15,12]]
+  const top=[[-20,height,-12],[20,height,-12],[20,height,12],[-20,height,12]]
   const walls=top.map((a,i)=>{
     const b=top[(i+1)%4]
     return [a,b,[b[0],0,b[2]],[a[0],0,a[2]]]
@@ -150,9 +153,9 @@ test('each direction sees its own material, glazing and reveals including the la
   model.g.face(walls[3],metal.glass(),normals[3])
   model.g.face(top,masonry,[0,1,0])
   // A service core obscures the middle bays of the southern windows.
-  model.g.box(metal.carbon(),[0,6,12.5],[8,12,1])
+  model.g.box(metal.carbon(),[0,.4*height,12.5],[8,.8*height,1])
   for(const slot of [0,15,16,177,255]){
-    const study={slot,width:20,depth:13,height:15}
+    const study={slot,width:20,depth:13,height}
     survey(plan,model,study)
     const distant=new Works()
     for(let i=0;i<4;i++)elevationFace(distant,walls[i],normals[i],i,masonry,study)
@@ -160,8 +163,10 @@ test('each direction sees its own material, glazing and reveals including the la
     const {uv,pos,norm}=distant.g.content()
     const at=(face,s=.5,t=.5)=>{
       const offset=face*8
-      const u=uv[offset]*(1-s)+uv[offset+2]*s
-      const v=uv[offset+1]*(1-t)+uv[offset+5]*t
+      // Short houses turn their texture a quarter turn. Follow the
+      // actual vertex coordinates along both sides of the quad.
+      const channel=i=>uv[i]+s*(uv[i+2]-uv[i])+t*(uv[i+6]-uv[i])
+      const u=channel(offset),v=channel(offset+1)
       const x=Math.floor(size*(u+1.46)/.43),y=Math.floor(size*pages*(-v-(face===4?32:34)))
       assert.ok(x>=0&&x<size&&y>=0&&y<size*pages)
       const k=(y*size+x)*4
@@ -169,8 +174,14 @@ test('each direction sees its own material, glazing and reveals including the la
     }
     assert.deepEqual(at(0),[219,59,23,0])
     assert.deepEqual(at(1),[82,104,175,0])
-    assert.equal(at(2)[3],0)
-    assert.ok(at(2,.2)[3]>100)
+    assert.deepEqual(at(2),[55,62,66,0])
+    // The short drawing's exact midpoint lies between floors two and
+    // three. Check both the measured headers and each bay's open middle.
+    const floors=height===15?4:17
+    if(height===15)assert.ok(at(2,.2)[3]<100)
+    else assert.ok(at(2,.2)[3]>100)
+    for(let k=0;k<floors;k++)for(const s of [.2,.8])
+      assert.ok(at(2,s,(k+.5)/floors)[3]>100,`slot ${slot}, floor ${k}, bay ${s}`)
     assert.ok(at(3)[3]>180)
     assert.deepEqual(at(4),[146,153,103,0])
     for(let k=0;k<distant.g.idx.length;k+=3){
@@ -182,6 +193,27 @@ test('each direction sees its own material, glazing and reveals including the la
   }
 })
 
+test('short house approaches keep the wall chart off optics, glazing and clear draws',()=>{
+  const study=roofStudy(0,0,20,12,15)
+  const wall=[[-20,15,-12],[20,15,-12],[20,0,-12],[-20,0,-12]]
+  for(const paint of [metal.grit(),metal.optic(),metal.glass(),metal.clear()]){
+    const model=new Works()
+    model.g.face(wall,paint,[0,0,-1])
+    const original=model.g.content().uv.slice()
+    mapRoofs(model,study,0)
+    const {data,panel,optical}=finish(prepareWorks(model))
+    const [_,rough,stock]=paint
+    assert.equal(optical,stock===75?4:0)
+    for(let i=0;i<4;i++){
+      assert.equal(panel[4*i+2],stock)
+      assert.equal(panel[4*i+3],Math.fround(rough))
+      assert.equal(data.color[4*i+3],stock===75?Math.fround(.32):1)
+      if(stock===74)assert.equal(Math.floor(-data.uv[2*i+1]),34)
+      else assert.equal(data.uv[2*i+1],original[2*i+1])
+    }
+  }
+})
+
 test('all occupied floors use an independent roof cell and preserve real stock and measurements',()=>{
   const all=new Set()
   for(let f=0;f<familyLimit;f++)for(let k=0;k<(f<9||f>=82&&f<90?4:1);k++){
@@ -189,23 +221,29 @@ test('all occupied floors use an independent roof cell and preserve real stock a
     assert.ok(item.slot<256&&!all.has(item.slot))
     all.add(item.slot)
   }
-  const model=new Works()
-  // A two-level stepped roof with one raised plant room. Its deck is
-  // open at both ends. The adjacent sign and glass keep their own UVs.
-  const sheet=(u,h,d,m)=>model.g.face([[-u,h,-d],[u,h,-d],[u,h,d],[-u,h,d]],m,[0,1,0])
-  sheet(16,20,16,metal.grit())
-  sheet(6,24,6,metal.enamel())
-  sheet(1,25,1,metal.glass())
-  const {finish,uv,pos}=model.g.content(), old=uv.slice()
-  const stock=new Float32Array(pos.length/3*4)
-  for(let j=0;j<finish.length;j+=2){
-    stock[2*j+2]=finish[j+1]
-    stock[2*j+3]=finish[j]
+  // A two-level stepped roof with one raised plant room. The glass
+  // retains its own stock even where it covers the lower roof.
+  const drawing=()=>{
+    const model=new Works()
+    const sheet=(u,h,d,m)=>model.g.face([[-u,h,-d],[u,h,-d],[u,h,d],[-u,h,d]],m,[0,1,0])
+    sheet(16,20,16,metal.grit())
+    sheet(6,24,6,metal.enamel())
+    sheet(1,25,1,metal.glass())
+    return model
   }
   const field=album()
   const study=roofStudy(82,3,16,16,25)
-  survey(field,model,study)
+  survey(field,drawing(),study)
   for(const tier of [0,1,2]){
+    // drawStreet installs one composed stock writer per drawing. Feeding
+    // an earlier tier's roof chart into the next would preclaim the deck.
+    const model=drawing()
+    const {finish,uv,pos}=model.g.content(), old=uv.slice()
+    const stock=new Float32Array(pos.length/3*4)
+    for(let j=0;j<finish.length;j+=2){
+      stock[2*j+2]=finish[j+1]
+      stock[2*j+3]=finish[j]
+    }
     const out=stock.slice()
     mapRoofs(model,study,tier)
     model.chartStock(pos,out)
