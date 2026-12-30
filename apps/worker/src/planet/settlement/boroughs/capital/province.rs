@@ -240,8 +240,13 @@ pub(super) fn build(
     drop(survey);
     let book = frontage::library(lib);
     let easements = outward::easements(&mut town.capital, &blocks);
-    for (b,reserved) in blocks.into_iter().zip(&easements) {
-        frontage::develop(town, plan, b, &book, lib, reserved)
+    // Measure each settlement from its actual interchange. Its station
+    // may be later in street order and inaccessible via capital.wards yet.
+    for (index, (&b, reserved)) in blocks.iter().zip(&easements).enumerate() {
+        let centre = town.capital.districts.iter()
+            .find(|&&[_, start, n, ..]| (start..start + n).contains(&(first + index)))
+            .map(|d| (d[4], blocks[d[3] - first].fit.lot));
+        frontage::develop(town, plan, b, &book, lib, reserved, centre)
     }
     super::galleries::infill(town, first, grid, street);
     Ok(())

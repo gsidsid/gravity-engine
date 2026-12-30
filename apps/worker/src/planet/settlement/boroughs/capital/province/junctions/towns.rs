@@ -94,10 +94,12 @@ pub(super) fn commission(plots: &[Bench], edges: &[Contract], blocks: &mut Vec<B
         survey.neighbors[i].push(j);
         survey.neighbors[j].push(i);
     }
+    // Price land, not units. Larger setbacks outside the commercial
+    // districts leave space for access, private gardens and work yards.
     let (limit, stops): (f64, &[Stop]) = match theme {
-        Theme::Alpine => (715e6, RANGE),
-        Theme::Ice => (602e6, &[]),
-        _ => (814e6, COPPER),
+        Theme::Alpine => (1390e6, RANGE),
+        Theme::Ice => (687e6, &[]),
+        _ => (1650e6, COPPER),
     };
     let (s,c) = angle.sin_cos();
     let mut districts = vec![];
@@ -106,7 +108,11 @@ pub(super) fn commission(plots: &[Bench], edges: &[Contract], blocks: &mut Vec<B
         let id = k+1;
         let (a,b) = (f64::from(a)*1000.,f64::from(b)*1000.);
         let centre = [a*c+b*s, b*c-a*s];
-        let radius = f64::from(extent)*100.;
+        // Preserve the established station locations and let connected
+        // feeder streets carry the additional homes. Keep the green belt
+        // between these catchments and the central street network.
+        let spread: f64 = if theme == Theme::Alpine { 2.05 } else { 2.34 };
+        let radius = f64::from(extent) * 100. * spread.sqrt();
         let distance = |q: Block| {
             let lot = q.fit.lot;
             (lot.x-centre[0]).hypot(lot.z-centre[1])
@@ -126,7 +132,7 @@ pub(super) fn commission(plots: &[Bench], edges: &[Contract], blocks: &mut Vec<B
             Some((score as i64,i))
         }).collect();
         candidates.sort_unstable();
-        let quota = (f64::from(km)*1e6).min(available);
+        let quota = (f64::from(km) * 1e6 * spread).min(available);
         let mut best = Vec::new();
         let mut budget = 0.;
         for (_,i) in candidates {
@@ -170,7 +176,7 @@ pub(super) fn commission(plots: &[Bench], edges: &[Contract], blocks: &mut Vec<B
         let r = lot.x.hypot(lot.z);
         if green.contains(&cell(lot.x,lot.z)) { return None; }
         if theme == Theme::Ice {
-            return (r < 21600.).then_some(r + 0.24*lot.x.abs());
+            return (r < 23100.).then_some(r + 0.24*lot.x.abs());
         }
         // Two valley approaches share the central streets. Bidding on
         // distance to a trunk road (and on the work to reach its grade)
@@ -183,10 +189,10 @@ pub(super) fn commission(plots: &[Bench], edges: &[Contract], blocks: &mut Vec<B
             let gorge = (u-0.41*v+2700.).abs();
             let cross = (u+0.79*v+3200.).abs();
             let approach = valley.min(gorge*1.29).min(cross*1.33);
-            (r*0.65 + approach*0.82 + ridge, 24100.)
+            (r*0.58 + approach*0.94 + ridge, 30400.)
         } else {
             let fan = (v-0.16*u+2700.).abs().min((u+0.54*v-2100.).abs()*1.21);
-            (r*0.78 + fan*0.51 + 0.88*ridge, 21350.)
+            (r*0.66 + fan*0.74 + 0.88*ridge, 28500.)
         };
         (r < limit).then_some(cost)
     });

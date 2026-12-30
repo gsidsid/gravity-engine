@@ -10,22 +10,40 @@ export function cottage(
   dry: boolean,
 ) {
   const high = s === (variant === 1 ? -1 : 1)
-  const top = h - (high ? 0 : variant === 2 ? 3.6 : 1.18)
+  // Low matched eaves, a recessed half-level over the entrance court,
+  // or a full storey on the return. Keep the signed 30 × 20 m plot,
+  // maximum eave reach and ridge height common to both display drawings.
+  const top = h - (high ? 0 : variant === 2 ? 3.6 : variant === 1 ? 1.803 : .314)
+  const advance = variant === 2 ? !high : high
+  const setback = variant === 0 ? 2.916 : variant === 1 ? 4.612 : 4.044
   const x = s * (u / 2 + 0.696),
     w = u - 4.17,
     a = 1.607 - v + (high ? 0 : 0.52),
-    b = v - (high ? 2.704 : 3.596)
+    b = v - (advance ? 2.704 : setback)
   const deck = top - (ice ? 1.916 : dry ? 0.982 : 1.619)
   const lip = b + (dry ? 2.597 : ice ? 1.91 : 2.337),
     back = a - 0.867
   const lower = ice ? top - 1.496 : dry ? top - 0.512 : top - 1.179
-  const upper = high || ice ? top : lower,
-    tail = high || ice ? lower : top
+  const shedsBack = high || ice || variant === 0
+  const upper = shedsBack ? top : lower,
+    tail = shedsBack ? lower : top
   const zone = variant === 1 ? back + 2.11 : back + 4.22
   const first = high ? back + (variant === 0 ? 3.616 : variant === 1 ? 2.476 : 4.03) : zone
   const last = high ? lip - (variant === 2 ? 3.82 : 4.28) : zone + 6.031
   const strip = high ? (dry ? 4.013 : ice ? 3.271 : 5.482) : w * 0.591
   return { x, w, a, b, deck, lip, back, upper, tail, high, first, last, strip }
+}
+
+// The smaller bay still spans the principal room and both jambs. Its
+// inboard shoe remains registered above the same masonry party wall.
+export function cottageDeck(x: number, w: number, lip: number, variant: number, hand: number, row: number) {
+  const half = variant === 0 ? hand < 0 : variant === 1 ? hand > 0 : hand > 0 && row > 1
+  const cut = half ? (variant === 1 ? 4.113 : 3.676) : 0
+  return {
+    width: w - .366 - cut,
+    mid: x + hand * (.202 - cut * .5),
+    edge: lip - (half ? .458 : .284),
+  }
 }
 
 export function atrium(
