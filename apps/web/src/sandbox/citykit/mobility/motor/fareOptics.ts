@@ -2,7 +2,7 @@ import { type Car, sides, steel, iron, seal } from '../../../urban/fleet/schedul
 import type { V, Coating } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { press } from './pressingDie'
-import { diode } from '../../../motorpool/shop'
+import { projectorFace } from './lowOptic'
 import { black, lens, obsidian, orange, red, sheet } from './die'
 import { rivaSignal } from './rivaSignal'
 
@@ -93,11 +93,11 @@ function projector(b:Car,p:Point,s:number,q:number){
     }
     // The arc source is under the horizontal cutoff, behind the upper
     // guide. Both sides share the same replaceable two-lamp unit.
-    const w=mid?.01:.039
-    const aperture=(d:number)=>[p(x-w,y-.004,d),p(x+w,y-.004,d),
-      p(x+w,y+.004,d),p(x-w,y+.004,d)]
+    const w=mid?.014:.019,h=mid?.0075:.006
+    const aperture=(d:number)=>[p(x-w,y-h,d),p(x+w,y-h,d),
+      p(x+w,y+h,d),p(x-w,y+h,d)]
     const front=aperture(.005),back=aperture(mid?.017:.028)
-    b.rig.skin(0xe5eff9,front,[0,0,1],diode)
+    projectorFace(b,front)
     const wall:V[]=[[0,-1,0],[q,0,0],[0,1,0],[-q,0,0]]
     for(let j=0;j<4;j++){
       const k=(j+1)%4

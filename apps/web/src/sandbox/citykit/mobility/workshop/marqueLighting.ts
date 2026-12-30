@@ -1,5 +1,6 @@
 import { type V, mul } from '../../../vessel/geometry'
 import { type Car, iron, alloy, seal, sides, steel } from '../../../urban/fleet/schedule'
+import { projectorFace } from '../motor/lowOptic'
 import { brake, diode } from '../../../motorpool/shop'
 import { end, pin } from '../heavy/form'
 import { sheet, mix } from '../motor/die'
@@ -235,6 +236,10 @@ function hatch(b:Car,s:number,q:number){
     const guide=(k:number,id:number)=>{
       if(!id){
         press(b,orbit,[a,c],q,k,k+1)
+        return
+      }
+      if(k===8&&id===diode){
+        projectorFace(b,[a[k],c[k],c[k+1],a[k+1]])
         return
       }
       const n:V=[q*(a[k][2]-c[k][2]),0,q*(c[k][0]-a[k][0])]

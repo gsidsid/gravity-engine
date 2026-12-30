@@ -4,6 +4,7 @@ import { coat } from '../../../port/kit'
 import { type Lip, press as mill } from '../../../port/metalwork'
 import { press } from '../motor/pressingDie'
 import { wingGuide, tailWindow } from './vesperEnds'
+import { projectorFace } from '../motor/lowOptic'
 import { diode, brake } from '../../../motorpool/shop'
 import { end } from '../heavy/form'
 import { sheet } from '../motor/die'
@@ -118,11 +119,17 @@ function projector(b:Car,s:number,x:number,y:number,width:number,height:number){
     [.009,width-.008,height-.008,r-.004,orbit],
   ]
   mill(t,coal,center,outer,fine?4:1,true)
+  // The nickel seat and pressed glass are passive. Only the lens
+  // inside the seat has a powered focal spot, below the running strip.
+  const radius=.31*height,n=fine?18:8
+  if(fine)t.turn(fog,center,[[.008,radius],[.014,radius],[.018,radius*.71]],n,end(1))
+  else t.turn(fog,center,[[.008,radius],[.018,radius*.71]],n,end(1))
+  const ring=Array.from({length:n},(_,i):V=>{
+    const a=2*Math.PI*i/n
+    return [s*x+.71*radius*Math.cos(a),y+.71*radius*Math.sin(a),center[2]+.018]
+  })
+  projectorFace(b,ring,[s*x,y,center[2]+.019])
   if(!fine)return
-  // Pressure-formed blue lens, with an exposed crescent of the inner
-  // reflector below it. Neither trim nor lens is used as an emitter.
-  const radius=.31*height
-  t.turn(fog,center,[[.008,radius],[.014,radius],[.018,radius*.71],[.019,0]],18,end(1))
   t.turn(steel,center,[[.007,radius+.0025],[.013,radius+.0025],[.014,radius]],18,end(1))
   for(const q of sides){
     const u=x+s*q*(width*.5-.011)
@@ -150,6 +157,17 @@ function strip(b:Car,s:number,knots:number[][],amber=false){
     if(j&&s>0)b.t.idx.push(i-2,i-1,i,i,i-1,i+1)
     if(j&&s<0)b.t.idx.push(i-2,i,i-1,i,i+1,i-1)
   }
+  if(!b.mid){
+    // At traffic distance the 4 mm bevel at the edge of the guide is
+    // subpixel. Use its rear flange and front face as the end profile.
+    press(b,amber?garnet:cast,rows.map(r=>[r[0],r[2]]),s)
+    press(b,coal,rows.map(r=>[r[3],r[5]]),s)
+    for(const j of [0,rows.length-1]){
+      const r=rows[j]
+      b.t.face([r[0],r[2],r[3],r[5]],seal,[j?s:-s,0,0])
+    }
+    return
+  }
   press(b,amber?garnet:cast,rows,s,0,1)
   press(b,amber?garnet:fog,rows,s,1,2)
   press(b,silver,rows,s,3,4)
@@ -166,7 +184,17 @@ function dipped(b:Car,s:number){
   const {t,fine,mid}=b
   strip(b,s,[[.252,.584,.02],[.697,.584,.02]])
   strip(b,s,[[.714,.584,.02],[.766,.584,.02]],true)
-  if(!mid)return
+  if(!mid){
+    for(const x of [.479,.595]){
+      const edge=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>{
+        const at=(r:number,z:number):V=>[s*x+r*u,.546+r*v,z]
+        return [at(.018,2.359),at(.01,2.429)]
+      })
+      projectorFace(b,edge.map(p=>p[1]))
+      press(b,coal,[...edge,edge[0]],1)
+    }
+    return
+  }
   wingGuide(b,s)
   projector(b,s,.479,.546,.096,.052)
   projector(b,s,.595,.546,.111,.052)
