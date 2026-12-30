@@ -50,6 +50,7 @@ import {reveal,type Part} from './reveal'
 import {fall} from '../land/curve'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {Built} from './slices'
+import {trackFlight} from '../renderer/motionDetail'
 import {overlapGrass} from '../renderer/grassFlight'
 import {clamp,local} from '../simulation/frames'
 import {airColours,transport} from '../simulation/weather'
@@ -633,6 +634,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         metadata.doorCycle=port.receiving.progress
       }
       const velocity=chartVelocity(chart.place,craft.state)
+      trackFlight(scene,craft.state.time_s,velocity)
       const altitude=craft.altitude_m+foot+lift
       for(const ground of [land,coming?.land]){
         if(!ground)continue
