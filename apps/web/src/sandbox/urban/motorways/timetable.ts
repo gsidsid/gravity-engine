@@ -1,5 +1,5 @@
 import { expressPlates } from '../../citykit/mobility/workshop/identity.ts'
-import { bank, stroke } from '../../citykit/lifts/survey.ts'
+import { bank, stroke, pocket } from '../../citykit/lifts/survey.ts'
 import { cycle, stop, handover, type Carry, type Cycle } from '../../citykit/lifts/ride.ts'
 import type { Interchange } from '../../citykit/orbits/interchange'
 import type { Eye } from '../../metropolis/intercity'
@@ -11,6 +11,48 @@ import { trusses, type Road } from './section.ts'
 export const pitch = 3.76
 export const first = 2.42
 export const door = 11.6
+
+const sill = stroke + pocket
+function ease(u:number) {
+  const t = Math.min(1, Math.max(0, u))
+  return t*t*(3-2*t)
+}
+
+// Support under an axle in the local +X frame of the nearest portal.
+// Seat both shoulders at the high-detail steel datum even when the narrow
+// returns are culled. The run-in leaves >=95 mm beyond either plate for
+// a tyre's contact patch and its remaining arc at a grade discontinuity.
+function tread(x:number,lift:boolean,lower:boolean) {
+  if (lower) return .0035 * ease((sill + .42 - x) / .46)
+  const detector = .0036 * ease((.94 - Math.abs(x-door-1.338)) / .5)
+  if (!lift) return detector
+  if (x < sill) return .0035 + .0025 * ease((x - sill + .47) / .41)
+  return Math.max(detector, .006 * ease((sill + .75 - x) / .48))
+}
+
+// The body origin is 10 mm forward of the wheelbase midpoint. Support
+// both axles on their own measurements to avoid a whole-car hop when
+// only one tyre pair is on the detector. Shared by forward/reverse lifts
+// and ordinary through journeys. Reserved orbital exchanges own their
+// own pitch and datum continuously from lift to ring.
+export function axleSeat(p:{y:number;grade:number},id:number,x:number,sign:number,lift:boolean,lower=false){
+  if(id!==0 && id!==4){
+    p.y += .014
+    return 0
+  }
+  // A 343 mm radius, 146 mm tread and 11.9 mm deflection give a
+  // 179 mm chord. Even the coarsest 12-pitch wheel keeps a land in
+  // contact across its 11.69 mm sagitta. The extra 0.4 mm protects
+  // the floor from fp32 error on the high decks.
+  const deflection = .0119
+  p.y += .0004 - deflection
+  if (x >= 16) return deflection
+  const rear=tread(x - 1.51*sign,lift,lower)
+  const front=tread(x + 1.49*sign,lift,lower)
+  p.grade=(front-rear)/3
+  p.y += rear + 1.51*p.grade
+  return deflection
+}
 
 // A journey is addressed by its dispatch slot, not a looping model.
 // Random access lets every visit, including time skips, see the same
@@ -67,7 +109,7 @@ function activity(t: number, hold: number) {
   return f * f * (3 - 2 * f)
 }
 
-function position(path: Route, d: number, hand: number, offset: number) {
+function position(path: Route, d: number, hand: number, offset: number, y: number, wheel: number) {
   const { intervals, road, c, s } = path
   let lo = 0,
     hi = intervals.length - 1
@@ -110,7 +152,7 @@ function position(path: Route, d: number, hand: number, offset: number) {
   // Heading relative to the avenue, unwrapped across the world's ±π seam.
   const yaw = Math.atan2(a1 * s + a2 * c, a1 * c - a2 * s) * -1
   const bend = f <= 0 || f >= 1 ? 0 : (hand * (ux * tz - uz * tx)) / (2 * blend)
-  return { x, z, dx, dz, yaw, bend }
+  return { x, z, dx, dz, yaw, bend, y, wheel, grade: 0, signal: 0, brake: 0 }
 }
 
 function model(lane: number, key: number) {
@@ -167,7 +209,8 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
           if (trip) {
             const {driver,distance,wheel,brake,signal} = trip
             const d = berth + (hand > 0 ? distance : run - distance)
-            const p = trip.p ?? { ...position(path,d,hand,offset), y:y+.014, wheel, brake, signal, grade:0 }
+            const p = trip.p ?? position(path,d,hand,offset,y+.014,wheel)
+            if (!trip.p) { p.brake=brake; p.signal=signal }
             const range = (p.x-eye.x)**2+(p.y-eye.y)**2+(p.z-eye.z)**2
             // Identical visibility on both sides of the ownership change.
             if (range <= (trip.p ? 1625 : 1650)**2 && (range <= 75**2 || streets.visible(p.x,p.y+1,p.z,6)))
@@ -193,15 +236,18 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
           }
           const wheel = t < remaining ? reach : run - reach
           const d = berth + (hand > 0 ? wheel : run - wheel)
-          const p = position(path, d, hand, offset)
-          const range = (p.x - eye.x) ** 2 + (y - eye.y) ** 2 + (p.z - eye.z) ** 2
+          const id = model(lane.lane, key + 3)
+          const p = position(path,d,hand,offset,y,wheel)
+          const firstEnd = d < path.length * .5
+          const deflection = axleSeat(p,id,firstEnd ? d : path.length-d,firstEnd ? hand : -hand,!!clock)
+          const range = (p.x - eye.x) ** 2 + (p.y - eye.y) ** 2 + (p.z - eye.z) ** 2
           if (range > 1650 ** 2 || (range > 75 ** 2 && !streets.visible(p.x, y + 1, p.z, 5))) continue
-          const brake = remaining < easing ? Math.min(1, easing - remaining) : 0
+          p.brake = remaining < easing ? Math.min(1, easing - remaining) : 0
           traffic.push({
-            id: model(lane.lane, key + 3),
+            id, deflection,
             number: 1 + Math.floor(mix(key + 2) * expressPlates),
             range,
-            p: { ...p, y: y + 0.014, grade: 0, signal: 0, brake, wheel },
+            p,
           })
         }
         for (const end of [-1, 1]) {
@@ -224,13 +270,17 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
                 const key = seed + Math.imul(slot, 0x9e3779b9)
                 const trip = transfer?.(slot,time,outward ? 0 : duration)
                 const x = x0+c*end*retreat, z = z0-s*end*retreat
-                const range = (x-eye.x)**2+(z-eye.z)**2+(base-eye.y)**2
+                const id = trip?.driver.id ?? model(lane.lane, key + 3)
+                const p = { x, z, y:base, dx:hand*c, dz:-hand*s, yaw:0, bend:0,
+                  grade:0, signal:0, brake:1, wheel:(trip?.wheel ?? (outward ? 0 : run)) + (outward ? retreat : -retreat) }
+                const deflection = trip ? 0 : axleSeat(p,id,stroke+retreat,outward?1:-1,true,true)
+                if (trip) p.y += .014
+                const range = (x-eye.x)**2+(z-eye.z)**2+(p.y-eye.y)**2
                 if (streets.visible(x,base+1,z,5)) traffic.push({
-                  id: trip?.driver.id ?? model(lane.lane, key + 3),
+                  id, deflection,
                   number: trip?.driver.number ?? 1 + Math.floor(mix(key + 2) * expressPlates),
                   range,
-                  p: { x, z, y: base+.014, dx:hand*c, dz:-hand*s, yaw:0, bend:0,
-                    grade:0, signal:0, brake:1, wheel:(trip?.wheel ?? (outward ? 0 : run)) + (outward ? retreat : -retreat) },
+                  p,
                 })
               }
             }

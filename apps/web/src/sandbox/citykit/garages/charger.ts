@@ -16,7 +16,7 @@ const stop=metal.amber(0xaf3921),brass=metal.amber(0xd39b49)
  * The plug seats on (-.256,1.151,.468), with 1.569 m to the stance.
  * An unoccupied head still has the connector captured by its lateral
  * catch. The input cabinet is behind it towards -Z, outside the wheel arc. */
-export function chargePost(g:Works,theme:PortTheme,level:number,x=0,y=0,z=0,owner:Marque=fastCharge(theme)){
+export function chargePost(g:Works,theme:PortTheme,level:number,x=0,y=0,z=0,owner:Marque=fastCharge(theme),recessed=false){
   const t=g.g,fine=level===2,mid=level>0
   const ice=theme==='ice',dry=theme==='badlands'
   const at=(u:number,v:number,w:number):V=>[x+u,y+v,z+w]
@@ -37,10 +37,14 @@ export function chargePost(g:Works,theme:PortTheme,level:number,x=0,y=0,z=0,owne
   // Conduit tray behind the operator, with enough room for the
   // disconnect and cabinet doors to open away from the vehicle.
   box(stone,.173,.072,-.119,1.293,.144,.979,.038)
-  box(dark,.74,.119,-2.064,.416,.205,3.351,.031)
-  box(dark,.749,.194,-3.35,.628,.304,2.112,.036)
-  box(body,.733,1.274,-3.35,.595,2.074,2.027,.043)
-  box(dye,.741,2.328,-3.349,.678,.12,2.158,.029)
+  // The garage-specific shallow switch cabinet backs onto a service
+  // niche. Leave the aisle-side doors, handles, latches and their seat
+  // planes fixed. Only reduce the hidden depth of the shell and tray.
+  const depth=recessed?.296:0,run=recessed?.162:0
+  box(dark,.74-run*.5,.119,-2.064,.416-run,.205,3.351,.031)
+  box(dark,.749-depth*.5,.194,-3.35,.628-depth,.304,2.112,.036)
+  box(body,.733-depth*.5,1.274,-3.35,.595-depth,2.074,2.027,.043)
+  box(dye,.741-depth*.5,2.328,-3.349,.678-depth,.12,2.158,.029)
   box(steel,.406,1.53,-.349,.191,2.959,.236,.029)
   dispenser({g,fine,mid,make,at,box,face,body,trim})
   distributor({g,fine,mid,make,at,box,face,body,trim})

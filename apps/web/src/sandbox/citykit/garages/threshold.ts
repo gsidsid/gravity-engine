@@ -1,5 +1,6 @@
+import { wayBeam } from './wayBeam'
 import { X, Y, Z } from '../../vessel/geometry'
-import { formedTube, metal } from '../../port/metalwork'
+import { formedTube } from '../../port/metalwork'
 import { castText } from '../letterpress/cast'
 import { indoors } from '../merchants/shelter'
 import { rampHalf, rampX } from './plan'
@@ -57,7 +58,7 @@ function charging(b:Yard){
   // Only this installation (including the two guard sockets) is beneath
   // the parking deck. The apron and motorway share the same dispenser.
   indoors(g,()=>{
-    chargePost(g,theme,fine?2:mid?1:0,...ev.charger,fastCharge(theme,b.family))
+    chargePost(g,theme,fine?2:mid?1:0,...ev.charger,fastCharge(theme,b.family),true)
     if(mid)return
     // The simplified dispenser has no guards. Keep the same anchored
     // posts and visible concrete shoulders here as on the near drawing.
@@ -179,21 +180,7 @@ function gate(b:Yard){
     box(b.light,0,3.414,z,4.119,.059,.211)
     if(fine&&i%2===0)g.lamp([0,3.331,z],b.light[0],1.786,-1)
   }
-  if(!fine)return
-  for(const hand of sides){
-    const x=hand*2.941
-    for(const y of [3.405,3.519])t.pipe(steel,[x,y,-v+.41],[x,y,v-.41],.054,9)
-  }
-  for(const s of sides){
-    const x=s*3.369
-    for(let j=0;j<4;j++){
-      const z=(j/4-.5)*(2*v-8)
-      t.face([[x,.556,z],[x,2.798,z],[x,2.798,z+1.44],[x,.556,z+1.44]],
-        metal.ceramic(b.ice?0xb4c5c9:0x928776),[-s,0,0])
-      t.pipe(nickel,[x-s*.045,1.014,z],[x-s*.045,1.014,z+1.437],.041,8)
-      for(const d of [.133,1.307])box(steel,x+s*.024,1.014,z+d,.121,.115,.073,.013)
-    }
-  }
+  wayBeam(b)
 }
 
 export function threshold(b:Yard,unit:(b:Yard)=>void=inspection){
