@@ -310,16 +310,17 @@ function shutter(b:Car){
 
 function bonnet(b:Car){
   const {t,mid,fine}=b
-  // A short bonnet folds over the transverse wash rail. Split the
-  // crease at the two gutters and land the rail below the glass seal.
+  // Keep the higher cowl underneath the screen seal, with the nozzles
+  // on the back of the crown. The twin gutters lose height toward the
+  // unchanged rolled hem over the charge door and lamp saddles.
   const sections=[
-    [1.577,.74,.882],[1.66,.773,.895],[1.764,.787,.89],
-    [1.956,.785,.858],[2.159,.774,.816],[2.284,.712,.797],
+    [1.453,.768,.958],[1.559,.789,.978],[1.72,.788,.957],
+    [1.944,.781,.887],[2.159,.774,.816],[2.284,.712,.797],
     [2.337,.626,.783],[2.366,.483,.765],
     [2.372,.46,.758],[2.373,.45,.752],[2.369,.438,.74],
   ]
   for(const s of sides){
-    const ribs=sections.filter((_,i)=>fine||!(mid?[2,8]:[1,2,4,6,8]).includes(i)).map(([z,w,y])=>{
+    const ribs=sections.filter((_,i)=>fine||!(mid?[2,8]:[2,4,6,8]).includes(i)).map(([z,w,y])=>{
       const p=(k:number,h:number):V=>[s*w*k,y+h,z]
       return [p(0,0),p(.47,-.005),p(.748,-.014),p(.76,-.018),p(.776,-.015),
         p(.82,-.007),p(.877,-.007),p(.913,-.012),p(.983,-.033),p(1,-.061),p(.864,-.099)]
@@ -332,12 +333,12 @@ function bonnet(b:Car){
     press(b,iron,ribs,s,2,4)
     press(b,b.ink,ribs,s,4,8)
     press(b,b.ink,ribs,s,8)
-    const points:V[]=[[.132,.892,1.628],[.298,.886,1.646],[.468,.878,1.674]]
+    const points:V[]=[[.132,.972,1.516],[.298,.969,1.538],[.468,.965,1.565]]
     for(let i=1;i<points.length;i++){
       const [x,y,z]=points[i-1],[u,h,k]=points[i]
       t.beam(coal,[x*s,y,z],[u*s,h,k],.014,.03)
     }
-    if(fine)t.pipe(flint,[s*.317,.857,1.697],[s*.317,.898,1.702],.014,12,.009)
+    if(fine)t.pipe(flint,[s*.317,.942,1.583],[s*.317,.981,1.588],.014,12,.009)
   }
 }
 

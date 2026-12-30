@@ -6,7 +6,7 @@ import { roadPane } from '../../../urban/fleet/cabin'
 import { glasshouse } from '../motor/glasshouse'
 import { mix, nrm, sheet } from '../motor/die'
 import { type Body, cast, chalk, orbit, silver, teal } from './marqueShell'
-import { namiYoke } from './namiYoke'
+import { namiSail, namiYoke } from './namiYoke'
 
 type Hole=[V,V,V,V]
 const leather=metal.cord(0x63392b)
@@ -27,10 +27,13 @@ function lowered(b:Car,p:Hole){
   for(const q of [0,1]){
     const x=q?1-.048:.048
     const a=at(x,0,-.028),c=at(x,1,-.028)
-    t.beam(seal,at(q,0,-.026),at(q,1,-.026),.064,.061,mid?.009:0)
+    t.beam(seal,at(q,0,-.026),at(q,1,-.026),q?.048:.064,q?.047:.061,mid?.009:0)
     t.beam(iron,a,c,.029,.037)
     if(fine)t.beam(steel,at(x,.01,-.004),at(x,.993,-.004),.009,.016)
-    t.beam(fibre,at(q,0,-.051),at(q,1,-.051),.083,.079,mid?.014:0)
+    // The front return supports the fixed quarter. It only needs
+    // the folded guide. Keep the wide roll bar on the B post.
+    const lining=q?-.036:-.051
+    t.beam(fibre,at(q,0,lining),at(q,1,lining),q?.046:.083,q?.044:.079,mid?(q?.008:.014):0)
   }
   t.beam(seal,at(.017,.029,-.036),at(.987,.029,-.036),.074,.066)
   t.beam(iron,at(.021,.966,-.026),at(.979,.966,-.026),.062,.079)
@@ -58,12 +61,13 @@ function lowered(b:Car,p:Hole){
 }
 
 export function canopy(b:Car,id:number,body:Body){
-  const opening=id===11&&b.theme==='alpine'?{hand:-1,index:3,draw:lowered}:undefined
+  const opening=id===11&&b.theme==='alpine'?{hand:-1,index:4,draw:lowered}:undefined
   // The long Vesper light and shorter Nami hatch have different draw.
   // The near-upright D7 door retains its ordinary single-bend laminate.
   const bow=id===10?.0145:id===11?.0195:0
   const roof=id===11?(_:Car,s:number)=>namiYoke(b,s,body):undefined
-  glasshouse(id===11?{...b,ink:orbit,accent:cast}:b,body.frame,body.posts,body.blind,opening,roof,undefined,bow,id===11?-.0045:0)
+  const trim=id===11?{sail:(s:number,p:Hole)=>namiSail(b,s,p),divider:4}:undefined
+  glasshouse(id===11?{...b,ink:orbit,accent:cast}:b,body.frame,body.posts,body.blind,opening,roof,undefined,bow,id===11?-.0045:0,trim)
 }
 
 // Match the physical shell exposed by through-vision to the same seat
