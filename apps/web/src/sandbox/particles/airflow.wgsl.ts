@@ -9,6 +9,10 @@ uniform airJets: array<vec4f,${jetLimit * 3}>;
 uniform airWake: array<vec4f,${wakeLimit}>;
 uniform airWakeFlow: array<vec4f,${wakeLimit}>;
 
+fn jetNormal(g: vec4f) -> vec3f {
+  return vec3f(g.x,sqrt(max(.01,1. - g.x * g.x - g.w * g.w)),g.w);
+}
+
 fn jet(p: vec3f, e: vec4f, d: vec4f, g: vec4f) -> vec3f {
   let q = p - e.xyz;
   let x = dot(q,d.xyz);
@@ -23,7 +27,7 @@ fn jet(p: vec3f, e: vec4f, d: vec4f, g: vec4f) -> vec3f {
   }
   if (h < 1e5) {
     // Strike position and wall jet in the local tangent plane.
-    let n = vec3f(g.x,sqrt(max(.01,1. - g.x * g.x - g.w * g.w)),g.w);
+    let n = jetNormal(g);
     let at = p - (e.xyz + d.xyz * h);
     let over = dot(at,n);
     let s = at - n * over;
@@ -46,7 +50,8 @@ fn airGust(p: vec3f) -> vec3f {
   return gust.w * ((a * .8 + b * .45) * vec3f(${gustScale},${gustScale * .45},${gustScale}));
 }
 
-fn airAt(p: vec3f) -> vec3f {
+// Velocity and the share of the flow driven by the engines.
+fn currentAt(p: vec3f) -> vec4f {
   var v = uniforms.airWind.xyz;
   if (uniforms.airPlace.w > .01) { v += airGust(p); }
   for (var i = 0; i < ${wakeLimit}; i++) {
@@ -67,12 +72,47 @@ fn airAt(p: vec3f) -> vec3f {
     push += velocity * length(velocity);
   }
   let speed = sqrt(length(push));
-  if (speed < .01) { return v; }
-  return mix(v,push / speed,speed / (speed + length(v) + .001));
+  if (speed < .01) { return vec4f(v,0.); }
+  return vec4f(mix(v,push / speed,speed / (speed + length(v) + .001)),speed/(speed+14.));
 }
+
+fn airAt(p: vec3f) -> vec3f { return currentAt(p).xyz; }
 
 fn airBend(v: vec3f, stiffness: f32) -> vec3f {
   let s = dot(v,v);
   return v / max(.001,sqrt(s)) * (s / (s + stiffness * stiffness));
+}
+`
+
+// Keep this optional so vegetation does not carry the flake displacement
+// path. A falling drop moves around the gas and then the wall jet.
+export const airAside = /* wgsl */ `
+fn airAside(point: vec3f) -> vec3f {
+  var p = point;
+  for (var i = 0; i < ${jetLimit * 3}; i += 3) {
+    let e = uniforms.airJets[i];
+    if (e.w <= 0.) { break; }
+    let d = uniforms.airJets[i+1];
+    let g = uniforms.airJets[i+2];
+    let q = p-e.xyz;
+    let x = dot(q,d.xyz);
+    let reach = min(g.y,.5*e.w);
+    let radius = (1.15*g.z+.19*max(0.,x))*smoothstep(-2.*g.z,0.,x)*(1.-smoothstep(.7*reach,reach*1.05,x));
+    let s = q-x*d.xyz;
+    let r = max(length(s),.001);
+    p += s/r*(sqrt(r*r+radius*radius)-r);
+    if (g.y < 1e5) {
+      let n = jetNormal(g);
+      let c = p-(e.xyz+d.xyz*g.y);
+      let over = dot(c,n);
+      let radial = c-n*over;
+      let rr = max(length(radial),.001);
+      let z = max(0.,over);
+      let t = .25*g.y*pow(max(rr/g.y,.3),.9);
+      let width = g.y*pow(max(0.,1.32*e.w/(12.*g.y)),.909)*exp(-z*z/(t*t));
+      p += radial/rr*(sqrt(rr*rr+width*width)-rr);
+    }
+  }
+  return p;
 }
 `

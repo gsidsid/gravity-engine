@@ -6,7 +6,7 @@ import { withGPU } from './gpu-fixture.mjs'
 if (process.argv.includes('--gpu')) test('dust and swept ground interpolate the same wrapped RGBA32F plots without optional features', async t => {
   const reports = await withGPU(async () => {
     const { open } = await import('/tests/gpu-fixture-browser.mjs')
-    const { plotDefines, plotGLSL } = await import('/src/sandbox/particles/plots.ts')
+    const { plotDefines, plotSampling } = await import('/src/sandbox/particles/plots.ts')
 
     async function run(portable) {
       // Request a real unfilterable device even when the host offers filtering.
@@ -39,15 +39,22 @@ if (process.argv.includes('--gpu')) test('dust and swept ground interpolate the 
       const fx = await fragment({
         width: 161, height: 161, outputs: ['rgba32float', 'rgba32float'],
         defines: plotDefines(engine), samplers: ['landMap', 'toneMap', 'land'],
-        source: `precision highp float;
-          uniform sampler2D landMap,toneMap,land;
-          layout(location=0) out vec4 heights;
-          layout(location=1) out vec4 colours;
-          ${plotGLSL('landMap')}${plotGLSL('toneMap')}${plotGLSL('land')}
-          void main(){
-            vec2 uv=(floor(gl_FragCoord.xy)-80.)/64.;
-            heights=vec4(read_landMap(uv).x,read_land(uv).x,read_land(uv).w,textureLod(landMap,uv,0.).x);
-            colours=read_toneMap(uv);
+        shaderLanguage: fixture.ShaderLanguage.WGSL,
+        source: `
+          var landMapSampler: sampler;
+          var landMap: texture_2d<f32>;
+          var toneMapSampler: sampler;
+          var toneMap: texture_2d<f32>;
+          var landSampler: sampler;
+          var land: texture_2d<f32>;
+          ${plotSampling}
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let uv = (floor(input.position.xy)-80.)/64.;
+            let ground = plotAt(land,landSampler,uv);
+            fragmentOutputs.fragData0 = vec4f(plotAt(landMap,landMapSampler,uv).x,ground.x,ground.w,
+              textureSampleLevel(landMap,landMapSampler,uv,0.).x);
+            fragmentOutputs.fragData1 = plotAt(toneMap,toneMapSampler,uv);
           }`,
       })
       fx.draw(effect => {

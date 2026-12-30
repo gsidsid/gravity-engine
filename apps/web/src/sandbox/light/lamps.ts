@@ -40,15 +40,12 @@ export function light(effect: Effect, lamps: Iterable<Lamp>, eye: Vector3) {
   effect.setFloatArray4('lampFrom', from).setFloatArray4('lampTo', to).setFloatArray3('lampColor', color)
 }
 
-/** For blended materials: how much of a soft body `thickness` metres deep is
- * in front of the surface behind it. `depth` is the distance along the view
- * axis, which is gl_Position.w. Add 'surfaceGuide' to the samplers and pass the
- * material to `Pipeline.soften`. */
-export const softEdge = String.raw`
-uniform highp sampler2D surfaceGuide;
-float softEdge(float depth,float thickness){
-  vec2 size=vec2(textureSize(surfaceGuide,0));
-  float behind=abs(texelFetch(surfaceGuide,ivec2(min(gl_FragCoord.xy*.5,size-1.)),0).z);
-  return behind==0.?1.:clamp((behind-depth)/thickness,0.,1.);
+/** Depth behind a blended particle along the camera axis. Pipeline.soften
+ * supplies the half-resolution surface guide, with zero for open sky. */
+export const surfaceDepth = /* wgsl */ `
+var surfaceGuide: texture_2d<f32>;
+fn surfaceDepth(screen: vec2f) -> f32 {
+  let last = vec2i(textureDimensions(surfaceGuide)) - 1;
+  return abs(textureLoad(surfaceGuide,min(vec2i(screen*.5),last),0).z);
 }
 `

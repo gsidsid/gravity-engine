@@ -1,12 +1,12 @@
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { overlay } from '../renderer/overlay'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
-import { softEdge } from '../light/lamps'
 import { pipelineOf } from '../light/pipeline'
 import type { Airflow } from './airflow'
-import { blend, inkGLSL } from './ink'
+import { puffs } from './parcels.wgsl'
 import { turbulenceOf } from './noise'
 
 // Dust, snow, mist, steam and smoke as soft lit bodies. Each is a parcel of
@@ -45,132 +45,13 @@ const smooth = (a: number, b: number, x: number) => {
 }
 const stride = 16
 
-const vertexSource = String.raw`
-precision highp float;
-attribute vec2 position;
-attribute vec4 place,state,tone,motion; // centre and size | age, seed, optical depth, height over the ground | albedo, share | velocity
-uniform mat4 view,projection;
-uniform vec3 sunward;
-varying vec2 vAt;
-varying vec4 vState;
-varying vec4 vTone;
-varying vec3 vCentre,vSun;
-varying float vDeep,vSize,vRise;
-void main(){
-  vec4 c=view*vec4(place.xyz,1.);
-  float deep=-c.z,size=place.w;
-  if(deep<.4){gl_Position=vec4(2.,2.,2.,1.);return;}
-  // Moving air draws a body out along its way.
-  vec3 m=mat3(view)*motion.xyz;
-  float speed=length(m),swift=smoothstep(2.,14.,speed);
-  vec2 way=m.xy/max(.01,length(m.xy));
-  if(way.x<0.)way=-way;
-  way=normalize(mix(vec2(1.,0.),way,swift)+vec2(1e-4,0.));
-  // Even in slack air a cloud is longer one way, each in its own measure.
-  float slack=.65*fract(state.y*17.31)*(1.-swift);
-  way=normalize(way+vec2(0.,slack*(fract(state.y*41.7)-.5)*1.6));
-  float pull=1.+slack+(1.1*smoothstep(3.,30.,speed)+1.3*smoothstep(15.,70.,speed))*length(m.xy)/max(.01,speed);
-  vec2 across=vec2(-way.y,way.x);
-  vAt=position*1.08;
-  // A parcel in front of the lens would hide everything and cost most.
-  float near=smoothstep(.5,2.6,deep/size)*smoothstep(1.,5.,deep);
-  vState=vec4(state.xy,state.z*near,state.w);
-  vTone=tone;vSize=size;vCentre=place.xyz;
-  vec3 s=mat3(view)*sunward;
-  vSun=vec3(dot(s.xy,way),dot(s.xy,across),s.z);
-  vec2 off=way*vAt.x*pull+across*vAt.y/sqrt(pull);
-  vRise=dot(off,view[1].xy);
-  c.xy+=off*size;
-  vDeep=deep;
-  gl_Position=near<=.004?vec4(2.,2.,2.,1.):projection*c;
-}`
-
-const fragmentSource =
-  String.raw`
-precision highp float;
-precision highp sampler3D;
-varying vec2 vAt;
-varying vec4 vState;
-varying vec4 vTone;
-varying vec3 vCentre,vSun;
-varying float vDeep,vSize,vRise;
-uniform sampler3D eddies;
-uniform vec3 sunLight,skyLight,flameAt,flameLight,airTint;
-uniform vec4 fog;
-` +
-  inkGLSL +
-  softEdge +
-  String.raw`
-// Matter along the line of sight through the body. Every scale of eddy turns
-// over at its own pace, and eats into the thin rim more than into the middle.
-float grain=.5;
-float bodyAt(vec2 q,float seed,float age,bool fine){
-  float rim=1.-smoothstep(.7,1.12,dot(q,q));
-  if(rim<=0.)return 0.;
-  float turn=seed*6.2832;
-  mat2 m=mat2(cos(turn),-sin(turn),sin(turn),cos(turn));
-  vec3 at=vec3(m*q*.17,age*.03)+vec3(seed*7.13,seed*3.71,seed*5.37);
-  vec4 big=textureLod(eddies,at,0.);
-  // Push the outline about, so that no body is round.
-  q+=(big.ra-.5)*1.15;
-  if(fine){vec4 lobes=textureLod(eddies,at*2.3+vec3(.31,.73,age*.04),0.);q+=(lobes.ra-.5)*.62;}
-  float r2=dot(q,q);
-  if(r2>=1.)return 0.;
-  float n=big.g*.62;
-  vec3 warp=vec3(n*.12);
-  n+=textureLod(eddies,at*2.7+warp+vec3(0.,0.,age*.05),0.).g*.27;
-  n+=fine?textureLod(eddies,at*7.3+warp*2.+vec3(0.,0.,age*.11),0.).r*.17:.085;
-  float close=clamp(1.4-vDeep/(vSize*9.),0.,1.);
-  if(fine){
-    // Wisps that only show when a body fills much of the picture.
-    grain=textureLod(eddies,at*11.+warp*4.+vec3(0.,0.,age*.19),0.).b*.6+.2;
-    if(close>0.)grain+=(textureLod(eddies,at*31.+warp*8.-vec3(0.,0.,age*.3),0.).b-.5)*.4*close;
-    n+=(grain-.5)*mix(.3,.17,close);
-  }
-  float ball=1.-r2;
-  float left=max(0.,ball*(1.+.5*ball)-2.35*(1.-n)*(1.15-.55*ball)+.12);
-  // Thins out gently, so that neighbours run into one cloud.
-  return left*left/(left+.3)*ball*rim*2.2;
-}
-void main(){
-  float seed=vState.y,age=vState.x;
-  float d=bodyAt(vAt,seed,age,true);
-  if(d<=.002)discard;
-  float edge=softEdge(vDeep,max(.6,vSize*1.1));
-  // Water is not in the surface guide, so also fade toward the height it rose from.
-  float stands=smoothstep(-.02,.5,vState.w/vSize+vRise);
-  float cover=(1.-exp(-d*vState.z*vTone.a*2.6))*smoothstep(0.,1.,edge)*stands;
-  if(cover<.003)discard;
-  // Light that reaches this spot has crossed the part of the body toward the
-  // sun, and the cloud around it.
-  float toward=bodyAt(vAt+vSun.xy*.36,seed,age,false);
-  float shade=exp(-(toward*3.4+max(0.,-vSun.z)*.3)*min(2.,vState.z)*1.2);
-  // Low parts sit in the shade of the whole cloud, not only of their own body.
-  float deepIn=smoothstep(-2.,15.,vState.w+vRise*vSize);
-  float facing=.86+.14*dot(normalize(vec3(vAt,1.2)),vSun);
-  // Fine dust sends most light onward, so it glows against the sun.
-  float forward=.75+1.3*pow(max(0.,-vSun.z*.98),5.)*exp(-1.5*vState.z*d);
-  vec3 light=sunLight*.3183*(shade*facing*forward*(.45+.55*deepIn)+.1)+skyLight*(.55+.45*deepIn)*(.7+.3*exp(-toward*3.2*min(1.5,vState.z)));
-  // Snow absorbs next to nothing: light bounces on inside the cloud until it is
-  // as pale as the snow below.
-  light+=skyLight*.7*pow(vTone.rgb,vec3(4.));
-  vec3 gap=flameAt-vCentre;
-  light+=flameLight/(dot(gap,gap)+vSize*vSize*.6)*.3183*(.35+.65*exp(-d*vState.z));
-  vec3 seen=vTone.rgb*light*(.72+.56*grain);
-  float clear=exp(-pow(fog.x*vDeep,2.));
-  seen=mix(airTint,seen,clear);
-  gl_FragColor=body(seen,cover);
-}`
-
 export function createPuffs(scene: Scene) {
   const pipeline = pipelineOf(scene)
-  const material = new ShaderMaterial('Dust, steam and smoke', scene, { vertexSource, fragmentSource }, {
+  const material = overlay('Dust, steam and smoke', scene, puffs, {
     attributes: ['position', 'place', 'state', 'tone', 'motion'],
     uniforms: ['view', 'projection', 'sunward', 'sunLight', 'skyLight', 'flameAt', 'flameLight', 'airTint', 'fog'],
     samplers: ['eddies', 'surfaceGuide'],
-    needAlphaBlending: true,
-  })
-  blend(material)
+  }, Constants.ALPHA_PREMULTIPLIED)
   material.setTexture('eddies', turbulenceOf(scene))
   const release = pipeline?.soften(material)
   // One layer behind the exhaust and one in front of it, so that dust covers

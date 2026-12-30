@@ -7,20 +7,23 @@ import { writeTexels } from '../light/upload.ts'
 export const plotDefines = (engine: AbstractEngine) =>
   engine.getCaps().textureFloatLinearFiltering ? [] : ['#define DUST_PLOT_FETCH']
 
-/** The solver, cloud and swept ground share the same repeating site map. */
-export const plotGLSL = (map: 'landMap' | 'toneMap' | 'land') => `
-vec4 read_${map}(vec2 uv){
+/** RGBA32F plots wrap at the map seam. Native filtering is an optional
+ * WebGPU feature, so implement that same footprint with four loads when
+ * only nearest sampling is available. */
+export const plotSampling = /* wgsl */ `
+fn plotAt(plots: texture_2d<f32>, linear: sampler, uv: vec2f) -> vec4f {
 #ifdef DUST_PLOT_FETCH
-  ivec2 size=textureSize(${map},0);
-  vec2 at=fract(uv)*vec2(size)-.5,f=fract(at);
-  ivec2 a=ivec2(floor(at)),b=a+1;
-  // A footprint can cross either edge even when uv is inside [0,1).
-  a=mix(a,size-1,lessThan(a,ivec2(0)));
-  b=mix(b,ivec2(0),greaterThanEqual(b,size));
-  return mix(mix(texelFetch(${map},a,0),texelFetch(${map},ivec2(b.x,a.y),0),f.x),
-             mix(texelFetch(${map},ivec2(a.x,b.y),0),texelFetch(${map},b,0),f.x),f.y);
+  let size = vec2i(textureDimensions(plots));
+  let at = fract(uv)*vec2f(size)-.5;
+  let f = fract(at);
+  let lo = vec2i(floor(at));
+  let a = select(lo,size-1,lo<vec2i(0));
+  let b = select(lo+1,vec2i(0),lo+1>=size);
+  let south = mix(textureLoad(plots,a,0),textureLoad(plots,vec2i(b.x,a.y),0),f.x);
+  let north = mix(textureLoad(plots,vec2i(a.x,b.y),0),textureLoad(plots,b,0),f.x);
+  return mix(south,north,f.y);
 #else
-  return textureLod(${map},uv,0.);
+  return textureSampleLevel(plots,linear,uv,0.);
 #endif
 }
 `

@@ -1,12 +1,13 @@
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { overlay } from '../renderer/overlay'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { pipelineOf } from '../light/pipeline'
 import { readyAsCopies } from '../view/rehearse'
 import type { Airflow } from './airflow'
-import { blend, inkGLSL } from './ink'
+import { grit } from './parcels.wgsl'
 
 // Small hard things in flight: gravel, drops, ice chips, sparks and splinters.
 // Each has a weight and a drag, falls, bounces, and is drawn as far as it
@@ -30,63 +31,12 @@ export type Grain = {
 export const grainLimit = 900
 const stride = 12
 
-const vertexSource = String.raw`
-precision highp float;
-attribute vec2 position;
-attribute vec4 place,motion,tone;  // centre, size | path during the exposure, opacity | colour, temperature
-uniform mat4 view,projection;
-uniform vec2 pixel;                // size of a drawn pixel at one metre, exposure
-varying vec2 vAt;
-varying vec4 vTone;
-varying float vShow,vLong;
-void main(){
-  vec4 c=view*vec4(place.xyz,1.);
-  float deep=-c.z;
-  if(deep<.3){gl_Position=vec4(2.,2.,2.,1.);return;}
-  vec3 m=mat3(view)*motion.xyz;
-  vec2 path=m.xy-c.xy*(m.z/c.z);
-  float far=length(path),size=place.w,least=pixel.x*deep*.75;
-  vec2 way=far>1e-4?path/far:vec2(1.,0.);
-  float wide=max(size,least);
-  // A grain thinner than a pixel covers only part of it, and a blurred one
-  // spreads what it hides over its path.
-  vShow=motion.w*(size/wide)*min(1.,(2.*wide)/(2.*wide+far)*1.35);
-  c.xy+=way*position.x*(wide+.5*far)+vec2(-way.y,way.x)*position.y*wide;
-  vAt=position;vTone=tone;vLong=far/wide;
-  gl_Position=vShow<.003?vec4(2.,2.,2.,1.):projection*c;
-}`
-const fragmentSource =
-  String.raw`
-precision highp float;
-varying vec2 vAt;
-varying vec4 vTone;
-varying float vShow,vLong;
-uniform vec3 sunLight,skyLight;
-` +
-  inkGLSL +
-  String.raw`
-void main(){
-  vec2 q=vec2(max(0.,abs(vAt.x)*(1.+.5*vLong)-.5*vLong),vAt.y);
-  float d=1.-dot(q,q);
-  if(d<=0.)discard;
-  float cover=vShow*smoothstep(0.,.5,d);
-  if(vTone.a>500.){
-    vec3 e=vec3(1.,1.68,3.9)*exp(-vec3(23587.,26160.,30942.)/vTone.a+23587./1700.);
-    float l=dot(e,vec3(.2126,.7152,.0722));
-    gl_FragColor=ink(e*min(1.,pow(max(l,1e-9),-.3))*7.*cover,0.);
-    return;
-  }
-  gl_FragColor=body(vTone.rgb*(sunLight*.2+skyLight),cover);
-}`
-
 export function createGrit(scene: Scene) {
   const pipeline = pipelineOf(scene)
-  const material = new ShaderMaterial('Flying grit', scene, { vertexSource, fragmentSource }, {
+  const material = overlay('Flying grit', scene, grit, {
     attributes: ['position', 'place', 'motion', 'tone'],
     uniforms: ['view', 'projection', 'pixel', 'sunLight', 'skyLight'],
-    needAlphaBlending: true,
-  })
-  blend(material)
+  }, Constants.ALPHA_PREMULTIPLIED)
   const mesh = new Mesh('Flying grit', scene)
   mesh.setVerticesData('position', new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]))
   mesh.setIndices([0, 1, 2, 0, 2, 3])

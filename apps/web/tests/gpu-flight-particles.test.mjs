@@ -20,6 +20,6 @@ if (process.argv.includes('--gpu')) test('flight particles preserve coverage, de
   }
   assert(rows.dust0.power > rows['dust12.6'].power)
   for (const [a,b] of [['grit0','grit110'],['lift100','lift101325'],['jet100','jet101325'],
-    ['splash0.3','splash1.4'],['mist6','mist18'],['decktrue','deckfalse'],['outflow0','outflow0.82']])
+    ['layer4','layer22'],['splash0.3','splash1.4'],['mist6','mist18'],['decktrue','deckfalse'],['outflow0','outflow0.82']])
     assert(rows[a].data !== rows[b].data,a)
 })

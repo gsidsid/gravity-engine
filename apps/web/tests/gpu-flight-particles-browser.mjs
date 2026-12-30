@@ -1,3 +1,7 @@
+import { Pipeline } from '../src/sandbox/light/pipeline.ts'
+import { createLayer } from '../src/sandbox/particles/layer.ts'
+import { createSwept } from '../src/sandbox/particles/swept.ts'
+import { lay } from '../src/sandbox/particles/ground.ts'
 import { stage } from './gpu-flight-overlay.mjs'
 import { Airflow } from '../src/sandbox/particles/airflow.ts'
 import { createGrit } from '../src/sandbox/particles/grit.ts'
@@ -87,5 +91,40 @@ export async function exercise(fixture) {
     await shot('deck'+on,scene.meshes.at(-1),[0,42,7])
   }
   guide.dispose()
+  const pipe = new Pipeline(scene,root)
+  const slice = new Float32Array(64*64*4)
+  const depth = new RawTexture(slice,64,64,Constants.TEXTUREFORMAT_RGBA,
+    scene,false,false,Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
+  Object.defineProperty(pipe,'guide',{ get: () => depth.getInternalTexture() })
+  pipe.frame.sunward.copyFrom(direction)
+  const field = createLayer(scene), swept = createSwept(scene)
+  const soil = { ...lay('dune',{}), stock: .09 }
+  const jets = [{ at:[0,0,0], along:[0,-1,0], thrust_n:280000, radius_m:.54, speed_m_s:2600, ground_m:-6 }]
+  const cameraAt = [0,4,30], centre = [0,-5,0]
+  place(cameraAt,centre)
+  const step = i => {
+    air.update({ time_s:i/20, origin_m:[.7*i,0,-2], wind_m_s:[6,0,-4], gust_m_s:3, density_kg_m3:1.2, movers:[], jets })
+    field.step(.05,air,true,.3,() => -6,() => soil)
+  }
+  for (let retry=0; retry<200 && !field.marks; retry++) {
+    step(0)
+    if (!field.marks) await new Promise(done => setTimeout(done,10))
+  }
+  if (!field.marks) throw Error('Dust field did not start')
+  for (let i=1; i<=22; i++) {
+    step(i)
+    if (i!==4 && i!==22) continue
+    field.draw(air,{sky:direction,tint:sun})
+    await shot('layer'+i,scene.getMeshByName('Dust layer'),cameraAt,centre)
+  }
+  // Match a camera above the ground pointing straight down.
+  for (let i=2; i<slice.length; i+=4) slice[i]=35
+  depth.update(slice)
+  swept.draw(field.marks)
+  await shot('scoured',scene.getMeshByName('Swept ground'),[0,29,0],[0,-6,.01])
+  swept.dispose()
+  field.dispose()
+  depth.dispose()
+  pipe.dispose()
   return finish()
 }
