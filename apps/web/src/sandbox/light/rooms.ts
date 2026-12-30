@@ -12,6 +12,9 @@ import { screenGLSL } from '../citykit/fitout/screens.ts'
 export const litShare = 0.67
 /** Light of a lit room's white surfaces, in the units of the sun. */
 export const roomLight = 0.254
+// Occupied suites span task-only through fully lit. Keep the old mean
+// of .95 so that block lights and the distant city retain their flux.
+const lowPower = .225, powerRange = 1.45
 
 /** Local axes: x along the face, y up, z into the building. Metres. */
 export const furnitureGLSL = String.raw`
@@ -25,6 +28,9 @@ float paneNoise(vec2 p){
 // reduced to a strip, then to one value under a wide pixel footprint.
 vec3 paneHue(float hue){
   return hue>.62?vec3(.71,.90,1.05):hue>.30?vec3(1.,.81,.62):vec3(1.03,.65,.34);
+}
+float panePower(vec2 id){
+  return ${lowPower.toFixed(3)}+${powerRange.toFixed(3)}*paneHash(id+61.);
 }
 float paneLoad(float use){
   return use<.60?1.:use<.72?.55:use<.8?.32:use<.88?.70:1.;
@@ -163,9 +169,14 @@ vec3 paneRoomDetail(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay
     }
   }
   if(use==5)roomKitchen(o,inv,room,r1,h);
+  vec2 chase=bayChase(r1,r3,room.x);
+  if(chase.y>0.){
+    vec3 sheet=mix(vec3(.133,.152,.169),wood*.341,r4);
+    paneBox(o,inv,vec3(chase.x,.0,.273),vec3(chase.y,room.y,.491),sheet,.153,h);
+  }
   vec3 q=o+d*h.t,u=q/room;
   vec3 warm=paneHue(r2);
-  float power=lights*lamps*${roomLight.toFixed(3)}*(.65+.6*paneHash(id+61.));
+  float power=lights*lamps*${roomLight.toFixed(3)}*panePower(id);
   vec3 glow=vec3(0.);
   if(h.t==bare){
     if(h.n.y>.5){
@@ -496,13 +507,14 @@ Pane paneFiltered(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 s
     vec3 extent=vec3(span.x*count,height,5.8);
     float tiny=smoothstep(.27,.93,max(px.x/extent.x,px.y/extent.y));
     vec3 source=vec3(0.),key=vec3(.5);
-    float blind=.149,clothType=.3;
+    float blind=.149,clothType=.3,plan=.5;
     if(tiny<1.){
       vec2 rid=vec2(first,cell.y)+face;
       extent.z=4.2+3.2*paneHash(rid+2.);
       key=vec3(paneHash(rid),paneHash(rid+17.3),paneHash(rid+41.7));
+      plan=paneHash(rid+71.9);
       float lamp=step(${(1 - litShare).toFixed(2)},paneHash(rid+23.));
-      source=paneHue(key.y)*(lamp*paneLoad(key.z)*(.65+.6*paneHash(rid+61.)));
+      source=paneHue(key.y)*(lamp*paneLoad(key.z)*panePower(rid));
       // Blind travel and sun access use the same rail as the detailed room.
       float kind=paneHash(rid+31.),drop=paneHash(rid+37.);
       if(paneHash(tag+3.3)>.7)drop=paneHash(tag+4.4);
@@ -517,7 +529,7 @@ Pane paneFiltered(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 s
       source=mix(source,district*(${litShare.toFixed(2)}*.837*usage),tiny);
     }
     vec2 from=f+shift+vec2(here*span.x,tall?0.:.85)+d.xy*.012*(1./cosine-1./(1.52*inner));
-    inside=bayView(from,extent,d,px,vec3(.86,.96,1.1)*day,source*${roomLight.toFixed(3)},key);
+    inside=baySuite(from,extent,d,px,vec3(.86,.96,1.1)*day,source*${roomLight.toFixed(3)},key,plan);
     float sunshine=sunward.w*max(0.,sunward.z);
     vec3 cloth=mix(vec3(.42,.385,.34),vec3(.19,.215,.24),clothType);
     inside=mix(inside,cloth*(source*.109+day*vec3(.35,.39,.43)+sunshine*.48),blind);
@@ -702,7 +714,7 @@ export function roomLights(face: Face, offset = 0): WindowLight[] {
         use = hash(41.7)
       const warm = hue > 0.62 ? [0.71, 0.90, 1.05] : hue > 0.3 ? [1, 0.81, 0.62] : [1.03, 0.65, 0.34]
       const lamps = use < 0.6 ? 1 : use < 0.72 ? 0.55 : use < 0.8 ? 0.32 : use < 0.88 ? 0.7 : 1
-      const strength = roomLight * 0.42 * lamps * (0.65 + 0.6 * hash(61)) * 0.6
+      const strength = roomLight * 0.42 * lamps * (lowPower + powerRange * hash(61)) * 0.6
       lights.push({
         at: [0, 1, 2].map((i) => corner[i] + across[i] * u + up[i] * v) as WindowLight['at'],
         normal,
