@@ -674,7 +674,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         boroughs?.update(time,here,sun,weather.wind_m_s)
       }
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
-      flights?.update(time,sun,weather.colours?.mist??mist[chart.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
+      flights?.update(time)
    }
    if(ocean&&data&&a&&wet){
      if(!land&&!same&&clearance<roamingHeight)advance(sample,east,south,[0,0,0])

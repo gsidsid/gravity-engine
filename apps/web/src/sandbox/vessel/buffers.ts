@@ -3,7 +3,7 @@ import { collect, order, type Ticket } from './bakery'
 import type { Shell } from './geometry'
 
 // All shells store sky visibility in the alpha of their paint. Only the
-// cabin and fleet use directional bounce. The hull instead needs seams.
+// cabin needs directional bounce. The hull instead needs seams.
 export type ShellDetail = 'plain' | 'plates' | 'bounce'
 
 /** Coordinates from which a bake is worth a frame of waiting. */
