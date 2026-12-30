@@ -17,7 +17,7 @@ import { emptyCanopy } from '../src/sandbox/genesis/crownMaterial.ts'
 import { contactAttributes, contactStride } from '../src/sandbox/renderer/contactStreams.ts'
 import { installGpuProfile } from '../scripts/flight-gpu-profile.mjs'
 
-function panel(scene, instanced, blended = false) {
+export function panel(scene, instanced, blended = false) {
   const stamped = instanced === 'stamp'
   const mesh = new Mesh('panel', scene)
   mesh.alwaysSelectAsActiveMesh = true
@@ -101,7 +101,7 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
   async function draw(live = false) {
     if (gate.pending()) throw Error('Previous frame still pending')
     engine.beginFrame()
-    scene.render()
+    pipe.render()
     const film = pipe.filmSubmissions
     const publish = !live && gate.submitted(pipe.presented)
     engine.endFrame()
@@ -180,7 +180,7 @@ export async function exerciseLanding({ scene, engine, canvas, device, FreeCamer
   async function draw(live = false) {
     engine.beginFrame()
     cube.update(engine.frameId / 30, true, patch.isEnabled() ? 'descent' : 'launch', ground)
-    scene.render()
+    pipe.render()
     const publish = !live && fence.submitted(!landingPending(ground) && pipe.presented && !cube.staging)
     engine.endFrame()
     await device.queue.onSubmittedWorkDone()
@@ -259,7 +259,7 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
     .map(p => [p.material, p.id, p.first?.pass, p.kind, !!p.layout.blend, p.layout.depth.depthWriteEnabled])
   async function draw() {
     engine.beginFrame()
-    scene.render()
+    pipe.render()
     engine.endFrame()
     await device.queue.onSubmittedWorkDone()
     await new Promise(done => setTimeout(done, 5))

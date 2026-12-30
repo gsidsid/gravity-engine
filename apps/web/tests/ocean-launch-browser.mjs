@@ -38,7 +38,7 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
   }
   async function draw() {
     engine.beginFrame()
-    scene.render()
+    pipe.render()
     engine.endFrame()
     await device.queue.onSubmittedWorkDone()
     return { visits, prepared: ocean.prepared, drawn: ocean.drawn, film: pipe.filmSubmissions }

@@ -1,3 +1,4 @@
+import { navigationFor } from '../../raysynapse/navigation.ts'
 import { overlay } from '../renderer/overlay'
 import { registerReveal } from './reveal'
 import { fin, wing } from './foils'
@@ -54,6 +55,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
 export function navigation(parent: TransformNode, lenses: Lens[], movable = false) {
   const scene = parent.getScene()
+  const flight = navigationFor(scene)
+  if (flight) {
+    const lights = flight.add(parent, lenses)
+    return { ...lights, update: (seconds: number) => lights.update(signal(seconds)) }
+  }
+  // Standalone asset previews have no flight camera or native Stage.
   const mesh = new Mesh(parent.name + '.navigation', scene)
   const positions: number[] = [],
     params: number[] = [],

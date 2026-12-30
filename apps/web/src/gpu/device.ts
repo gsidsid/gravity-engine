@@ -41,6 +41,18 @@ class Renderer extends WebGPUEngine {
     super.flushFramebuffer(fromEndFrame)
   }
 
+  /** Preserve Babylon's upload, geometry, notification and buffer rotation
+   * contract. Queue the native camera immediately after the geometry in
+   * that same submission. No other view may borrow these commands. */
+  submitView(view: GPUCommandBuffer[]) {
+    // WebGPUEngine 9.40.0 fills slots 0 and 1 in flushFramebuffer, then
+    // submits the array. Keep the private dependency here with DrawRange.
+    const commands = this['_commandBuffers']
+    if (!Array.isArray(commands) || commands.length !== 2) throw Error('Unexpected WebGPU submission layout')
+    commands.push(...view)
+    try { this.flushFramebuffer() } finally { commands.length = 2 }
+  }
+
   override _releaseBuffer(buffer: Parameters<WebGPUEngine['_releaseBuffer']>[0]) {
     if (!(buffer instanceof DrawRange)) return super._releaseBuffer(buffer)
     if (--buffer.references) return false

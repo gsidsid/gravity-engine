@@ -1,0 +1,172 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { unpack } from 'raysynapse/dist/shaders.js'
+import { flightSource } from '../scripts/raysynapse.ts'
+import { flightShader } from '../src/raysynapse/display.ts'
+import { readLens, selectScale } from '../src/raysynapse/view.ts'
+import { lensMesh } from '../src/raysynapse/navigation.ts'
+import { withGPU } from './gpu-fixture.mjs'
+
+const require = createRequire(import.meta.url)
+const sdk = name => readFileSync(require.resolve('raysynapse/dist/' + name), 'utf8')
+
+test('the pinned port recognises the Wasm bridge and the output pack and refuses drift', () => {
+  for (const file of ['native.js', 'renderer.js', 'raysynapse.js']) {
+    const original = sdk(file)
+    const source = flightSource(file, original)
+    assert.notEqual(source, original)
+    assert.throws(() => flightSource(file, original + ' '), /Review the RaySynapse port/)
+    assert.throws(() => flightSource(file, source), /Review the RaySynapse port/)
+  }
+  const base = JSON.parse(sdk('shaders/base.json'))
+  let changed = []
+  for (const [key, source] of unpack(base, base)) {
+    const result = flightShader(key, source)
+    if (source !== result) {
+      changed.push(key)
+      assert.match(result, /flightDisplay\(F,a,bo.jv.yz,bo.b.x\)/)
+    }
+  }
+  assert.deepEqual(changed, ['output-ps.wgsl'])
+  assert.throws(() => flightShader('output-ps.wgsl', 'changed'), /Review the RaySynapse/)
+})
+
+test('native camera uploads are borrowed, upper-left, subpixel and exact-size', () => {
+  const bytes = new Uint8Array(1200)
+  const f = new Float32Array(bytes.buffer, 80, 256)
+  f[88] = 1280
+  f[89] = 720
+  f[101] = 6
+  f[108] = -.25 / f[88]
+  f[109] = .5 / f[89]
+  f[119] = 1
+  const lens = {}
+  readLens(lens, bytes.subarray(24), 56, 1024)
+  assert.deepEqual(lens, { width: 1280, height: 720, phase: 6, jx: f[108], jy: -f[109], preExposure: 1 })
+  f[108] = NaN
+  assert.ok(Number.isFinite(lens.jx))
+  assert.throws(() => readLens(lens, bytes, 80, 1024), /Invalid/)
+  assert.throws(() => readLens(lens, bytes, 80, 512), /layout/)
+})
+
+test('the camera preserves 720p, with a separate recovery threshold at high DPI', () => {
+  for (const [w, h] of [[1,1], [1280,720], [1600,900], [1680,1050]])
+    assert.equal(selectScale(w, h, w / 2, 'percent67'), 'native')
+  assert.equal(selectScale(1920,1080,1300,'native'), 'percent67')
+  assert.equal(selectScale(1920,1080,1650,'percent67'), 'percent67')
+  assert.equal(selectScale(1920,1080,1650,'native'), 'native')
+  assert.equal(selectScale(1920,1080,1920,'percent67'), 'native')
+})
+
+test('navigation light geometry uses finite connected rings and a single shared material', () => {
+  const { positions, colours, indices, material } = lensMesh()
+  assert.equal(material.blend, true)
+  assert.equal(material.unlit, true)
+  assert.equal(colours.length * 3, positions.length * 4)
+  assert.equal(colours[3], 1)
+  assert.ok(colours.at(-1) < .001)
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a,b,c] = indices.slice(i, i + 3).map(j => j * 3)
+    assert.ok((positions[b] - positions[a]) * (positions[c + 1] - positions[a + 1]) >
+      (positions[b + 1] - positions[a + 1]) * (positions[c] - positions[a]))
+  }
+})
+
+if (process.argv.includes('--gpu')) {
+  test('a real stage depth-tests wing lamps, follows flex and releases only its own resources', async () => {
+    const run = await withGPU(async () => {
+      const { panel } = await import('/tests/gpu-warmup-browser.mjs')
+      const { Pipeline } = await import('/src/sandbox/light/pipeline.ts')
+      const { navigation } = await import('/src/sandbox/vessel/navigation.ts')
+      const { setReveal } = await import('/src/sandbox/vessel/reveal.ts')
+      const { TransformNode } = await import('/node_modules/@babylonjs/core/Meshes/transformNode.js')
+      const { scene, engine, canvas, Vector3, device, FreeCamera } = window.fixture
+      scene.useRightHandedSystem = true
+      scene.clearColor.set(0, 0, 0, 1)
+      const root = new TransformNode('wing', scene)
+      const camera = scene.activeCamera = new FreeCamera('observer', new Vector3(0,0,4), scene)
+      camera.setTarget(Vector3.Zero())
+      camera.minZ = .1
+      camera.maxZ = 52000
+      const pipe = new Pipeline(scene, root)
+      const lights = navigation(root, [[[0,0,0],0x41deb8,.55,true]], true)
+      if ('mesh' in lights) throw Error('Unexpected standalone mesh in flight')
+      while (!pipe.ready()) await new Promise(resolve => setTimeout(resolve, 10))
+      const samples = {}
+      const submit = device.queue.submit
+      let joined = 0
+      device.queue.submit = function(buffers) {
+        if (buffers.length === 3) joined++
+        return submit.call(this, buffers)
+      }
+      const data = device.createBuffer({ size: 256*256*4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+      const shot = async name => {
+        pipe.cut()
+        engine.beginFrame()
+        pipe.render()
+        const texture = engine._context.getCurrentTexture()
+        engine._renderEncoder.copyTextureToBuffer({texture}, {buffer:data,bytesPerRow:1024}, [256,256])
+        engine.endFrame()
+        await data.mapAsync(GPUMapMode.READ)
+        const bytes = new Uint8Array(data.getMappedRange())
+        let power=0, xMoment=0, yMoment=0
+        for (let i = 0; i < 256*256; ++i) {
+          const green = Math.max(0,bytes[4*i+1]-5)
+          power += green
+          xMoment += (i%256)*green
+          yMoment += (i>>>8)*green
+        }
+        data.unmap()
+        samples[name] = { power, x: xMoment/(power||1), y:yMoment/(power||1) }
+      }
+      try {
+        lights.update(1)
+        await shot('dim')
+        lights.update(.08)
+        await shot('lit')
+        lights.place(() => [1,.5,0])
+        await shot('bent')
+        lights.place(() => undefined)
+        await shot('lost')
+        lights.place(p => p)
+        await shot('restored')
+        setReveal(root, 0)
+        await shot('pilot')
+        setReveal(root, 1)
+        root.setEnabled(false)
+        await shot('dormant')
+        root.setEnabled(true)
+        lights.place(() => [-.85,0,0])
+        await shot('open')
+        // A real, opaque red panel covers the left half at clip z=.5.
+        const shield = panel(scene, false)
+        await scene.whenReadyAsync()
+        await shot('covered')
+        shield.dispose()
+        lights.dispose()
+        await shot('disposed')
+      } finally {
+        delete device.queue.submit
+        data.destroy()
+        lights.dispose()
+        pipe.dispose()
+      }
+      await device.queue.onSubmittedWorkDone()
+      const usable = device.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST })
+      device.queue.writeBuffer(usable, 0, new Uint32Array([1]))
+      usable.destroy()
+      return { samples, joined, owner: canvas.dataset.renderer, engine: !engine.isDisposed }
+    })
+    const { samples:s } = run
+    assert.equal(run.owner, 'raysynapse')
+    assert.equal(run.engine, true)
+    assert.equal(run.joined, Object.keys(s).length)
+    assert.ok(s.dim.power > 0 && s.lit.power > s.dim.power * 2, JSON.stringify(s))
+    assert.ok(s.bent.x > s.lit.x + 45 && s.bent.y < s.lit.y - 20, JSON.stringify(s))
+    assert.ok(Math.abs(s.restored.power / s.lit.power - 1) < .15)
+    assert.ok(s.open.x < 90 && s.open.power > 500 && s.covered.power < .01 * s.open.power, JSON.stringify(s))
+    for (const key of ['lost', 'pilot', 'dormant', 'disposed']) assert.equal(s[key].power, 0, key)
+  })
+}

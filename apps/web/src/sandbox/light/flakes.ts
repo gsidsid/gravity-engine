@@ -107,7 +107,7 @@ export class Flakes {
         'exposure',
         ...airUniforms,
       ],
-      samplerNames: ['roof', 'depthMap', 'meter'],
+      samplerNames: ['roof', 'depthMap'],
       onError: (_, errors) => console.error('Light • flakes: ' + errors),
     })
   }

@@ -1,3 +1,4 @@
+import { raySynapse } from '../scripts/raysynapse.ts'
 import { webGPUArgs } from '../scripts/gpu-observer.mjs'
 import { globSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +12,7 @@ let includes
 function babylonModules() {
   if (includes) return includes
   const modules = new Set()
-  const sources = ['src/sandbox/**/*.ts', 'src/gpu/**/*.ts', 'src/fleet/**/*.ts',
+  const sources = ['src/raysynapse/**/*.ts', 'src/sandbox/**/*.ts', 'src/gpu/**/*.ts', 'src/fleet/**/*.ts',
     'src/presentation/babylon.ts', 'tests/*-browser.mjs']
   for (const path of globSync(sources, { cwd: root })) {
     const source = readFileSync(root + path, 'utf8')
@@ -40,7 +41,7 @@ export async function withGPUPage(run, {
     configFile: false, logLevel: 'error',
     // A synthetic navigation response has no loopback address in Chromium.
     // Serve the document from the same socket as Vite's modules and workers.
-    plugins: [...plugins, {
+    plugins: [raySynapse(), ...plugins, {
       name: 'gpu-fixture',
       configureServer(server) {
         server.middlewares.use((req, res, next) => {
@@ -50,7 +51,7 @@ export async function withGPUPage(run, {
         })
       },
     }],
-    optimizeDeps: { noDiscovery: true, include: babylonModules() },
+    optimizeDeps: { noDiscovery: true, exclude: ['raysynapse'], include: babylonModules() },
     server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
   })
   const env = process.env

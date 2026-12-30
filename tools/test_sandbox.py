@@ -18,12 +18,15 @@ class SandboxTest(unittest.TestCase):
         sandbox.register(parser.add_subparsers())
         return parser.parse_args(["sandbox", *flags])
 
-    def test_preview_never_builds_in_the_active_checkout(self):
+    def test_desktop_and_webgpu_serve_the_same_local_renderer(self):
         for flags in [("--webgpu", "--open"), ("--desktop",), ("--webgpu", "--desktop")]:
-            with patch.object(launch, "prepare") as prepare, patch.object(play, "serve") as serve:
+            with patch("tools.commands.deps"), patch("tools.commands.call") as command, \
+                    patch.object(launch, "prepare") as prepare, patch.object(play, "serve") as serve:
                 sandbox.run(self.arguments(*flags, "--port", "5191"))
-                prepare.assert_called_once_with(Path.cwd())
-                serve.assert_called_once_with(prepare.return_value, 5191, "--desktop" in flags, "--open" in flags)
+                prepare.assert_not_called()
+                self.assertEqual(command.call_args_list[0].args, ("tools/wasm.sh",))
+                self.assertEqual(command.call_args.args, ("npm", "run", "build", "--prefix", "apps/web"))
+                serve.assert_called_once_with(Path("apps/web/dist"), 5191, "--desktop" in flags, "--open" in flags)
 
     def test_regular_launch_is_unchanged(self):
         with patch("tools.commands.deps") as deps, patch("subprocess.run") as run:

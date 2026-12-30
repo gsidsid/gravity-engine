@@ -37,7 +37,7 @@ export async function depart({ scene, engine, canvas, device, FreeCamera, Vector
       swept.draw(dust.marks)
       lift.update(.04, .8, air)
     } else dust.prepare()
-    scene.render()
+    pipe.render()
     engine.endFrame()
     await device.queue.onSubmittedWorkDone()
   }

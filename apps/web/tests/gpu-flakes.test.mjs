@@ -29,8 +29,7 @@ if (process.argv.includes('--gpu'))
           1,
           C.TEXTURETYPE_FLOAT,
         )
-      const meter = table(1),
-        roof = table(100),
+      const roof = table(100),
         floor = table(-1.5)
       const rt = engine.createRenderTargetTexture(
         { width, height },
@@ -103,7 +102,6 @@ if (process.argv.includes('--gpu'))
             e.setFloatArray3('lampColor', new Float32Array([80, 20, 30, ...Array(21).fill(0)]))
           }
           e.setTexture('roof', name === 'drift' ? floor : roof)
-          e.setTexture('meter', meter)
           e._bindTexture('depthMap', (name === 'hidden' ? wall : open).depthStencilTexture)
         })
         engine.unBindFramebuffer(rt)
@@ -116,7 +114,7 @@ if (process.argv.includes('--gpu'))
         reports.push({ name, total, active, changed, count: share(sky) })
       }
       flakes.dispose()
-      for (const target of [rt, open, wall, roof, floor, meter]) target.dispose()
+      for (const target of [rt, open, wall, roof, floor]) target.dispose()
       return reports
     })
     t.diagnostic(JSON.stringify(records))

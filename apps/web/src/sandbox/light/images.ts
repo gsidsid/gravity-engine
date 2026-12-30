@@ -111,10 +111,12 @@ export class ViewImages {
   private readonly output: Images
   private readonly lighting: Lighting
   private readonly coarse: number
-  private screen?: ReturnType<typeof display>
-  current?: ReturnType<typeof display> & ReturnType<typeof surfaces>
+  private screen?: Size
+  private readonly owner: 'raysynapse' | 'reference'
+  current?: Size & ReturnType<typeof surfaces>
 
-  constructor(engine: WebGPUEngine, lighting: Lighting, coarse: number) {
+  constructor(engine: WebGPUEngine, lighting: Lighting, coarse: number, owner: 'raysynapse' | 'reference' = 'reference') {
+    this.owner = owner
     this.scene = new Images(engine)
     this.output = new Images(engine)
     this.lighting = lighting
@@ -128,7 +130,7 @@ export class ViewImages {
         this.current.w === w && this.current.h === h) return this.current
     if (!this.screen || this.screen.width !== width || this.screen.height !== height) {
       this.output.dispose()
-      this.screen = display(this.output, { width, height })
+      this.screen = this.owner === 'raysynapse' ? { width, height } : display(this.output, { width, height })
     }
     this.scene.dispose()
     const view = surfaces(this.scene, { width: w, height: h }, this.coarse, this.lighting)

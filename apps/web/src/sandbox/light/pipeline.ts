@@ -42,10 +42,8 @@ import { Paths } from './paths.ts'
 import { Visibility } from './visibility.ts'
 import { sceneRays } from './rays.ts'
 import { ViewImages } from './images'
-import { Bloom } from './bloom'
-import { Temporal } from './temporal'
+import { RaySynapse } from '../../raysynapse/index.ts'
 import { cloudsOverShader } from '../sky/overlay.wgsl.ts'
-import { filmShader } from './film.wgsl.ts'
 import { shadeStage } from './shade.wgsl.ts'
 import { coatingDepth, fittedCoat, mantle, uncovered } from './climate'
 import { calmWeather, copyWeather, rainPoints, weatherSurfaces, type Weather } from './rain'
@@ -141,8 +139,6 @@ export class Pipeline {
   view = 0
   exposure = 1
   private readonly fogTint = new Color3()
-  /** How far the eye may open for a dark view, 0 to 1. */
-  private open = 0
   private readonly budget = frameBudget()
   private projected = 0
   private departureAt = 1
@@ -168,10 +164,9 @@ export class Pipeline {
   private readonly quad: EffectRenderer
   private readonly paths?: Paths
   private readonly visibility?: Visibility
-  private readonly bloom: Bloom
-  private readonly temporal: Temporal
+  private readonly ray: RaySynapse
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'soak' | 'grain' | 'fern' | 'settle' | 'shade' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'soak' | 'grain' | 'fern' | 'settle' | 'shade',
     EffectWrapper
   >
   private readonly images: ViewImages
@@ -216,13 +211,12 @@ export class Pipeline {
   private readonly toShip = Matrix.Identity()
   private reset = true
   private freshPaths = true
-  private historyAge = 0
   private solidRevision = -1
   private hadSky = false
   private drawing = false
   private lit = false
   private readonly jitter = [0, 0]
-  private grid = pathGrid(0)
+  private readonly grid = { x: 0, y: 0, dx: 0, dy: 0 }
   private readonly drawn = Matrix.Identity()
   private readonly lens = [1, 1, 0, 0]
   private readonly toSite = Matrix.Identity()
@@ -242,6 +236,11 @@ export class Pipeline {
   constructor(scene: Scene, ship: TransformNode) {
     this.scene = scene
     this.engine = gpu(scene.getEngine())
+    // The material phase clears its own targets. Only RaySynapse
+    // presents to the canvas. Avoid clearing the swapchain a second time.
+    const { autoClear, autoClearDepthAndStencil } = scene
+    scene.autoClear = scene.autoClearDepthAndStencil = false
+    this.release.push(() => { Object.assign(scene, { autoClear, autoClearDepthAndStencil }) })
     this.survey = new Survey(this.engine)
     this.maps = new SurveyMaps(this.engine, this.survey)
     this.geometry = new Geometry(this.engine._device)
@@ -254,9 +253,8 @@ export class Pipeline {
       new URLSearchParams(globalThis.location?.search).get('light') === 'paths'
     if (traced) this.paths = new Paths(this.engine)
     else this.visibility = new Visibility(this.engine)
-    this.bloom = new Bloom(this.engine)
-    this.temporal = new Temporal(this.engine)
-    this.images = new ViewImages(this.engine, traced ? 'paths' : 'probe', COARSE)
+    this.ray = new RaySynapse(this.engine, scene)
+    this.images = new ViewImages(this.engine, traced ? 'paths' : 'probe', COARSE, 'raysynapse')
     const canvas = this.engine.getRenderingCanvas()
     if (canvas) canvas.dataset.lightFilter = traced ? 'compute' : 'probe'
     this.web = openWeb(scene, traced ? 'paths' : 'survey')
@@ -315,12 +313,6 @@ export class Pipeline {
         shaderLanguage: ShaderLanguage.WGSL,
         ...shadeStage(traced),
       }),
-      film: screen(
-        'film',
-        filmShader,
-        ['glareScale', 'bloom', 'frame', 'exposure', 'raw'],
-        ['source', 'glow', 'meter'],
-      ),
     }
     this.hook()
     pipelines.set(scene, this)
@@ -506,26 +498,45 @@ export class Pipeline {
   // An admitted frame must always bind its surface attachments.
   ready(launching = false) {
     return (this.visibility ?? this.paths)!.ready() && this.survey.ready() && this.fields.ready() && this.geometry.ready() && contactPipelines(this.engine).ready() &&
-      (!launching || canopyReady(this.engine)) && this.temporal.ready() && this.haze.ready &&
+      (!launching || canopyReady(this.engine)) && this.ray.ready() && this.haze.ready &&
       Object.values(this.stages).every(s => s.effect.isReady())
+  }
+
+  /** Native render owns the view. A material warmup can issue geometry
+   * without publishing a picture or advancing the departure fence. */
+  render(updateCameras = true) {
+    const { engine, scene, frame } = this
+    const width = engine.getRenderWidth(true), height = engine.getRenderHeight(true)
+    const canvas = engine.getRenderingCanvas()
+    if (!width || !height || !this.ready()) return
+    const stable = canvas?.dataset.state === 'ready' && canvas.dataset.scenery !== 'loading'
+    this.budget.update(width, height, engine.getDeltaTime(), true, stable)
+    const camera = scene.activeCamera!
+    if (updateCameras) camera.update()
+    const drawn = this.ray.render(camera, frame, width, height, this.budget.size.width,
+      this.reset, () => scene.render(false))
+    if (!drawn) return
+    // Rain and the cockpit instruments stay at display resolution and
+    // never accumulate in the native camera's history.
+    if (!this.view) this.falling()
+    engine.depthCullingState.depthTest = true
+    engine.setDepthWrite(true)
+    scene.resetCachedMaterial()
+    this.reset = false
+    this.freshPaths = false
+    this.projected++
   }
 
   private resize() {
     const { engine } = this
-    const width = engine.getRenderWidth(true),
-      height = engine.getRenderHeight(true)
+    const width = engine.getRenderWidth(true), height = engine.getRenderHeight(true)
     const canvas = engine.getRenderingCanvas()
-    // Shader compilation, asset preparation and hidden tabs are not evidence
-    // that the GPU should draw fewer pixels. Measure sustained flight instead.
-    const stable = canvas?.dataset.state === 'ready' && canvas.dataset.scenery !== 'loading'
-    const changed = this.budget.update(width, height, engine.getDeltaTime(), true, stable)
     const previous = this.targets
-    const t = changed || previous?.width !== width || previous.height !== height
-      ? this.images.resize(width, height, this.budget.size) : previous
+    const t = this.images.resize(width, height, this.ray.lens)
     const { w, h } = t
     if (t !== previous) {
       this.freshPaths = true
-      if (t.image !== previous?.image) this.reset = true
+      if (width !== previous?.width || height !== previous.height) this.reset = true
       if (canvas) {
         canvas.dataset.renderSize = w + 'x' + h
         canvas.dataset.optics = 'temporal'
@@ -539,9 +550,16 @@ export class Pipeline {
     this.buried = frame.site ? uncovered : mantle(frame.weather, camera.minZ)
     const t = this.resize()
     const { w, h } = t
-    this.grid = pathGrid(++this.count)
-    this.jitter[0] = this.grid.jx
-    this.jitter[1] = this.grid.jy
+    this.count++
+    // The half-size light field follows the previous native camera
+    // sample, including an interrupted sequence after a cut or resize.
+    this.grid.dx = .5 * (.5 + this.jitter[0] - this.grid.x)
+    this.grid.dy = .5 * (.5 + this.jitter[1] - this.grid.y)
+    const { x, y } = pathGrid(this.count)
+    this.grid.x = x
+    this.grid.y = y
+    this.jitter[0] = this.ray.lens.jx * w
+    this.jitter[1] = this.ray.lens.jy * h
     const view = camera.getViewMatrix(),
       straight = camera.getProjectionMatrix()
     // Motion since the last frame, for the ground and for the ship.
@@ -1078,44 +1096,17 @@ export class Pipeline {
       lit = veiled
     }
     if (this.haze.active && !this.view) lit = this.airlight(lit)
-    const now = this.count & 1
-    if (this.reset) this.historyAge = 0
-    const camera = this.scene.activeCamera!, gale = Math.hypot(...frame.weather.wind)
-    const aloft = this.view ? undefined : cloudCoverOf(this.scene),
-      clouds = aloft?.view?.camera === camera ? aloft.view : undefined
-    this.temporal.run({
+    const camera = this.scene.activeCamera!
+    const aloft = this.view ? undefined : cloudCoverOf(this.scene)
+    const clouds = aloft?.view?.camera === camera ? aloft.view : undefined
+    this.ray.publish({
       lit, depth: t.depth, meta: t.main.textures![3], emission: t.main.textures![0],
-      previous: t.image[1 - now], output: t.image[now],
       observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
       clouds, planet: aloft?.planet, lens: this.lens, near: camera.minZ, far: camera.maxZ,
-      jitter: this.jitter, age: this.historyAge, moving: this.moving, cabin: frame.cabin, gale,
+      jitter: this.jitter, reset: this.reset, cabin: frame.cabin, gale: Math.hypot(...frame.weather.wind),
+      gain: this.exposure, debug: !!this.view,
       bodies: this.motion.used, transforms: this.bodiesBefore,
-    }, this.extra.stage === 'resolve' ? 1 + this.extra.times : 1)
-    this.historyAge = Math.min(this.historyAge + 1, 24)
-
-    // The hour is already in the light, and a cabin is dark beside its windows.
-    // So only daylight outside is judged by the view itself.
-    const day = frame.haze[0] && !frame.cabin ? Math.min(1, Math.max(0, frame.sunward.y * 8 - 0.2)) : 0
-    this.open = this.reset ? day : this.open + (day - this.open) * 0.06
-    const lamps = this.haze.active && !this.view
-    const source = this.bloom.run(t.image[now], t, lamps, this.open, this.extra)
-    effect = this.bind('film', null)
-    effect._bindTexture('source', t.image[now].texture!)
-    effect._bindTexture('glow', source.texture!)
-    effect._bindTexture('meter', t.meter.texture!)
-    effect.setFloat2('glareScale', ...t.glareScale)
-    effect.setFloat('bloom', frame.bloom)
-    effect.setFloat('frame', this.count)
-    effect.setFloat('exposure', this.exposure)
-    effect.setFloat('raw', this.view ? 1 : 0)
-    this.draw()
-    if (!this.view) this.falling()
-    engine.depthCullingState.depthTest = true
-    engine.setDepthWrite(true)
-    this.scene.resetCachedMaterial()
-    this.reset = false
-    this.freshPaths = false
-    this.projected++
+    })
   }
 
   /** Whatever falls or blows, over the finished frame and its own depth. */
@@ -1151,7 +1142,6 @@ export class Pipeline {
       airflowOf(scene).bind(effect)
       effect._bindTexture('roof', (frame.site && this.roof?.texture) ?? engine.emptyTexture)
       effect._bindTexture('depthMap', this.targets!.depth)
-      effect._bindTexture('meter', this.targets!.meter.texture!)
     })
   }
 
@@ -1185,8 +1175,7 @@ export class Pipeline {
     this.haze.dispose()
     this.visibility?.dispose()
     this.paths?.dispose()
-    this.bloom.dispose()
-    this.temporal.dispose()
+    this.ray.dispose()
     for (const undo of this.release) undo()
     this.fields.dispose()
     this.geometry.dispose()

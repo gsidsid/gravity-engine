@@ -128,7 +128,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  // Only the initial opaque launch panel covers this work. Never enter
  // preparation on a change of altitude, focus, lens or surface chart.
  canvas.dataset.launch='preparing'
- const resetCadence=()=>flightCadence.reset(engine.getInfo().renderer)
+ const resetCadence=()=>flightCadence.reset('RaySynapse · '+engine.getInfo().renderer)
  resetCadence()
  document.addEventListener('visibilitychange',flightCadence.interrupt)
  const scene=new Scene(engine)
@@ -748,7 +748,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   lumen.fields.flush()
   effects.draw(near&&!stationView)
   const film=lumen.filmSubmissions
-  scene.render(!earlyCamera)
+  lumen.render(!earlyCamera)
   if(failed)return
   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
   // The simulation starts on the first exposed picture. Let the flight

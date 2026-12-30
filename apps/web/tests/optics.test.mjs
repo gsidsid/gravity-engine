@@ -292,7 +292,7 @@ test('a new weather survey can be cancelled or handed over without an airless fr
   }finally{air.dispose();scene.dispose();engine.dispose()}
 })
 
-test('inner resolution changes keep every output texture but invalidate the half-scale ray paths',()=>{
+test('RaySynapse owns output history and changing the camera grid retires just the planetary fields',()=>{
   const allocated=new Set()
   const create=(_,options)=>{
     const t={textures:Array(options.textureCount??1), dispose(){
@@ -302,20 +302,20 @@ test('inner resolution changes keep every output texture but invalidate the half
     return t
   }
   const p=Object.create(Pipeline.prototype)
-  let width=1920,dt=16
+  let width=1920
   p.engine={createMultipleRenderTarget:create,createRenderTargetTexture:create,
-    getRenderWidth:()=>width,getRenderHeight:()=>1080,getDeltaTime:()=>dt,
+    getRenderWidth:()=>width,getRenderHeight:()=>1080,
     getRenderingCanvas:()=>({dataset:{state:'ready'}})}
-  p.images=new ViewImages(p.engine,'probe',4)
-  p.budget=frameBudget()
+  p.images=new ViewImages(p.engine,'paths',4,'raysynapse')
+  p.ray={lens:{width,height:1080}}
   const next=()=>p.resize()
   const initial=next(),live=allocated.size
   p.reset=p.freshPaths=false
-  dt=32
-  for(let i=0;i<100;i++)next()
+  assert.equal(next(),initial)
+  p.ray.lens={width:1287,height:724}
   const low=next()
   assert.ok(low.w<initial.w)
-  for(const key of ['image','meter','glow','wide'])assert.equal(low[key],initial[key])
+  for(const key of ['image','meter','glow','wide'])assert.ok(!(key in initial) && !(key in low))
   assert.notEqual(low.main,initial.main)
   assert.notEqual(low.past,initial.past)
   assert.equal(p.reset,false)
@@ -324,7 +324,7 @@ test('inner resolution changes keep every output texture but invalidate the half
   width=1918
   const wide=next()
   assert.equal(p.reset,true)
-  assert.notEqual(wide.image,low.image)
+  assert.notEqual(wide.main,low.main)
   assert.equal(allocated.size,live)
   p.images.dispose()
   assert.equal(allocated.size,0)

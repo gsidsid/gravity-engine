@@ -40,7 +40,6 @@ uniform pixel: f32;
 uniform mapped: f32;
 uniform cabin: f32;
 uniform dropFall: f32;
-var meter: texture_2d<f32>;
 var roof: texture_2d<f32>;
 const shells = vec3f(${shells.map((n) => n.toFixed(1)).join(',')});
 // Distant samples stand in for multiple drops of the same mass.
@@ -82,7 +81,7 @@ fn illuminate(p: vec3f, eye: vec3f, ray: vec3f, color: vec3f, drop: bool) -> vec
     if (pair.w!=0.) { gain = beamResponse(a,delta,pair); }
     light += select(color,vec3f(.3),drop)*uniforms.lampColor[i]*(gain*.08*window*window)/(d2+end.w*end.w+.01);
   }
-  return light*textureLoad(meter,vec2i(0),0).r;
+  return light;
 }
 
 @vertex
