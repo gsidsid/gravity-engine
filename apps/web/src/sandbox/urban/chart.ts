@@ -139,7 +139,7 @@ function nearby(city:Capital,range:Range){
 
 /** The aircraft survey consumes full obstruction boxes. Plants only need
  * the perimeter. The radar can request a smaller chart around the pilot. */
-export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=false):Generator<{box:StationBox|UrbanLot,ward?:Ward,polygon?:number[][]}>{
+export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped:boolean|'radar'=false):Generator<{box:StationBox|UrbanLot,ward?:Ward,polygon?:number[][]}>{
   for(const [x,z,y,embed,c,s,id,a,b,d] of city.basins){
     const {site:[u,v],wings}=basins[id]
     if(range&&beyond(range,x,z,u+v))continue
@@ -159,7 +159,7 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
   const plazas=perimeter?undefined:plazaPlan(city)
   // Large overview charts, full obstruction tests and grouped surveys
   // already visit most rows. Do not retain a copy of their address list.
-  const window=range&&!perimeter&&!grouped&&!range.exact&&range.radius<=16000?nearby(city,range):undefined
+  const window=range&&!perimeter&&grouped!==true&&!range.exact&&range.radius<=16000?nearby(city,range):undefined
   const rows=window??city
   for(const w of rows.wards){
     const [x,z,u,v,y,embed,c,s,first,count]=w
@@ -167,11 +167,13 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
     // The grouped sampler expands the original addresses itself. Expand
     // these three streets here so a superseded corner cannot reappear.
     const plaza=plazas?.at.get(w)
-    yield {box:[x,z,u,v,y-embed,embed,c,s],ward:grouped&&!plaza?w:undefined}
-    if(perimeter||(grouped&&!plaza))continue
-    if(plaza)yield* plazaBoxes(plaza)
-    // Distant clusters stay legible on the radar without rasterizing every house.
     const far=!plaza&&range&&!range.exact&&Math.max(Math.abs(range.x-x),Math.abs(range.z-z))>5000
+    // Only ordinary nearby wards have an immutable set of radar returns.
+    // Keep overview and distant skyline silhouettes on their original path.
+    const block=!plaza&&(grouped===true||grouped==='radar'&&window&&!far)
+    yield {box:[x,z,u,v,y-embed,embed,c,s],ward:block?w:undefined}
+    if(perimeter||block)continue
+    if(plaza)yield* plazaBoxes(plaza)
     let peak=0
     for(let i=first;i<first+count;i++){
       if(plaza&&retired(plaza,i))continue

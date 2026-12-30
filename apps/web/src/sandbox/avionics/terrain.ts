@@ -2,8 +2,8 @@ import { chartPalette, type TerrainPalette } from './terrainPalette.ts'
 import { clamp } from '../simulation/frames.ts'
 import { elevation, soundingAt, type Elevations, type Sounding } from '../simulation/relief.ts'
 import type { Triple } from '../simulation/schema.ts'
-import { obstacleAt, structures, type SitePlan } from '../simulation/sites.ts'
-import { capitalBoxes } from '../urban/chart.ts'
+import { obstacleAt, structures, type SitePlan, type UrbanLot } from '../simulation/sites.ts'
+import { address, building, capitalBoxes, type Address, type Capital, type Ward } from '../urban/chart.ts'
 import { divisions, maxRange, type Metric } from '../maneuver/lens.ts'
 
 export type Survey = Metric & {
@@ -63,6 +63,27 @@ function echoes(plan: SitePlan) {
   }
   returns.set(plan, result)
   return result
+}
+
+// Retain just the ordinary wards visited by the previous scan. A turn or
+// a crossing of the 5 km skyline band can replace that set immediately.
+const streets = new WeakMap<Capital, Map<Ward, Float64Array>>()
+function houses(city: Capital, ward: Ward) {
+  const first = ward[8], count = ward[9]
+  const data = new Float64Array(6 * count)
+  const row: Address = [0, 0, 0, 0, 0, 0, 0, 0]
+  const lot: UrbanLot = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  for (let i = 0; i < count; i++) {
+    const box = building(ward, address(city, first + i, row), lot)
+    const c = Math.abs(box[6]), s = Math.abs(box[7]), k = i * 6
+    data[k] = box[0]
+    data[k + 1] = box[1]
+    data[k + 2] = box[4]
+    data[k + 3] = box[4] + box[5]
+    data[k + 4] = c * box[2] + s * box[3]
+    data[k + 5] = s * box[2] + c * box[3]
+  }
+  return data
 }
 
 // Reject complete tiles in world space before projecting vertices. The
@@ -580,7 +601,9 @@ export function renderSurvey(
     const { before, after } = echoes(map.site)
     fixed(before)
     if (map.site.capital) {
-      for (const { box } of capitalBoxes(map.site.capital, false, { x: sx, z: sz, radius })) {
+      const city = map.site.capital, prior = streets.get(city)
+      const current = new Map<Ward, Float64Array>()
+      for (const { box, ward } of capitalBoxes(city, false, { x: sx, z: sz, radius }, 'radar')) {
         // Identical axis-aligned envelope to structures(), kept between
         // the district halls and the outlying station lots.
         const c = Math.abs(box[6]),
@@ -588,7 +611,13 @@ export function renderSurvey(
         const u = c * box[2] + s * box[3],
           v = s * box[2] + c * box[3]
         slab(box[0], box[1], box[4], box[4] + box[5], u, v, 0, 'roof')
+        if (ward && ward[9]) {
+          const rows = prior?.get(ward) ?? houses(city, ward)
+          current.set(ward, rows)
+          fixed(rows)
+        }
       }
+      streets.set(city, current)
     }
     fixed(after)
   }

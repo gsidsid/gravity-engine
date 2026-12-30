@@ -76,6 +76,29 @@ function image(view, map) {
 
 const empty = { east: new Float64Array(), south: new Float64Array(), vertices: new Float32Array() }
 
+test('ordinary streets replay their compact returns, expire outside the scan and never pin a skyline', () => {
+  const city = capital(), original = capital()
+  let reads = 0
+  city.houses = new Proxy(city.houses, {
+    get(rows, key) {
+      if (/^\d+$/.test(String(key))) reads++
+      return rows[key]
+    },
+  })
+  const site = { version: 2, base: 0, central: [], districts: [], roads: [] }
+  for (const [x, count] of [[0,3], [4000,3], [5000,3], [5000.01,6], [4999,9], [0,9], [8000,9], [0,12]]) {
+    const view = {
+      origin: [0, 0, 0], observer: [x, 0, 0], az: .37 + x * .0001, el: .52,
+      radius: 6100, x: 60, y: 90, width: 120, height: 180, factor: .89, interval: 8,
+    }
+    const services = boxes(original, x, 6100).map(([a, b, u, v, base, height, c, s]) =>
+      [a, b, Math.abs(c)*u + Math.abs(s)*v, Math.abs(s)*u + Math.abs(c)*v, base, height, 1, 0])
+    assert.equal(image(view, { base: empty, site: { ...site, capital: city } }),
+      image(view, { base: empty, site: { ...site, services } }))
+    assert.equal(reads, count, 'address reads at ' + x)
+  }
+})
+
 test('fully enclosed returns match all four walls at every bearing and inclination', () => {
   const site = { version: 2, base: 0, central: [], districts: [], roads: [] }
   for (const rotation of [0, 0.29]) {
