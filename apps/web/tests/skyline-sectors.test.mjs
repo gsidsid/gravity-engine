@@ -11,6 +11,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { place, residency } from '../src/sandbox/urban/placements.ts'
 import { distantStreet } from '../src/sandbox/urban/distantView.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
+import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
 import { survey as sunlight, tile } from '../src/sandbox/urban/daylight/plan.ts'
 import { section } from '../src/sandbox/urban/galleries/section.ts'
 
@@ -127,6 +128,42 @@ test('static city rows survive moving near drawings but never a cut, covered vie
   assert.equal(wall.count, 16)
 })
 
+test('overflight extends renewal only above roofs and discards the long survey on braking', t => {
+  const { root, streets, camera } = survey(t)
+  const lens = seen()
+  t.after(() => adopt(lens))
+  let time = 0
+  function view(x, clearance = 3000, dt = .04) {
+    root.position.set(-x, -3000, 0)
+    time += dt
+    const work = streets.begin({ x, y: 3000, z: 0 }, true, false, time, clearance)
+    if (!work) return 'hold'
+    const full = streets.beginDistant()
+    if (full) streets.endDistant()
+    streets.end()
+    return full ? 'full' : 'local'
+  }
+  assert.equal(view(0), 'full')
+  assert.equal(view(150), 'full')
+  assert.equal(view(212), 'hold')
+  assert.equal(view(267), 'hold')
+  assert.equal(view(275), 'local')
+  assert.equal(view(349), 'hold')
+  assert.equal(view(375), 'full')
+  assert.equal(view(375), 'full', 'stopping replaces both surveys')
+  assert.equal(view(542, 900), 'full')
+  assert.equal(view(601, 900), 'local', 'the roof of a high ward protects a close pass')
+  camera.rotation.y = .014
+  assert.equal(view(608), 'full', 'motion guard trades pan for forward range')
+  camera.fov *= .7
+  assert.equal(view(615), 'full')
+  camera.fov = .24
+  look(camera.fov, 2160)
+  assert.equal(view(629), 'full')
+  assert.equal(view(704), 'local', 'a magnified view shortens the budget at the same height')
+  assert.equal(view(736, 3000, .15), 'local', 'the time guard also scales with the lens')
+})
+
 test('a retained sector, ward or house rejects no projected corners across independent eye and ship motion', t => {
   const { root, streets, camera } = survey(t)
   camera.minZ = .16
@@ -141,13 +178,19 @@ test('a retained sector, ward or house rejects no projected corners across indep
     place(m, 0, x, y, z, Math.cos(i), Math.sin(i))
     samples.push({ x, y, z, m, zone: plan.at(x, y, z, 125, 125) })
   }
-  for (const yaw of [.78, 2.16]) for (const fov of [.42, 1.1]) {
+  for (const flight of [false, true]) for (const yaw of [.78, 2.16]) for (const fov of [.42, 1.1]) {
     root.rotation.y = yaw
-    root.position.set(120, 0, 0)
-    camera.position.set(120, 0, 0)
     camera.rotation.set(0, 0, 0)
     camera.fov = fov
-    assert(streets.begin(Vector3.Zero()))
+    if (flight) {
+      root.position.set(100, 0, 0)
+      camera.position.set(100, 0, 0)
+      assert(streets.begin(Vector3.Zero(), false, true, 0))
+      streets.end()
+    }
+    root.position.set(120, 0, 0)
+    camera.position.set(120, 0, 0)
+    assert(streets.begin(Vector3.Zero(), false, false, flight ? .04 : NaN, 3000))
     assert(streets.beginDistant())
     const visible = new Set(plan.visible(Vector3.Zero(), streets))
     const missing = []
@@ -161,11 +204,12 @@ test('a retained sector, ward or house rejects no projected corners across indep
     streets.endDistant()
     streets.end()
     for (const sign of sides) {
-      const dx = sign * 142
+      const dx = sign * (flight ? 222 : 142)
       root.position.x = 120 - dx
       camera.position.x = root.position.x - dx
-      camera.rotation.y = sign * .021
-      assert(streets.begin({ x: -dx * Math.cos(yaw), y: 0, z: -dx * Math.sin(yaw) }))
+      camera.rotation.y = sign * (flight ? .011 : .021)
+      const eye = { x: -dx * Math.cos(yaw), y: 0, z: -dx * Math.sin(yaw) }
+      assert(streets.begin(eye, false, false, flight ? .12 + sign * .04 : NaN, 3000))
       assert(streets.reusing)
       const world = root.getWorldMatrix().m, view = camera.getTransformationMatrix().m
       for (const m of missing) {

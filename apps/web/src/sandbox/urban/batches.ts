@@ -322,7 +322,7 @@ export class Streets {
     }
     return true
   }
-  begin(eye:Eye,dockVisible=false,sheltered=false,flightTime=NaN){
+  begin(eye:Eye,dockVisible=false,sheltered=false,flightTime=NaN,clearance=0){
     const scene=this.root.getScene()
     const camera=scene.activeCamera
     if(!camera)return false
@@ -379,6 +379,7 @@ export class Streets {
       Math.abs(this.xx*eye.x+this.zx*eye.z+this.ox-p.x)<1&&Math.abs(eye.y+this.oy-p.y)<1&&
       Math.abs(this.xz*eye.x+this.zz*eye.z+this.oz-p.z)<1
     if(this.retained&&(!this.aligned||rotated||camera.uniqueId!==this.camera||dockVisible!==this.dockVisible||
+       this.flyby&&!flying||
        !this.retained.holds(eye,this.vessel,a,grain(),fall(1)))){
       this.retained=undefined
       change=true
@@ -414,8 +415,12 @@ export class Streets {
     this.last.x=eye.x;this.last.y=eye.y;this.last.z=eye.z
     b.set(a)
     if(this.aligned&&flying&&!this.cut){
-      this.flyby=streetView(eye,this.vessel,a,this.pixel,this.curve,48)
-      this.expires=flightTime+.09
+      // Leave room for the longest wall approach (954 m) plus the
+      // entire 120 m sweep. At one metre per detail pixel beyond
+      // that allowance the full travel budget is available.
+      const spare=Math.min(1,Math.max(0,clearance-1100)*this.pixel)
+      this.flyby=streetView(eye,this.vessel,a,this.pixel,this.curve,48+72*spare)
+      this.expires=flightTime+.09+.12*spare
     }
     this.tick++
     this.backlog.length=0
@@ -436,7 +441,10 @@ export class Streets {
   // buffer. Near streets append to that prefix in ordinary survey order.
   beginDistant(){
     if(!this.aligned||this.retained)return false
-    this.recording=streetView(this.last,this.vessel,this.turn,this.pixel,this.curve)
+    // Trade spare pan for translation on fast flights. Even the first
+    // retained sector (1900 m) stays outside the live 1640 m survey.
+    this.recording=streetView(this.last,this.vessel,this.turn,this.pixel,this.curve,
+      this.flyby?224:144,this.flyby ? .012 : .022)
     return true
   }
   endDistant(){

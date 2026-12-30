@@ -3,12 +3,11 @@ import type { Eye } from '../metropolis/intercity'
 // The near survey reaches 1640 m, including camera approach reservations.
 // Even at maximum travel the first retained street is still outside it.
 export const distantStreet = 1900
-const turn = .022
 
 /** Validity of a world-space draw list between two camera surveys. The
  * camera can move independently of the ship. One changes projection and
  * the other changes the origin of the chart's parabolic displacement. */
-export function streetView(eye: Eye, ship: Eye, lens: Float64Array, pixel: number, bend: number, travel = 144) {
+export function streetView(eye: Eye, ship: Eye, lens: Float64Array, pixel: number, bend: number, travel = 144, turn = .022) {
   const anchor = { x: eye.x, y: eye.y, z: eye.z }, origin = { x: ship.x, z: ship.z }, clip = lens.slice()
   const offset = Math.hypot(eye.x - ship.x, eye.z - ship.z)
   function holds(now: Eye, vessel: Eye, next: Float64Array, grain: number, curve: number) {

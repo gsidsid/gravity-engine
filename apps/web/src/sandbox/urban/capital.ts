@@ -385,7 +385,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       const installed=dock&&!dock.isDisposed()&&dock.isEnabled()&&!scene.activeCameras?.length&&!scene.activeCamera?.cameraRigMode
       const cover=installed?bayCover(theme,dock.position.y,eye):undefined
       const overhead=installed&&eye.y>dock.position.y+135
-      if(streets.begin(eye,installed,!!cover,overhead?time:NaN)){
+      let clearance=overhead?eye.y-dock.position.y:0
+      if(clearance>1100)for(const zone of sectors.around(eye,distantStreet))
+        clearance=Math.min(clearance,eye.y-zone.high)
+      if(streets.begin(eye,installed,!!cover,overhead?time:NaN,clearance)){
         heat.begin(eye)
         populate(eye,cover,lead(eye,time,streets.newView))
         reserve(time)
