@@ -21,6 +21,8 @@ const bends=(z:number)=>.073*fade((1.09+z)/.103)*fade((-.54-z)/.423)
   -.088*fade((z-.62)/.422)*fade((1.07-z)/.004)
 const shadow=(z:number)=>fade((1.09+z)/.247)*fade((1.07-z)/.286)
 const rearHeel=posts[0]+bends(posts[0]),frontHeel=posts[2]+bends(posts[2])
+const faceWidth=(f:Frame,y:number,z:number)=>rib(f,z)[3]-.014
+  +.005*clamp((y-.738)/.045)**2+.0004*clamp((.684-y)/.017)**2
 
 // The dark rocker rises out of a 36 mm stone guard at each arch toe.
 // The painted return wraps over the ends and continues up into the
@@ -80,6 +82,7 @@ function cut(b:Car,s:number,f:Frame,z:number,pocket?:number,notch=0){
     const u=z+sweep*fade((crest-y)/(crest-hinge))+curl*round
     const base=heel(u),k=shadow(u)
     const flat=base+(ledge-base)*(y-b.r)/(crest-b.r)
+    if(b.fine&&y>=.667&&y<=.783)x=faceWidth(f,y,u)
     // The middle-distance skin has one simplified finger recess.
     // The near pressing receives a separate die with rolled ends.
     let depth=0
@@ -133,10 +136,7 @@ function fingerCup(b:Car,s:number,f:Frame,opening:V[][],handle:number){
     ...opening.map(r=>r[high]).reverse(),...opening[0].slice(low+1,high).reverse(),
   ]
   const z0=handle-.005,y0=.725
-  const section=(y:number,z:number,d:number):V=>{
-    const crown=.005*clamp((y-.738)/.045)**2+.0004*clamp((.684-y)/.017)**2
-    return [s*(rib(f,z)[3]-.014+crown-d),y,z]
-  }
+  const section=(y:number,z:number,d:number):V=>[s*(faceWidth(f,y,z)-d),y,z]
   const tool=border.map(([,y,z])=>{
     const a=z0+Math.max(-.077,Math.min(.077,z-z0))
     const r=Math.hypot(y-y0,z-a)
@@ -152,6 +152,24 @@ function fingerCup(b:Car,s:number,f:Frame,opening:V[][],handle:number){
   for(let j=1;j<bed.length;j++)b.t.face([base,bed[j-1],bed[j]],b.ink,[s,0,0])
 }
 
+// Tangency at the opening belongs to the whole door. Give the shared
+// perimeter and the undrawn outer bead the same surface derivative,
+// even where the arc and the straight strips are sampled differently.
+function tangent(b:Car,s:number,f:Frame,start:number,z0:number){
+  const {pos,norm}=b.t
+  for(let i=start;i<pos.length;i+=3){
+    const y=pos[i+1],z=pos[i+2],u=Math.abs(z-z0)
+    if(y<.66699||y>.78301||u>.181)continue
+    if(Math.hypot(Math.max(0,u-.077),y-.725)<.0479)continue
+    const dy=.01*clamp((y-.738)/.045)/.045-.0008*clamp((.684-y)/.017)/.017
+    const dz=(rib(f,z+.012)[3]-rib(f,z-.012)[3])/.024
+    const length=Math.hypot(1,dy,dz)
+    norm[i]=s/length
+    norm[i+1]=-dy/length
+    norm[i+2]=-dz/length
+  }
+}
+
 function leaf(b:Car,s:number,f:Frame){
   const {mid,fine}=b
   const draw=(rows:V[][],handle?:number,last=0)=>{
@@ -159,11 +177,13 @@ function leaf(b:Car,s:number,f:Frame){
     const fold=crest+(fine?3:mid?2:1)
     if(handle===undefined)press(b,b.ink,rows,-s,0,crest)
     else{
+      const first=b.t.pos.length
       press(b,b.ink,rows,-s,0,10)
       press(b,b.ink,rows,-s,18,crest)
       press(b,b.ink,rows.slice(0,2),-s,10,18)
       press(b,b.ink,rows.slice(last),-s,10,18)
       fingerCup(b,s,f,rows.slice(1,last+1),handle)
+      tangent(b,s,f,first,handle-.005)
     }
     press(b,b.ink,rows,-s,crest,fold)
     press(b,b.ink,rows,-s,fold)
