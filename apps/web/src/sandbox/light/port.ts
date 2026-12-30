@@ -293,7 +293,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         Pane o=paneAt(f,span,cell,many.x,paneFace.x,dir,sunny,pow(paint,vec3(2.2))*.42,footprint,paneFall,day);
         ${millFinish}
         N=normalize(WT*o.normal.x+WB*o.normal.y+N*o.normal.z);
-        glow=o.glow;albedo=o.albedo;rough=o.rough;metal=o.metal;ao=o.ao;sunlit=o.sunlit;kindOut=o.kind;
+        glow=vec3(.086+dot(o.glow,vec3(.333)),.001,.0);albedo=o.albedo;rough=o.rough;metal=o.metal;ao=o.ao;sunlit=o.sunlit;kindOut=o.kind;
         layer=metal>.5?${L.steel}:${L.enamel};
         #else
         albedo=vec3(.02,.025,.027);rough=.09;kindOut=2.;

@@ -110,7 +110,7 @@ vec3 pressureGlass(vec2 p,vec2 ext,vec3 v,vec3 n,vec4 grainMap,vec4 rust,float s
   // Scene reflections and direct sun are applied later in this pass.
   // Send only light that actually came through the glass to the lamp
   // buffer, so reflected skies do not brighten like lamps at dusk.
-  return transmitted*(ambient*(1.-fresnel)*(1.-.78*dirtMask));
+  return vec3(.001,.0,.12+dot(transmitted,vec3(.333)))*(ambient*(1.-fresnel)*(1.-.78*dirtMask));
 #else
   vec3 outside=reflectionField(R,rough,d);
   vec3 reflected=mix(gallery,outside,visibility)*(.68+.32*cover);

@@ -211,7 +211,7 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
     // reflection grows and the opening behind the frame loses light.
     float cosine=clamp(e.z,.0,1.);
     float transmit=1.-pow(1.-cosine,5.);
-    glow+=inside*(.49+.156*look.w)*transmit*transmit*(1.-.79*blind)*pane;
+    glow+=vec3(.0,.13+dot(inside,vec3(.333)),.001)*(.49+.156*look.w)*transmit*transmit*(1.-.79*blind)*pane;
   }
   s.albedo=mix(s.albedo,mix(glass,alloy,solid),seen);
   s.metal=mix(s.metal,mix(metal,.85,solid),seen);
