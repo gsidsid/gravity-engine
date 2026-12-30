@@ -1,3 +1,4 @@
+import { surfaceNoise } from '../../light/noise.wgsl.ts'
 import { routes } from '../../districts/routes.wgsl.ts'
 import { curveWGSL } from '../../land/curve.ts'
 import { heatedFloorKind } from '../../light/glsl.ts'
@@ -107,17 +108,7 @@ uniform sun: vec3f;
 ${inspectionLight}
 #endif
 
-fn hash(p:vec2f)->f32 {
-  var a=fract(p.xyx*.1031);
-  a+=dot(a,a.yzx+33.33);
-  return fract((a.x+a.y)*a.z);
-}
-fn noise(p:vec2f)->f32 {
-  let i=floor(p);
-  let u=fract(p);
-  let t=u*u*(3.-2.*u);
-  return mix(mix(hash(i),hash(i+vec2f(1.,0.)),t.x),mix(hash(i+vec2f(0.,1.)),hash(i+1.),t.x),t.y);
-}
+${surfaceNoise}
 fn field(p:vec2f, px:f32)->f32 {
   if (px>=.83) { return .5; }
   return mix(noise(p),.5,smoothstep(.19,.83,px));

@@ -1,3 +1,4 @@
+import { cellHash } from './noise.wgsl.ts'
 import { rainReceiverWGSL } from '../renderer/rainGround.ts'
 import { fading } from '../view/detail.ts'
 import { bedProfile } from './bed.wgsl.ts'
@@ -95,11 +96,7 @@ fn stays(size: f32, d: f32) -> f32 {
   return smoothstep(${fading.to}.0,${fading.from}.0,size/max(1e-6,d*uniforms.detailGrain));
 }
 
-fn hash(p: vec2f) -> f32 {
-  var a = fract(p.xyx*.1031);
-  a += vec3f(dot(a,a.yzx+33.33));
-  return fract((a.x+a.y)*a.z);
-}
+${cellHash}
 fn fade(f: vec2f) -> vec2f { return f*f*f*(f*(f*6.-15.)+10.); }
 fn value(p: vec2f) -> f32 {
   let i = floor(p);

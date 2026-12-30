@@ -1,10 +1,8 @@
+import { surfaceNoise } from './noise.wgsl.ts'
+
 /** Shared by all building surfaces, including opaque window impostors. */
 export const facadeDetails = /* wgsl */ `
-fn hash(q: vec2f) -> f32 {
-  var a = fract(q.xyx*.1031);
-  a += dot(a,a.yzx+33.33);
-  return fract((a.x+a.y)*a.z);
-}
+${surfaceNoise}
 
 // Integrate a repeated interval over a pixel. As the pitch goes below
 // a pixel even a grazing view converges to the correct area of glass.

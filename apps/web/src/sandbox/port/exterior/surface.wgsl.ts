@@ -32,14 +32,6 @@ struct Finish {
 fn surface(paint: vec3f, normal: vec3f) -> Finish {
   return Finish(paint,normal,vec3f(0.),.61,0.,1.,1.,1.);
 }
-fn noise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let t = fract(p);
-  let f = t*t*(3.-2.*t);
-  let a = mix(hash(i),hash(i+vec2f(1.,0.)),f.x);
-  let b = mix(hash(i+vec2f(0.,1.)),hash(i+1.),f.x);
-  return mix(a,b,f.y);
-}
 
 #ifndef CITY_SHAPES
 var portFlux: texture_3d<f32>;
