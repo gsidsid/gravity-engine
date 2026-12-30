@@ -29,7 +29,7 @@ import type { LandData } from './field'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import { stoneRows, type StoneRows } from './stoneRows.ts'
 import { prepareRockFace } from '../renderer/landing.ts'
-import { approachingLand } from '../renderer/shore.ts'
+import { approachingLand, nearRockFaces } from '../renderer/shore.ts'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
 import { surveyBounds } from './bounds.ts'
@@ -691,11 +691,10 @@ export function createBoulders(
       // Lost graphics are followed by a new scene with its own rocks.
       if (faces) return
       faces = createFaces(scene, rocks, seed)
-      if (data && engine.getRenderingCanvas()?.dataset.launch === 'preparing' &&
-          (data.theme === 'badlands' || approachingLand(root, data))) {
-        const sandstone = rocks.names.indexOf('sandstone')
+      if (rocks.names.length && data && nearRockFaces(root, data)) {
+        // All minerals use the same program, including the first natural one.
         const active = faces
-        if (sandstone >= 0) prepareRockFace(root, () => disposed || active.rehearse(sandstone))
+        prepareRockFace(root, () => disposed || active.rehearse(0))
       }
       for (const n of nodes.values()) face(n)
     },

@@ -574,8 +574,12 @@ function blend(local: (i: number) => Pick<Hold, 'fresh'>, shares: number[], f: (
  * once per square of side `cell`. `thatch` is the part of the dead blades.
  * With `apart`, one blade stands for each square of that many tufts. */
 export type Thin = { share: number; cell: number; thatch: number; apart?: number }
-/** Grass of the squares i0..i1, j0..j1 (each `tuft` wide). */
-export function* grass(
+
+/** A grass card never reads a leaf's side bend or fold. It needs the
+ * straw colour only when the whole blade has died. */
+export type Card = Omit<Leaf, 'veer' | 'fold' | 'old'> & { old?: P }
+
+type GrassArea = [
   t: Turf,
   land: Land,
   floor: Surface,
@@ -584,8 +588,15 @@ export function* grass(
   i1: number,
   j1: number,
   fine: (x: number, z: number) => number,
-  thin?: Thin,
-): Generator<Leaf> {
+]
+
+/** Grass of the squares i0..i1, j0..j1 (each `tuft` wide). */
+export function grass(...bed: [...GrassArea, Thin, 'card']): Generator<Card>
+export function grass(...bed: [...GrassArea, Thin?]): Generator<Leaf>
+export function* grass(
+  ...[t, land, floor, i0, j0, i1, j1, fine, thin, form]: [...GrassArea, Thin?, 'card'?]
+): Generator<Leaf | Card> {
+  const card = form === 'card'
   const k0 = child(t.key, 1)
   const look = (x: number, z: number) => {
     const s = land(x, z)
@@ -593,6 +604,7 @@ export function* grass(
     return {
       s,
       who: grassAt(t, s, x, z, wet),
+      top: undefined as number | undefined,
       x, z, wet,
       how: thin?.thatch === 0 ? undefined : mood(t, s, x, z, wet),
       old: thin?.thatch === 0 ? 0 : patchy(t, x, z),
@@ -650,7 +662,10 @@ export function* grass(
       // Rich, moist ground grows long blades, wear and drought keep them short.
       const { vigour, meadow } = how
       const dry = withered(how, g.turned)
-      const long = lengthOf(g, how, s) * (0.8 + 0.4 * draw(k, 4))
+      // The cap depends only on the temperature of the cell. Keep it lazy
+      // for cells where no grass survives.
+      const top = cell.top ??= tallest(s)
+      const long = lengthOf(g, how, s, top) * (0.8 + 0.4 * draw(k, 4))
       // Long blades hold each other up, and bow only near the tip.
       const slack = mix(1, 0.42, meadow)
       const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, broadest(s))
@@ -711,7 +726,7 @@ export function* grass(
                 mix(0.4, 1, summer(s)) *
                 (0.35 + 1.1 * draw(q, 11)) *
                 slack,
-            veer: 0.5 * bell(q, 12),
+            veer: card ? undefined : 0.5 * bell(q, 12),
             snap: 0.25 + 0.6 * draw(q, 13),
             drop: broken ? 0.8 + 1.2 * draw(q, 14) : 0,
             twist: 1.1 * bell(q, 15),
@@ -720,10 +735,10 @@ export function* grass(
               (stem
                 ? 0.0016
                 : wide0 * mix(1, 0.62, meadow) * (0.65 + 0.7 * draw(q, 16)) * (dead ? 0.7 : 1)) * swell,
-            fold: clamp(g.fold + 0.2 * bell(q, 17)),
+            fold: card ? undefined : clamp(g.fold + 0.2 * bell(q, 17)),
             kind: stem ? 1 : 0,
             fresh,
-            old: [
+            old: card && age < 1 ? undefined : [
               straw[0] * (0.75 + 0.5 * draw(q, 18)),
               straw[1] * (0.72 + 0.5 * draw(q, 18)),
               straw[2] * (0.65 + 0.55 * draw(q, 19)),
@@ -756,13 +771,13 @@ export function* grass(
           way: TAU * noise(child(t.key, 9), x / 0.23, 0, z / 0.23) * 1.4 + 0.9 * bell(q, 6),
           lean: 1.5 + 0.09 * bell(q, 7),
           bend: 0.12 * bell(q, 8),
-          veer: 0.5 * bell(q, 9),
+          veer: card ? undefined : 0.5 * bell(q, 9),
           snap: draw(q, 10),
           drop: 0,
           twist: 1.6 * bell(q, 11),
           length: long * mix(0.12, 0.7, draw(q, 12)) + 0.012,
           width: Math.max(0.0016, wide0) * (0.6 + 0.8 * draw(q, 13)) * swell,
-          fold: 0.5 * draw(q, 14),
+          fold: card ? undefined : 0.5 * draw(q, 14),
           kind: 0,
           fresh,
           old: [
