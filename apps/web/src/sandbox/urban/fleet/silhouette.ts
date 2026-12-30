@@ -6,6 +6,7 @@ import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type V, X, Y, Z } from '../../vessel/geometry'
 import { outfitter } from './bodyworkCampFrame'
+import { roadPane } from './cabin'
 import { regionalLights, roadLights } from './roadLights'
 import { iron, pane, sides, tyre, vehicle } from './schedule'
 
@@ -54,12 +55,25 @@ export function silhouette(g:Works, theme:PortTheme, id:number, regional=false) 
     if (id===5 || id===16)
       t.box(id===5 ? b.livery : iron,[0,load-.048,(a-end)*.5],[u*(id===16 ? 1.36 : 1.96),.10,a+end-.034])
   }
-  const y = roof-.087
+  // A single emission-bearing pane per face. Its opaque rails keep
+  // the same integrated sky glow when the real window grid is subpixel.
+  const y = roof-.087, glazing = camp ? id : b.model
+  function window(left:V,right:V,foot:V,heel:V,n:V,share:number) {
+    const lerp=(a:V,b:V):V=>[a[0]+(b[0]-a[0])*share,a[1]+(b[1]-a[1])*share,a[2]+(b[2]-a[2])*share]
+    const flank=n[0]!==0
+    const c=lerp(left,heel), d=lerp(right,foot)
+    roadPane(b,[left,right,d,c],n,flank,glazing)
+    t.face([c,d,foot,heel],pane,n)
+  }
+  const slot = id===2 || id===7 && !regional
+  const flank = slot ? .22 : id===15 || id===16 ? .5 : .63
+
   for (const s of sides) {
     const x = s*u*.968, p = s*v
-    t.face([[x,belt,a],[p,y,c],[p,y,d],[x,belt,e]],pane,[s,0,0])
+    window([p,y,c],[p,y,d],[x,belt,e],[x,belt,a],[s,0,0],flank)
     const start=s>0?e:a, end=s>0?d:c
-    t.face([[-x,belt,start],[x,belt,start],[p,y,end],[-p,y,end]],pane,[0,0,s])
+    if (s<0 && (load || id===8 || id===15)) t.face([[-p,y,end],[p,y,end],[x,belt,start],[-x,belt,start]],pane,[0,0,s])
+    else window([-p,y,end],[p,y,end],[x,belt,start],[-x,belt,start],[0,0,s],slot ? .22 : s>0 ? .55 : .34)
     const z=s>0?lamp.front:lamp.back, level=s>0?lamp.headY:lamp.stopY
     for (const side of sides) {
       const centre=side*(s>0?lamp.headX:lamp.stopX)
@@ -71,7 +85,8 @@ export function silhouette(g:Works, theme:PortTheme, id:number, regional=false) 
       lens(centre+side*(lamp.span*.5+.036),.032,9,0xffb143)
     }
   }
-  t.box(id===8 ? b.livery : ink,[0,(roof+y)*.5,(d+c)*.5],[2*v,roof-y,d-c])
+  const top = id===8 ? b.livery : id===14 ? metal.amber(0xccc8ba) : ink
+  t.box(top,[0,(roof+y)*.5,(d+c)*.5],[2*v,roof-y,d-c])
   // Same tyre tangent, rotor and suspension coordinates as the full body.
   const r=camp?.radius ?? b.r, track=camp?.drive ?? b.track, w=camp?.section ?? b.halfTyre
   for (const z of camp?.stations ?? b.axles) for (const s of sides)

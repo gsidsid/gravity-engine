@@ -45,10 +45,16 @@ test('a distant profile preserves the emitter stations, wheel axes and catalogue
     const drawing=camp ? campLamps[id-6] : id===17 ? coupeLamps : lamps[chassis(id)]
     const stations=camp ? campAxles[id-6] : axles[chassis(id)]
     const emitters=[0,0,0], rotors=new Set()
+    let frontPane=0,sidePanes=0
     for (let j=1;j<data.uv.length;j+=2) {
       const tag=data.uv[j], z=data.position[(j-1)/2*3+2]
       if (tag< -23.5 && tag> -43) rotors.add((-32-tag).toFixed(3))
-      else if (tag===-14||tag===-15) {
+      else if (tag===-10||tag===-11) {
+        const slot=(Math.abs(data.uv[j-1])-.25)*32
+        assert.equal(Math.floor(slot),camp ? id : chassis(id))
+        if (data.uv[j-1]<0) sidePanes++
+        else if (z>0) frontPane++
+      } else if (tag===-14||tag===-15) {
         assert.ok(Math.abs(z-drawing[2])<1e-4)
         emitters[0]++
       } else if (tag===-16||tag===-17) {
@@ -58,6 +64,8 @@ test('a distant profile preserves the emitter stations, wheel axes and catalogue
     }
     assert.deepEqual(rotors,new Set(stations.map(z=>z.toFixed(3))))
     assert.deepEqual(emitters,[8,8,16])
+    assert.equal(sidePanes,8)
+    assert.equal(frontPane,4)
     if (id===0||id===4||id>=10)
       assert.ok(panel.some((v,j)=>j%4===0 && v===(id<10 ? id+220 : id)),theme+' slot '+id)
     assert.ok(data.indices.length/3<=340)
