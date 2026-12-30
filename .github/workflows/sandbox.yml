@@ -1,4 +1,4 @@
-name: Capital kerbslots1233 study
+name: Capital kerbrelief1256 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,21 +45,35 @@ jobs:
           run-id: 52578821441
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: slotting
+      - name: Contact
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/slotting.mjs seatplan/live.json 2>&1 | tee slotting.txt
+          node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
+      - name: Bounce
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/dryLamp.mjs seatplan/live.json 2>&1|tee alley.txt
+      - name: Slots
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then cd apps/web; node --test tests/terminal-{slots,ready,world}.test.mjs 2>&1|tee ../../slots.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbslots1233-${{ matrix.mission }}
+          name: kerbrelief1256-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

@@ -409,16 +409,19 @@ export class PortFinish extends MaterialPluginBase {
     })
   }
   override getSamplers(samplers: string[]) {
-    if (this.surfaces && this.name === 'PortMetal') {
-      // A shell without a legend can now leave the optional pair bound.
-      // Keep the shared units in the same order in both programs.
-      samplers.push('portFlux','portScene','portHeights','grainMap','finishMap','legendMap','legendFar',
-        'citySurvey','cityRoofs','cityPosters','cityShapes')
-      return
+    const shell = this.name === 'PortMetal'
+    if (this.surfaces && shell) {
+      // Keep the common units before the optional legend for terminal shells.
+      samplers.push('portFlux','portScene','portHeights','grainMap','finishMap','legendMap','legendFar')
+    } else {
+      samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
+      if (this.surfaces) samplers.push('grainMap','finishMap')
     }
-    samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
-    if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs','cityPosters','cityShapes','cityDepth','cityRelief')
-    if (this.name !== 'PortMetal') samplers.push('guideways')
+    // Streets and buildings share the metal finish. Always register the
+    // directional and overhead surveys together, or WebGL will sample
+    // diffuseSampler on unit zero for the missing inputs.
+    if (this.surfaces) samplers.push('citySurvey','cityRoofs','cityPosters','cityShapes','cityDepth','cityRelief')
+    if (!shell) samplers.push('guideways')
   }
   override getUniforms() {
     return {

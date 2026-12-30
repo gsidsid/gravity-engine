@@ -11,7 +11,7 @@ import { TerminalMaterial } from '../src/sandbox/renderer/terminal.ts'
 
 const common = ['diffuseSampler', 'emissiveSampler', 'inkMap', 'inkFar', 'portFlux', 'grainMap', 'finishMap']
 const marked = [...common, 'legendMap', 'legendFar']
-const city = [...marked, 'citySurvey', 'cityRoofs', 'cityPosters']
+const city = [...marked, 'citySurvey', 'cityRoofs', 'cityPosters', 'cityDepth', 'cityRelief']
 
 test('only the deferred shell aligns optional legends after shared terrain textures', async () => {
   const hooks = registerHooks({
@@ -34,7 +34,7 @@ test('only the deferred shell aligns optional legends after shared terrain textu
     return units
   }
   const forward = ['portFlux', 'portScene', 'legendMap', 'legendFar', 'portHeights']
-  const before = [...forward, 'grainMap', 'finishMap', 'citySurvey', 'cityRoofs', 'cityPosters', 'cityShapes']
+  const before = [...forward, 'grainMap', 'finishMap', 'citySurvey', 'cityRoofs', 'cityPosters', 'cityShapes', 'cityDepth', 'cityRelief']
   const aligned = list('PortMetal', {})
   assert.deepEqual([...aligned].sort(), [...before].sort())
   assert.deepEqual(aligned.filter(s => city.includes(s)), city.slice(4))
@@ -106,7 +106,9 @@ test('the site, survey, opening share and pass must stay the same throughout a r
   assert.deepEqual([a, b, a].map(p => bind(p)), [true, true, false])
   cityEntry.share = .6
   assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, false])
-  for (const reset of [ordinary, other, shapes]) {
+  const incomplete = program(city.slice(0, -2), { daylight, cityEntry })
+  const swapped = program([...city.slice(0, -2), 'cityRelief', 'cityDepth'], { daylight, cityEntry })
+  for (const reset of [ordinary, other, shapes, incomplete, swapped]) {
     assert.deepEqual([reset, a, b, a].map(p => bind(p)), [true, true, true, false])
   }
   scene.metadata = { portCapture: true }
