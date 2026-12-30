@@ -154,17 +154,18 @@ test('a turn cancels an unneeded worker, and root disposal releases an unclaimed
 // Exercise the built entry in a real module worker. A seemingly valid shared
 // chunk can still pull page-only dependencies such as document into the worker.
 if (process.argv.includes('--dist')) {
-  test('the published city worker returns source-identical buffers for queued and live drawings', { timeout: 60000 }, async t => {
+  test('the published workers reproduce the original city, skyline and passenger gate', { timeout: 60000 }, async t => {
     const { readFileSync, readdirSync } = await import('node:fs')
     const { isDeepStrictEqual } = await import('node:util')
     const { fileURLToPath } = await import('node:url')
-    const { preview } = await import('vite')
+    const { build, preview } = await import('vite')
     const { chromium } = await import('playwright')
     const dist = new URL('../dist/', import.meta.url)
     const files = readdirSync(new URL('assets/', dist))
     const entry = files.find(name => /^streetModels\.worker-.*\.js$/.test(name))
+    const skyline = files.find(name => /^skyline\.worker-.*\.js$/.test(name))
     const city = files.find(name => /^city-.*\.js$/.test(name))
-    assert.ok(entry && city, 'Build the web application first')
+    assert.ok(entry && city && skyline, 'Build the web application first')
     assert.ok(readFileSync(new URL('assets/' + city, dist), 'utf8').includes(entry))
 
     const server = await preview({ configFile: false, build: { outDir: fileURLToPath(dist) },
@@ -174,6 +175,43 @@ if (process.argv.includes('--dist')) {
     t.after(() => browser.close())
     const page = await browser.newPage()
     await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/sandbox.html')
+    // A stand-alone build in this same browser is the control. V8 versions
+    // used by Node and Chromium can disagree on near-zero normal components.
+    const input = fileURLToPath(new URL('../src/sandbox/port/skyline.worker.ts', import.meta.url))
+    const { output } = await build({ configFile: false, logLevel: 'error',
+      build: { write: false, minify: false, rollupOptions: { input } } })
+    const source = output.find(chunk => chunk.isEntry).code
+    const results = await page.evaluate(async ({ source, skyline }) => {
+      function draw(url) {
+        return new Promise((resolve, reject) => {
+          const w = new Worker(url, { type: 'module' })
+          let gate
+          w.onerror = error => reject(Error(error.message))
+          w.onmessage = ({ data }) => {
+            if (data.gate) gate = data.gate
+            else {
+              w.terminate()
+              resolve([gate, ...data])
+            }
+          }
+          w.postMessage({ theme: 'ice', port: true, seed: 7 })
+        })
+      }
+      const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+      try {
+        const reference = await draw(url), current = await draw('/assets/' + skyline)
+        if (!current[0] || current.length !== reference.length) throw Error('Incomplete skyline')
+        for (const [i, block] of reference.entries())
+          for (const key of Object.keys(block)) {
+            const a = block[key], b = current[i][key]
+            if (a.length !== b.length || !a.every((x,j) => Object.is(x,b[j])))
+              throw Error('Changed ' + key + ' at skyline block ' + i)
+          }
+        return current.length
+      } finally { URL.revokeObjectURL(url) }
+    }, { source, skyline })
+    assert.ok(results > 50)
+
     const orders = [{ id: 0, design: { section: 'apron', theme: 'ice' } }, ...layouts]
     const actual = await page.evaluate(async ({ entry, orders }) => {
       const w = new Worker('/assets/' + entry, { type: 'module' })

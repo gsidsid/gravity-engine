@@ -1,3 +1,4 @@
+import { skylineWorker } from './skylineWorker'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
@@ -335,9 +336,7 @@ export function distantPort(scene: Scene, world: WorldKey) {
   let stop: ReturnType<typeof setTimeout> | undefined
   let worker: Worker | undefined
   try {
-    const job = (worker = new Worker(new URL('./skyline.worker.ts', import.meta.url), {
-      type: 'module',
-    }))
+    const job = (worker = skylineWorker())
     job.onmessage = ({ data }: MessageEvent<Block[] | { gate: Block }>) => {
       if (gone || fieldDone) return
       if (!Array.isArray(data)) {
