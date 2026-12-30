@@ -1,0 +1,964 @@
+diff --git a/apps/web/src/sandbox/genesis/afar.ts b/apps/web/src/sandbox/genesis/afar.ts
+index 06ae6697a..b8b215f78 100644
+--- a/apps/web/src/sandbox/genesis/afar.ts
++++ b/apps/web/src/sandbox/genesis/afar.ts
+@@ -10,6 +10,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+ import { inSight, type sight } from '../land/footprint'
+ import type { PlotPriority } from '../land/motionDetail'
++import type { DetailTier } from '../renderer/motionDetail.ts'
+ import { canopyOf } from '../light/canopy'
+ import { airflowOf } from '../particles/airflow'
+ import { grain, reach as projects, seen } from '../view/detail'
+@@ -276,6 +277,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart
+     priority?: PlotPriority,
+     flight?: GrassFlight,
+     sweep?: GrassSweep,
++    tier: DetailTier = 0,
+   ) {
+     if (!resting && dormant.size) dormant.trim(8)
+     const camera = scene.activeCamera
+@@ -284,7 +286,9 @@ export function afar({ root, material, world, sample, height, room, grid, chart
+       for (let k = 0; k < sweep.ready.length; k++) nearLines[4 * k + 2] = sweep.ready[k]
+       engine.updateTextureData(texture, nearLines, 0, 0, sweep.ready.length, 1)
+     }
+-    materials[0].setFloat('fillLawn', texture && sweep ? sweep.weight : 0)
++    // A negative value covers the entire inner field without reading or
++    // uploading a blade-readiness table. No individual blades can be drawn.
++    materials[0].setFloat('fillLawn', tier ? -1 : texture && sweep ? sweep.weight : 0)
+     // Heights use the same lens as other forms. Minimum blade width uses
+     // real output pixels, independent of intermediate render targets.
+     const { pixel } = seen()
+@@ -303,7 +307,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart
+     next[0].x = reaches[1].y = ringStart(1, stretch)
+     rings.forEach(({ side }, ring) => {
+       const from = reaches[ring].y
+-      const fill = !ring && sweep
++      const fill = !ring && (tier || sweep)
+       const reach = Math.min(ringEnd(ring), far)
+       if (above > reach || from > far) return
+       const profile = priority && {
+@@ -382,16 +386,20 @@ export function afar({ root, material, world, sample, height, room, grid, chart
+           if (p.count === undefined) p.rank = flight
+             ? flight.field((i + .5) * side - x - flight.leadX, (j + .5) * side - z - flight.leadZ, side, reach)
+             : p.near / rings[ring].from
+-          if (fill && p.count === undefined)
+-            p.rank = fill.rank((i + .5) * side - x, (j + .5) * side - z, side, p.rank)
++          if (fill && sweep && p.count === undefined)
++            p.rank = sweep.rank((i + .5) * side - x, (j + .5) * side - z, side, p.rank)
+           // A newly sown plot can leave the lens before the blades arrive.
+           // Rank the whole sweep at arrival, even ahead of the current ring.
+           if (!p.asked && (!priority || !flight || Number.isFinite(p.rank)))
+             (rank === 2 || flight ? missing : later).push(p)
+           const total = p.count ?? p.previous?.count
+           if (!p.mesh || !p.sight || !total) continue
++          if (tier === 2) {
++            p.mesh.setEnabled(false)
++            continue
++          }
+           // Introduce scattered stalks over several frames, longest sight first.
+-          const t = (p.arrived = Math.min(1, p.arrived + (fill ? Math.max(fill.advance, advance) : advance)))
++          const t = (p.arrived = Math.min(1, p.arrived + (fill && sweep ? Math.max(sweep.advance, advance) : advance)))
+           if (t < 1) arriving = true
+           const part = t * t * (3 - 2 * t)
+           const count = aheadOnly || p.near > Math.min(reach, (far * p.tallest) / longest) ? 0
+diff --git a/apps/web/src/sandbox/genesis/branchSurvey.ts b/apps/web/src/sandbox/genesis/branchSurvey.ts
+index 1ba85d5cf..921e8b9fe 100644
+--- a/apps/web/src/sandbox/genesis/branchSurvey.ts
++++ b/apps/web/src/sandbox/genesis/branchSurvey.ts
+@@ -7,6 +7,9 @@ export const handover = { near: [38, 47], far: [92, 118], open: [250, 330] } as
+ // pixels a typical crown is eight or nine pixels wide. Keep those sprays
+ // until their layers begin to merge, within the existing branch atlas.
+ export const pixels = 22, last = 980
++// Full cards remain in the canopy even when an individual tree has no
++// branch slot. At speed, grow nearby sprays only, independent of zoom.
++export const branchLimits = [last, 200, 100] as const
+ export function branchEnd(height: number, pixel: number) {
+   return Math.max(handover.far[1], Math.min(last, height / (pixels * pixel)))
+ }
+@@ -49,15 +52,16 @@ export function branchLead(now: Eye, centre: Eye, prior?: Eye): Lead | undefined
+  * trees there too, before its more distant sweep. A one-metre counting sort
+  * avoids allocating and comparing thousands of objects per camera move. */
+ export function branchSurvey(trees: Float32Array, { stands, kind, bodies, limbs }: Survey) {
+-  const span = 470, margin = 14, step = last + margin + 1
++  const margin = 14, step = last + margin + 1
+   const heads = new Int32Array(step * 5)
+   // Grow only as far as the densest neighbourhood visited in this survey.
+   let links = new Int32Array(2048), ids = new Uint32Array(2048)
+-  return ({ x, y, z, edges, pixel = 0.001 }: Eye, lead?: Lead): Selection => {
++  return ({ x, y, z, edges, pixel = 0.001, branchLimit = last }: Eye, lead?: Lead): Selection => {
+     const moving = edges && lead
+     heads.fill(-1)
+     let n = 0
+-    const reach = lead ? step + 136 : step
++    const span = Math.min(470, 1.5 * branchLimit)
++    const reach = Math.max(span, branchLimit + margin + 1 + (lead ? 136 : 0))
+     for (let j = 0; j < stands.length; j++) {
+       const s = stands[j]
+       if (Math.abs(x - s.x) > reach + 192 || Math.abs(z - s.z) > reach + 192 || y > s.yMax + reach || y < s.yMin - reach) continue
+@@ -69,13 +73,13 @@ export function branchSurvey(trees: Float32Array, { stands, kind, bodies, limbs
+         const r2 = a * a + b * b + c * c
+         if (r2 >= reach * reach) continue
+         const d = Math.sqrt(r2), h = trees[k + 3]
+-        const end = form === 1 ? branchEnd(h, pixel) : handover.open[1]
++        const end = Math.min(branchLimit, form === 1 ? branchEnd(h, pixel) : handover.open[1])
+         const close = d < end + margin
+         if (!close && d >= span && (!lead || d > end + 136)) continue
+         // Put the picture ahead of the wide rim kept for turns. Preserve
+         // all nearby forms even when a lens turns away for one frame.
+         const middle = b + 0.5 * h
+-        const near = d < (form === 1 ? handover.far[1] : handover.open[1]) + margin
++        const near = d < Math.min(branchLimit, form === 1 ? handover.far[1] : handover.open[1]) + margin
+         let rank = near && !moving || close && (!edges || !misses(edges, a, middle, c, h)) ? 0 : 3
+         let distance = d
+         // Share the first batches with the turn reserve. Sorting strictly
+diff --git a/apps/web/src/sandbox/genesis/crownCommon.wgsl.ts b/apps/web/src/sandbox/genesis/crownCommon.wgsl.ts
+index 231eac2be..ac68282f3 100644
+--- a/apps/web/src/sandbox/genesis/crownCommon.wgsl.ts
++++ b/apps/web/src/sandbox/genesis/crownCommon.wgsl.ts
+@@ -36,9 +36,14 @@ fn foliage(i: i32, seed: f32, stage: f32, turn: f32, tree: bool, age: f32) -> ve
+ }
+ 
+ ${neighbourLight}
++`
+ 
+-fn branchEnd(height: f32) -> f32 {
+-  return clamp(height/max(.000001,${pixels}.*uniforms.detailGrain),${handover.far[1]}.,${last}.);
++export const branchHandover = /* wgsl */ `
++uniform branchLimit: f32;
++fn branchEnd(height: f32, open: bool) -> f32 {
++  let normal = clamp(height/max(.000001,${pixels}.*uniforms.detailGrain),${handover.far[1]}.,${last}.);
++  let full = select(normal,${handover.open[1]}.,open);
++  return select(full,min(full,uniforms.branchLimit),uniforms.branchLimit > 0.);
+ }
+ 
+ // Both representations share a six-frame transition after the worker upload.
+diff --git a/apps/web/src/sandbox/genesis/crownMaterial.ts b/apps/web/src/sandbox/genesis/crownMaterial.ts
+index 2fe653cbf..682e869ff 100644
+--- a/apps/web/src/sandbox/genesis/crownMaterial.ts
++++ b/apps/web/src/sandbox/genesis/crownMaterial.ts
+@@ -38,6 +38,7 @@ export function crownMaterial(scene: Scene, flags: readonly string[], name: stri
+     uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'climateAir',
+       'moisture', 'curvature', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,
+       ...(form === 'crowns' || form === 'crossed' ? ['prevailing', 'direction', 'planting'] : []),
++      ...(form === 'limbs' || form === 'crowns' ? ['branchLimit'] : []),
+       ...(form === 'stock' ? ['meadowLayer', 'meadowLimit'] : []),
+       ...(form === 'crossed' ? ['layer'] : ['tick', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', ...airUniforms])],
+     samplers: ['exposure', 'heightfield', 'terrain', 'cover', ...textures,
+diff --git a/apps/web/src/sandbox/genesis/crowns.wgsl.ts b/apps/web/src/sandbox/genesis/crowns.wgsl.ts
+index d7cdfd088..72ce7ab6f 100644
+--- a/apps/web/src/sandbox/genesis/crowns.wgsl.ts
++++ b/apps/web/src/sandbox/genesis/crowns.wgsl.ts
+@@ -4,7 +4,7 @@ import { crownReach } from '../light/trees.ts'
+ import { fading } from '../view/detail.ts'
+ import { forms } from '../view/forms.ts'
+ import { handover } from './branchSurvey.ts'
+-import { crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
++import { branchHandover, crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
+ import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
+ import { across, tile } from './farview.ts'
+ import { plantFrames, species } from './kinds.ts'
+@@ -42,6 +42,7 @@ var roots: texture_2d<f32>;
+ var plots: texture_2d<u32>;
+ 
+ ${crownColor}
++${branchHandover}
+ 
+ fn understory(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, plot: vec2f, cover: f32, d: f32) {
+   let shape = PlantKinds.kindForm[i];
+@@ -104,7 +105,7 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
+   let reach = select(simple[min(3,i)],shape.x,genes);
+   let green = select(0.,select(1.,2.,shape.z < .05),genes);
+   let full = .665 + .691*fract(72.347*seed);
+-  let end = branchEnd(tall);
++  let end = branchEnd(tall,round < -.5);
+   let branchStart = end*(${handover.far[0]}./${handover.far[1]}.);
+   var plot = slot;
+   var arrival = 1.f;
+@@ -113,7 +114,7 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
+     arrival = branchArrival(first,d);
+     plot.y = 1.;
+   }
+-  let start = select(select(branchStart,${handover.open[0]}.,round < -.5),${handover.near[0]}.,plot.y > 1.5);
++  let start = select(select(branchStart,end*(${handover.open[0]}./${handover.open[1]}.),round < -.5),${handover.near[0]}.,plot.y > 1.5);
+   if (plot.y > .5 && d <= start && !(round > -.5 && uniforms.sprigCover > 0.) && arrival >= 1.) { return; }
+ 
+   let bend = select(1.,shape.z,genes)*stemLean(foot,tall,seed);
+@@ -405,7 +406,7 @@ fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
+   let leafy = !open && !conifer && !cone;
+   if (own.y > .5) {
+     var visible = smoothstep(form.z*(${handover.far[0]}./${handover.far[1]}.),form.z,plane.z);
+-    if (open) { visible = smoothstep(${handover.open[0]}.,${handover.open[1]}.,plane.z); }
++    if (open) { visible = smoothstep(form.z*(${handover.open[0]}./${handover.open[1]}.),form.z,plane.z); }
+     if (own.y > 1.5) { visible = smoothstep(${handover.near[0]}.,${handover.near[1]}.,plane.z); }
+     let passed = (1. - visible)*select(1. - uniforms.sprigCover,1.,open)*(nearby.w - 1.);
+     if (branchGrain(grain,passed,form.w,select(plane.z,0.,own.y > 1.5)) < passed) { discard; }
+diff --git a/apps/web/src/sandbox/genesis/lawn.ts b/apps/web/src/sandbox/genesis/lawn.ts
+index 041b6c671..8e84303b0 100644
+--- a/apps/web/src/sandbox/genesis/lawn.ts
++++ b/apps/web/src/sandbox/genesis/lawn.ts
+@@ -26,6 +26,7 @@ import { reading } from '../land/reading'
+ import { grassOrbit } from '../renderer/grassOrbit'
+ import { grassArrivalMs, grassFlight } from '../renderer/grassFlight'
+ import { grassSweep, plotIndex } from '../renderer/grassSweep'
++import { flightDetail } from '../renderer/motionDetail.ts'
+ import { parkedCraft, plotCache } from '../renderer/plotCache'
+ import { sharedSurvey } from '../land/shared'
+ import { drying } from '../land/sere'
+@@ -700,6 +701,8 @@ export function lawn(
+   }
+   function place(name: string, p: Held, material: ShaderMaterial) {
+     const mesh = new Mesh(name, scene)
++    // A prewarmed plot may arrive after selection but before submission.
++    mesh.setEnabled(false)
+     mesh.parent = root
+     mesh.isPickable = false
+     mesh.position.set(p.i * span, 0, p.j * span)
+@@ -824,6 +827,7 @@ export function lawn(
+     forward = Vector3.Forward(true)
+   /** `x`, `y`, `z`: the camera in site metres. */
+   function update(x: number, y: number, z: number, pixel = 0, priority?: PlotPriority) {
++    const { tier, preparing: prepareTier } = flightDetail(scene)
+     const paved =
+       port &&
+       Math.abs(x - port.apron[0]) + margin + port.corner < port.apron[2] &&
+@@ -848,9 +852,11 @@ export function lawn(
+       far = lawnReach(stretch)
+     // Start sowing before any blade can be seen on approach. In particular
+     // the altitude ceiling must not cut a whole field during its fade.
+-    const reach = !paved && Math.abs(above) < far + 2 * span ? far : 0
++    // Keep unbuilt blade, litter and field work out of the worker queue.
++    // The ordinary retirement pass also invalidates late responses.
++    const reach = !prepareTier && !paved && Math.abs(above) < far + 2 * span ? far : 0
+     const movingEye = sweep(x, z, above, gaze, lens?.fov ?? 0, aspect, engine.getDeltaTime(),
+-      !!reach && resting && !line && root.isEnabled(), stats.whole)
++      !tier && !!reach && resting && !line && root.isEnabled(), stats.whole)
+     const litterRange = litterReach * stretch
+     stats.blades = stats.triangles = stats.draws = stats.bytes = 0
+     if (reach) {
+@@ -1001,7 +1007,7 @@ export function lawn(
+       // Cached plots outside the sowing circle retain their old near distance.
+       // Every root lies within 3.54 m of its centre, including the 0.5 m skirt.
+       // Keep the mesh ready for a reversal without submitting invisible plots.
+-      const distant = off > reach + span
++      const distant = !!tier || off > reach + span
+       // A confirmed empty plot also retires its temporary field.
+       if (movingEye && p.level !== 99 && !p.blades) movingEye.ready[plotIndex(p.i, p.j)] = 1
+       if (p.blades && p.ranks) {
+@@ -1010,7 +1016,7 @@ export function lawn(
+         let share = needed
+         // Late answers add widely scattered ranks over several frames. A
+         // denser plot never withdraws the blades of its predecessor.
+-        if (p.arrived !== undefined && p.arrived < 1) {
++        if (!tier && p.arrived !== undefined && p.arrived < 1) {
+           p.arrived = Math.min(1, p.arrived + Math.max(advance, movingEye?.advance ?? 0))
+           share -= Math.max(0, share - (p.previous ?? 0)) * (1 - eased(p.arrived))
+         }
+@@ -1034,10 +1040,10 @@ export function lawn(
+       }
+     }
+     wanted.push(
+-      ...fields.update(x, y, z, !paved, stretch, advance, gaze, cone, (task, done) => {
++      ...fields.update(x, y, z, !paved && prepareTier < 2, stretch, advance, gaze, cone, (task, done) => {
+         const id = turn++
+         ask({ afar: { ...task, id } }, id, ({ plot }) => done(plot!))
+-      }, resting, priority, line, movingEye),
++      }, resting, priority, line, movingEye, tier),
+     )
+     stats.draws += fields.stats.draws
+     stats.blades += fields.stats.blades
+diff --git a/apps/web/src/sandbox/genesis/lawn.wgsl.ts b/apps/web/src/sandbox/genesis/lawn.wgsl.ts
+index f4088f613..651b168e1 100644
+--- a/apps/web/src/sandbox/genesis/lawn.wgsl.ts
++++ b/apps/web/src/sandbox/genesis/lawn.wgsl.ts
+@@ -127,10 +127,13 @@ fn blade() {
+   let ramp = smoothstep(ring.y,ring.z,rangeToEye);
+   // While the parked camera swings, keep real tufts beneath the arriving blades.
+   var fill = 0.f;
+-  if (ring.x == ${real(rings[0].side)} && uniforms.fillLawn > 0. && rangeToEye < ring.z) {
+-    let cell = vec2i(floor(xz / ${span}.)) & vec2i(${wrap-1});
+-    let ready = textureLoad(table,vec2i(cell.x + cell.y * ${wrap},0),0).z;
+-    fill = uniforms.fillLawn * (1. - ready) * smoothstep(3.,10.,rangeToEye) * (1. - ramp);
++  if (ring.x == ${real(rings[0].side)} && uniforms.fillLawn != 0. && rangeToEye < ring.z) {
++    var missing = 1.f;
++    if (uniforms.fillLawn > 0.) {
++      let cell = vec2i(floor(xz / ${span}.)) & vec2i(${wrap-1});
++      missing = uniforms.fillLawn * (1. - textureLoad(table,vec2i(cell.x + cell.y * ${wrap},0),0).z);
++    }
++    fill = missing * smoothstep(3.,10.,rangeToEye) * (1. - ramp);
+   }
+   let keep = share * (ramp + fill) * (1. - smoothstep(next.x,next.y,rangeToEye));
+ #else
+diff --git a/apps/web/src/sandbox/genesis/limbs.wgsl.ts b/apps/web/src/sandbox/genesis/limbs.wgsl.ts
+index 179c55990..e1e7bffbd 100644
+--- a/apps/web/src/sandbox/genesis/limbs.wgsl.ts
++++ b/apps/web/src/sandbox/genesis/limbs.wgsl.ts
+@@ -2,7 +2,7 @@ import { crownLighting, natural, plantTints } from '../land/foliage.wgsl.ts'
+ import { leafSurface, plantGround } from '../land/planting.wgsl.ts'
+ import { crownReach } from '../light/trees.ts'
+ import { handover } from './branchSurvey.ts'
+-import { crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
++import { branchHandover, crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
+ import { grownBit } from './farview.ts'
+ import { species } from './kinds.ts'
+ import { geometry } from './limbMesh.wgsl.ts'
+@@ -45,6 +45,7 @@ uniform plantFrame: f32;
+ uniform sprigCover: f32;
+ var roots: texture_2d<f32>;
+ ${crownColor}
++${branchHandover}
+ ${crownTone}
+ ${geometry}
+ 
+@@ -69,10 +70,10 @@ fn build() {
+   let foot = (uniforms.world*vec4f(p,1.)).xyz;
+   let eye = uniforms.cameraPosition - foot;
+   let d = length(eye);
+-  let end = branchEnd(tall);
++  let end = branchEnd(tall,open);
+   var turns = vec2f(select(0.,1. - smoothstep(${handover.near[0]}.,${handover.near[1]}.,d),plot >= ${grownBit}),
+     1. - smoothstep(end*(${handover.far[0]}./${handover.far[1]}.),end,d));
+-  if (open) { turns.y = 1. - smoothstep(${handover.open[0]}.,${handover.open[1]}.,d); }
++  if (open) { turns.y = 1. - smoothstep(end*(${handover.open[0]}./${handover.open[1]}.),end,d); }
+   else { turns *= 1. - uniforms.sprigCover; turns.y *= branchArrival(form.z,d); }
+   if (turns.x >= 1. || turns.y <= 0.) { return; }
+ 
+diff --git a/apps/web/src/sandbox/genesis/order.ts b/apps/web/src/sandbox/genesis/order.ts
+index 22483807f..3410960bc 100644
+--- a/apps/web/src/sandbox/genesis/order.ts
++++ b/apps/web/src/sandbox/genesis/order.ts
+@@ -7,6 +7,8 @@ export type Eye = {
+   cone: number
+   /** Smallest effective pixel angle while this list may be used. */
+   pixel?: number
++  /** Upper bound on individual branches in the preparation band. */
++  branchLimit?: number
+   /** Inward unit normals of the four edges of a perspective view. */
+   edges?: Float64Array
+   /** Motion allowed around the centre of an ordered view. */
+diff --git a/apps/web/src/sandbox/genesis/woods.ts b/apps/web/src/sandbox/genesis/woods.ts
+index ec4eb6a3d..f0a936744 100644
+--- a/apps/web/src/sandbox/genesis/woods.ts
++++ b/apps/web/src/sandbox/genesis/woods.ts
+@@ -9,13 +9,14 @@ import type { Scene } from '@babylonjs/core/scene'
+ import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
+ import type { Reply, Request } from './far.worker'
+ import { across, bodyRoom, bundles, grownBit, handover, limbMesh, quadsFrom, tile } from './farview'
+-import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
++import { branchEnd, branchLead, branchLimits, branchSurvey, type Selection, type Survey } from './branchSurvey'
+ import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
+ import type { Ask } from './order.worker'
+ import { canopyGPU } from './canopyGPU.ts'
+ import { ahead, inFrame, misses, passage, reedSpan, shrubSpan, turn, type Eye } from './order'
+ import { cameraEdges } from './sight'
+ import { grain } from '../view/detail'
++import { flightDetail } from '../renderer/motionDetail.ts'
+ import { inSight } from '../land/footprint'
+ import { rankTag, resolved, settling, type Ranks } from '../land/standing'
+ import { sprigmap } from './sprigmap'
+@@ -198,7 +199,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
+   function covers(from: Eye, distance = from.travel ?? ahead, rotation = margin, allowance = from.swing ?? turn) {
+     const g = latest.gaze
+     const room = rotation - Math.max(0, latest.cone - from.cone)
+-    return (from.pixel ?? 0) <= (latest.pixel ?? 0) * zoom &&
++    return from.branchLimit === latest.branchLimit && (from.pixel ?? 0) <= (latest.pixel ?? 0) * zoom &&
+       inFrame(from, latest, allowance) &&
+       room > 0 && g.x * from.gaze.x + g.y * from.gaze.y + g.z * from.gaze.z > Math.cos(room) &&
+       (from.x - latest.x) ** 2 + (from.y - latest.y) ** 2 + (from.z - latest.z) ** 2 < distance ** 2
+@@ -457,6 +458,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
+   // before it receives its first live reveal clocks from the land.
+   let planting = source ? 0 : 1, elapsed = source ? 0 : settling
+   let view = ''
++  let visibleReach: number = branchLimits[0]
+   const frame: Pick<Eye, 'edges'> = {}
+   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
+     if (latest.edges) (frame.edges ??= new Float64Array(12)).set(latest.edges)
+@@ -476,7 +478,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
+       const dx = table[k] - x, dy = table[k + 1] - y, dz = table[k + 2] - z
+       const d2 = dx * dx + dy * dy + dz * dz
+       const boughs = shaped[slot] === shapes.length
+-      const end = boughs ? branchEnd(h, pixel) : handover.open[1]
++      const end = Math.min(visibleReach, boughs ? branchEnd(h, pixel) : handover.open[1])
+       if (d2 > (end + 14) ** 2) continue
+       const mid = dy + 0.5 * h
+       const along = dx * gaze.x + mid * gaze.y + dz * gaze.z
+@@ -577,6 +579,28 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
+     },
+     /** Camera on the site chart, its direction, and half its widest angle. */
+     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
++      const { tier, preparing } = flightDetail(scene)
++      const limit = branchLimits[preparing], target = branchLimits[tier]
++      // Never let a queued zoom or a late sorter refill the previous band.
++      // Resident limbs and the underlying canopy remain available throughout.
++      const initial = latest.branchLimit === undefined
++      if (!initial && latest.branchLimit !== limit) {
++        branching.clear()
++        deferred = undefined
++        cursor = wanted.length
++        resume = false
++        view = ''
++      }
++      latest.branchLimit = limit
++      if (visibleReach !== target) {
++        // Move the same dissolve band through both shaders before withdrawing
++        // a ring. A braking forecast can populate slots but cannot expose them.
++        const ratio = 2 ** (Math.max(1, Math.min(50, engine.getDeltaTime())) / 60)
++        visibleReach = initial ? target : Math.min(visibleReach * ratio, Math.max(visibleReach / ratio, target))
++        material.setFloat('branchLimit', visibleReach)
++        painted.setFloat('branchLimit', visibleReach)
++        changed = true
++      }
+       // Keep the grower supplied even if the sorter falls behind.
+       if (awaiting) {
+         awaiting = false
+diff --git a/apps/web/src/sandbox/land/boulders.ts b/apps/web/src/sandbox/land/boulders.ts
+index 72b588cd1..19827e87a 100644
+--- a/apps/web/src/sandbox/land/boulders.ts
++++ b/apps/web/src/sandbox/land/boulders.ts
+@@ -30,6 +30,7 @@ import type { LandData } from './field'
+ import { createFaces, type Faces, type Rocks } from './rockface'
+ import { stoneRows, type StoneRows } from './stoneRows.ts'
+ import { prepareRockFace } from '../renderer/landing.ts'
++import { flightDetail } from '../renderer/motionDetail.ts'
+ import { approachingLand, nearRockFaces } from '../renderer/shore.ts'
+ import type { Seen } from '../genesis/patches'
+ import { fall } from './curve'
+@@ -135,7 +136,9 @@ export function createBoulders(
+     step = 0,
+     limit: number = split[0],
+     width = 0,
+-    heightOfView = 0
++    heightOfView = 0,
++    displayLevel = 0,
++    requestLevel = 0
+   const last = new Vector3(Infinity, 0, 0)
+   const forward = Vector3.Forward(scene.useRightHandedSystem)
+   const gaze = new Vector3(),
+@@ -408,13 +411,16 @@ export function createBoulders(
+     // The child contains all inherited widths as well as the new ones.
+     // Skip the redundant packet well inside a split, keeping the direct
+     // column and glacier towers for immediate ground contact.
+-    const direct = width > 0 && detail > 1 && n.level > 0 && n.level < top &&
++    // Level 1 contains every rock >=24 cm and level 2 every rock >=48 cm.
++    // Never skip the target packet. Existing finer children can cover an
++    // accelerating camera while a previously skipped parent is in flight.
++    const direct = width > 0 && detail > 1 && n.level > displayLevel && n.level < top &&
+       !under && !n.ready && !n.asked && d < (detail - .5) * n.size
+-    if (measured && !partial && !direct && !n.ready && !n.asked) {
++    if (measured && n.level >= requestLevel && !partial && !direct && !n.ready && !n.asked) {
+       request(n, under ? -1 : rank)
+     }
+     const holding = !n.ready && branches.has(n.id)
+-    if (n.level > 0 && (partial || holding || d < detail * n.size)) {
++    if (n.level > 0 && (partial || holding || n.level > requestLevel && d < detail * n.size)) {
+       if (!partial && !direct && !holding && !n.ready) {
+         let cached = false
+         for (let k = 0; k < 4 && !cached; k++)
+@@ -442,6 +448,13 @@ export function createBoulders(
+         const child = node(n.level - 1, u, v)
+         whole = visit(child, eye, out, childWidth, priority, measured && (n.ready || partial || direct)) && whole
+       }
++      // Brake preparation shares the ordinary six-job budget but never
++      // replaces a displayed parent before the actual speed band changes.
++      if (n.ready && n.level === displayLevel && !partial) {
++        out.length = at
++        out.push(n)
++        return true
++      }
+       if (!n.ready && (direct || holding)) {
+         if (out.length > at) nextBranches.add(n.id)
+         return whole
+@@ -548,6 +561,12 @@ export function createBoulders(
+   /** `eye` in site metres, `pixel` the angle of one pixel. */
+   function update(eye: Vector3, pixel: number) {
+     if (disposed) return
++    const { tier, preparing } = flightDetail(scene)
++    if (tier !== displayLevel || preparing !== requestLevel) {
++      displayLevel = tier
++      requestLevel = preparing
++      stale = true
++    }
+     const target = scene.activeCamera ? splitFor() : 1
+     if (grain() !== step) {
+       step = grain()
+diff --git a/apps/web/src/sandbox/land/stands.ts b/apps/web/src/sandbox/land/stands.ts
+index 3f2cc9e17..0dfe527cc 100644
+--- a/apps/web/src/sandbox/land/stands.ts
++++ b/apps/web/src/sandbox/land/stands.ts
+@@ -13,6 +13,7 @@ import { established, resolved, settling, standing } from './standing'
+ import { sow, type Sun } from './sowing'
+ import { cameraEdges } from '../genesis/sight'
+ import { passingGround } from './motionDetail'
++import { flightDetail } from '../renderer/motionDetail.ts'
+ import { seedAhead, type Ahead } from './seedAhead'
+ import { betterBeds, staleBeds } from './herbBeds'
+ import { canopy, shootMap } from './canopy'
+@@ -533,13 +534,16 @@ export function* stands(
+     }
+   function groves(x: number, y: number, z: number, angle: number | null) {
+     if (!timber.length) return
++    const { tier, preparing } = flightDetail(scene)
+     last.splice(0, 4, x, y, z, angle)
+     const near: Near[] = []
+     const herbs: Near[] = []
+     const trees: number[][] = timber.map(() => [])
+     const east = angle === null ? 0 : Math.cos(angle * 0.25),
+       south = angle === null ? 0 : Math.sin(angle * 0.25)
+-    for (const [patch, p] of patches.entries()) {
++    // The existing crown owns the entire tree until a real replacement
++    // is shown. Felled trees have no upright crown and must keep a body.
++    if (!wild || preparing < 2) for (const [patch, p] of patches.entries()) {
+       if (Math.abs(p.x - x) > 272 || Math.abs(p.z - z) > 272) continue
+       for (let i = 0; i < p.trees.length; i += 8) {
+         if (p.trees[i + 7] === 7) continue
+@@ -560,7 +564,7 @@ export function* stands(
+         if (hire && kind >= genes) {
+           // The selection centre moves on an 8 m grid. Bring in the next
+           // strip before a root crosses the shader's fade interval.
+-          if (far < (shrubReach(kind, tall) + 8) ** 2) herbs.push({ id, record: p.trees, at: i, far })
++          if (!preparing && far < (shrubReach(kind, tall) + 8) ** 2) herbs.push({ id, record: p.trees, at: i, far })
+           continue
+         }
+         const bucket = trees[like(kind)]
+@@ -578,12 +582,13 @@ export function* stands(
+       /** The nearest in full, the rest in fewer quads. */
+       const share = (list: Near[], fine: Plot, coarse: Plot, to: number, slots: number, small = false) => {
+         list.sort((a, b) => a.far - b.far)
+-        const first = list.filter((n) => n.far < to * to).slice(0, slots)
++        const first = preparing ? [] : list.filter((n) => n.far < to * to).slice(0, slots)
+         fine.want(first)
+-        const full = new Set(first.filter((n) => fine.has(n.id)).map((n) => n.id))
++        const full = new Set(tier ? [] : first.filter((n) => fine.has(n.id)).map((n) => n.id))
+         const other = list.filter((n) => !full.has(n.id))
+         coarse.want(other)
+-        const live = other.filter((n) => coarse.has(n.id)).map((n) => n.id)
++        const enabled = !wild || tier < (small ? 1 : 2)
++        const live = other.filter((n) => (enabled || down.has(n.id)) && coarse.has(n.id)).map((n) => n.id)
+         const ids = [...full, ...live]
+         if (small) {
+           const frame = scene.getFrameId()
+@@ -627,10 +632,9 @@ export function* stands(
+   }
+   function distant(x: number, z: number, height: number, range: number) {
+     if (!shelf) return
+-    const next = ready?.arrivals()
+     // Start preparing while still above their longest approach, before
+     // nearby roots and contact shadows ask for time on the same frame.
+-    if (height > range + 64) {
++    if (!range || height > range + 64) {
+       if (horizon) {
+         horizon = undefined
+         centreRange = 0
+@@ -639,6 +643,7 @@ export function* stands(
+       outer = undefined
+       return
+     }
++    const next = ready?.arrivals()
+     const a = Math.round(x / 16) * 16, b = Math.round(z / 16) * 16
+     // Discard stale replies on turns or a zoom. A completed patch replaces
+     // only a more distant one. The local generator can still finish if the
+@@ -679,6 +684,7 @@ export function* stands(
+   function ground(x: number, y: number, z: number) {
+     const h = heightOf(data, x, z)
+     const above = Math.abs(y - h)
++    const { tier, preparing } = flightDetail(scene)
+     const needed = passage.move(x, y, z, cameraEdges(scene.activeCamera, edges))
+     // A brake, turn or camera cut invalidates the swept region even if
+     // the eye stays in the same planting cell. Refill around the new
+@@ -693,20 +699,20 @@ export function* stands(
+     const c = Math.round(y / 8) * 8
+     const low = Math.abs(c - h) < 52
+     const radius = above <= 87 && turf && shelf ? passage.stockRadius(stockReach, low ? floorReach : 0) : undefined
+-    const passed = radius === 0
++    const passed = !!tier || radius === 0
+     // The outer seed heads, tall grass, tree crowns and shrubs keep
+     // their own selection and continue even when the inner disk misses.
+-    const range = shelf ? herbRange() : 0
++    const range = shelf && !preparing ? herbRange() : 0
+     if (ready) {
+       // A survey can be drawn for the first time many frames after its
+       // creation. Put the ring under the live camera before that handoff.
+-      const live = root.isEnabled()
+-      ready.move(x, z, live && radius === undefined ? above : Infinity, live && below, above <= range + 64 ? range : 0)
++      const live = root.isEnabled() && !preparing
++      ready.move(x, z, live && radius === undefined ? above : Infinity, live && (below || !!tier && low), above <= range + 64 ? range : 0)
+     }
+     here.x = x
+     here.y = y
+     here.z = z
+-    distant(x, z, above, range)
++    distant(x, z, above, tier ? 0 : range)
+     if (close && (above > 87 || passed)) {
+       blades?.([])
+       leaves?.([])
+@@ -731,7 +737,8 @@ export function* stands(
+       }
+     }
+     stockOnly = radius !== undefined
+-    if (above > 87) {
++    const asleep = preparing === 2 && wild && !down.size
++    if (above > 87 || asleep) {
+       if (groveKey) {
+         for (const draw of timber) draw([])
+         close20?.show([])
+@@ -751,7 +758,7 @@ export function* stands(
+     const cull =
+       Math.abs(gaze.y) < 0.49 && camera.fov < 0.91 && scene.getEngine().getAspectRatio(camera) < 2.15
+     const angle = cull ? Math.round(Math.atan2(gaze.z, gaze.x) * 4) : null
+-    const key = a + ' ' + b + ' ' + angle + ' ' + c
++    const key = a + ' ' + b + ' ' + angle + ' ' + c + ' ' + tier + preparing
+     // These roots already exist. A fast camera can cross the entire close
+     // ring while the nursery is still growing an earlier contact patch.
+     if (key !== groveKey) {
+@@ -961,7 +968,8 @@ export function* stands(
+       const i = Math.round(x / branchStep),
+         j = Math.round(z / branchStep),
+         h = Math.round(y / branchStep)
+-      const key = i + ' ' + j + ' ' + h
++      const floor = !flightDetail(scene).tier
++      const key = i + ' ' + j + ' ' + h + ' ' + floor
+       const near = key === previous ? undefined : patches.filter(
+         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
+       )
+@@ -969,7 +977,7 @@ export function* stands(
+       if (batch) branches([batch])
+       if (!near) return low()
+       previous = key
+-      const lower = near.some(
++      const lower = floor && near.some(
+         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
+       )
+       if (!lower && below) {
+diff --git a/apps/web/src/sandbox/port/raise.ts b/apps/web/src/sandbox/port/raise.ts
+index fbacfdcb5..baffe1e83 100644
+--- a/apps/web/src/sandbox/port/raise.ts
++++ b/apps/web/src/sandbox/port/raise.ts
+@@ -1,3 +1,4 @@
++import { flightDetail, type DetailTier } from '../renderer/motionDetail.ts'
+ import { Frustum } from '@babylonjs/core/Maths/math.frustum'
+ import type { Plane } from '@babylonjs/core/Maths/math.plane'
+ import { Mesh } from '@babylonjs/core/Meshes/mesh'
+@@ -97,6 +98,8 @@ class Raised {
+   private unitScale = 1
+   /** Pixels per metre at one metre, and whether small things may be left out. */
+   private focal = 0
++  private tier: DetailTier = 0
++  private preparing: DetailTier = 0
+   // Retain recently seen large close-ups only. A player flying around an
+   // entire port should not pin every high-resolution tractor in the fleet.
+   // Visible models always win, even when a dense yard needs more than eight.
+@@ -117,6 +120,12 @@ class Raised {
+     // can keep distant fixed draw lists from a previous survey.
+     this.culling = false
+     this.recording = undefined
++    const detail = scene && singleObserver && camera && !camera.cameraRigMode && !scene.activeCameras?.length
++      ? flightDetail(scene) : undefined
++    const tier = detail?.tier ?? 0, preparing = detail?.preparing ?? 0
++    if (this.tier !== tier || this.preparing !== preparing) this.flyby.current = undefined
++    this.tier = tier
++    this.preparing = preparing
+     if (
+       singleObserver &&
+       world &&
+@@ -320,6 +329,11 @@ class Raised {
+             const source = fixed ?? buffer
+             const bend = lensOnly ? fall(1) : 0
+             const approach = !hero && detail?.approach
++            // Keep the complete ordinary prototype for near fly-bys. Do
++            // not synchronously construct a detailed cabin for a fraction
++            // of a second. Moving poses and lights still use absolute time.
++            const promote = !this.tier && detail
++            const quality = this.tier === 2 ? .38 : this.tier ? .67 : 1
+             let nearest = Infinity
+             instances: for (let i = 0; i < buffer.length; i += 16) {
+               if (cells && !cells[i / 16].visible) continue
+@@ -336,7 +350,7 @@ class Raised {
+               const dz = world[2] * x + world[6] * y + world[10] * z + world[14] - p.z
+               const distance2 = dx * dx + dy * dy + dz * dz
+               if ((approach || pass) && distance2 < nearest) nearest = distance2
+-              if (detail && close && distance2 < detail.radius ** 2) {
++              if (promote && close && distance2 < promote.radius ** 2) {
+                 if (tracks && pose && closeDrive)
+                   writeDrive(tracks[i / 16], seconds, pose, closeDrive, near / 4, closeDemand)
+                 if (closeRows && !compiled) closeRows[near / 16] = i
+@@ -355,7 +369,7 @@ class Raised {
+                     const distance = Math.sqrt(distance2)
+                     const lens = this.focal / distance
+                     if (radius * this.focal < 0.8 * (distance - lead)) continue instances
+-                    const pixels = girth * scale * lens
++                    const pixels = girth * scale * lens * quality
+                     const step = steps.find((s) => pixels < s.below)
+                     if (step) {
+                       const at = step.used
+@@ -386,7 +400,7 @@ class Raised {
+               simple.thinInstanceCount = used / 16
+               if (used) upload()
+             }
+-            const ready = approach && approach(nearest, near > 0)
++            const ready = approach && approach(this.preparing ? Infinity : nearest, near > 0)
+             if (near && !hero && detail && close) {
+               if (ready) hero = installWorks(ready, surface, root, name + ' • close')
+               else {
+diff --git a/apps/web/src/sandbox/renderer/motionDetail.test.mjs b/apps/web/src/sandbox/renderer/motionDetail.test.mjs
+new file mode 100644
+index 000000000..a3ee9837b
+--- /dev/null
++++ b/apps/web/src/sandbox/renderer/motionDetail.test.mjs
+@@ -0,0 +1,42 @@
++import { test } from 'node:test'
++import assert from 'node:assert/strict'
++import { flightDetail, trackFlight } from './motionDetail.ts'
++
++test('speed bands use ground velocity including vertical motion and never follow the lens', () => {
++  const scene = {}, other = {}
++  for (const [i, [speed, band]] of [
++    [0,0], [89,0], [90,1], [88,1], [63,1], [62,0], [535,2], [213,2],
++    [174,2], [170,1], [90,1], [71,1], [35,0], [0,0],
++  ].entries()) {
++    const now = trackFlight(scene, i, [0, -speed, 0])
++    assert.equal(now.tier, band)
++    for (const zoom of [0, 5, 3, 1]) {
++      scene.zoom = zoom
++      assert.equal(flightDetail(scene).tier, band)
++    }
++    assert.equal(flightDetail(other).tier, 0)
++  }
++})
++
++test('braking prepares both handovers before display and coasts through a missed draw', () => {
++  for (const rate of [8, 30, 120]) {
++    const scene = {}
++    const prepared = new Set(), bands = []
++    for (let i = 0; i <= 10*rate; i++) {
++      const time = i/rate, speed = Math.max(0, 320 - time*38)
++      const state = trackFlight(scene, time, [speed, 0, 0])
++      assert.ok(state.preparing <= state.tier)
++      if (state.preparing < state.tier) prepared.add(state.preparing)
++      if (state.tier !== bands.at(-1)) bands.push(state.tier)
++      const held = {...state}
++      assert.deepEqual(trackFlight(scene, time, [speed, 0, 0]), held)
++    }
++    assert.deepEqual(bands, [2,1,0])
++    assert.deepEqual([...prepared], [1,0])
++    trackFlight(scene, 20, [300,0,0])
++    assert.equal(trackFlight(scene, 23, [201,0,0]).tier, 2)
++    assert.equal(trackFlight(scene, 0, [201,0,0]).tier, 1)
++    assert.equal(trackFlight(scene, 0, [0,0,0]).tier, 0)
++    assert.equal(trackFlight(scene, 1, [NaN,0,0]).tier, 0)
++  }
++})
+diff --git a/apps/web/src/sandbox/renderer/motionDetail.ts b/apps/web/src/sandbox/renderer/motionDetail.ts
+index 91dd8586a..fc2588a6e 100644
+--- a/apps/web/src/sandbox/renderer/motionDetail.ts
++++ b/apps/web/src/sandbox/renderer/motionDetail.ts
+@@ -44,7 +44,9 @@ export function trackFlight(scene: object, time: number, velocity: readonly [num
+     const rate = (speed - s.speed) / dt
+     s.acceleration += (rate - s.acceleration) * -Math.expm1(-dt / .22)
+   } else {
+-    s.tier = 0
++    // A missed frame must not defeat hysteresis. Only a different
++    // simulation state at the same or an earlier timestamp resets it.
++    if (dt <= 0) s.tier = 0
+     s.acceleration = 0
+   }
+   s.time = time
+diff --git a/apps/web/src/sandbox/urban/batches.ts b/apps/web/src/sandbox/urban/batches.ts
+index 08ea92eef..ccda48cfa 100644
+--- a/apps/web/src/sandbox/urban/batches.ts
++++ b/apps/web/src/sandbox/urban/batches.ts
+@@ -1,3 +1,4 @@
++import { flightDetail, type DetailTier } from '../renderer/motionDetail.ts'
+ import { bakeWorks, installWorks } from '../port/upload'
+ import { prepareWorks, type Prepared } from '../port/prepared'
+ import type { StreetModel } from '../view/streetModels'
+@@ -105,6 +106,8 @@ export class Streets {
+   private sheltered=false
+   private camera?:number
+   private tick=0
++  tier:DetailTier=0
++  preparing:DetailTier=0
+   private crossing=false
+   private singleView=false
+   private sample=NaN
+@@ -349,6 +352,12 @@ export class Streets {
+     this.vessel.x=-(world[0]*this.ox+world[2]*this.oz)
+     this.vessel.y=-this.oy
+     this.vessel.z=-(world[8]*this.ox+world[10]*this.oz)
++    // The visible band and the orders being prepared have independent
++    // lifetimes. A braking event can invalidate the queue even on a held view.
++    const {tier,preparing}=flightDetail(scene)
++    const changed=this.tier!==tier||this.preparing!==preparing
++    this.tier=tier
++    this.preparing=preparing
+     const dt=flightTime-this.sample
+     this.sample=flightTime
+     const flying=dt>0&&dt<.2&&Math.hypot(this.vessel.x-x,this.vessel.y-y,this.vessel.z-z)>150*dt
+@@ -363,7 +372,7 @@ export class Streets {
+     const clip=camera.getTransformationMatrix()
+     const motion=Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)
+     const singleView=!camera.cameraRigMode&&!scene.activeCameras?.length
+-    let change=rotated||camera.uniqueId!==this.camera||singleView!==this.singleView||
++    let change=changed||rotated||camera.uniqueId!==this.camera||singleView!==this.singleView||
+       dockVisible!==this.dockVisible||sheltered!==this.sheltered||
+       Math.abs(grain()-this.pixel)>.05*this.pixel
+     // Moving traffic also queries the current lens between surveys.
+@@ -391,7 +400,7 @@ export class Streets {
+       Math.abs(this.xx*this.xx+this.xz*this.xz-1)<1e-5&&this.xx===this.zz&&this.xz===-this.zx&&
+       Math.abs(this.xx*eye.x+this.zx*eye.z+this.ox-p.x)<1&&Math.abs(eye.y+this.oy-p.y)<1&&
+       Math.abs(this.xz*eye.x+this.zz*eye.z+this.oz-p.z)<1
+-    if(this.retained&&(!this.aligned||rotated||camera.uniqueId!==this.camera||dockVisible!==this.dockVisible||
++    if(this.retained&&(changed||!this.aligned||rotated||camera.uniqueId!==this.camera||dockVisible!==this.dockVisible||
+        this.flyby&&!flying||
+        !this.retained.holds(eye,this.vessel,a,grain(),fall(1)))){
+       this.retained=undefined
+@@ -431,7 +440,7 @@ export class Streets {
+       // Leave room for the longest wall approach (954 m) plus the
+       // entire 120 m sweep. At one metre per detail pixel beyond
+       // that allowance the full travel budget is available.
+-      const spare=Math.min(1,Math.max(0,clearance-1100)*this.pixel)
++      const spare=tier===2?1:Math.min(1,Math.max(0,clearance-1100)*this.pixel)
+       this.flyby=streetView(eye,this.vessel,a,this.pixel,this.curve,48+72*spare)
+       this.expires=flightTime+.09+.12*spare
+     }
+diff --git a/apps/web/src/sandbox/urban/capital.ts b/apps/web/src/sandbox/urban/capital.ts
+index 0887b7ff3..6eecb1032 100644
+--- a/apps/web/src/sandbox/urban/capital.ts
++++ b/apps/web/src/sandbox/urban/capital.ts
+@@ -61,6 +61,7 @@ import {regionals} from '../citykit/mobility/regional'
+ import {lines} from '../citykit/mobility/lines'
+ import {orbitSteps} from '../citykit/orbits/survey'
+ import {districts,horizonBench,silhouette,type Sector} from './horizon'
++import {flightDetail} from '../renderer/motionDetail.ts'
+ import {distantStreet} from './distantView'
+ import {carriageways} from './carriageways'
+ import {furnishings} from './fittings'
+@@ -262,7 +263,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+       if(!streets.request(mesh,priority))return false
+       stand(mesh,i)
+       if(f===86&&k===3)post(i,book.matrix,distance,level,glazing)
+-      if(distance<260){
++      if(!streets.tier&&distance<260){
+         book.matrix(placed,0,i)
+         if(distance<94){
+           diningGlass(glazing,placed,0,theme,f,k)
+@@ -277,6 +278,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+       }
+       return true
+     }
++    // On a fly-by the resident profiles keep the footprint and silhouette.
++    // Cruise can use the shared middle stock without ordering a close
++    // interior for every address that briefly passes beneath the camera.
++    if(streets.tier)return use(1)
+     const commission=f>=9&&f<=15&&!hallFor(f,k)
+     return (distance<(commission?260:Math.max(96,h*.47))&&use(2))||(!commission&&use(1))
+   }
+@@ -286,22 +291,26 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+   function reserve(time:number){
+     const ship=streets.vessel,next=approach(ship,time)
+     const target=next??ship
++    const braking=streets.tier>0&&streets.preparing===0
+     for(const zone of sectors.around(target,1640))for(const i of zone.streets){
+       const w=wards[i],x=w[0],z=w[1]
+       if((target.x-x)**2+(target.z-z)**2>1640**2)continue
+       const end=w[8]+w[9],plaza=plazas.at.get(w)
+       for(let j=w[8];j<end;j++){
+-        const type=templates[j]
+-        if(!sharedWall(type>>2,type&3)||middle[type]?.mesh||plaza&&retired(plaza,j))continue
++        const type=templates[j],f=type>>2,k=type&3
++        const missing=sharedWall(f,k)&&!middle[type]?.mesh
++        if((!braking&&!missing)||plaza&&retired(plaza,j))continue
+         const [,,u,v,h]=address(city,j,frontageRow)
+         const distance=wallDistance(stakes,j,target,u,v,h)
+-        if(distance<wallReach(h))streets.request(wallFor(type),distance*.3+64)
++        if(missing&&distance<wallReach(h))streets.request(wallFor(type),distance*.3+64)
++        if(braking&&distance<Math.max(170,h*.47))
++          streets.request(asset(f,k,2,true,f<3&&secondHouse(w,j)),1640+distance)
+       }
+     }
+   }
+   function deck(i:number,use:number,distance:number,eye:Eye,quarter:boolean){
+     if(use>=4)return upper(i,distance,eye,quarter)
+-    const near=distance<921,close=distance<167
++    const near=streets.tier<2&&distance<921,close=!streets.tier&&distance<167
+     for (let t=0;t<2;t++){
+       const offset=i*32+t*16
+       if(near){
+@@ -336,11 +345,13 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+     const vicinity=sectors.visible(eye,streets)
+     const wall=streetLens()
+     const paving=pavementLens()
++    const tier=streets.tier
++    const skyline=tier===2?1560:tier===1?3100:7300
+     function survey(sector:Sector){
+       // A wholly visible remote street only contributes its two persistent
+       // placements. Preserve the order of plaza and landmark draws. From
+       // inside a bay, each street still needs its own panel test.
+-      const remote=sector.whole&&sector.nearest>7300&&!covered
++      const remote=sector.whole&&sector.nearest>skyline&&!covered
+       if(remote)for(const i of sector.streets)seen[i]=street.skyline
+       for(const i of remote?sector.special:sector.streets){
+         const ward=wards[i],x=ward[0],z=ward[1],u=ward[2],v=ward[3],y=ward[4],d=ward[5]
+@@ -350,7 +361,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+         const start=ward[8],count=ward[9],plaza=plazas.at.get(ward)
+         if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
+         if(covered?.(x-eye.x,z-eye.z,Math.sqrt(u*u+v*v),y-d,y+high))continue
+-        if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>7300**2){
++        if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>skyline**2){
+           seen[i]=street.skyline
+           if(landmarks[i])for(let j=start;j<start+count;j++){
+             if(plaza&&retired(plaza,j))continue
+@@ -361,10 +372,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+         }
+         const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
+         const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
+-        const level=seen[i]=paving(i,previous[i],distance)
++        const level=seen[i]=tier===2?street.quarter:paving(i,previous[i],distance)
+         if(previous[i]===street.skyline)horizonBase.set(i,false)
+         deck(i,use,distance,eye,level===street.quarter)
+-        if(use>=4&&distance<530&&eye.y>=y-48){
++        if(!tier&&use>=4&&distance<530&&eye.y>=y-48){
+           const seats=streetLife.visit(i,eye)
+           walkers.visit(i,eye,seats)
+           signs.visit(i,eye)
+@@ -376,11 +387,13 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+           if(far){
+             // Keep every footprint, even below two pixels. A projected-size
+             // transition replaces just the wall model with its surveyed roof.
+-            const range=wall(sizes[type],errors[type]??Infinity,j,!!slots[j])
++            const range=tier===2
++              ? Math.max(480,3*sizes[type])*(slots[j]?1:1.15)
++              : wall(sizes[type],errors[type]??Infinity,j,!!slots[j])
+             distant=(eye.x-stakes[p])**2+(eye.z-stakes[p+2])**2+(eye.y-stakes[p+1])**2>range*range
+             far.set(j,distant)
+           }
+-          if(r2<1640**2){
++          if(tier<2&&r2<1640**2&&(!tier||sharedWall(type>>2,type&3))){
+             const arriving=ahead&&sharedWall(type>>2,type&3)&&!middle[type]?.mesh
+             if(distant&&!arriving)continue
+             const [,,u,v,h]=address(city,j,frontageRow),reach=wallReach(h)
+@@ -402,7 +415,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+               if(next<reach)streets.request(wallFor(type),1640+next)
+             }
+           }
+-          if(!distant)stand(type<12&&secondHouse(ward,j)?paired[type]:mass[type],j)
++          if(!distant){
++            const profile=type<12&&secondHouse(ward,j)?paired[type]:mass[type]
++            stand(profile,j)
++          }
+         }
+       }
+     }
+@@ -467,10 +483,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+       let clearance=overhead?eye.y-dock.position.y:0
+       if(clearance>1100)for(const zone of sectors.around(eye,distantStreet))
+         clearance=Math.min(clearance,eye.y-zone.high)
+-      if(streets.begin(eye,installed,!!cover,overhead?time:NaN,clearance)){
++      const flight=flightDetail(scene)
++      if(streets.begin(eye,installed,!!cover,overhead||flight.tier?time:NaN,clearance)){
+         heat.begin(eye)
+         populate(eye,cover,lead(eye,time,streets.newView))
+-        reserve(time)
++        if(flight.preparing<2)reserve(time)
+         heat.publish()
+         streets.end()
+       }
