@@ -9,12 +9,19 @@ import { black, edge, obsidian, lens, orange, panel, white } from './die'
 const bronze=metal.turned(0x968368),roof=metal.ceramic(0x353635)
 
 // Rolled roof edge of the Riva. Rain sheds into a real gutter under
-// the raised drip rail. Both long reveals use the same head line as
-// the door frame, while the roof steps down to the rear screen only.
+// the raised drip rail. The inside rail follows the door frame exactly.
+// Two extra bows keep the clamp seat level as the skin rolls away
+// towards the screens. Rotate all folds of the return together.
 export function cantRail(b:Car,s:number,posts:Post[]){
   const {fine,mid,t}=b
-  const top=posts.map(([,z,x,y])=>{
-    const p=(w:number,h:number):V=>[s*w,y+h,z]
+  const bow=(k:number,z:number):Post=>{
+    const [,u,a,y]=posts[k],[,v,c]=posts[k+1]
+    return [0,z,a+(c-a)*(z-u)/(v-u),y]
+  }
+  const rails=[posts[0],posts[1],bow(1,-.481),posts[2],bow(2,.108),posts[3]]
+  const draw=[.791,.882,1,1,1,.708]
+  const top=rails.map(([,z,x,y],i)=>{
+    const p=(w:number,h:number):V=>[s*w,y+draw[i]*h,z]
     return [p(x,0),p(x+.004,.009),p(x+.008,.018),p(x+.005,.029),
       p(x-.004,.034),p(x-.015,.0345),p(x-.019,.026),
       p(x-.033,.024),p(x-.042,.032),p(x-.051,.048),
@@ -32,7 +39,7 @@ export function cantRail(b:Car,s:number,posts:Post[]){
   }
   const underside=top.map(row=>[row[0],[0,row[0][1],row[0][2]] as V])
   press(b,black,underside,s)
-  for(const k of [0,posts.length-1]){
+  for(const k of [0,top.length-1]){
     const cap=top[k]
     const [x,y,z]=cap[0],hand=k?1:-1
     // Both folds are re-entrant. Their extended slopes meet the sill
@@ -57,7 +64,7 @@ export function cantRail(b:Car,s:number,posts:Post[]){
   if(!fine)return
   // Two replaceable clips secure the outer water channel. They sit
   // clear of the forward ends, leaving the windscreen seal continuous.
-  for(const i of [1,2]){
+  for(const i of [1,3]){
     const [x,y,z]=top[i][6]
     t.beam(panel,[x,y+.003,z-.039],[x,y+.003,z+.042],.007,.025)
     t.pipe(steel,[x,y+.002,z],[x,y+.008,z],.006,8)
@@ -150,9 +157,9 @@ export function hail(b:Car){
 
 // The edge of the backlight runs from the luggage sill to the last
 // roof station. It is a single narrow pillar, with a visible third
-// window ahead of it. A short pressure vent sits outboard of the foot.
+// window ahead of it. The quarter panel runs under the foot.
 export function haunch(b:Car,s:number){
-  const {t,mid,fine}=b
+  const {mid,fine}=b
   const at=(x:number,y:number,z:number):V=>[s*x,y,z]
   const samples=fine?[-.062,0,.081,.259,.721,.916,1,1.037]:
     mid?[-.062,0,.141,.846,1,1.037]:[-.062,.1,.871,1.037]
@@ -168,30 +175,4 @@ export function haunch(b:Car,s:number){
   press(b,b.ink,post,s,2,5)
   press(b,mid?bronze:panel,post,s,5,6)
   press(b,black,post,s,6,7)
-  // A shoulder ridge runs level to the boot lid. The ventilation
-  // cassettes sit below the ridge in a rolled seat over the wheel.
-  const flanges=[
-    [-2.351,.694,.052,.872],[-2.244,.763,.098,.899],
-    [-2.105,.788,.112,.904],[-1.982,.804,.109,.904],
-    [-1.844,.822,.093,.891],[-1.617,.839,.077,.871],
-    [-1.411,.841,.056,.852],[-1.291,.834,.037,.831],
-  ].map(([z,x,w,y])=>{
-    const p=(a:number,h:number)=>at(x+a*w,y+h,z)
-    return [p(-1,-.041),p(-.881,-.006),p(-.736,.007),p(-.394,.013),
-      p(.275,.012),p(.691,.006),p(.952,-.016),p(1,-.082)]
-  })
-  press(b,b.ink,flanges,s)
-  if(!mid)return
-  const plenum=[[-2.198,.813,.906,.024],[-2.17,.817,.909,.039],[-2.027,.837,.908,.039],
-    [-1.98,.843,.904,.024]].map(([z,x,h,w])=>[
-    at(x-w,h-.027,z),at(x-w,h+.004,z),at(x-w+.007,h+.007,z),
-    at(x+w,h+.006,z),at(x+w+.002,h-.003,z),at(x+w,h-.04,z),
-  ])
-  press(b,black,plenum,s)
-  const n=fine?6:3
-  for(let i=0;i<n;i++){
-    const z=-2.154+.126*i/(n-1),x=.82+.136*(z+2.154)
-    t.beam(panel,at(x-.034,.918,z),at(x+.039,.916,z-.002),.008,.014,.002)
-    if(fine)t.beam(steel,at(x-.026,.922,z-.004),at(x+.034,.92,z-.006),.002,.004)
-  }
 }
