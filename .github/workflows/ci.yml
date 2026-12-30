@@ -55,7 +55,7 @@ jobs:
         run: |
           apps/web/node_modules/.bin/playwright install --with-deps chromium
           cargo install wasm-bindgen-cli --locked --version 0.2.105
-      - name: Check WebGPU layouts, allocations and stream contents on SwiftShader
+      - name: Compile WGSL and check WebGPU layouts, allocations and streams on SwiftShader
         if: matrix.suite == 'client'
         env:
           GRAVITY_SOFTWARE: '1'

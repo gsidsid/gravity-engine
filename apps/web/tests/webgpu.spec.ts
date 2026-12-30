@@ -8,6 +8,9 @@ const URL = 'http://127.0.0.1:5195/'
 
 async function open(page: Page, mode: string) {
   const problems: string[] = []
+  page.on('request', (request) => {
+    if (/glslang|twgsl/i.test(request.url())) problems.push('Unexpected shader compiler request')
+  })
   page.on('pageerror', (error) => problems.push(String(error)))
   page.on('console', (m) => {
     if (m.type() === 'error' || /uncaptured error|validation error/i.test(m.text())) problems.push(m.text())

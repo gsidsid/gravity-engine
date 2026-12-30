@@ -11,7 +11,7 @@
     "capture": "node scripts/capture.mjs",
     "probe": "node scripts/worker.mjs probe",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
-    "test:webgpu": "node tests/gpu-layouts.test.mjs --gpu && node tests/gpu-budget.test.mjs --gpu && node tests/gpu-vertices.test.mjs --gpu && node tests/gpu-uniforms.test.mjs --gpu && node tests/gpu-seabed.test.mjs --gpu && node tests/gpu-terrain.test.mjs --gpu && node tests/gpu-lamps.test.mjs --gpu && node tests/grove-storage.test.mjs --gpu && node tests/stone-stream.test.mjs --gpu",
+    "test:webgpu": "node scripts/shaders.mjs && node tests/gpu-layouts.test.mjs --gpu && node tests/gpu-budget.test.mjs --gpu && node tests/gpu-vertices.test.mjs --gpu && node tests/gpu-uniforms.test.mjs --gpu && node tests/gpu-seabed.test.mjs --gpu && node tests/gpu-terrain.test.mjs --gpu && node tests/gpu-lamps.test.mjs --gpu && node tests/grove-storage.test.mjs --gpu && node tests/stone-stream.test.mjs --gpu",
     "smoke": "node scripts/smoke.mjs",
     "visual": "vite build --logLevel error && playwright test",
     "bench": "node scripts/bench.mjs",

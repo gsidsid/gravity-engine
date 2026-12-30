@@ -65,7 +65,7 @@ The [engine](../../.github/workflows/ci.yml), [short flight](../../.github/workf
 
 | Command | Evidence |
 | --- | --- |
-| `npm run test:webgpu` | Browser fixtures check layout limits, allocation accounting, vertex uploads, per-draw uniform reuse, mixed seabed charts, forest pixels, streamed stone rows and their painted faces. They run separately from `npm test`. |
+| `npm run test:webgpu` | Compile native shader variants on the active device. Browser fixtures check layout limits, allocation accounting, vertex uploads, per-draw uniform reuse, mixed seabed charts, forest pixels, streamed stone rows and their painted faces. They run separately from `npm test`. |
 | `npm run smoke` | With a built worker, fly a small viewport through cockpit changes, climb, device loss, recovery and the start of landing. |
 | `GRAVITY_PREVIEW=1 node scripts/gpu-flight.mjs forest` | After `npm run build`, validate real submissions, shader compilation and device limits. Inspect `artifacts/webgpu/report.json`, `console.txt` and `screen.png`. Add `GRAVITY_LAYOUTS=1` for individual pipelines. |
 | `GRAVITY_PREVIEW=1 GRAVITY_BASELINE=1 node scripts/gpu-flight.mjs 'dustport&stand=C4' artifacts/core-dust` | Request a separate device with default WebGPU limits and no optional features. Verify its actual limits, shader interfaces and presentation. Repeat with `forest` to exercise the full 16-slot vertex interface. |
