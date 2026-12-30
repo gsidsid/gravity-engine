@@ -194,48 +194,57 @@ export function estateHardware(b:Car){
       const p=base[j]
       b.t.face([p[0],p[2],p[6],p[10],p[12]],iron,[0,0,j?1:-1])
     }
+    for(const axle of b.axles)apron(b,s,axle)
     if(!b.mid)continue
-    for(const axle of b.axles){
-      const z=axle-.404
-      const shield=[[.179,.821,.109,-.029],[.216,.829,.114,-.018],
-        [.276,.837,.119,-.008],[.331,.833,.105,.002],[.409,.792,.071,-.009]]
-      const draw=shield.map(([y,x,w,k])=>[
-        at(x-w,y,z+k-.013),at(x+w*.574,y,z+k-.013),at(x+w*.84,y,z+k-.022),
-        at(x+w,y,z+k-.016),at(x+w,y,z+k+.007),at(x-w,y,z+k+.007)])
-      press(b,rubber,draw,s,0,3)
-      press(b,iron,draw,s,3,4)
-      press(b,rubber,draw,s,4,5)
-      for(const i of [0,draw.length-1]){
-        const p=draw[i]
-        sheet(b,black,p[0],p[1],p[4],p[5],[0,i?1:-1,0])
-        sheet(b,black,p[1],p[2],p[3],p[4],[0,i?1:-1,0])
-      }
-      if(!b.fine)continue
-      b.t.pipe(steel,at(.886,.318,z-.011),at(.939,.318,z-.011),.011,8)
-      b.t.beam(rubber,at(.781,.214,z-.033),at(.897,.214,z-.032),.009,.014)
-    }
-    for(const [i,z] of [-.608,.537].entries()){
-      const x=i?.947:.948,h=i?.276:.274
-      const pad=[[-.191,-.024,.002],[-.153,-.008,.006],[-.103,.001,.012],
-        [.093,.003,.012],[.149,-.006,.007],[.179,-.027,.002]]
-      const rail=pad.map(([u,w,d])=>[
-        at(x+w-.035,h-.009,z+u),at(x+w-.004,h-.01,z+u),at(x+w+.004,h-.006,z+u),
-        at(x+w+.003,h+d,z+u),at(x+w-.026,h+.018,z+u)])
-      press(b,rubber,rail,-s,0,2)
-      press(b,i?steel:warm,rail,-s,2,3)
-      press(b,iron,rail,-s,3,4)
-      if(!b.fine)continue
-      // Two press-fit treads and chipped kick edges below the doors.
-      // Each chip keys into the rolled lip at its ends and gets shorter
-      // towards the trailing corner. No large-area decal or added shader.
-      const patina=metal.grit(b.theme==='ice'?0x929795:b.theme==='badlands'?0x856452:0x636356)
-      for(let j=0;j<6;j++){
-        const v=z-.089+j*.032
-        const w=x+.001+(v-z+.103)*.01
-        b.t.box(iron,at(w,h+.001,v),[.012,.015,.014])
-        const p=at(w+.002,h-.001,v-.013),q=at(w+.008,h+.006,v-.008)
-        b.t.face([p,q,at(w+.002,h-.001,v+.007-.001*j)],j%2?nickel:patina,[s,0,0])
-      }
-    }
+
+
+// Formed splash curtain. The U-section clamp pinches the full top of the
+// rubber below the folded hem. Both the fastener and the flexible toe stay
+// inboard of the sill moulding. The rear curtain has a slightly longer
+// run for the exit angle of the back tyre.
+function apron(b:Car,s:number,axle:number){
+  const {t,mid,fine}=b,back=axle<0
+  const lower=back?.17:.184
+  const at=(x:number,y:number,d:number):V=>[x*s,y,axle-d]
+  // Height, inside and outside stations, distance behind axle.
+  const stations=[
+    [lower,.656,.796,.455],[lower+.006,.638,.817,.454],
+    [lower+.023,.623,.836,.449],[.233,.613,.848,.434],
+    [.251,.609,.85,.422],[.276,.618,.847,.411],[.297,.626,.834,.409],
+  ].filter((_,i)=>fine||!(mid?[1]:[1,2,4,5]).includes(i))
+  const rows=stations.map(([y,l,r,d])=>{
+    const p=(x:number,h:number)=>at(x,y,d+h)
+    const cut=[p(l,.007),p(r-.021,.007),p(r-.007,.011),p(r,.005),
+      p(r,-.004),p(r-.009,-.009),p(l,-.009)]
+    return mid?cut:[cut[0],cut[3],cut[4],cut[6]]
+  })
+  if(mid){
+    press(b,rubber,rows,s,0,2)
+    press(b,black,rows,s,2,4)
+    press(b,rubber,rows,s,4,6)
+  }else press(b,rubber,rows,s)
+  press(b,rubber,rows.map(row=>[row.at(-1)!,row[0]]),s)
+  for(const i of [0,rows.length-1]){
+    const r=rows[i],out:V=[0,i?1:-1,0]
+    if(mid){
+      sheet(b,rubber,r[0],r[1],r[5],r[6],out)
+      t.face(r.slice(1,6),black,out)
+    }else sheet(b,rubber,r[0],r[1],r[2],r[3],out)
   }
+  if(!mid)return
+  // Fold the clamp up into the tub on the dry side, behind the
+  // weather lip. The one lateral pin goes through the outer ear.
+  const clip=[.627,.682,.813,.844,.856].map((x,i)=>{
+    const k=i===0?.008:i===4?.003:0
+    return [at(x,.29,.443),at(x,.244+k,.452),at(x,.234+k,.448),
+      at(x,.231+k,.438),at(x,.24+k,.423),at(x,.288,.402)]
+  })
+  press(b,black,clip,s,0,2)
+  press(b,iron,clip,s,2,4)
+  press(b,black,clip,s,4,5)
+  for(const i of [0,clip.length-1])t.face(clip[i],iron,[i?s:-s,0,0])
+  if(!fine)return
+  const pin=(x:number)=>at(x,.253,.436)
+  t.pipe(black,pin(.852),pin(.858),.0101,12)
+  t.pipe(steel,pin(.854),pin(.861),.0062,8)
 }
