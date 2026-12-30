@@ -80,14 +80,14 @@ function cut(b:Car,s:number,f:Frame,z:number,pocket?:number,notch=0){
     const u=z+sweep*fade((crest-y)/(crest-hinge))+curl*round
     const base=heel(u),k=shadow(u)
     const flat=base+(ledge-base)*(y-b.r)/(crest-b.r)
-    // A fingertip trough with semicircular ends. Fade to the die on
-    // every side so its reflections cannot continue across the leaf.
+    // The middle-distance skin has one simplified finger recess.
+    // The near pressing receives a separate die with rolled ends.
     let depth=0
     if(pocket!==undefined){
-      const dz=z-pocket+.005
+      const dz=u-pocket+.005
       const across=Math.max(0,Math.abs(dz)-.062)/.068
       const high=(y-.723+.022*dz)/.043
-      depth=(b.fine?.022:.018)*fade((1-across*across-high*high)/.82)
+      depth=.018*fade((1-across*across-high*high)/.82)
     }
     return [s*(flat+k*(x-flat)-depth),y,u]
   }
@@ -100,8 +100,8 @@ function cut(b:Car,s:number,f:Frame,z:number,pocket?:number,notch=0){
   const wall=[
     a,p(.862,low),p(.871,low+.012),p(.908,fold-.039),
     p(.922,fold-.012),p(.925,fold),p(.925,fold+.012),
-    p(.923,hinge),p(side-.001,.667),p(side,.683),p(side,.705),
-    p(side,.744),p(side+.002,.764),p(side+.004,.783),
+    p(side+.003,hinge),p(side+.0004,.667),p(side,.683),p(side,.705),
+    p(side,.744),p(side+.002,.764),p(side+.005,.783),
     p(ledge-.002,crest-.024),
   ]
   const toe=(v:number)=>p(heel(foot)+(.862-heel(foot))*v/(low-b.r),b.r+v)
@@ -121,20 +121,58 @@ function cut(b:Car,s:number,f:Frame,z:number,pocket?:number,notch=0){
   })
 }
 
+// The long runs and semicircular ends share one continuous bead. The
+// outer ring is the actual opening left in the press, including its
+// sweep towards the back wheel. Fit the tool to the paddle in world
+// coordinates so it stays centred even on the shorter rear leaf.
+function fingerCup(b:Car,s:number,f:Frame,opening:V[][],handle:number){
+  const low=10,high=18
+  const end=opening.at(-1)!
+  const border=[
+    ...opening.map(r=>r[low]),...end.slice(low+1,high),
+    ...opening.map(r=>r[high]).reverse(),...opening[0].slice(low+1,high).reverse(),
+  ]
+  const z0=handle-.005,y0=.725
+  const section=(y:number,z:number,d:number):V=>{
+    const crown=.005*clamp((y-.738)/.045)**2+.0004*clamp((.684-y)/.017)**2
+    return [s*(rib(f,z)[3]-.014+crown-d),y,z]
+  }
+  const tool=border.map(([,y,z])=>{
+    const a=z0+Math.max(-.077,Math.min(.077,z-z0))
+    const r=Math.hypot(y-y0,z-a)
+    return (v:number,d:number)=>section(y0+v*(y-y0)/r,a+v*(z-a)/r,d)
+  })
+  const rows=[border]
+  for(const [r,d] of [[.048,0],[.043,.0006],[.039,.0028],
+    [.031,.013],[.026,.018],[.021,.0208],[.015,.0215]])
+    rows.push(tool.map(point=>point(r,d)))
+  for(const row of rows)row.push(row[0])
+  press(b,b.ink,rows,s)
+  const base=section(y0,z0,.0215),bed=rows.at(-1)!
+  for(let j=1;j<bed.length;j++)b.t.face([base,bed[j-1],bed[j]],b.ink,[s,0,0])
+}
+
 function leaf(b:Car,s:number,f:Frame){
   const {mid,fine}=b
-  const draw=(rows:V[][])=>{
+  const draw=(rows:V[][],handle?:number,last=0)=>{
     const crest=fine?20:mid?10:5
     const fold=crest+(fine?3:mid?2:1)
-    press(b,b.ink,rows,-s,0,crest)
+    if(handle===undefined)press(b,b.ink,rows,-s,0,crest)
+    else{
+      press(b,b.ink,rows,-s,0,10)
+      press(b,b.ink,rows,-s,18,crest)
+      press(b,b.ink,rows.slice(0,2),-s,10,18)
+      press(b,b.ink,rows.slice(last),-s,10,18)
+      fingerCup(b,s,f,rows.slice(1,last+1),handle)
+    }
     press(b,b.ink,rows,-s,crest,fold)
     press(b,b.ink,rows,-s,fold)
   }
   for(const [i,z] of pulls.entries()){
     const a=posts[i]+reveal,c=posts[i+1]-reveal
-    const pocket=fine?[-.15,-.135,-.121,-.108,-.089,-.065,.052,.079,.098,.111,.125,.141]:
+    const pocket=fine?[-.184,-.16,-.137,-.113,-.092,-.062,.041,.068,.089,.112,.137,.155]:
       mid?[-.136,-.094,.088,.129]:[]
-    const rows=[cut(b,s,f,a),...pocket.map(u=>cut(b,s,f,z+u,z))]
+    const rows=[cut(b,s,f,a),...pocket.map(u=>cut(b,s,f,z+u,fine?undefined:z))]
     if(fine||!mid)rows.push(cut(b,s,f,(z+c)*.5))
     if(i===1){
       if(fine)rows.push(cut(b,s,f,.708),cut(b,s,f,.799))
@@ -142,7 +180,7 @@ function leaf(b:Car,s:number,f:Frame){
       rows.push(cut(b,s,f,.962))
     }
     rows.push(cut(b,s,f,c))
-    draw(rows)
+    draw(rows,fine?z:undefined,pocket.length)
     if(mid)pull(b,s,f,z)
   }
   for(const [i,z] of posts.entries()){
