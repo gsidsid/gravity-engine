@@ -1,4 +1,4 @@
-name: Capital kerbslots1233 study
+name: Capital kerbgate1256 study
 on:
   workflow_dispatch:
 permissions:
@@ -50,16 +50,24 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: slotting
+      - name: gully
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/slotting.mjs seatplan/live.json 2>&1 | tee slotting.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/gully.mjs seatplan/live.json 2>&1 | tee gully.txt
+      - name: salesHeat
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/salesHeat.mjs seatplan/live.json 2>&1 | tee salesHeat.txt
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbslots1233-${{ matrix.mission }}
+          name: kerbgate1256-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
