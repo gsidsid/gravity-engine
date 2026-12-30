@@ -3,7 +3,7 @@ import { terraces, type Terrace } from '../citykit/skyline/relief'
 import {roofSurface,survey,type Study} from './daylight/roofs'
 import type {Profile, Catchment} from './daylight/plan'
 import type {Section} from './galleries/section'
-import type {Ward} from './chart'
+import type {Range,Ward} from './chart'
 import type { PortTheme } from '../berths/reserve'
 import type { Eye } from '../metropolis/intercity'
 import { Works,tile } from '../port/kit'
@@ -72,21 +72,28 @@ export function districts(){
    at(g.x,g.level,g.z,g.level-g.bottom,0).galleries.push(i)
    padding=Math.max(padding,Math.abs(g.x-ward[0]),Math.abs(g.z-ward[1]))
  }
+ function ordered(zones:Sector[],keys:('streets'|'galleries'|'bridges'|'lifts')[],extra:number[]=[]){
+   let count=extra.length
+   for(const z of zones)for(const key of keys)count+=z[key].length
+   const ids=new Uint32Array(count)
+   let at=0
+   for(const z of zones)for(const key of keys){ids.set(z[key],at);at+=z[key].length}
+   ids.set(extra,at)
+   return ids.sort()
+ }
  const catchment:Catchment=(field,radius)=>{
    const zones=around(field,radius+padding)
-   const ordered=(key:'streets'|'galleries')=>{
-     let count=0
-     for(const z of zones)count+=z[key].length
-     const ids=new Uint32Array(count)
-     let at=0
-     for(const z of zones){ids.set(z[key],at);at+=z[key].length}
-     return ids.sort()
-   }
    // A paused chart cannot share the live camera's scratch sector list.
    // Preserve original order even for coincident roofs in adjacent sectors.
-   return {wards:ordered('streets'),galleries:ordered('galleries')}
+   return {wards:ordered(zones,['streets']),galleries:ordered(zones,['galleries'])}
  }
- return {at,visible,around,gallery,catchment}
+ // Preserve address order across sector boundaries, lifts and bridges.
+ // Overhead cables have no sector of their own. Test all of them.
+ const radar=(reach:number,cables:number[])=>(area:Range)=>{
+   const zones=around(area,area.radius+Math.max(reach,450+padding)+1)
+   return {wards:ordered(zones,['streets']),galleries:ordered(zones,['galleries']),walks:ordered(zones,['bridges','lifts'],cables)}
+ }
+ return {at,visible,around,gallery,catchment,radar}
 }
 
 const palette={

@@ -27,6 +27,7 @@ const hooks = registerHooks({
 })
 const { Streets } = await import('../src/sandbox/urban/batches.ts')
 const { districts } = await import('../src/sandbox/urban/horizon.ts')
+const { capitalBoxes, radarSectors } = await import('../src/sandbox/urban/chart.ts')
 const { crossings } = await import('../src/sandbox/urban/viaducts/spans.ts')
 hooks.deregister()
 
@@ -262,6 +263,41 @@ test('a rolling light well visits exactly the original wards and galleries in su
     }
     assert.deepEqual(project(plan.catchment), project(undefined))
   }
+})
+
+test('flight radar preserves every address, crossing and cable in order across sectors and release', () => {
+  const plan = districts(), cables = []
+  const city = { wards: [], galleries: [], houses: [], walks: [], basins: [], quays: [] }
+  for (let i = 0; i < 240; i++) {
+    const x = i * 731 % 22000 - 11000, z = i * 1733 % 14000 - 7000
+    const a = [x, z, 100, 80, 120, 100, 1, 0, 0, 0, 0, 0], b = [x + 260, ...a.slice(1)]
+    city.wards.push(a, b)
+    city.galleries.push([2 * i, 2 * i + 1])
+    plan.at(x, 120, z, 100, 0).streets.push(2 * i)
+    plan.at(x + 260, 120, z, 100, 0).streets.push(2 * i + 1)
+    plan.gallery(i, a, section(a, b))
+    const kind = i % 5
+    city.walks.push([x, 96, z, x + 260, 112, z, 2.5, kind])
+    if (kind === 4) cables.push(i)
+    else plan.at(x + 130, 104, z, 20, 20)[kind === 3 ? 'lifts' : 'bridges'].push(i)
+  }
+  const rebuilt = { ...city }, survey = plan.radar(470, cables)
+  let windows = 0
+  const first = radarSectors(city, () => assert.fail('superseded index'))
+  const release = radarSectors(city, area => { windows++; return survey(area) })
+  first()
+  const compare = (x, radius) => {
+    const returns = chart => [...capitalBoxes(chart, false, { x, z: 115, radius }, 'radar')]
+    assert.deepEqual(returns(city), returns(rebuilt))
+  }
+  compare(-3000, 2200)
+  compare(-1750, 2200)
+  assert.equal(windows, 1)
+  compare(3300, 6300)
+  assert.equal(windows, 2)
+  release()
+  compare(-8000, 940)
+  assert.equal(windows, 2)
 })
 
 test('packed street changes keep callbacks in address order, including odd tails and cleared views', () => {

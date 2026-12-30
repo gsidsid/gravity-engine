@@ -23,7 +23,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../berths/reserve'
 import type { Eye, Facilities } from '../metropolis/intercity'
 import type { Road, UrbanLot } from '../simulation/sites'
-import { address, building,type Address,type Capital } from './chart'
+import { address, building,radarSectors,type Address,type Capital } from './chart'
 import { addressBook,bases,stride } from './addressBook'
 import { Streets,type Prototype,place } from './batches'
 import { Placements, residency } from './placements'
@@ -55,6 +55,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const select=commissionsForStreet()
   const archived=elevations(theme)
   const sectors=districts()
+  const cables:number[]=[]
+  let extent=0
   const sky=daylight(root,city,profiles,templates,archived?.paper,sectors.catchment)
   const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0)
   const streets=new Streets(root,hardware,sky,entry)
@@ -103,6 +105,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const foundations=[0,1,2,3].map(i=>streets.part('footing '+i,g=>farFoundation(g,i,theme)))
   for(let j=0;j<wards.length;j++){
     const w=wards[j],[x,z,u,v,y,d,c,s,start,n]=w
+    extent=Math.max(extent,u+v)
     const nearby=arrival&&(arrival.x-x)**2+(arrival.z-z)**2<(1640+streetMotion)**2
     const plaza=plazas.at.get(w)
     if(plaza)tallest[j]=plaza.y-y
@@ -153,9 +156,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const spans=crossings(streets,walks,theme)
   const bridges=spans.full
   for(let i=0;i<walks.length;i++){
-    if(walks[i][7]===4)continue
+    if(walks[i][7]===4){cables.push(i);continue}
     spans.plan(i,outward)
     const k=i*16
+    // The radar tests the first landing, the render sector the span.
+    extent=Math.max(extent,340+Math.max(Math.abs(bridges[k+12]-walks[i][0]),Math.abs(bridges[k+14]-walks[i][2])))
     const clearance=walks[i][7]===3&&Math.abs(walks[i][1]-walks[i][4])>280?256:164
     const zone=sectors.at(bridges[k+12],bridges[k+13],bridges[k+14],clearance,clearance)
     if(walks[i][7]===3)zone.lifts.push(i)
@@ -165,6 +170,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const freight=yield* deliveries(root,theme,hardware)
   const heat=exchangers(root,streets,theme)
   const lower=yield* galleries(streets,sectors,city,theme,freight,heat.offer)
+  const release=radarSectors(city,sectors.radar(extent,cables))
+  root.onDisposeObservable.addOnce(release)
   const aerial=yield* cableways(root,city,outward,theme,hardware,streets)
   const streetLife=furnishings(streets,frontage,theme)
   yield
