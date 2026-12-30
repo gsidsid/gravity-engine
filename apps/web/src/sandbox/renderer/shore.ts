@@ -35,7 +35,9 @@ function triangle(mesh: Mesh) {
 export function fieldTriangle(mesh: Mesh) {
   triangle(mesh)
   const engine = mesh.getScene().getEngine()
-  const buffer = new Buffer(engine, new Uint8Array(16), false, 16, false, true, true)
+  // Tiny interleaved streams do not exercise the same Metal path as
+  // the growing plots. Keep a normal backing size but draw only one row.
+  const buffer = new Buffer(engine, new Uint8Array(512 * 16), false, 16, false, true, true)
   mesh.setVerticesBuffer(new VertexBuffer(engine, buffer, 'place', false, false, 16, true, 0, 2, VertexBuffer.UNSIGNED_SHORT, true, true))
   for (const [i, name] of ['turn', 'form', 'rest'].entries())
     mesh.setVerticesBuffer(new VertexBuffer(engine, buffer, name, false, false, 16, true, 4 + i * 4, 4, VertexBuffer.UNSIGNED_BYTE, true, true))
@@ -55,7 +57,9 @@ export function limbTriangle(mesh: Mesh) {
 /** The second crown pass in land/stands. */
 export function branchTriangle(mesh: Mesh) {
   triangle(mesh)
-  const buffer = new Buffer(mesh.getScene().getEngine(), Float32Array.of(0, 0, 0, 1, 0, .5, .5, 0), true, 8, false, true)
+  const data = new Float32Array(256 * 8)
+  data.set([0, 0, 0, 1, 0, .5, .5, 0])
+  const buffer = new Buffer(mesh.getScene().getEngine(), data, true, 8, false, true)
   mesh.setVerticesBuffer(buffer.createVertexBuffer('origin', 0, 4, 8, true))
   mesh.setVerticesBuffer(buffer.createVertexBuffer('detail', 4, 4, 8, true))
   mesh.onDisposeObservable.addOnce(() => buffer.dispose())

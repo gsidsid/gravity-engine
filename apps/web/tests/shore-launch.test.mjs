@@ -97,6 +97,7 @@ test('launch uses one exact instanced layout at a time, drawing repeated indices
     for (const [name, ...fields] of layout[i]) {
       const v = mesh.getVertexBuffer(name)
       assert.deepEqual([v.byteStride, v.byteOffset, v.type, v.normalized, v.instanceDivisor], fields, name)
+      if (i === 0 || i === 2) assert.equal(v.getData().byteLength, 8192)
     }
     mesh.onBeforeDrawObservable.add(() => retained.push(mesh.subMeshes[0].effect))
     scene.render()
