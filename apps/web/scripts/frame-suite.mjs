@@ -2,6 +2,7 @@
 // node scripts/frame-suite.mjs --fixture /tmp/fixture --out /tmp/trial --only low-forest,live-dustport
 // Add --resume after interruption. Use a fresh --out for --visual or a changed build.
 // --visual --cameras records real camera controls on live cases using --fixture.
+// --visual --pace-visual limits motion jobs to their simulated timeline.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash, hash } from 'node:crypto'
@@ -10,6 +11,7 @@ import { availableParallelism, cpus, hostname, platform, totalmem } from 'node:o
 import { join, relative } from 'node:path'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { frameCases, uiCoverage } from './frame-cases.mjs'
+import { visualTiming } from './flight-paths.mjs'
 import { cameraProof } from './flight-camera.mjs'
 import { describeAlert, visualAlerts } from './flight-exposure.mjs'
 import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
@@ -103,7 +105,9 @@ function motion(job, d, row, visual) {
   row.problems = summary.delivery.problems
   row.warnings.push(...Object.keys(row.problems))
   const moving = frames.filter(f => f.at >= 0)
+  assert(!!params.paceVisual === job.args.includes('--pace-visual'), 'Wrong visual pace mode')
   if (visual) {
+    if (params.paceVisual) row.visualTiming = visualTiming(frames,path)
     if (job.args.includes('--align-phase')) {
       assert(params.align && d.start.count % 32 === 0 && isDeepStrictEqual(d.start.jitter, frames[0]?.jitter),
         'Wrong starting sample phase')
@@ -292,8 +296,11 @@ export async function runSuite(options, invoke = execute) {
   assert(out && Number.isInteger(timeout) && timeout > 0 && timeout <= 86400, 'Set --out and a timeout in seconds')
   const ids = only?.split(',')
   assert(!options.cameras || (visual && options.fixture), 'Use --cameras with --visual and --fixture')
+  const pace = options['pace-visual']
+  assert(!pace || visual && !options.cameras, 'Use --pace-visual only with --visual motion recordings')
   const jobs = frameCases({ visual, suite, shard, shards })
     .filter(job => (!ids || ids.includes(job.id)) && (!options.cameras || job.kind === 'live'))
+    .map(job => pace && job.kind === 'motion' ? { ...job, args: [...job.args, '--pace-visual'] } : job)
     .map(job => options.cameras ? { ...job, cameras: true, args: job.args.map(arg => arg === '--inspect' ? '--cameras' : arg) } : job)
   assert(jobs.length && (!ids || jobs.length === ids.length), 'Empty selection or unknown, duplicate or off-shard --only id')
   const dirs = { motion: options.fixture, live: options.cameras ? options.fixture : options.dist ?? 'dist' }
@@ -351,7 +358,7 @@ export async function runSuite(options, invoke = execute) {
 if (import.meta.main) {
   const s = { type: 'string' }, flag = { type: 'boolean' }
   const { values } = parseArgs({ options: { out: s, dist: s, fixture: s, only: s, suite: s, shard: s,
-    shards: s, timeout: s, resume: flag, visual: flag, cameras: flag, baseline: s } })
+    shards: s, timeout: s, resume: flag, visual: flag, 'pace-visual': flag, cameras: flag, baseline: s } })
   const report = await runSuite(values)
   if (Object.values(report.results).some(r => !complete(r))) process.exitCode = 1
 }

@@ -248,6 +248,10 @@ test('serial jobs retain failures, resume only completed recordings, and refuse 
   await assert.rejects(runSuite({ ...opts, resume: true }, record), /fresh/)
 })
 
+test('visual pacing cannot be used as a cadence test', async () => {
+  await assert.rejects(runSuite({out:'unused', 'pace-visual':true}), /only with --visual/)
+})
+
 test('visual flight aligns the Halton cycle and catches a wrong sample between two full-size plates', () => {
   const job = frameCases({ visual: true }).find(j => j.id === forest.id)
   assert(job.args.includes('--align-phase') && !forest.args.includes('--align-phase'))
@@ -282,6 +286,19 @@ test('visual flight aligns the Halton cycle and catches a wrong sample between t
   const graded = measurement(job,d,true)
   assert.deepEqual(graded.terrain.displacement,d.terrainError)
   assert.equal(graded.status,'degraded')
+  const paced = { ...job, args: [...job.args, '--pace-visual'] }
+  assert.match(measurement(paced,d,true).errors[0], /pace mode/)
+  d.params.paceVisual = true
+  for (const f of d.frames) f.frameBeganMs = 400 + 1000*f.sim + (f.at === 111 ? 6 : 0)
+  const capture = measurement(paced,d,true)
+  assert.deepEqual(capture.visualTiming,{elapsedMs:10000,lateMs:6})
+  assert.equal(capture.cadence,undefined)
+  assert.deepEqual(capture.warnings,graded.warnings)
+  d.frames[40].frameBeganMs -= 8
+  assert.match(measurement(paced,d,true).errors[0], /visual pace at waypoint 39/)
+  delete d.frames[40].frameBeganMs
+  assert.match(measurement(paced,d,true).errors[0], /visual pace at waypoint 39/)
+  delete d.params.paceVisual
   d.terrainError.sampled--
   assert.match(measurement(job,d,true).errors[0], /Missing terrain displacement/)
   delete d.terrainError

@@ -1,5 +1,23 @@
 import { depthFault } from './flight-depth.mjs'
 
+// A fixed-pose diagnostic can take longer than the simulated route. It
+// must never ask the streaming workers to outrun the prescribed timeline.
+export function visualTiming(frames, path) {
+  const moving = frames.filter(f => f.at >= 0)
+  if (moving.length !== path.length || moving.length < 2) throw Error('Incomplete paced route')
+  const start = moving[0].frameBeganMs
+  let elapsedMs = -1, lateMs = 0
+  for (const [i, f] of moving.entries()) {
+    const elapsed = f.frameBeganMs - start
+    const lag = elapsed - 1000 * f.sim
+    if (f.at !== i || f.sim !== path[i].seconds || !Number.isFinite(lag) ||
+        !(elapsed > elapsedMs) || lag < -.01) throw Error('Invalid visual pace at waypoint ' + i)
+    elapsedMs = elapsed
+    lateMs = Math.max(lateMs, lag)
+  }
+  return { elapsedMs, lateMs }
+}
+
 // The input is a deterministic camera course, independent of how fast a
 // particular GPU renders it. Distances are metres and velocities are m/s.
 export function course({seed,steps,speed,profile,rate=30}){

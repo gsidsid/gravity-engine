@@ -31,14 +31,14 @@ import { installGeometryAudit } from './geometry-audit.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { exposure, saveStrips } from './flight-exposure.mjs'
 import { compareDepth, depthSummary } from './flight-depth.mjs'
-import { surveyDifference, contactEdge, flightTimer, lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
+import { visualTiming, surveyDifference, contactEdge, flightTimer, lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
-  'trace-pacing':{type:'boolean'},'in-flight':str,
+  'trace-pacing':{type:'boolean'},'in-flight':str,'pace-visual':{type:'boolean'},
   geometry:{type:'boolean'},bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},zoom:str,'profile-frame':str,'tile-counts':{type:'boolean'},'align-phase':{type:'boolean'},
   passes:{type:'boolean'},gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
@@ -87,6 +87,9 @@ assert(!plates.length||(!realtime&&pixels&&plates.length<=32&&plates.every(i=>Nu
 // Optional diagnostic. Replay the same waypoint once after a survey
 // replacement. Never use the held poses or synchronous PNGs for timing.
 const handoffs=!!o.handoffs
+const paceVisual=o['pace-visual']
+assert(!paceVisual||(!realtime&&pixels&&!timeGPU&&!handoffs&&!warm&&!buffered&&!o.strict),
+  'Use --pace-visual only for a fixed-pose recording without holds, timers or cadence checks')
 const align=!!o['align-phase']
 assert(!align||(!timeGPU&&!realtime&&pixels&&!handoffs&&!warm),'Use --align-phase only for fixed visual routes')
 assert(!align||!bank||plates.length,'Select --plates with --bank --align-phase to probe the regular visual route')
@@ -103,7 +106,7 @@ const cameraMode=o.camera??'default'
 assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
 const zoomStops=zoomPlan(o.zoom)
 assert(zoomStops.length<=steps,'Use at least one waypoint per zoom request')
-const settings={geometry:o.geometry,align,bank,cameraMode,zoomStops,handoffs,track,dpr,timeGPU,frameProfile,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const settings={paceVisual,geometry:o.geometry,align,bank,cameraMode,zoomStops,handoffs,track,dpr,timeGPU,frameProfile,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -118,9 +121,9 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({headless:!process.env.GRAVITY_HEADED,channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
 const W=256,H=144
 
-function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,profileTimer,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait,exposure}){
+function record({paceVisual,geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,profileTimer,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait,exposure}){
   const frames=[],stills=[],faults=[]
-  let inspect,holding=false,waited=0,zoomLeg
+  let inspect,holding=false,waited=0,zoomLeg,visualStart
   if(track){
     window.__surveyTrack=track
     window.__surveyAt=-1
@@ -433,6 +436,19 @@ function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTi
       if(audit&&audit.frame!==lumen.count)return broken('Stale surface diagnostic at frame '+r.frame)
       recorder.enqueue(item,target,audit)
     }else processFrame(item)
+    // Hold only the fixture's draw loop. Workers keep serving requests.
+    // Absolute deadlines avoid adding a display refresh to every step.
+    if(paceVisual&&at>=0&&at+1<path.length){
+      visualStart??=frameBeganMs
+      const due=visualStart+1000*path[at+1].seconds
+      function wait(){
+        if(finished||telemetry.done||telemetry.captureError)return
+        const left=due-performance.now()
+        window.__holdFlight=left>0
+        if(left>0)setTimeout(wait,Math.ceil(left))
+      }
+      wait()
+    }
     if(at===path.length-1||(!realtime&&frames.length>=path.length+1800)){
       finished=true
       telemetry.end=f.describe()
@@ -570,7 +586,7 @@ async function flight(site,n){
   const path=course(params)
   const key=[site.replace(site.startsWith('?')?/[^a-z0-9.,-]+/gi:/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')+
     (zoomStops.length?'-zoom-'+zoomStops.map(z=>z.name).join('-'):'')+(frameProfile?'-profile-'+frameProfile:'')+(tileCounts?'-tiles':'')+(o.geometry?'-geometry':'')
-  const out=join(root,key+(inFlight?'-queue-'+inFlight:'')+(o['trace-pacing']?'-tasks':''))
+  const out=join(root,key+(inFlight?'-queue-'+inFlight:'')+(o['trace-pacing']?'-tasks':'')+(paceVisual?'-paced':''))
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
   const errors=[]
@@ -587,7 +603,7 @@ async function flight(site,n){
     const cpu=(frameProfile==='cpu'||frameProfile==='launch')&&await startCpuProfile(page,o.dist,out,frameProfile)
     const workers=frameProfile==='workers'&&await startWorkers(page)
     const trace=o['trace-pacing']&&await startPacingTrace(page)
-    const args=JSON.stringify({align,bank,cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
+    const args=JSON.stringify({paceVisual,align,bank,cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(o.geometry?',geometry:('+installGeometryAudit.toString()+')()':'')+(bank?',opacity:'+cloudSample.toString():'')+
       (depth?',coverSamples:'+coverSamples.toString()+',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+
@@ -685,6 +701,9 @@ async function flight(site,n){
       }
     }
     if(report.plates.length!==new Set(plates).size)errors.push('Missing requested waypoints')
+    if(paceVisual){
+      try{report.visualTiming=visualTiming(frames,report.path)}catch(error){errors.push(error.message)}
+    }
     if (frames.at(-1)?.at !== path.length-1 || (!realtime && frames.filter(f=>f.at>=0&&!f.hold&&f.handoff!=='after').length !== path.length))
       errors.push('Flight ended before covering the complete route')
     if(o.geometry){
