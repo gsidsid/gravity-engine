@@ -1,3 +1,4 @@
+import { gtTrim } from '../workshop/gtTrim.ts'
 import { coupeForm, coupeRoll, coupeCarrier, coupeStays, coupeDash } from '../workshop/vesperCockpit.ts'
 import { namiForm, namiBolster, namiCover, namiGuides, namiHoop, namiMeter, namiSash } from '../workshop/namiUpholstery.ts'
 import { sojiWindows, sojiShoulder, sojiBack, sojiRack, sojiEntry } from '../workshop/sojiCabin.ts'
@@ -465,7 +466,8 @@ const chairs = String.raw`
           if(rescue)leather=vec3(.172,.165,.14);
           if(mica)leather=vec3(.121,.178,.184);
           if(saloon)leather=vec3(.299,.151,.093);
-          if(sumi)leather=vec3(.168,.219,.231);
+          if(sumi)leather=lotCode>=42.?vec3(.179,.167,.148):
+            lotCode>=21.?vec3(.131,.154,.179):vec3(.113,.151,.164);
           leather*=.88+.17*fract(unit*.347);
           if(single)leather+=job==1?vec3(.067,.059,.031):
             job==2?vec3(.094,.056,.042):vec3(.029,.057,.086);
@@ -583,7 +585,7 @@ const chairs = String.raw`
               vec3 cloth=cabinID==11&&x>0.&&!second?vec3(.294,.163,.106):leather;
               vec3 upholstery=cloth*(.75+.25*roll)*(edge?.76:1.);
               upholstery*=.66+.34*smoothstep(-size.y,size.y,r.y);
-              if(!senTrim&&!rotTrim&&!rest){
+              if(!sumi&&!senTrim&&!rotTrim&&!rest){
                 upholstery+=.034*stitch+.026*bolster-.019*ribs*(1.-bolster);
                 if(r.z*front<-.061){
                   float zipper=1.-smoothstep(.004,.008+aa,abs(r.y+.038));
@@ -611,27 +613,6 @@ const chairs = String.raw`
                   upholstery*=.86+.14*step(.094,r.y);
                   upholstery+=.044*seam;
                   if(second&&r.z<-.06)upholstery+=vec3(.337,.191,.052)*(1.-smoothstep(-aa,aa,loop));
-                }else if(sumi){
-                  // Shallow grip ribs in the woven squab, leather edge
-                  // guards and paired belt guides on the front buckets.
-                  float mesh=1.-smoothstep(.003,.009+aa,abs(fract((r.y+abs(r.x)*.294)*31.)-.5)/31.);
-                  // Contrasting saddle hide around a ventilated dark
-                  // cloth core. Return the welt around the shoulder.
-                  float curve=clamp(.139+r.y-size.y,0.,.111);
-                  float flankD=abs(r.x)-size.x*.709+.332*curve;
-                  float facing=smoothstep(-.009-aa,.006+aa,flankD);
-                  float yoke=smoothstep(size.y-.105,size.y-.021,r.y);
-                  float land=max(facing,.797*yoke)*(second?.479:1.);
-                  float welt=1.-smoothstep(.001,.006+aa,abs(flankD+.009));
-                  vec3 hide=mix(vec3(.201,.083,.042),vec3(.472,.269,.136),roll);
-                  upholstery=mix(upholstery,hide*(edge?.62:.93),land);
-                  upholstery+=vec3(.183,.173,.129)*welt+.034*mesh*(1.-bolster);
-                  if(!second&&r.z>.04){
-                    vec2 slot=abs(vec2(abs(r.x)-.082,r.y-size.y+.066))-vec2(.035,.013);
-                    float edgeD=length(max(vec2(0.),slot+.008))-.008;
-                    upholstery=mix(upholstery,vec3(.023,.028,.03),1.-smoothstep(-aa,aa,edgeD));
-                    upholstery+=.146*(1.-smoothstep(.002,.005+aa,abs(edgeD-.003)));
-                  }
                 }else if(cabinID==10){
                   float piping=1.-smoothstep(.002,.009+aa,abs(seamX-.016));
                   upholstery+=vec3(.128,.112,.093)*piping;
@@ -649,14 +630,7 @@ const chairs = String.raw`
               ${sojiBack}
               ${namiCover}
               ${coupeCarrier}
-              if(sumi&&rest){
-                float band=abs(r.y)-.587*size.y;
-                float piping=1.-smoothstep(.002,.005+aa,abs(band));
-                float face=1.-smoothstep(.58,.78,abs(r.x)/size.x);
-                upholstery=mix(vec3(.396,.218,.106),upholstery,
-                  face*(1.-smoothstep(-.004,.007+aa,band)));
-                upholstery+=.078*piping;
-              }
+              ${gtTrim}
               if(passengerTrim){
                 if(!sumi&&!coachBuilt){
                   // Dark contract cloth with a double lapped bolster.
@@ -681,6 +655,23 @@ const chairs = String.raw`
                 upholstery*=shadow*(.514+.745*shoulderLight+.126*flex);
                 if(!senTrim&&!rotTrim)upholstery*=1.-.477*welting*land;
                 upholstery+=shadow*(.072*trim+.121*pow(shoulderLight,9.));
+              }
+              if(compact&&cabinID!=15){
+                // Mask daylight by the roof and beltline. Work from the
+                // seat hit, not from the camera. At the crown of a pad
+                // there is very little sky above the window header.
+                vec3 point=P+D*t;
+                float settle=clamp((point.y-sash.x)/spanY,0.,1.);
+                float headroom=max(.0,sash.y-point.y);
+                float toSide=max(.048,sash.z-sash.w*settle-abs(point.x));
+                float toEnd=max(.093,min(ends.w-point.z,point.z-ends.z));
+                float sideSky=headroom*inversesqrt(headroom*headroom+toSide*toSide);
+                float endSky=headroom*inversesqrt(headroom*headroom+toEnd*toEnd);
+                float sill=smoothstep(-.224,.057,point.y-sash.x);
+                float exposure=.39+.168*sideSky+.249*endSky+.128*sill;
+                // Glazed touring roof admits another lobe of light.
+                if(job==4&&cabinID!=12)exposure+=.104;
+                upholstery*=mix(1.,exposure,roadDay);
               }
               cabin=upholstery*fill+stripTint*(.014+.06*float(coach))*night;
               closest=t;
