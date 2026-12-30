@@ -11,6 +11,7 @@ fn adopted(c: vec3f) -> vec3f {
 
 export const sceneResponse = /* wgsl */ `
 ${inverseResponse}
+fn luminance(c: vec3f) -> f32 { return dot(c,vec3f(.2126,.7152,.0722)); }
 fn toneCurve(x: vec3f) -> vec3f {
   return saturate(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14));
 }

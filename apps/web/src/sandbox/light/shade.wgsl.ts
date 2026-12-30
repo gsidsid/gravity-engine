@@ -29,7 +29,6 @@ struct Surface {
   rough: f32, metal: f32, nv: f32, kind: i32, ship: bool,
 }
 
-fn luminance(c: vec3f) -> f32 { return dot(c,vec3f(.2126,.7152,.0722)); }
 ${cameraLens}
 ${decodeNormal}
 ${sceneResponse}

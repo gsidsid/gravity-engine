@@ -17,7 +17,6 @@ var meter: texture_2d<f32>;
 ${cellHash}
 ${sceneResponse}
 
-fn luminance(c: vec3f) -> f32 { return dot(c,vec3f(.2126,.7152,.0722)); }
 fn display(uv: vec2f, pixel: vec2f) -> vec3f {
   let size = vec2i(textureDimensions(source));
   let p = clamp(vec2i(uv*vec2f(size)),vec2i(0),size-1);
