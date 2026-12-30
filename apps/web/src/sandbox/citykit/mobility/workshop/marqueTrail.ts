@@ -4,7 +4,7 @@ import { metal } from '../../../port/metalwork'
 import { end, flank, pin, top } from '../heavy/form'
 import { sheet, mix } from '../motor/die'
 import { roll, press } from '../motor/pressingDie'
-import { cast, flint, ochre, paint } from './marqueShell'
+import { cast, flint, paint } from './marqueShell'
 import { D7Spare, spareHub } from './marqueAxle'
 import { edge, coal, stove, scrub } from './shop'
 
@@ -84,7 +84,7 @@ export function carriage(b:Car){
   if(!mid)return
   // A keyed lock drawn across the castellated centre nut.
   edge(b,[x,y,-2.439],aft,iron,.147,.041,.041,.008)
-  t.pipe(steel,[x,y,-2.433],[x,y,-2.446],.016,10)
+  t.pipe(steel,[x,y,-2.433],[x,y,-2.444],.016,10)
   if(fine)for(const q of sides)pin(b,[x+.057*q,y,-2.441],aft,.007)
 }
 
@@ -94,20 +94,21 @@ export function armour(b:Car,s:number){
   const {t,mid,fine}=b
   for(const z of b.axles)shield(b,s,z)
   const face=flank(s)
-  for(const [z,w] of [[-.521,.712],[.434,.864]]){
-    const x=.931*s
-    roll(b,ochre,[[z-.512*w,.019,.099,.016,s*.902,.705],
-      [z-.426*w,.034,.137,.017,s*.905,.706],[z+.411*w,.029,.132,.016,s*.904,.709],
-      [z+.506*w,.017,.09,.013,s*.911,.688]],true)
+  for(const [z,w] of [[-.504,.617],[.39,.786]]){
+    // The lower leaf carries a replaceable rub plate. A shallow
+    // painted return disappears into the skin above the latch rail.
+    roll(b,graphite,[[z-.515*w,.023,.037,.012,s*.89,.55],
+      [z-.437*w,.036,.082,.019,s*.893,.557],[z+.422*w,.036,.082,.019,s*.893,.557],
+      [z+.515*w,.023,.037,.012,s*.89,.55]],true)
     if(!mid)continue
-    edge(b,[s*.938,.531,z],face,cast,w-.021,.141,.108,.019)
-    edge(b,[s*.949,.542,z],face,flint,w-.09,.073,.044,.013)
+    edge(b,[s*.938,.531,z],face,coal,w-.021,.111,.108,.019)
+    edge(b,[s*.941,.54,z],face,cast,w-.041,.078,.044,.014)
     if(!fine)continue
-    for(let k=0;k<3;k++){
-      const u=z+w*(-.293+k*.227)
-      t.beam(stove,[x,.529,u],[s*.951,.56,u+.139],.018,.026)
+    for(const k of sides){
+      pin(b,[s*.942,.539,z+k*(w*.5-.047)],face,.007,iron)
+      t.beam(stove,[s*.939,.541+.015*k,z-w*.5+.067],[s*.939,.541+.015*k,z+w*.5-.067],.009,.009)
     }
-    scrub(b,[s*.949,.522,z],face,w-.133,.016,s+27+(z<0?38:18))
+    scrub(b,[s*.941,.517,z],face,w-.143,.015,s+27+(z<0?38:18))
   }
 }
 

@@ -204,7 +204,11 @@ void main(){
   seed(p);
   turn=transpose(mat3(toSite));
   float lift=.006+.0009*depth;
+  // Street fleets follow the same survey curvature as their tyres'
+  // contact patch. Their temporal frame is reserved for instancing,
+  // so rayOrigin's ordinary static-ground test cannot restore it.
   vec3 from=rayOrigin(P,P+N*lift+V*lift*.5,code);
+  if(traceStatic&&streetLens.x>.01&&code/8==${restless})from.y+=dot(P.xz,P.xz)*chartBend;
   float sun=0.;
   if((dot(N,sunward)>0.||kind==3)&&any(greaterThan(sunLight,vec3(0.)))){
     vec2 u=stratum(gl_FragCoord.xy,1.);

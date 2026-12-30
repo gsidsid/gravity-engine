@@ -1,5 +1,5 @@
 import { type V, mul } from '../../../vessel/geometry'
-import { type Car, iron, alloy, seal, sides, steel } from '../../../urban/fleet/schedule'
+import { type Car, iron, alloy, seal, sides, steel, lamps } from '../../../urban/fleet/schedule'
 import { projectorFace } from '../motor/lowOptic'
 import { brake, diode } from '../../../motorpool/shop'
 import { end, insert, pin } from '../heavy/form'
@@ -12,9 +12,8 @@ type Rim=[x:number,y:number][]
 function chamber(b:Car,s:number,q:number){
   const {fine,mid,t}=b
   const f=end(s),at=(x:number,y:number,z:number):V=>[q*x,y,s*z]
-  const lens=s>0?orbit:garnet
   const point=(x:number,y:number)=>at(x,y,2.405)
-  function tray(x:number,y:number,w:number,h:number,r:number){
+  function tray(x:number,y:number,w:number,h:number,r:number,lens=s>0?orbit:garnet){
     if(!mid){
       t.loft(lens,[[-.248,w/2,h/2,r*.68],[0,w/2,h/2,r*.68]],point(x,y),f)
       return
@@ -190,39 +189,66 @@ function tourer(b:Car,s:number,q:number){
   }
 }
 
-// D7 projectors have an annular guide with an unlit lower drainage
-// break. The three red tail cells can be changed independently.
+// D7. The forked light guide sits outside a separate dipped projector.
+// The centre of the optic and the lower brake lens share the measured
+// lamp axis. Carry more light in the centre than on the rim.
 function trail(b:Car,s:number,q:number){
   const {t,fine,mid}=b
-  const {at,f,tray,strip,cell,optic}=chamber(b,s,q)
+  const {at,f,tray,strip,cell}=chamber(b,s,q)
+  const [x,h,z]=lamps[b.model]
+  const around=(y:number,r:number,n:number):Rim=>Array.from({length:n},(_,i)=>{
+    const a=i*Math.PI*2/n
+    return [x+r*Math.cos(a),y+r*Math.sin(a)]
+  })
   if(s>0){
-    tray(.588,.613,.513,.352,.062)
-    const n=fine?30:mid?16:9
+    tray(.588,.603,.506,.326,.058)
+    const centre=at(x,h,z)
+    const turns=fine?24:mid?16:8
+    // A dark barrel meets the back of the projector lens. Machined
+    // annular lip, turned reflector, then a thin black aperture stop.
+    if(mid){
+      t.turn(iron,centre,[[-.058,.083],[-.022,.083],[-.012,.076],[-.01,.071]],turns,f)
+      t.turn(flint,centre,[[-.01,.071],[-.009,.068],[-.011,.063]],turns,f)
+      t.turn(fog,centre,[[-.011,.063],[-.024,.046]],turns,f)
+      t.turn(orbit,centre,[[-.024,.046],[-.005,.043],[0,.038]],turns,f)
+      if(fine)t.turn(silver,centre,[[-.0095,.074],[-.008,.073],[-.008,.0695],[-.01,.068]],turns,f)
+    }else t.turn(iron,centre,[[-.052,.076],[-.016,.076],[0,.038]],turns,f)
+    const pupil=around(h,.038,turns).map(([u,v])=>at(u,v,z))
+    projectorFace(b,pupil,centre)
+    // The two cut ends of the guide leave a drain at six o'clock.
+    const n=fine?32:mid?18:10
     const atAngle=(i:number,r:number):[number,number]=>{
-      const a=-1.091+5.323*i/n
-      return [.526+r*Math.cos(a),.612+r*Math.sin(a)]
+      const a=-1.098+(Math.PI+2.196)*i/n
+      return [x+r*Math.cos(a),h+r*Math.sin(a)]
     }
-    optic(.526,.612,.079)
-    for(let i=0;i<n;i++)cell([atAngle(i,.114),atAngle(i+1,.114),
-      atAngle(i+1,.091),atAngle(i,.091)],false,(i===n-1?0:1)+(i?2:0))
-    strip(.711,.525,.055,.108,0,true)
-    strip(.714,.663,.052,.024)
-    if(mid)for(const k of sides)pin(b,at(.39,.611+k*.097,2.401),f,.017)
+    for(let i=0;i<n;i++)cell([atAngle(i,.106),atAngle(i+1,.106),
+      atAngle(i+1,.095),atAngle(i,.095)],false,(i===n-1?0:1)+(i?2:0),orbit)
+    strip(.718,h-.056,.044,.112,0,true)
+    strip(.718,h+.078,.044,.016)
+    if(!mid)return
+    insert(b,coal,at(.74,h+.019,2.435),f,.082,.201,.019,.063,.007)
+    for(const k of sides)pin(b,at(.391,h+k*.089,2.406),f,.012)
   }else{
-    tray(.667,.673,.304,.445,.049)
-    // Guard bars enter the frame at both ends. Independent, replaceable
-    // round cells sit in the armoured pocket ahead of the rear hinges.
-    for(let i=0;i<2;i++){
-      const y=.565+i*.188
-      const n=fine?14:mid?10:7
-      const ring:Rim=Array.from({length:n},(_,k)=>[.634+.054*Math.cos(k*6.283185307/n),y+.054*Math.sin(k*6.283185307/n)])
-      if(mid)t.turn(cast,at(.634,y,2.408),[[-.034,.079],[.015,.079],[.027,.072],[.027,.063],[.018,.056]],n,f)
-      cell(ring)
-      if(fine)for(const k of sides)pin(b,at(.743,y+k*.058,2.406),f,.011)
+    tray(.647,.683,.384,.419,.048,orbit)
+    // Each stop lamp has a serviceable bevel and dark red return.
+    // Keep the horizontal guard between them clear of the turn guide.
+    for(const k of [0,1]){
+      const y=h+.175*k
+      const n=fine?20:mid?12:8
+      const r=k?.043:.053
+      if(mid){
+        const c=at(x,y,2.408)
+        t.turn(cast,c,[[-.027,.072],[.016,.072],[.027,.066],[.027,.062]],n,f)
+        t.turn(garnet,c,[[.027,.062],[.032,r]],n,f)
+      }
+      cell(around(y,r,n),false,0,garnet)
     }
-    strip(.732,.594,.038,.118,0,true)
-    t.beam(flint,at(.521,.662,2.397),at(.711,.662,2.43),.019,.028)
-    if(mid)t.beam(steel,at(.525,.853,2.382),at(.79,.853,2.418),.012,.037)
+    strip(.706,h-.056,.056,.112,0,true)
+    t.beam(flint,at(.469,.681,2.407),at(.788,.681,2.423),.018,.022)
+    if(!mid)return
+    insert(b,coal,at(.734,h+.084,2.426),f,.112,.319,.018,.061,.009)
+    insert(b,fog,at(.734,.769,2.432),f,.074,.072,.011,.031,.004)
+    if(fine)for(const k of sides)pin(b,at(.734,.769+k*.054,2.427),f,.008)
   }
 }
 export function coachLamps(b:Car,id:number){
