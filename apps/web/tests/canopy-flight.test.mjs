@@ -7,13 +7,13 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { firstHabits, habits, levels, most, pack } from '../src/sandbox/genesis/far.ts'
-import { across, burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts'
+import { crowns } from '../src/sandbox/genesis/crowns.wgsl.ts'
+import { across, burden, limbs } from '../src/sandbox/genesis/farview.ts'
 import { natives } from '../src/sandbox/genesis/natives.ts'
 import { plantFrames, shrubReach } from '../src/sandbox/genesis/kinds.ts'
 import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
 import { depth, side } from '../src/sandbox/genesis/sprigs.ts'
 import { sprays } from '../src/sandbox/genesis/spray.ts'
-import { vertexSource, fragmentSource } from '../src/sandbox/land/foliage.ts'
 import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
 
 const hooks = registerHooks({
@@ -58,16 +58,16 @@ test('standing trees have crowns before the worker measures the site', () => {
 })
 
 test('each shader yields pixels only to a live replacement and keeps the outer forest fade', () => {
-  const cards = crowns(growth.cards({ vertexSource, fragmentSource }))
   const trees = limbs(burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment }))))
-  assert.match(cards.vertexSource, /height\*=1\.-smoothstep\(2900\.,3860\.,range\)/)
-  assert.match(cards.vertexSource, /float H=.*plot\.y<\.5\?0\.:plot\.y>1\.5.*\?height:0\.;/)
-  assert.match(cards.fragmentSource, /crownOwn\.y<\.5\?1\.:crownOwn\.y>1\.5\?smoothstep/)
+  const vertex = crowns.vertexSource.replace(/\s/g, ''), fragment = crowns.fragmentSource.replace(/\s/g, '')
+  assert.ok(vertex.includes('height=origin.w*(1.-smoothstep(2900.,3860.,d))'))
+  assert.ok(vertex.includes('select(select(branchStart,250.,round<-.5),38.,plot.y>1.5)'))
+  assert.ok(vertex.includes('if(plot.y>.5&&d<=start&&!(round>-.5&&uniforms.sprigCover>0.)&&arrival>=1.){return;}'))
+  assert.ok(fragment.includes('if(own.y>.5){') && fragment.includes('if(own.y>1.5){visible=smoothstep(38.,47.,plane.z);'))
   assert.match(trees.vertexSource, /int slot=int\(plot\+\.5\)&32767;/)
   assert.match(trees.vertexSource, /turns=vec2\(plot>32767\.\?1\.-smoothstep\(38\.0,47\.0,d\):0\./)
   assert.match(trees.vertexSource, /turns\*=1\.-sprigCover/)
-  assert.match(cards.vertexSource, /sprigCover>0\.\)H=height/)
-  assert.match(cards.fragmentSource, /\(1\.-visible_\).*1\.-sprigCover/)
+  assert.ok(fragment.includes('(1.-visible)*select(1.-uniforms.sprigCover,1.,open)*(nearby.w-1.)'))
 })
 
 function chart(t) {

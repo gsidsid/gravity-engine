@@ -5,6 +5,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
@@ -34,7 +35,8 @@ import { leaves as foliage } from '../genesis/leafview'
 import { draw as drawSprigs, sprigCover } from '../genesis/sprigmap'
 import { barkless, sprays } from '../genesis/spray'
 import { frost, lawn } from '../genesis/lawn'
-import { burden, crowns, limbs, type Source } from '../genesis/farview'
+import { burden, limbs, type Source } from '../genesis/farview'
+import { crowns } from '../genesis/crowns.wgsl.ts'
 import { growingWoods, studyWoods } from '../genesis/woods'
 import { longest, tipped } from '../genesis/fallen'
 import type { Felled } from '../simulation/schema'
@@ -277,13 +279,13 @@ export function* stands(
             ? ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades, 'solid'] as const)
             : ([{ vertexSource, fragmentSource }, growth.cards, 'cutout'] as const)
     const shaded = !!pipelineOf(scene)
-    const plain = shaded ? lit(drawn) : drawn
-    const own = index === 0 && hire
+    const own = index === 0 && !!hire
     const airy = !own && (index >= 9 || !!traits)
     const snowed = index > 0 && shaded
-    const shader = own ? crowns(plain) : snowed ? growth.snowy(plain) : plain
+    const shader = own ? crowns : snowed ? growth.snowy(lit(drawn)) : drawn
     const mat = new ShaderMaterial(name, scene, shader, {
       ...common,
+      shaderLanguage: own ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,
       attributes: [
         'position',
         ...(own ? ['pick'] : ['origin', 'detail']),
@@ -291,7 +293,8 @@ export function* stands(
         ...(normals ? ['treeNormal'] : []),
       ],
       uniforms: [...common.uniforms, 'layer', 'planting', 'bounds', 'extent', 'nested', 'focus', ...(own || index >= 9 ? ['detailGrain'] : []), ...(own ? ['plantFrame', 'treeDensity', 'sprigCover', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
-      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots', 'roots'] : [])],
+      samplers: [...common.samplers, 'atlas', 'heightfield', 'terrain', 'cover',
+        ...(own ? ['bodies', 'habits', 'records', 'plots', 'roots'] : ['relief', 'shoots', 'shadows'])],
     })
     if (shaded) surfaceMaterial(mat, phase)
     if (own) {
@@ -303,11 +306,9 @@ export function* stands(
     if (airy) windy.push(mat)
     if (snowed) dusted.push(mat)
     if (index >= 9) follow(mat).setTexture('shadows', shadows).setVector4('focus', focus)
-    mat.setTexture('shoots', shoots).setTexture('cover', cover).setVector3('extent', sheet)
-    mat
-      .setFloat('layer', index === 7 || index === 8 ? 3 : index)
-      .setTexture('atlas', atlas)
-      .setTexture('relief', relief)
+    if (!own) mat.setFloat('layer', index === 7 || index === 8 ? 3 : index)
+      .setTexture('shoots', shoots).setTexture('relief', relief)
+    mat.setTexture('atlas', atlas).setTexture('cover', cover).setVector3('extent', sheet)
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     mesh.material = mat

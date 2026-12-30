@@ -17,20 +17,16 @@ const hooks = registerHooks({
   },
 })
 const { woods } = await import('./canopy-fixture.mjs')
-const { crowns } = await import('../src/sandbox/genesis/farview.ts')
-const { cards } = await import('../src/sandbox/light/growth.ts')
-const foliage = await import('../src/sandbox/land/foliage.ts')
+const { crowns } = await import('../src/sandbox/genesis/crowns.wgsl.ts')
 hooks.deregister()
 
 test('the assembled canopy still clips layer zero at the distance used by the sorter', () => {
-  const { vertexSource } = crowns(cards(foliage))
-  const shader = vertexSource.replace(/\s/g, '')
-  assert.ok(shader.includes('texelFetch(records,'))
-  const start = shader.indexOf('if(layer<.5&&tag.y>0.)')
-  const clip = shader.slice(start, start + 180)
-  assert.match(clip, /edge=tag\.y\*16\.;/)
-  assert.ok(clip.includes('cardCover.y*=1.-smoothstep(edge-320.,edge,range);'))
-  assert.ok(clip.includes('if(cardCover.y<=0.){gl_Position=vec4(2.,2.,2.,1.);return;'))
+  const shader = crowns.vertexSource.replace(/\s/g, '')
+  assert.ok(shader.includes('textureLoad(records,'))
+  assert.ok(shader.includes('vertexOutputs.position=vec4f(2.,2.,2.,1.);plant();'))
+  const clip = shader.slice(shader.indexOf('if(tag.y>0.)'))
+  assert.ok(clip.includes('coverage*=1.-smoothstep(tag.y*16.-320.,tag.y*16.,d);'))
+  assert.ok(clip.includes('if(coverage<=0.||height<=0.){return;}'))
   // Even the largest possible age and variation from heightOf leave the
   // existing shrub species in the original width range.
   for (let i = grown; i < natives.length; i++) if (!natives[i].tree) {

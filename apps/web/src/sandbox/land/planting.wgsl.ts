@@ -1,19 +1,17 @@
 import { RADIUS } from '../simulation/schema.ts'
 import { scarLimit } from '../light/wash.ts'
+import { encodeNormal } from '../light/normal.wgsl.ts'
 import { crownSpan } from './crownLight.ts'
 import { terrainHeight } from './surface.wgsl.ts'
 
 // A root samples the same pair of triangles as the camera's contact
 // lattice, then the tile atlas. Only curvature depends on the world origin.
-export const planting = /* wgsl */ `
+export const plantGround = /* wgsl */ `
 ${terrainHeight}
 uniform bounds: vec4f;
 uniform nested: f32;
 uniform sun: vec3f;
 uniform extent: vec3f;
-uniform laden: vec4f;
-uniform ladenTone: vec4f;
-uniform ladenScars: array<vec4f,${scarLimit}>;
 var heightfield: texture_2d<f32>;
 var exposure: texture_2d<f32>;
 var exposureSampler: sampler;
@@ -56,15 +54,22 @@ fn glade(q: vec2f) -> f32 {
 }
 #endif
 
-fn illumination(p: vec3f, grid: vec2f) -> vec2f {
+fn skylight(grid: vec2f) -> vec2f {
   let climate = uniforms.climateAir;
   let light = textureSampleLevel(exposure,exposureSampler,grid,0.).rg;
   let beam = light.r * (1. - .55*climate.x*climate.x - .42*climate.y);
   var sky = light.g;
+#ifdef WOODLAND
+  sky *= 1. - .083 * smoothstep(.417,.89,.45*climate.x + .418*climate.y);
+#endif
+  return vec2f(beam,sky);
+}
+
+// Strength at the root, diffuse shade, and moving spots of direct sunlight.
+fn crownShade(p: vec3f, weight: f32) -> vec3f {
   let extent = uniforms.extent;
   var shade = textureSampleLevel(cover,coverSampler,(p.xz - extent.xy) / extent.z + .5,0.).rg;
 #ifdef WOODLAND
-  sky *= 1. - .083 * smoothstep(.417,.89,.45*climate.x + .418*climate.y);
   let frame = uniforms.crownFrame;
   let strength = length(frame.zw);
   let axis = frame.zw / max(.0001,strength);
@@ -77,7 +82,8 @@ fn illumination(p: vec3f, grid: vec2f) -> vec2f {
     shade = mix(shade,max(local,shade * vec2f(.31,.39)),blend);
   }
 #endif
-  var occluded = saturate(shade.r + .51 * shade.g);
+  if (weight == 0.) { return vec3f(shade,0.); }
+  var occluded = saturate(shade.r + weight * shade.g);
 #ifdef WOODLAND
   let detail = strength * (1. - smoothstep(35.,85.,length(at))) * smoothstep(.04,.3,occluded);
   if (detail >= .01) {
@@ -89,8 +95,14 @@ fn illumination(p: vec3f, grid: vec2f) -> vec2f {
     occluded = mix(occluded,1. - smoothstep(limit - .05,limit + .07,gaps),detail*.92);
   }
 #endif
-  return vec2f(beam * (1. - .79*occluded),sky * (1. - .26*shade.g));
+  return vec3f(shade,occluded);
 }
+`
+
+export const snowCover = /* wgsl */ `
+uniform laden: vec4f;
+uniform ladenTone: vec4f;
+uniform ladenScars: array<vec4f,${scarLimit}>;
 
 fn snowHash(point: vec3f) -> f32 {
   var p = fract(point * .1031);
@@ -106,6 +118,14 @@ fn snowNoise(p: vec3f) -> f32 {
   let b = vec4f(snowHash(i),snowHash(i + vec3f(1,0,0)),snowHash(i + vec3f(0,1,0)),snowHash(i + vec3f(1,1,0)));
   let h = mix(a,b,f.z);
   return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+`
+
+export const planting = plantGround + snowCover + /* wgsl */ `
+fn illumination(p: vec3f, grid: vec2f) -> vec2f {
+  let light = skylight(grid);
+  let shade = crownShade(p,.51);
+  return vec2f(light.x * (1. - .79*shade.z),light.y * (1. - .26*shade.g));
 }
 fn buried(p: vec3f, tall: f32) -> f32 {
   if (uniforms.laden.w <= 0.) { return 0.; }
@@ -123,5 +143,21 @@ fn caught(p: vec3f, above: f32, level: f32) -> f32 {
   let drift = smoothstep(0.,.02,pack.w) * (1. - smoothstep(0.,.09,above + .07*luck));
   let load = saturate(pack.x * (1. + luck));
   return max(drift,load * smoothstep(1. - .95*load,1.15 - .75*load,level + .5*luck));
+}
+`
+
+export const leafSurface = /* wgsl */ `
+${encodeNormal}
+uniform moisture: vec4f;
+
+// The red byte of thin foliage carries its receiver until the weather pass.
+fn leafSurface(n: vec3f, tone: vec3f, rough: f32, light: vec2f, thin: bool, exposed: f32) {
+  let leaf = select(0.,uniforms.moisture.x * exposed,thin);
+  let wet = uniforms.climateAir.y * (1. - leaf);
+  let tag = floor(127. * leaf * uniforms.moisture.y + .5) / 255.;
+  fragmentOutputs.fragData0 = vec4f(0.);
+  fragmentOutputs.fragData1 = encodeNormal(normalize((uniforms.world * vec4f(n,0.)).xyz));
+  fragmentOutputs.fragData2 = vec4f(sqrt(saturate(tone * (1. - .3*wet))),mix(rough,.62*rough,wet));
+  fragmentOutputs.fragData3 = vec4f(tag,saturate(light.x),.25 + .75*saturate(light.y),select(1.,3.,thin)/255.);
 }
 `

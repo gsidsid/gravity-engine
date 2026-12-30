@@ -1,39 +1,27 @@
 import assert from 'node:assert/strict'
-import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { loose, pack } from '../src/sandbox/genesis/far.ts'
-import { crowns, handover } from '../src/sandbox/genesis/farview.ts'
-import * as foliage from '../src/sandbox/land/foliage.ts'
-
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    if (context.parentURL?.includes('/src/sandbox/')) {
-      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
-    }
-    return next(name, context)
-  },
-})
-const { cards } = await import('../src/sandbox/light/growth.ts')
-hooks.deregister()
-const shader = crowns(cards(foliage)).fragmentSource.replace(/\s/g, '')
+import { crowns } from '../src/sandbox/genesis/crowns.wgsl.ts'
+import { handover } from '../src/sandbox/genesis/branchSurvey.ts'
+const shader = crowns.fragmentSource.replace(/\s/g, '')
 
 const fract = x => x - Math.floor(x)
 const tap = (row, tick, seed) => fract((27 * row + 25 * tick + seed) / 64) - .5
 const hits = (x, width, row, tick, seed) => Math.abs(x + tap(row, tick, seed)) < width / 2
 
 test('the far strip only changes unresolved side views of exposed stems', () => {
-  const footprint = shader.indexOf('vec2dx_=dFdx(crownAt.xy),dy_=dFdy(crownAt.xy);')
+  const footprint = shader.indexOf('letdx=dpdx(plane.xy);letdy=dpdy(plane.xy);')
   const handoff = shader.indexOf('if(branchGrain(grain,passed,')
-  const open = shader.indexOf('if((!in_||third<.8*crownBare)&&bareAt>-.01&&bare_<trunk+.5*crownFoot){')
-  const small = shader.indexOf(`if(2.*trunk<crownFoot&&crownAt.z>=${handover.far[0]}.&&level_>.5){`)
-  const resolved = shader.indexOf('else{stem=other<clamp((trunk+.5*crownFoot-bare_)/crownFoot,0.,1.)*min(1.,2.*trunk/crownFoot);')
-  const limit = shader.indexOf('if(!stem&&limit_<=third*.98+.01)discard;')
-  assert.ok(footprint > 0 && footprint < handoff && handoff < open)
+  const open = shader.indexOf('if((!inside||third<.8*hue.w)&&bareAt>-.01&&distance<trunk+.5*pixel){')
+  const small = shader.indexOf(`if(2.*trunk<pixel&&plane.z>=${handover.far[0]}.&&horizontal>.5){`)
+  const resolved = shader.indexOf('else{stem=other<saturate((trunk+.5*pixel-distance)/pixel)*min(1.,2.*trunk/pixel);')
+  const limit = shader.indexOf('if(!stem&&limit<=third*.98+.01){discard;}')
+  assert.ok(footprint > 0 && footprint < shader.indexOf('=pose(grain,dx,dy)'))
+  assert.ok(handoff > 0 && handoff < open)
   assert.ok(open < small && small < resolved && resolved < limit)
-  assert.ok(shader.includes('row_=abs(dx_.x)>abs(dy_.x)?gl_FragCoord.y:gl_FragCoord.x;'))
-  assert.ok(shader.includes('tap_=fract((27.*row_+25.*tick+crownForm.w)/64.)-.5;'))
-  assert.ok(shader.includes('stem=abs(dot(aside,right.xz)+tap_*crownFoot)<trunk;'))
+  assert.ok(shader.includes('row=select(fragmentInputs.position.x,fragmentInputs.position.y,abs(dx.x)>abs(dy.x));'))
+  assert.ok(shader.includes('tap=fract((27.*row+25.*uniforms.tick+form.w)/64.)-.5;'))
+  assert.ok(shader.includes('stem=abs(dot(aside,right.xz)+tap*pixel)<trunk;'))
 })
 
 test('a full cycle integrates the pixel intersecting the strip exactly within one tap', () => {
@@ -81,15 +69,15 @@ test('the Meadow thorntree stays sampled along the visible trunk during a latera
 })
 
 test('sparse branches keep their resolved gaps through the last broad spray, with no extra fine sample', () => {
-  const fine = shader.indexOf('floatleaf=crownFine>0.?.5*lumps3(p*vec3(21.,24.,21.),crownKey+433u):0.;')
-  const fade = shader.indexOf('floatbough=(1.-crownFine)*(1.-smoothstep(.052,.071,crownFoot));')
-  const edge = shader.indexOf('if(leafy&&crownFine+bough>0.&&abs(best)<.6*found.x&&thin(found)>0.){spray=sprays(here);sprayed=true;')
-  const gate = shader.indexOf('if(!stem&&limit_<=third*.98+.01)discard;')
-  const inner = shader.indexOf('if(sparse>0.&&crownFine+bough>0.&&!sprayed)spray=sprays(here);')
+  const fine = shader.indexOf('if(level.fine>0.){leaf=.5*lumps3(p*vec3f(21.,24.,21.),level.key+433u);')
+  const fade = shader.indexOf('letbough=(1.-fine)*(1.-smoothstep(.052,.071,pixel));')
+  const edge = shader.indexOf('if(leafy&&fine+bough>0.&&abs(best)<.6*found.x&&thin(found)>0.){spray=sprays(here,level);sprayed=true;')
+  const gate = shader.indexOf('if(!stem&&limit<=third*.98+.01){discard;}')
+  const inner = shader.indexOf('if(sparse>0.){if(fine+bough>0.&&!sprayed){spray=sprays(here,level);')
   assert.ok(fine > 0 && fine < fade && fade < edge && edge < gate && gate < inner)
-  assert.ok(shader.includes('crownFine*(.5-.5*(spray.x+spray.y))+bough*(.5-.5*spray.x)'))
-  assert.ok(shader.includes('crownFine*(spray.x+spray.y)+bough*spray.x'))
-  assert.equal(shader.split('sprays(here)').length, 3)
+  assert.ok(shader.includes('fine*(.5-.5*(spray.x+spray.y))+bough*(.5-.5*spray.x)'))
+  assert.ok(shader.includes('fine*(spray.x+spray.y)+bough*spray.x'))
+  assert.equal(shader.split('sprays(here,level)').length, 3)
 
   const smooth = (a, b, x) => {
     const t = Math.min(1, Math.max(0, (x - a) / (b - a)))

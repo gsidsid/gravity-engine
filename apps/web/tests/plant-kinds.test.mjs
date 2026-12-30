@@ -32,7 +32,7 @@ const before = natives.map(({ key, tree, form, give, leaf, genome: g }, i) => {
     kindBlade: outline(g).map(literal),
     kindTraits: [falls[i] ? 1 : 0, literal(tree ? 0 : wilts(g)), (g.palm > .5 ? Math.max(.05, g.cut) : 0).toFixed(3)],
     kindNeedle: needle ? [needleOf(g), g.lean + .2, g.tuft > 8 ? 9 : 7.5, g.tuft > 8 ? .02 : .042].map(v => v.toFixed(4)) : [0, 0, 0, 0],
-    kindField: [field[i][0], field[i][1], 0],
+    kindField: [field[i][0], field[i][1], form === 'fronds' ? 1 : 0],
     kindFar: [leaf === organs.fan ? 2 : 1, g.swell > .5 || g.wood < .3 || g.joint > .5 ? 1 : 0,
       (g.slim * (g.holds < .5 ? 2 : 1)).toFixed(4),
       (needle ? Math.min(.5, Math.max(.36, 2.6 * needleOf(g))) : g.weep).toFixed(3)],

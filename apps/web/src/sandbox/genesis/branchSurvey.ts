@@ -6,7 +6,7 @@ export const handover = { near: [38, 47], far: [92, 118], open: [250, 330] } as 
 // The last sprays still carry the depth of the upper branches. At 22
 // pixels a typical crown is eight or nine pixels wide. Keep those sprays
 // until their layers begin to merge, within the existing branch atlas.
-const pixels = 22, last = 980
+export const pixels = 22, last = 980
 export function branchEnd(height: number, pixel: number) {
   return Math.max(handover.far[1], Math.min(last, height / (pixels * pixel)))
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
-import { burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts'
+import { crowns as crown } from '../src/sandbox/genesis/crowns.wgsl.ts'
+import { burden, limbs } from '../src/sandbox/genesis/farview.ts'
 import { leaves } from '../src/sandbox/genesis/leafview.ts'
 import { sprays } from '../src/sandbox/genesis/spray.ts'
 import * as foliage from '../src/sandbox/land/foliage.ts'
@@ -18,17 +19,16 @@ const hooks = registerHooks({
 })
 const growth = await import('../src/sandbox/light/growth.ts')
 hooks.deregister()
-const crown = crowns(growth.cards(foliage))
 const close = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
 const limb = limbs(close)
 
 test('the grown crown owns the only portrait pass, with no second atlas on the understory', () => {
   const brush = growth.snowy(growth.cards(foliage))
   assert.doesNotMatch(brush.fragmentSource, /void pose\(|\bcrown(?:Tone|Shape)\b/)
-  assert.equal(crown.fragmentSource.match(/void pose\(/g)?.length, 1)
-  assert.match(crown.fragmentSource, /if\(crownTree>\.5\)\{pose\(\);grow\(\)/)
+  assert.equal(crown.fragmentSource.match(/fn pose\(/g)?.length, 1)
+  assert.ok(crown.fragmentSource.includes('if (tree) { surface = pose(grain,dx,dy); }'))
   assert.doesNotMatch(crown.fragmentSource, /\bcrown(?:Tone|Shape)\b/)
-  assert.throws(() => crowns({ ...brush, vertexSource: '' }), /tree crowns/)
+  assert.ok(crown.fragmentSource.includes('leafSurface(plant.normal,plant.tone'))
 })
 
 test('tree forms share only the varyings needed by their fragment shader', () => {
@@ -36,7 +36,12 @@ test('tree forms share only the varyings needed by their fragment shader', () =>
   const varyings = source => Array.from(source.matchAll(/\b(flat\s+)?varying\s+(\w+)\s+([\w, ]+);/g))
     .flatMap(([, flat, type, list]) => list.split(',').map(name => [name.trim(), type, Boolean(flat)]))
     .sort(([a], [b]) => a.localeCompare(b))
-  for (const { vertexSource, fragmentSource } of [crown, close, plate, limb]) {
+  const native = source => source.match(/^(?:flat )?varying [^;]+;/gm)
+  const fields = native(crown.vertexSource)
+  assert.deepEqual(native(crown.fragmentSource), fields)
+  assert.ok(fields.length > 0 && fields.length <= 16, 'portable interstage variable limit')
+  assert.equal(fields.filter(line => !line.startsWith('flat')).length, 4)
+  for (const { vertexSource, fragmentSource } of [close, plate, limb]) {
     const outputs = varyings(vertexSource)
     assert.deepEqual(varyings(fragmentSource), outputs)
     assert.ok(outputs.length <= 28, 'Apple GPU interstage variable limit')
@@ -51,27 +56,26 @@ test('the ground shadow reaches the understory but does not shadow native treeto
   // The old grass test, kind > 3.5, also matches the generated tree species.
   // The same boolean must control both the ground exemption and crown draw.
   const v = crown.vertexSource
-  assert.ok(v.includes('tree_=kindTree(kind,origin.w)'))
-  assert.ok(v.includes('bool portrait=layer>-.5&&layer<1.5&&tree_;'))
-  assert.match(v, /if\(!portrait&&\(layer>1\.5\|\|kind>3\.5\)\)\{[^}]*dapple\(p,sun,[^}]*illumination\.g\*=/)
-  assert.ok(v.includes('if(portrait){'))
-  for (const h of ['.25', '.55', '.85']) assert.ok(v.includes('overtopped(coverTexture,coverSampler,origin.xz,extent,sun,' + h + '*origin.w,origin.w)'))
-  assert.ok(crown.fragmentSource.includes('shade=underneath*(1.-smoothstep(.08,.72,h))'))
-  assert.ok(crown.fragmentSource.includes('body.x*(1.-.57*shade)*mix(mix(neighbours.x,neighbours.y'))
+  assert.ok(v.includes('let tree = select(i < 4 && origin.w >= 4.5,PlantKinds.kindForm[i].w > .5,genes)'))
+  assert.match(v, /if \(tree\) \{ crown\(.*\n\s*else \{ understory\(/)
+  assert.ok(v.slice(v.indexOf('fn understory'), v.indexOf('fn crown(')).includes('crownShade(p,.37)'))
+  assert.ok(v.includes('let mask = crownShade(base,0.);'))
+  for (const h of ['.25', '.55', '.85']) assert.ok(v.includes('overtopped(base.xz,' + h + '*tall,tall)'))
+  assert.ok(crown.fragmentSource.includes('shade = span.w*(1. - smoothstep(.08,.72,h))'))
+  assert.ok(crown.fragmentSource.includes('body.x*(1. - .57*shade)*neighbours'))
 })
 
 test('compact broadleaf sprays meet the card pigment without changing close trees or stripping leaf detail', () => {
   const tone = source => source.match(/float crownToneAt\([^}]+}/)?.[0]
-  assert.ok(tone(crown.fragmentSource))
-  assert.equal(tone(limb.vertexSource), tone(crown.fragmentSource))
+  const formula = tone(limb.vertexSource).match(/return ([^;]+);/)[1]
   assert.equal(tone(close.vertexSource), undefined)
-  assert.ok(crown.fragmentSource.includes('crownToneAt(out_,shelf,h)'))
+  assert.ok(crown.fragmentSource.replace(/\s/g, '').includes('lettone=' + formula + ';'))
   assert.ok(limb.vertexSource.includes('leafForm=vec4(3.,wide_,field,broad?0.:1.)'))
   assert.ok(limb.vertexSource.includes('if(genes&&leafForm.x>2.5&&leafForm.w<.5&&d>47.)'))
   assert.ok(limb.vertexSource.includes('crownToneAt(rim,0.,clamp(h,0.,1.))'))
   // Factor out the individual-leaf gain once. Keep the sampled vein,
   // leaf hue, normal and sunlight on each branch through the transfer.
-  assert.ok(crown.fragmentSource.includes('hue*(genes?1.12:'))
+  assert.ok(crown.fragmentSource.includes('hue.rgb*select(select(1.04,.98,conifer),1.12,genes)*tone'))
   assert.ok(limb.vertexSource.includes('mix(tint,leaf*(1.12/1.2)*tone,smoothstep(47.,92.,d))'))
   assert.ok(limb.fragmentSource.includes('skin*mix(1.,1.2,leaf)'))
   assert.ok(limb.fragmentSource.includes(')*leafHue;'))

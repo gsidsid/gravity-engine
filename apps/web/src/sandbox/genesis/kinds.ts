@@ -99,8 +99,8 @@ function speciesTable() {
     kindNeedle: natives.map(({ leaf, genome: g }) => leaf === organs.needles
       ? [needleOf(g), g.lean + 0.2, g.tuft > 8 ? 9 : 7.5, g.tuft > 8 ? 0.02 : 0.042].map(v => Number(v.toFixed(4)))
       : [0, 0, 0, 0]),
-    // Layers of the foliage and needle atlases.
-    kindField: field.map(([a, b]) => [a, b, 0]),
+    // Layers of the foliage and needle atlases, and the frond crown flag.
+    kindField: field.map(([a, b], i) => [a, b, natives[i].form === 'fronds' ? 1 : 0]),
     // Fan shape, green stems, width of a leaf bunch and droop.
     kindFar: natives.map(({ leaf, genome: g }) => [
       leaf === organs.fan ? 2 : 1,

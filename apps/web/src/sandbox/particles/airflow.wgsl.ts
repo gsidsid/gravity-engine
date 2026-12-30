@@ -38,15 +38,17 @@ fn jet(p: vec3f, e: vec4f, d: vec4f, g: vec4f) -> vec3f {
   return v;
 }
 
+fn airGust(p: vec3f) -> vec3f {
+  let gust = uniforms.airPlace;
+  let q = (p + gust.xyz) * .021;
+  let a = sin(q.zxy * vec3f(1.,1.7,1.3) + vec3f(0.,2.1,4.2) + 1.9 * sin(q.yzx * .61));
+  let b = sin(q.yzx * vec3f(3.1,2.7,3.7) + a * 1.3 + vec3f(1.3,0.,2.6));
+  return gust.w * ((a * .8 + b * .45) * vec3f(${gustScale},${gustScale * .45},${gustScale}));
+}
+
 fn airAt(p: vec3f) -> vec3f {
   var v = uniforms.airWind.xyz;
-  let gust = uniforms.airPlace;
-  if (gust.w > .01) {
-    let q = (p + gust.xyz) * .021;
-    let a = sin(q.zxy * vec3f(1.,1.7,1.3) + vec3f(0.,2.1,4.2) + 1.9 * sin(q.yzx * .61));
-    let b = sin(q.yzx * vec3f(3.1,2.7,3.7) + a * 1.3 + vec3f(1.3,0.,2.6));
-    v += gust.w * ((a * .8 + b * .45) * vec3f(${gustScale},${gustScale * .45},${gustScale}));
-  }
+  if (uniforms.airPlace.w > .01) { v += airGust(p); }
   for (var i = 0; i < ${wakeLimit}; i++) {
     let w = uniforms.airWake[i];
     if (w.w <= 0.) { break; }

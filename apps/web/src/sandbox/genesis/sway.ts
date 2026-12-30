@@ -28,7 +28,7 @@ export const sag = { most: 0.12, reach: 5.8 } as const
 export const sags = (off: number) => sag.most * (1 - Math.exp(-sag.reach * off * off))
 // A landing jet spreads in a low sheet. A quarter of a mature tree can
 // already be above it. A push so low has less leverage on a tall trunk.
-const wall = 1.35
+export const wall = 1.35
 export const washHeight = (tall: number) => Math.min(wall, 0.25 * tall)
 const lever = (tall: number) => Math.sqrt(Math.min(1, (4 * wall) / Math.max(0.01, tall)))
 /** The furthest that a tree of full give leaves its place at rest, in heights:

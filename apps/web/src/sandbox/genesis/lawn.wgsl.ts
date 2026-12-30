@@ -1,5 +1,4 @@
-import { encodeNormal } from '../light/normal.wgsl.ts'
-import { planting } from '../land/planting.wgsl.ts'
+import { planting, leafSurface } from '../land/planting.wgsl.ts'
 import { airflow } from '../particles/airflow.wgsl.ts'
 import { fading } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
@@ -58,22 +57,7 @@ fn groundAt(p: vec2f, tile: vec2f) -> vec3f {
 #endif
 `
 
-const surface = /* wgsl */ `
-${shared}
-${encodeNormal}
-uniform moisture: vec4f;
-
-// The red byte of thin foliage carries its receiver until the weather pass.
-fn leafSurface(n: vec3f, tone: vec3f, rough: f32, light: vec2f, thin: bool, exposed: f32) {
-  let leaf = select(0.,uniforms.moisture.x * exposed,thin);
-  let wet = uniforms.climateAir.y * (1. - leaf);
-  let tag = floor(127. * leaf * uniforms.moisture.y + .5) / 255.;
-  fragmentOutputs.fragData0 = vec4f(0.);
-  fragmentOutputs.fragData1 = encodeNormal(normalize((uniforms.world * vec4f(n,0.)).xyz));
-  fragmentOutputs.fragData2 = vec4f(sqrt(saturate(tone * (1. - .3*wet))),mix(rough,.62*rough,wet));
-  fragmentOutputs.fragData3 = vec4f(tag,saturate(light.x),.25 + .75*saturate(light.y),select(1.,3.,thin)/255.);
-}
-`
+const surface = shared + leafSurface
 
 const bladeInputs = /* wgsl */ `
 varying foldAt: vec3f;

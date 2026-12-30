@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
-import { burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts'
+import { crowns as card } from '../src/sandbox/genesis/crowns.wgsl.ts'
+import { burden, limbs } from '../src/sandbox/genesis/farview.ts'
 import { sprays } from '../src/sandbox/genesis/spray.ts'
-import * as foliage from '../src/sandbox/land/foliage.ts'
 import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
 
 const hooks = registerHooks({
@@ -19,17 +19,18 @@ const growth = await import('../src/sandbox/light/growth.ts')
 hooks.deregister()
 
 test('both tree forms transfer the same pixel, keeping the near tree on the original pattern', () => {
-  const card = crowns(growth.cards(foliage))
   const limb = limbs(burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment }))))
-  const transfer = source => source.match(/float branchGrain\([^}]+}/)?.[0]
-  const body = transfer(card.fragmentSource)
-  assert.ok(body)
-  assert.equal(transfer(limb.fragmentSource), body)
+  const body = limb.fragmentSource.match(/float branchGrain\([^}]+}/)?.[0]
+  const branch = card.fragmentSource.match(/fn branchGrain\(.*?\n}/s)?.[0].replace(/\s/g, '')
   assert.match(body, /cover_<=0\.\|\|cover_>=1\.\|\|root_\.y<=47\.\)return grain_/)
+  assert.ok(branch.includes('share<=0.||share>=1.||d<=47.){returngrain;}'))
   assert.ok(body.includes('if(root_.y<92.)shift=(shift-step(.5,shift))*smoothstep(47.,92.,root_.y)'))
-  assert.ok(card.vertexSource.includes('branchLimit,floor(seed*65535.+.5)'))
+  assert.ok(branch.includes('if(d<92.){shift=(shift-step(.5,shift))*smoothstep(47.,92.,d);'))
+  assert.deepEqual(branch.match(/0x\w+u/g), body.match(/0x\w+u/g))
+  assert.ok(branch.includes('>>vec2u(2u)') && branch.includes('phase^=phase>>16u;'))
+  assert.ok(card.vertexSource.includes('branchEnd,floor(seed*65535. + .5)'))
   assert.ok(limb.vertexSource.includes('branchSeed=vec2(floor(seed*65535.+.5),d)'))
-  assert.ok(card.fragmentSource.includes('branchGrain(grain,passed,vec2(crownForm.w,crownOwn.y>1.5?0.:crownAt.z))<passed'))
+  assert.ok(card.fragmentSource.includes('branchGrain(grain,passed,form.w,select(plane.z,0.,own.y > 1.5)) < passed'))
   assert.ok(limb.fragmentSource.includes('grain_<turns.x||branchGrain(grain_,turns.y,branchSeed)>=turns.y'))
 })
 
