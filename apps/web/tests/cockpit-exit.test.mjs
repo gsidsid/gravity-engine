@@ -5,7 +5,7 @@ import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import { Vector3 as V, Quaternion as Q } from '@babylonjs/core/Maths/math.vector.js'
 import { pilotDepth } from '../src/sandbox/view/pilotDepth.ts'
 import { leaveSeat, rehearsalCoverage, hideRehearsal } from '../src/sandbox/cockpit/travel.ts'
-import { coverageGLSL } from '../src/sandbox/vessel/reveal.ts'
+import { coverage } from '../src/sandbox/vessel/reveal.ts'
 
 // The production cabin uses TypeScript parameter properties. Load its
 // geometry in Node without a browser, including the actual pane slopes.
@@ -146,12 +146,15 @@ if (process.argv.includes('--gpu')) test('Opaque deck and hull never write a scr
   const counts = await withGPU(async ({ deck, hull, warm }) => {
     const fx = await window.fixture.fragment({
       width: 64, height: 64, uniforms: ['reveal', 'hullReveal'],
-      source: `precision highp float;
-        uniform float reveal;
+      shaderLanguage: window.fixture.ShaderLanguage.WGSL,
+      source: `
+        uniform reveal: f32;
         ${hull}
-        void main(){
-          if(gl_FragCoord.x<32.){${deck}}else{testHullCoverage();}
-          gl_FragColor=vec4(1.);
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let reveal = uniforms.reveal;
+          if (input.position.x<32.) { ${deck} } else { testHullCoverage(); }
+          fragmentOutputs.color = vec4f(1.);
         }`,
     })
     const counts = []
@@ -170,7 +173,7 @@ if (process.argv.includes('--gpu')) test('Opaque deck and hull never write a scr
     } finally {
       fx.dispose()
     }
-  }, { deck: hideRehearsal, hull: coverageGLSL, warm: rehearsalCoverage })
+  }, { deck: hideRehearsal, hull: coverage, warm: rehearsalCoverage })
   const full = 32*64
   assert.deepEqual(counts, [[0,0], [full,0], [full,full], [full,full], [full,full], [0,full]])
 })

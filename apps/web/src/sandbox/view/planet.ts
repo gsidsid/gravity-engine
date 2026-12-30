@@ -32,7 +32,6 @@ import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
-import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -176,18 +175,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     console.error(why)
     onFault('The horizon shader did not compile.')
   }
-  // Share the same map instances with the vessel and station reflections.
-  const maps: { land?: BaseTexture; sky?: BaseTexture; globe?: ReturnType<typeof createGlobe> } = {}
-  shader.metadata = maps
-  const globe = createGlobe(
-    scene,
-    shader,
-    (land, sky) => {
-      maps.land = land
-      maps.sky = sky
-    },
-  )
-  maps.globe = globe
+  const globe = createGlobe(scene, shader)
   const moon = createMoon(scene, shader, () => globe.settled)
   const wanderers = createWanderers(shader)
   scene.onDisposeObservable.addOnce(() => globe.dispose())

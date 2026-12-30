@@ -5,7 +5,7 @@ import { heatedFloorKind } from '../../light/glsl.ts'
 import { encodeNormal } from '../../light/normal.wgsl.ts'
 import { portCoverage } from '../../light/shelter.wgsl.ts'
 import { layers, metresPerTile, slopeRange } from '../../light/substance.ts'
-import { lettering } from '../exterior/ink.wgsl.ts'
+import { lettering } from '../../light/ink.wgsl.ts'
 import { inspectionLight } from '../inspection.wgsl.ts'
 import { sites } from './sites.wgsl.ts'
 

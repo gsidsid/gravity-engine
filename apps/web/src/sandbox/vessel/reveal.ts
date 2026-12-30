@@ -4,11 +4,12 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 // The pilot lens clears the bow before the exterior enters the frustum.
 // Keep all opaque pieces intact, including at the tip of the nose. The
 // exhaust, lamps and wash still use the fractional level for intensity.
-export const coverageGLSL = String.raw`
-uniform float hullReveal;
-void testHullCoverage(){
-  if(hullReveal<=0.)discard;
-}`
+export const coverage = /* wgsl */ `
+uniform hullReveal: f32;
+fn testHullCoverage() {
+  if (uniforms.hullReveal<=0.) { discard; }
+}
+`
 
 type State = { level: number; materials: Set<ShaderMaterial> }
 const state = new WeakMap<TransformNode, State>()

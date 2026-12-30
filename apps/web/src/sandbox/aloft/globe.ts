@@ -6,7 +6,6 @@ import {Constants} from '@babylonjs/core/Engines/constants'
 import {device} from '../../gpu/device.ts'
 import {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
 import {RawTexture2DArray} from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
-import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
 import type {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
 import type {Scene} from '@babylonjs/core/scene'
 import type {Effect} from '@babylonjs/core/Materials/effect'
@@ -42,7 +41,7 @@ function whole(world?:WorldKey):WorldKey{
 type Held=Tile&{since:number}
 /** Keeps the maps of the planet from above, and makes them finer around the
  * place below the eye. They come from a few workers and are drawn as they come. */
-export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:BaseTexture,sky:BaseTexture)=>void){
+export function createGlobe(scene:Scene,shader:ShaderMaterial){
  // A flight goes on without a finer map, so none of this may stop it.
  const report=(s:string)=>console.error(s)
  const engine=scene.getEngine()
@@ -70,11 +69,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  // Open sea under a clear sky until something is known.
  const plain=(...v:number[])=>new Uint8Array(32).map((_,i)=>v[i%4])
  let base=chart(plain(20,45,70,0),4,byte,false),heights=chart(new Uint16Array(32).map((_,i)=>i%4?0:0xc000),4,half,false)
- let mirror=chart(plain(20,45,70,255),4,byte,false)
  let sky=chart(plain(0,0,0,0),4,byte,false)
  const show=()=>{
   shader.setTexture('baseColour',base).setTexture('baseRelief',heights)
-  reflected(mirror,sky)
  }
  show()
 
@@ -144,7 +141,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   face=-1;top=undefined;levels.fill(undefined);held=held.map(()=>Array(span*span))
   arrived.length=0;asked.clear();weather=undefined;fresh=NaN;faulty=0
   // Charts from the previous world must not authorize an early handover.
-  if(shown){sky.dispose();sky=chart(plain(0,0,0,0),4,byte,false);show()}
+  if(shown){sky.dispose();sky=chart(plain(0,0,0,0),4,byte,false)}
   shown=from=to=undefined;mixed=1;bankFade=firstChart(false,0)
   stage=issued=0;retried.clear();queue=[];survey()
   // Read both charts while the flight is being assembled, including
@@ -232,29 +229,18 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   // A cached final chart can finish while the first pair is changing.
   // Leave its rows in place until the outgoing slot is free.
   if(!change.retire(base,heights))return
-  if(!stage){cancelFirst?.();cancelFirst=undefined;reflect(parts.colour,parts.relief,width)}
+  if(!stage){cancelFirst?.();cancelFirst=undefined}
   base=chart(parts.colour,width,byte,true);heights=chart(parts.relief,width,half,true)
   rows=undefined;stage++;retried.clear()
   show()
   if(!resting)survey()
- }
- /** What a polished hull shows. Its map has the sea in place of the sea floor. */
- function reflect(land:Uint8Array,relief:Uint16Array,width:number){
-  const pixels=land.slice()
-  for(let i=0;i<pixels.length;i+=4){
-   // The share of land, a number of 16 bits between 0 and 1. The colour holds it already.
-   const v=relief[i+3],share=v<0x400?0:(1+(v&1023)/1024)*2**((v>>10)-15),ice=land[i+3]/255
-   for(let k=0;k<3;k++)pixels[i+k]+=(1-share)*(([20,45,70])[k]*(1-ice)+([222,230,236])[k]*ice)
-   pixels[i+3]=255
-  }
-  mirror.dispose();mirror=chart(pixels,width,byte,true)
  }
  function overcast(){
   if(!from||!to)return
   const k=mixed*mixed*(3-2*mixed),a=from,b=to
   shown=mixed<1?a.map((v,i)=>Math.round(v+(b[i]-v)*k)):b
   if(sky.getSize().width===weatherWidth)sky.update(shown)
-  else{sky.dispose();sky=chart(shown,weatherWidth,byte,true);show()}
+  else{sky.dispose();sky=chart(shown,weatherWidth,byte,true)}
  }
  const inside=({x,y}:Tile,[a,b]:readonly [number,number])=>x>=a&&x<a+span&&y>=b&&y<b+span
 
@@ -413,7 +399,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    change.clear()
    cities.dispose()
    for(const h of hands)h.worker.terminate()
-   for(const t of [colour,relief,share,base,heights,mirror,sky])t.dispose()
+   for(const t of [colour,relief,share,base,heights,sky])t.dispose()
   },
  }
 }

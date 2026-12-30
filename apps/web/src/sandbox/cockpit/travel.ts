@@ -12,4 +12,4 @@ export function leaveSeat(position: Vector3, seat: number) {
 // Preflight draws the real materials once with positive coverage so
 // Babylon visits every mesh. It must write neither colour nor depth.
 export const rehearsalCoverage = .0001
-export const hideRehearsal = `if(reveal<=${rehearsalCoverage}) discard;`
+export const hideRehearsal = `if(reveal<=${rehearsalCoverage}) { discard; }`

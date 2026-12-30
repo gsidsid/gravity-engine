@@ -16,7 +16,7 @@ if (process.argv.includes('--gpu')) test('hull and station surfaces stay stable 
     if (!row.station) assert(row.decals > 0 && row.decals < row.pixels)
     assert.deepEqual(row.tags, row.station ? [1, 2] : [9, 10])
     assert.deepEqual(row.changed, [0, 0, 0, 0])
-    assert.deepEqual(row.textures, row.station ? ['inkFar', 'inkMap', 'land', 'marks', 'weather'] : ['inkFar', 'inkMap'])
+    assert.deepEqual(row.textures, row.station ? ['inkFar', 'inkMap', 'marks'] : ['inkFar', 'inkMap'])
     assert.deepEqual(row.attributes, ['position', 'normal', 'uv', 'uv2', 'color', ...(row.station ? [] : ['plate'])])
   }
   assert.equal(rows.length, 2)

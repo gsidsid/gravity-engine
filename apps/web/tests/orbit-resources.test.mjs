@@ -64,7 +64,7 @@ test('a low wait drains orbital replies without discarding the map or losing que
     setTexture(k, v) { this[k] = v; return this },
     setFloat() { return this }, setArray3() { return this }, setArray4() { return this },
   }
-  const globe = createGlobe(scene, shader, () => {})
+  const globe = createGlobe(scene, shader)
   const update = (now, height, prime = false, pixel = .04) => globe.update({
     flight: { theme: 'meadow', seed: 2027, port: false, globe: true },
     frame: [[0,1,0],[1,0,0],[0,0,-1]], below: [1,0,0], look: [-1,0,0],

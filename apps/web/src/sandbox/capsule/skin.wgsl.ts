@@ -1,7 +1,7 @@
 import { hotSkin } from '../light/heat.wgsl.ts'
 import { encodeNormal } from '../light/normal.wgsl.ts'
 import { wear } from '../light/wear.wgsl.ts'
-import { lettering } from '../port/exterior/ink.wgsl.ts'
+import { lettering } from '../light/ink.wgsl.ts'
 import { ablator } from './ablator.wgsl.ts'
 
 const surface = /* wgsl */ `

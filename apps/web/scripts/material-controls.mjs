@@ -4,13 +4,11 @@ import assert from 'node:assert/strict'
 // its own transforms, coverage, frame ID and all four G-buffer attachments.
 // These deliberately incomplete finishes are never production variants.
 const cases = {
-  hull: ['vessel/surface.ts', source => section(source,
-    '  vec3 body=normalize(N*mat3(world))', '  glow+=boreRadiance();', `
-  bool diagnosticHull=kind>2.5;
-  float solid=diagnosticHull?2.:1.;
-  if(diagnosticHull){base=vec3(.01,.013,.016);rough=kind<3.125?.02:.12;metal=0.;}
-  vec3 glow=vec3(0.);
-  vec3 side=vec3(local.xy,abs(local.z));
+  hull: ['vessel/hull.wgsl.ts', source => section(source,
+    '    if (kind>1.5) {', '  if (detail.w<0.)', `
+    let diagnosticHull = .5;
+    s.rough = diagnosticHull;
+  }
 `)],
   terminal: ['port/exterior/finish.wgsl.ts', source => section(source,
     '  let body = normalize(fragmentInputs.body);','  // Preserve the slope across',`

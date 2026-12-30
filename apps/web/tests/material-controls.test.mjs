@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { materialControls } from '../scripts/material-controls.mjs'
 
-const files = ['vessel/surface.ts', 'port/exterior/finish.wgsl.ts', 'port/exterior/surface.wgsl.ts', 'land/appearance.wgsl.ts']
+const files = ['vessel/hull.wgsl.ts', 'port/exterior/finish.wgsl.ts', 'port/exterior/surface.wgsl.ts', 'land/appearance.wgsl.ts']
 const sources = files.map(name => readFileSync(new URL('../src/sandbox/' + name, import.meta.url), 'utf8'))
 const transform = plugin => sources.map((source,i) => plugin.transform(source, '/src/sandbox/' + files[i]))
 
@@ -12,8 +12,9 @@ test('isolated fragment controls preserve submission, coverage and all attachmen
   const [hull,port,city,land] = transform(plugin)
   const same = (i, code, end) => assert.equal(code.slice(0, code.indexOf(end)), sources[i].slice(0, sources[i].indexOf(end)))
   same(0, hull, '  testHullCoverage();')
-  assert.ok(hull.includes('testHullCoverage();') && hull.includes('lumenSurface(N,base,rough,metal,1.,mix(.5,1.,ao),solid,1.);'))
-  assert.ok(!hull.includes('Plate s=platingAt('))
+  assert.ok(hull.includes('testHullCoverage();') && hull.includes('s.id+8.*frame'))
+  for (const i of [0,1,2,3]) assert.ok(hull.includes('fragmentOutputs.fragData' + i + ' ='))
+  assert.ok(!hull.includes('s = platingAt('))
   same(1, port, '  let site = fragmentInputs.site;')
   assert.ok(port.includes('s.kind=7.;') && port.includes('s.kind=2.;'))
   assert.ok(!port.includes('textureSampleGrad(grainMap,'))

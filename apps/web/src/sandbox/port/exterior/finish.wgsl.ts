@@ -1,7 +1,7 @@
 import { layers as L, metresPerTile, slopeRange } from '../../light/substance.ts'
 import { inverseResponse } from '../../light/response.wgsl.ts'
 import { heatedFloorKind } from '../../light/glsl.ts'
-import { lettering } from './ink.wgsl.ts'
+import { lettering } from '../../light/ink.wgsl.ts'
 import { windows } from './glass.wgsl.ts'
 
 const list = (n: readonly number[]) => n.map((v) => v.toFixed(3)).join(',')

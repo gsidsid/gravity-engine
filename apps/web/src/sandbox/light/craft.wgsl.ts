@@ -1,4 +1,4 @@
-import { lettering } from '../port/exterior/ink.wgsl.ts'
+import { lettering } from './ink.wgsl.ts'
 import { surfaceNoise } from './noise.wgsl.ts'
 import { encodeNormal } from './normal.wgsl.ts'
 import { layers, metresPerTile, slopeRange } from './substance.ts'

@@ -32,7 +32,6 @@ import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation,stationRange} from '../station'
 import {readyForDraw,warm} from './rehearse'
 import {advance,finish,wait,type Built,type Slices} from './slices'
-import {captureHorizon} from '../vessel/environment'
 import {createEffects} from '../particles'
 import {createWreckage} from '../particles/wreckage'
 import {airColumn} from '../particles/airflow'
@@ -677,7 +676,6 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
     following?{eye,nose:lens.view.nose,range:lens.range}:undefined,
     flight&&planetScene?.ground&&air?clearance:0)
-  captureHorizon(scene,center,sunDir,meridian,sky,latitude)
   {
     const frame=lumen.frame
     lumen.portShare=planetScene?.portShare??1
