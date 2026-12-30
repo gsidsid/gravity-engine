@@ -87,7 +87,15 @@ if (process.argv.includes('--gpu')) {
   const limbs = process.argv.includes('--limbs')
   const wood = process.argv.includes('--wood')
   const stock = process.argv.includes('--stock')
-  if (!paired || (!cards && !limbs && !wood && !stock)) test('tree crowns preserve coverage, branch transfer, seasonal pigment and wet leaves', async () => {
+  const grown = process.argv.includes('--grown')
+  if (!paired || grown) test('individual groves keep their bark, shapes, wind and shedding', async () => {
+    verify(await withGPU(async () => (await import('/tests/gpu-grown-browser.mjs')).exercise(window.fixture)))
+  })
+  const leaves = process.argv.includes('--leaves')
+  if (!paired || leaves) test('individual leaves and needle sprays preserve their light across camera scales', async () => {
+    verify(await withGPU(async () => (await import('/tests/gpu-leaves-browser.mjs')).exercise(window.fixture)))
+  })
+  if (!paired || (!cards && !limbs && !wood && !stock && !grown && !leaves)) test('tree crowns preserve coverage, branch transfer, seasonal pigment and wet leaves', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-crowns-browser.mjs')).exercise(window.fixture)))
   })
   if (!paired || limbs) test('real branch tables, sprouts and trunks hand their pixels to the adjacent forms', async () => {

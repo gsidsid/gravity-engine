@@ -1,11 +1,9 @@
-import { plantKinds } from '../src/sandbox/genesis/species.ts'
+import { plantStudy, record } from './plant-study.mjs'
 import { pack } from '../src/sandbox/genesis/pack.ts'
 import { profiles, tuft, tuftQuads, sproutQuads } from '../src/sandbox/genesis/tuft.ts'
 import { sizes, stockRow } from '../src/sandbox/genesis/stock.ts'
 import { stockShader as shader } from '../src/sandbox/genesis/stock.wgsl.ts'
-import { fall } from '../src/sandbox/land/curve.ts'
 import { grown, natives } from '../src/sandbox/genesis/natives.ts'
-import { jetLimit, wakeLimit } from '../src/sandbox/particles/airflow.ts'
 
 function table(species, layer) {
   const height = natives[species].genome.height_m
@@ -20,15 +18,10 @@ function table(species, layer) {
 
 export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }) {
   const size = 88, seed = .42, rows = {}
-  const texel = (...v) => RawTexture.CreateRGBATexture(Uint8Array.from(v),1,1,scene,false,false,1)
-  const textures = {
-    cover: texel(60,48,0,0), terrain: texel(0,0,0,0), exposure: texel(255,228,0,0),
-    crownLight: texel(148,120,0,0),
-    heightfield: RawTexture.CreateRGBATexture(new Uint8Array(16),2,2,scene,false,false,1),
-  }
+  const study = plantStudy({ scene, engine, RawTexture, Matrix })
   const program = await fragment({
     name:'Meadow plants', vertexShader:shader.vertexSource, source:shader.fragmentSource, shaderLanguage:ShaderLanguage.WGSL,
-    width:size, height:size, attributeNames:['origin','detail','plot'], samplers:[...Object.keys(textures),'stock'],
+    width:size, height:size, attributeNames:['origin','detail','plot'], samplers:[...study.samplers,'stock'],
     defines:['#define WOODLAND'], outputs:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
   })
   const field = (name,...values) => new VertexBuffer(engine,Float32Array.from(values),name,false,false,4,true)
@@ -58,42 +51,16 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
           effect.setTexture('stock',texture)
           effect.setFloat('meadowLayer',layer)
           effect.setFloat('meadowLimit',64)
-          effect.setFloat('curvature',fall(1))
-          engine.bindUniformBufferBase(plantKinds(scene).getBuffer(),0,'PlantKinds')
-          for (const [name,map] of Object.entries(textures)) effect.setTexture(name,map)
-          effect.setMatrix('world',Matrix.Identity())
-          effect.setMatrix('worldViewProjection',projection)
-          effect.setFloat3('cameraPosition',0,d*s,d*c)
-          effect.setFloat3('climateAir',0,mode === 'wet' ? .7 : 0,1)
-          effect.setFloat4('moisture',mode === 'wet' ? 1 : 0,1,1,0)
-          effect.setFloat3('sun',.6,.8,0)
-          effect.setFloat4('bounds',-2,-2,2,2)
-          effect.setFloat3('extent',0,0,128)
-          effect.setFloat4('crownFrame',0,0,.4,0)
-          effect.setFloat('plantFrame',mode === 'arrival' ? 3 : 21)
-          effect.setFloat('sprigCover',0)
-          effect.setFloat('treeDensity',1)
-          effect.setFloat('detailGrain',.001)
-          effect.setFloat('tick',3)
-          effect.setFloat4('airWind',mode === 'wind' ? 16 : 0,0,0,0)
-          effect.setFloat4('airPlace',31,2,5,0)
-          effect.setArray4('airWake',Array(wakeLimit*4).fill(0))
-          effect.setArray4('airWakeFlow',Array(wakeLimit*4).fill(0))
-          effect.setArray4('airJets',Array(jetLimit*12).fill(0))
-          effect.setFloat4('laden',mode === 'snow' ? 1 : 0,0,0,0)
-          effect.setFloat4('ladenTone',.8,.82,.85,.85)
+          study.set(effect,projection,d,pitch,mode)
         }, {clear:[0,0,0,0],indexCount:indices.length})
-        const emission = await program.read(0)
-        if (emission.some(n => n !== 0)) throw Error(id+' emitted light')
-        const normal = await program.read(1), base = await program.read(2), meta = await program.read(3)
-        rows[id+'-'+layer+'.'+mode] = [normal,base,meta].map(bytes => bytes.toBase64())
+        rows[id+'-'+layer+'.'+mode] = await record(program)
       }
       for (const buf of Object.values(buffers)) buf.dispose()
       engine._releaseBuffer(index)
       texture.dispose()
     }
   }
-  for (const texture of Object.values(textures)) texture.dispose()
+  study.dispose()
   program.dispose()
   return rows
 }
