@@ -133,6 +133,30 @@ test('a diagonal sees the corners of a square mask and an invisible mask retains
   assert.equal(diagonal.stockRadius(54.5), undefined)
 })
 
+test('only a distant, clipped contact band may replace the nursery and floor rows', () => {
+  const flight = (y, rise = 0) => {
+    const data = level()
+    data.seat.heights[32 * 65 + 31] = rise
+    const eye = passingGround(data, 64)
+    eye.course({ x: 0, y: 0, z: 535 })
+    eye.move(0, y, -22, forward)
+    assert.ok(eye.move(0, y, 0, forward))
+    return eye
+  }
+  const eye = flight(49)
+  assert.equal(eye.stockRadius(54.5, 43), undefined, 'the receiver can still show')
+  const band = eye.contactBand(54.5, 23, 43)
+  assert.ok(band)
+  assert.equal(band(0, 0, 11, 24, 12), 0, 'a central reed cannot shade the visible part')
+  assert.equal(band(0, 4, 11, 24, 12), 2, 'a shadow near the rim can enter the picture')
+  assert.equal(eye.contactBand(54.5, 28, 43), undefined, 'large fronds can still show')
+  assert.equal(flight(49, 6).contactBand(54.5, 23, 43), undefined, 'a ridge reaches into the floor layer')
+  assert.equal(flight(43).contactBand(54.5, 23, 43), undefined)
+  eye.course()
+  eye.move(0, 49, 0, forward)
+  assert.equal(eye.contactBand(54.5, 23, 43), undefined)
+})
+
 test('priority keeps the visible corners, high slopes and swept lens across planting scales', () => {
   const ground = level()
   const eye = passingGround(ground, 64)

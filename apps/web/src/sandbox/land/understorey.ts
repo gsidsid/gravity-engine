@@ -12,6 +12,7 @@ import type { Built, Slices } from '../view/slices.ts'
 // The data layout is shared with the tall grass and detailed tree pass.
 type Woodland = readonly { x: number; z: number; trees: Float32Array }[]
 const heathReach = 54
+export const floorReach = 43
 export function woodlandFloor(data: LandData, company?: Company) {
   const { axis, south: down = axis, biomes } = data
   const n = axis.length,
@@ -182,7 +183,7 @@ export function thickets(
               const dy = Math.max(0, Math.fround(bounds.low) - y, y - Math.fround(bounds.high))
               const dx = Math.max(0, Math.fround(i * 8) - x, x - Math.fround(i * 8 + 8))
               const dz = Math.max(0, Math.fround(j * 8) - z, z - Math.fround(j * 8 + 8))
-              const range = shrubs ? 91 : 43
+              const range = shrubs ? 91 : floorReach
               if (dx * dx + dy * dy + dz * dz > range * range + 0.01) continue
             }
           }
@@ -193,7 +194,7 @@ export function thickets(
           else {
             fill(bed.grass, near, 32, far, 11.6)
             fill(bed.ferns, bracken, 38)
-            fill(bed.fallen, debris, 43)
+            fill(bed.fallen, debris, floorReach)
           }
         }
     }

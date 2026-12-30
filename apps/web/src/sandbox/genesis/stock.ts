@@ -66,6 +66,11 @@ const leavesUntil = forms.herb.forms[0].until
 // alone so a small lens movement doesn't invalidate a survey.
 export const herbRange = () => Math.min(200, Math.max(72, Math.ceil(reach(0.4, forms.herb.forms[1].until) / 8) * 8))
 const spanOf = profiles.map(([up, radius]) => Math.max(up, 2 * radius))
+const plantPad = (far: number, span: number) => margin + 2 + turn * far + 1.7 * span
+// heightOf in settle.ts scales a mature root by at most 1.1 × 1.12.
+// Bound the same swaying tips as show(), including broad, low fronds.
+export const stockPad = plantPad(stockReach, 1.24 * Math.max(...natives.map(({ tree, genome }, i) =>
+  tree ? 0 : genome.height_m * spanOf[i])))
 
 /** Turns the shader of a grown plant into one that draws from the stock. */
 export const stocked = spliced(({ vertexSource, fragmentSource }) => ({
@@ -274,7 +279,7 @@ export function stock(
       // displacement between survey and terrain, and the swaying leaf tips.
       const off = (list: ArrayLike<number>, k: number, far: number) =>
         edges && misses(edges, list[k] - x, list[k + 1] - y, list[k + 2] - z,
-          margin + 2 + turn * far + 1.7 * list[k + 3] * spanOf[list[k + 7]])
+          plantPad(far, list[k + 3] * spanOf[list[k + 7]]))
       const near: { list: ArrayLike<number>; k: number; far: number; wet: boolean }[] = []
       for (const list of plants) {
         const wet = !!reeds?.has(list), reach = (wet ? reedLimit : bedLimit) + margin

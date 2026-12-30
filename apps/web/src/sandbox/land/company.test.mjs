@@ -112,6 +112,37 @@ test('a flyby keeps the same visible stems and low-sun mask, then restores every
     assert.ok(stopped[key].includes(group), 'existing plants keep their arrival frame')
 })
 
+test('a tilted view retains the complete visible contact strip cast by reeds outside the picture', () => {
+  const site = { ...data, seat: { step: 8, heights: new Float32Array(n * n).fill(200) } }
+  const gate = passingGround(site, maskExtent / 2), x = 152, y = 249
+  const diagonal = .6 * Math.SQRT1_2
+  const edges = Float64Array.of(.8, 0, .6, .6, 0, .8, diagonal, .8, diagonal, diagonal, -.8, diagonal)
+  gate.course({ x: 0, y: 0, z: 535 })
+  gate.move(x, y, -22, edges)
+  assert.ok(gate.move(x, y, 0, edges))
+  const strip = gate.contactBand(54.5, 23, 43)
+  assert.ok(strip)
+  const render = priority => {
+    const beds = nursery(site, company(site), false)
+    const plants = finish(beds(x, 0, 0, 0, undefined, priority))
+    const mask = new Uint8Array(2 * maskSize * maskSize)
+    finish(contacts(mask, plants, x, 0, { x: -.7, y: .16, z: -.7 }))
+    return { mask, plots: plants.reeds.length }
+  }
+  const full = render(), clipped = render(strip)
+  assert.ok(clipped.plots < full.plots / 2)
+  let dark = 0
+  for (let k = 0; k < full.mask.length; k += 2) {
+    const dx = ((k / 2 % maskSize + .5) / maskSize - .5) * maskExtent
+    const dz = ((Math.floor(k / 2 / maskSize) + .5) / maskSize - .5) * maskExtent
+    if (diagonal * (dx + dz) < .8 * (y - 200)) continue
+    if (full.mask[k]) dark++
+    if (full.mask[k] !== clipped.mask[k] || full.mask[k+1] !== clipped.mask[k+1])
+      assert.fail('lost cast shadow at ' + [dx, dz])
+  }
+  assert.ok(dark > 0)
+})
+
 test('the outer beds retain entire original seed cells and their positions during travel', () => {
   const all = nursery(data, company(data))
   const beds = nursery(data, company(data), false)

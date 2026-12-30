@@ -23,7 +23,7 @@ import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
-import { herbRange, seedHeadTriangle, stock, stocked, stockReach } from '../genesis/stock'
+import { herbRange, seedHeadTriangle, stock, stocked, stockPad, stockReach } from '../genesis/stock'
 import { prepareSeedHeads } from '../renderer/landing'
 import { company, drought, shading } from './company'
 import { grown as genes, like, natives, wooded } from '../genesis/natives'
@@ -49,7 +49,7 @@ import type { refine } from './detail'
 import { alive, elevation as heightOf, floored, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
 import { floorShape, floorVertex, floorFragment } from './bracken'
-import { thickets, floorContacts, type Floor } from './understorey'
+import { thickets, floorContacts, floorReach, type Floor } from './understorey'
 import { inView } from './inview'
 import { branchLayers, branchStep } from './branchLayers'
 
@@ -667,7 +667,7 @@ export function* stands(
     wild?.forecast(needed)
     const c = Math.round(y / 8) * 8
     const low = Math.abs(c - h) < 52
-    const radius = above <= 87 && !low && turf && shelf ? passage.stockRadius(stockReach) : undefined
+    const radius = above <= 87 && turf && shelf ? passage.stockRadius(stockReach, low ? floorReach : 0) : undefined
     const passed = radius === 0
     // The outer seed heads, tall grass, tree crowns and shrubs keep
     // their own selection and continue even when the inner disk misses.
@@ -746,7 +746,9 @@ export function* stands(
   /** Plants around a place, in pieces. What stood there before stays until
    * all of the new is ready. */
   function* plant(a: number, b: number, c: number, angle: number | null, low: boolean, radius?: number) {
-    const priority = passing && turf && shelf ? passage.priority : undefined
+    const growing = passing && turf && shelf
+    const strip = growing ? passage.contactBand(stockReach, stockPad, low ? floorReach : 0) : undefined
+    const priority = strip ?? (growing ? passage.priority : undefined)
     // Keep the small root stock around a turning camera. The shelf culls
     // geometry against the current lens, including roll, on the draw frame.
     const plants = yield* local(
@@ -766,7 +768,7 @@ export function* stands(
       return
     }
     yield* contacts(traces, plants, a, b, light)
-    const floor = groundLayer && (yield* groundLayer(a, c, b, angle, low, priority))
+    const floor = groundLayer && (yield* groundLayer(a, c, b, angle, low && !strip, priority))
     if (floor) {
       yield* floorContacts(traces, floor, a, b, light)
       yield
