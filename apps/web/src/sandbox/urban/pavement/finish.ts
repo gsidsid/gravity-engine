@@ -7,11 +7,14 @@ import type { Footprint } from './survey'
 
 // These keys stay inside the paving inlay. The finish transmitted to
 // the mesh is the PortFace coating, including measured roughness.
-export const course = { traffic: -101, polish: -102, stud: -103 }
+export const course = { traffic: -101, polish: -102, stud: -103, patch: -104, mastic: -105 }
 const materials: Record<number, typeof metal.grit> = {
   [course.traffic]: metal.asphalt,
   [course.polish]: metal.wheelpath,
   [course.stud]: metal.tactile,
+  // A poured repair has no joints from the flags it replaced.
+  [course.patch]: metal.footway,
+  [course.mastic]: metal.elastic,
   [finish.nonslip]: metal.footway,
   [finish.drainage]: metal.grate,
   [finish.paint]: metal.stripe,
