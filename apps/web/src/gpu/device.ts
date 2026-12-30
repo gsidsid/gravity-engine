@@ -1,27 +1,16 @@
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine.js'
 import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { WebGPUPipelineContext } from '@babylonjs/core/Engines/WebGPU/webgpuPipelineContext.js'
-import { WebGPUShaderProcessingContext } from '@babylonjs/core/Engines/WebGPU/webgpuShaderProcessingContext.js'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
-import { MaterialProcessor } from './materials.ts'
-import { compile, prepareMaterials } from './shader.ts'
 import { selectSurfaceOutputs } from './surfaces.ts'
 import { DrawRange, DrawUniforms } from './uniforms.ts'
 import { reserveVertices } from './vertices.ts'
 
-// Effects keep their original language for preprocessing and binding layout.
-// The pipeline context tells Babylon which language it receives at submission.
-class TranslatedMaterial extends WebGPUShaderProcessingContext {}
-
 class Renderer extends WebGPUEngine {
-  private readonly materials = new MaterialProcessor()
-  private readonly preparing = new WeakMap<WebGPUPipelineContext, symbol>()
-
   private readonly uniforms = new DrawUniforms()
 
   override createUniformBuffer(...args: Parameters<WebGPUEngine['createUniformBuffer']>) {
-    // Both shader front ends build the same LeftOver block. Pool only
-    // additional slots owned by the current effect.
+    // Pool only additional uniform slots owned by the current effect.
     const [data] = args
     const pipeline = this._currentEffect?.getPipelineContext() as WebGPUPipelineContext | null
     if (data instanceof Float32Array && pipeline?.uniformBuffer?.getData() === data &&
@@ -91,43 +80,8 @@ class Renderer extends WebGPUEngine {
   }
 
   override _getShaderProcessor(language: ShaderLanguage) {
-    return language === ShaderLanguage.GLSL ? this.materials : super._getShaderProcessor(language)
-  }
-
-  override _getShaderProcessingContext(language: ShaderLanguage, pureMode: boolean) {
-    return language === ShaderLanguage.GLSL
-      ? new TranslatedMaterial(ShaderLanguage.WGSL, pureMode)
-      : super._getShaderProcessingContext(language, pureMode)
-  }
-
-  override async _preparePipelineContextAsync(...args: Parameters<WebGPUEngine['_preparePipelineContextAsync']>) {
-    const [context, vertex, fragment, raw, rawVertex, rawFragment, rebind, defines, varyings, key, ready] = args
-    const pipeline = context as WebGPUPipelineContext
-    if (!(pipeline.shaderProcessingContext instanceof TranslatedMaterial))
-      return super._preparePipelineContextAsync(...args)
-
-    // An effect may be rebuilt in place. Only this version may install stages
-    // or deliver a failure. isReady must not expose the previous pair meanwhile.
-    const device = this._device, ticket = Symbol()
-    this.preparing.set(pipeline, ticket)
-    pipeline.stages = null
-    const current = () => !this.isDisposed && !pipeline.isDisposed && this._device === device &&
-      this.preparing.get(pipeline) === ticket
-    const prefix = raw ? '' : '#version 450\n' + (defines ? defines + '\n' : '')
-    try {
-      const [vs, fs] = await Promise.all([
-        compile(this, prefix + vertex, 'vertex'),
-        compile(this, prefix + fragment, 'fragment'),
-      ])
-      if (!current()) return
-      // Keep the authored stages available for diagnostics from the first ready callback.
-      return super._preparePipelineContextAsync(context, vs, fs, raw, rawVertex, rawFragment, rebind, null, varyings, key, () => {
-        pipeline.sources = { vertex, fragment, rawVertex, rawFragment }
-        ready()
-      })
-    } catch (error) {
-      if (current()) throw error
-    }
+    if (language !== ShaderLanguage.WGSL) throw Error('Flight materials must supply native WGSL')
+    return super._getShaderProcessor(language)
   }
 }
 
@@ -142,7 +96,7 @@ export function device(engine: AbstractEngine): GPUDevice {
 }
 
 export interface GPUOptions {
-  /** Load the procedural material compilers and let flight rebuild its own GPU state on loss. */
+  /** Use flight limits, frame timing and explicit recovery after device loss. */
   flight?: boolean
   largeWorld?: boolean
   startMs?: number
@@ -173,12 +127,11 @@ export async function startGPU(canvas: HTMLCanvasElement, options: GPUOptions = 
     timer = setTimeout(() => reject(Error(`WebGPU did not start within ${startMs / 1000} seconds`)), startMs)
   })
   async function initialize() {
-    // Only native WGSL reaches Babylon's backend. Never load CDN compilers.
-    const local = { jsPath: '', wasmPath: '' }
-    await engine.initAsync(local, local)
+    // Explicitly disable both default compiler downloads.
+    const disabled = { jsPath: '', wasmPath: '' }
+    await engine.initAsync(disabled, disabled)
     if (engine.isDisposed) return
     engine.maxFramesInFlight = 2
-    if (flight) await prepareMaterials(engine)
   }
   try {
     await Promise.race([initialize(), timeout])
