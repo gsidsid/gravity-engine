@@ -1,3 +1,4 @@
+import { skyDeck } from './skyDeck'
 import { rainFrame } from './rainFrame'
 import { levelLight } from './portal'
 import { deckPier } from './deckPier'
@@ -33,8 +34,14 @@ export function frame(b:Yard){
       const z=(j/count-.5)*(2*v-3.412)
       box(b.frame,0,8.524,z,2*u-1.092,.491,.482)
       box(iron,0,8.338,z,2*u-1.21,.113,.613)
-      for(const x of [-14.12,.744,u-4.315])
-        levelLight(b,x,z,j===count,fine&&x>0&&j%2===1)
+      // Seat a pair of downlights at the last clear span. On even
+      // runs the previous odd station is inboard of both weather bays.
+      // Move that pair onto the public edge; leave the deeper rows alone.
+      const front=j===count
+      for(const x of [front?-6.584:-14.12,.744,u-4.315]){
+        const on=front?x<=.744:x>0&&j%2===1&&j<count-1
+        levelLight(b,x,z,front,fine&&on)
+      }
     }
     for(const s of sides){
       const x=s*4.221
@@ -74,6 +81,7 @@ export function frame(b:Yard){
       box(steel,a,4.736,v-.387,.356,.947,.147,.024)
     }
   }
+  skyDeck(b)
   // Slot the return elevation between shear walls and the roof ring.
   for(const side of sides){
     const x=side*(u-.338)
