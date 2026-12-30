@@ -1,6 +1,6 @@
 import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import type { ShellMaterial } from './upload'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { dot, type V } from '../vessel/geometry'
 import { fittings, measuredFace, parts, type Elevation, type Opening, type Part } from './fenestration'
@@ -41,7 +41,7 @@ export class Fronts {
     for(let i=0;i<(matrices?.length??1);i+=16)
       for(const wall of source)this.survey.push(measuredFace(wall,matrices,i))
   }
-  build(root:TransformNode,material:StandardMaterial){
+  build(root:TransformNode,material:ShellMaterial){
     if(!this.survey.length||!material)return
     const scene=root.getScene(), world=Matrix.Identity(), eye=new Vector3(), prior=new Vector3(Infinity,0,0)
     const stock=new Map<Part,{mesh:Mesh, data:Float32Array, count:number, bounds:ReturnType<typeof instanceBounds>}>()

@@ -1,6 +1,6 @@
 import type { Addressed } from '../citykit/showrooms/survey'
 import { galleryWindows } from './media/showrooms'
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import type { ShellMaterial } from '../port/upload'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector'
@@ -44,7 +44,7 @@ export function* cityMedia(
   towers: UrbanLot[],
   theme: PortTheme,
   city?: Capital,
-  metal?: StandardMaterial,
+  metal?: ShellMaterial,
   showrooms:readonly Addressed[]=[],
 ): Slices<Media> {
   const sites=yield* commissions(towers,theme,city)

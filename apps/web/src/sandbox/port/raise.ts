@@ -16,13 +16,13 @@ import { Fronts } from './fronts'
 import { instanceBounds } from './instanceBounds'
 import { Works } from './kit'
 import { portPaint } from './sheets'
-import { bakeWorks, installWorks, uploadWorks, worksMesh } from './upload'
+import { bakeWorks, installWorks, uploadWorks, worksMesh, type ShellMaterial } from './upload'
 import { wholeDeck } from './weathering'
 
 // Apart from fabrication.ts, so that a thread which only plans a port does
 // not load the renderer.
 
-type Materials = { material: StandardMaterial; apron: StandardMaterial; street: StandardMaterial }
+type Materials = { material: ShellMaterial; apron: StandardMaterial; street: StandardMaterial }
 
 /** Each draw owns these arrays. Culling can repack them at the same simulation
  * time, and wheel and lamp commands can change without a change of pose. */

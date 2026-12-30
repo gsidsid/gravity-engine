@@ -2,7 +2,7 @@ import { pairedWalls, wallIndices, wallMiddle } from '../renderer/walls'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import type { ShellMaterial } from '../port/upload'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Prepared } from '../port/prepared'
 import { readyAsCopies } from '../view/rehearse'
@@ -24,12 +24,12 @@ function same(a: ArrayLike<number>, b: ArrayLike<number>) {
  * baked paint. Secondary UVs occupy their own strip for materials using it.
  * The daylight survey keeps every footprint, independently of the draw. */
 export function facades(
-  root: TransformNode, material: StandardMaterial, templates: Uint16Array,
+  root: TransformNode, material: ShellMaterial, templates: Uint16Array,
   stakes: Source, slots: Uint32Array, horizon: (Placements | undefined)[],
 ) {
   const scene = root.getScene(), engine = scene.getEngine(), caps = engine.getCaps()
   if (!caps.textureFloat || !caps.maxVertexTextureImageUnits ||
-      !material?.pluginManager?.getPlugin('PortMetal')) return
+      !(material && ('terminalSurface' in material || material.pluginManager?.getPlugin('PortMetal')))) return
   const groups = new Map<number, Group>()
   const parts: Prepared[] = [], rows: number[] = []
   const drawing = (address: number) => rows[templates[address]]
