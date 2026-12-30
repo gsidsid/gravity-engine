@@ -38,13 +38,15 @@ try { await import('../src/sandbox/view/streetModels.worker.ts') } finally {
 const wall = { theme: 'ice', family: 155, variant: 0, level: 1 }
 const court = ['alpine', 158, 92, 21, false, 1, [{ x: 62, z: 42, u: 27, v: 18 }], 7]
 
+const layouts = [wall, { paving: court }, { section: 'bearings', level: 1, theme: 'ice', rise: 173 }]
+
 test('one live worker reproduces ordered facades, surveyed paving and terminal elevations', t => {
   const old = globalThis.self
   globalThis.self = worker
   t.after(() => { if (old === undefined) delete globalThis.self; else globalThis.self = old })
   let received
   worker.postMessage = (part, options) => { received = structuredClone(part, options) }
-  for (const order of [wall, { paving: court }, { section: 'bearings', level: 1, theme: 'ice', rise: 173 }]) {
+  for (const order of layouts) {
     received = undefined
     worker.onmessage({ data: structuredClone(order) })
     const g = new Works()
@@ -148,3 +150,53 @@ test('a turn cancels an unneeded worker, and root disposal releases an unclaimed
   assert.equal(requests[1].worker.onmessage, null)
   assert.equal(streets.pending, undefined)
 })
+
+// Exercise the built entry in a real module worker. A seemingly valid shared
+// chunk can still pull page-only dependencies such as document into the worker.
+if (process.argv.includes('--dist')) {
+  test('the published city worker returns source-identical buffers for queued and live drawings', { timeout: 60000 }, async t => {
+    const { readFileSync, readdirSync } = await import('node:fs')
+    const { isDeepStrictEqual } = await import('node:util')
+    const { fileURLToPath } = await import('node:url')
+    const { preview } = await import('vite')
+    const { chromium } = await import('playwright')
+    const dist = new URL('../dist/', import.meta.url)
+    const files = readdirSync(new URL('assets/', dist))
+    const entry = files.find(name => /^streetModels\.worker-.*\.js$/.test(name))
+    const city = files.find(name => /^city-.*\.js$/.test(name))
+    assert.ok(entry && city, 'Build the web application first')
+    assert.ok(readFileSync(new URL('assets/' + city, dist), 'utf8').includes(entry))
+
+    const server = await preview({ configFile: false, build: { outDir: fileURLToPath(dist) },
+      preview: { host: '127.0.0.1', port: 0 } })
+    t.after(() => server.close())
+    const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER })
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/sandbox.html')
+    const orders = [{ id: 0, design: { section: 'apron', theme: 'ice' } }, ...layouts]
+    const actual = await page.evaluate(async ({ entry, orders }) => {
+      const w = new Worker('/assets/' + entry, { type: 'module' })
+      const replies = []
+      try {
+        for (const job of orders)
+          replies.push(await new Promise((resolve, reject) => {
+            w.onmessage = ({ data }) => resolve(data)
+            w.onerror = error => reject(Error(error.message))
+            w.postMessage(job)
+          }))
+        return replies
+      } finally { w.terminate() }
+    }, { entry, orders })
+
+    const before = globalThis.self
+    globalThis.self = worker
+    t.after(() => { if (before === undefined) delete globalThis.self; else globalThis.self = before })
+    let expected
+    worker.postMessage = (data, options) => { expected = structuredClone(data, options) }
+    for (const [i, data] of orders.entries()) {
+      worker.onmessage({ data })
+      assert.ok(isDeepStrictEqual(actual[i], expected), 'Different response for ' + JSON.stringify(data))
+    }
+  })
+}

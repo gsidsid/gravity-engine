@@ -1,3 +1,4 @@
+import { streetWorker } from './streetWorker'
 import type { PortTheme } from '../berths/reserve'
 import type { Prepared } from '../port/prepared'
 import basins from '../urban/basins.json' with { type: 'json' }
@@ -48,7 +49,7 @@ export function primeWalls(theme: PortTheme, preparing = false) {
   if (typeof Worker === 'undefined' || (globalThis.navigator?.hardwareConcurrency ?? 0) < (preparing ? 4 : 6)) return
   let worker: Worker
   try {
-    worker = new Worker(new URL('./streetModels.worker.ts', import.meta.url), { type: 'module' })
+    worker = streetWorker()
   } catch { return }
   const ready = new Map<string, Prepared>()
   const close = () => {

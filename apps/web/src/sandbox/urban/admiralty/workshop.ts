@@ -1,3 +1,4 @@
+import { streetWorker } from '../../view/streetWorker'
 import type { Prepared } from '../../port/prepared'
 import { patient, wait, type Slices } from '../../view/slices'
 import type { StreetModel } from '../../view/streetModels'
@@ -36,7 +37,7 @@ export class Workshop {
     if (this.disabled || !patient() || typeof Worker === 'undefined') return
     clearTimeout(this.idle)
     try {
-      const worker = this.worker ??= new Worker(new URL('../../view/streetModels.worker.ts', import.meta.url), { type: 'module' })
+      const worker = this.worker ??= streetWorker()
       let result: Prepared | undefined
       worker.onmessage = (event: MessageEvent<Prepared>) => { result = event.data }
       worker.onerror = worker.onmessageerror = () => this.dispose()

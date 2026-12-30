@@ -1,3 +1,4 @@
+import { streetWorker } from './streetWorker'
 import type { Prepared } from '../port/prepared'
 import { patient, resumeOnReply, wait, type Slices } from './slices'
 import type { StreetModel } from './streetModels'
@@ -26,7 +27,7 @@ export class StreetQueue {
     if (!designs.length || busy || !patient() || typeof Worker === 'undefined' ||
       (globalThis.navigator?.hardwareConcurrency ?? 0) < 6) return
     try {
-      const worker = this.worker = new Worker(new URL('./streetModels.worker.ts', import.meta.url), { type: 'module' })
+      const worker = this.worker = streetWorker()
       busy = true
       worker.onmessage = ({ data: { id, part } }: MessageEvent<{ id: number, part: Prepared }>) => {
         const ticket = this.tickets.get(designs[id])
