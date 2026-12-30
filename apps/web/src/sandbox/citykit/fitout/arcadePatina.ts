@@ -1,4 +1,6 @@
-// The number encodes two fit-outs and five wear zones. Do not use U
+import { porticoPatina } from './porticoPatina'
+
+// The number encodes the fit-out and wear zone. Do not use U
 // for these. Fabric stores a genuine substrate and an axis in that slot.
 // Restore the original V for buildingFinish before reading the patina.
 // A face either carries this translation at every vertex or nowhere.
@@ -13,6 +15,12 @@ if(arcadeBase< -121. && arcadeBase> -273.05 && vDiffuseUV.x<-.5 &&
   if(abs(panelV+1.)<.01 || (panelV>4.05 && panelV<6.95)){
     arcadeZone=int(sheet)-8;
     arcadeBase=panelV;
+  }else if((sheet==12.||sheet==14.||sheet==16.)&&
+           (abs(panelV+5.)<.01 || (panelV>.05&&panelV<2.95))){
+    // The cinema forecourt shares the gauge. Its installation
+    // occupies the previously unassigned half of three sheets.
+    arcadeZone=int(sheet)-2;
+    arcadeBase=panelV+4.;
   }
 }
 #endif
@@ -20,7 +28,9 @@ if(arcadeBase< -121. && arcadeBase> -273.05 && vDiffuseUV.x<-.5 &&
 
 export const arcadePatina = String.raw`
 #ifndef MOTOR_TRACTION
-if(arcadeZone>=0){
+if(arcadeZone>=10){
+  ${porticoPatina}
+}else if(arcadeZone>=0){
   int zone=arcadeZone/2;
   bool kiln=2*zone!=arcadeZone;
   bool lid=zone==0,wall=zone==1,pavement=zone==3;
