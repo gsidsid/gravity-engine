@@ -832,7 +832,7 @@ export function lawn(
     lens?.getDirectionToRef(forward, gaze)
     const aspect = lens ? engine.getAspectRatio(lens) : 1
     const cone = lens ? sight(lens.fov, aspect) : undefined
-    const line = lens ? flight(root.position, x, z, above, gaze, lens.fov, aspect, engine.getDeltaTime()) : undefined
+    const line = lens ? flight(root.position, x, z, above, gaze, lens.fov, aspect, engine.getDeltaTime(), !!priority) : undefined
     wanted = []
     let waitingForReserve = false
     const lowEye = orbit(x, y, z, lens?.globalPosition, engine.getDeltaTime(), level)

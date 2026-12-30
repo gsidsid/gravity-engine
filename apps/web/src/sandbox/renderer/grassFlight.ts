@@ -21,7 +21,7 @@ export function grassFlight() {
   let siteX = NaN, siteZ = NaN, eyeX = NaN, eyeZ = NaN
   return (
     site: Point, x: number, z: number, above: number, gaze: Point & { y: number },
-    fov: number, aspect: number, ms: number,
+    fov: number, aspect: number, ms: number, swept = false,
   ) => {
     const dx = x - eyeX, dz = z - eyeZ
     const east = siteX - site.x, south = siteZ - site.z
@@ -34,7 +34,8 @@ export function grassFlight() {
     // Forecast from the actual eye while the ship accounts for most of
     // its movement. A dolly changes the speed at which the ground passes.
     // A parked orbit, a camera jump or a change of chart is not flight.
-    const opening = !following
+    // A swept request already covers the interval between now and arrival.
+    const opening = !following && !swept
     following = false
     const step = Math.hypot(dx, dz)
     if (!(above > 12 && above < 500 && travel >= 1 && travel < 96 &&

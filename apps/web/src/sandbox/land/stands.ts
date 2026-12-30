@@ -125,7 +125,8 @@ export function* stands(
 ) {
   const scene = root.getScene()
   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
-  const lively = !!pipelineOf(scene) && forest
+  const pipeline = pipelineOf(scene)
+  const lively = !!pipeline && forest
   let ready: Ahead | undefined
   const forecast = lively && data.globe && !data.town && !data.port &&
     (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
@@ -220,8 +221,8 @@ export function* stands(
   atlas.name = 'Basin • foliage'
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
   const shadowFrame = new Vector4()
-  const receiver = trees && floored(data) && crownPixels
-    ? new Field(scene, pipelineOf(scene)!.fields, crownKernel, crownSize, true)
+  const receiver = pipeline && trees && floored(data) && crownPixels
+    ? new Field(scene, pipeline.fields, crownKernel, crownSize, true)
     : undefined
   const cascade = receiver && crownField(receiver, data, patches,
     projected ??= opacity({ pixels: crownPixels!, size: atlasSize }), held)
@@ -277,7 +278,7 @@ export function* stands(
     mesh.alwaysSelectAsActiveMesh = true
     mesh.isVisible = false
     mesh.metadata = { skipRadiance: true }
-    const shaded = !!pipelineOf(scene)
+    const shaded = !!pipeline
     const airy = index >= 9 || !!traits
     const snowed = index > 0 && shaded
     let mat: ShaderMaterial
