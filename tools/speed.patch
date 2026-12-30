@@ -1,0 +1,2030 @@
+diff --git a/apps/web/src/sandbox/genesis/afar.ts b/apps/web/src/sandbox/genesis/afar.ts
+index 06ae6697a..b8b215f78 100644
+--- a/apps/web/src/sandbox/genesis/afar.ts
++++ b/apps/web/src/sandbox/genesis/afar.ts
+@@ -10,6 +10,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+ import { inSight, type sight } from '../land/footprint'
+ import type { PlotPriority } from '../land/motionDetail'
++import type { DetailTier } from '../renderer/motionDetail.ts'
+ import { canopyOf } from '../light/canopy'
+ import { airflowOf } from '../particles/airflow'
+ import { grain, reach as projects, seen } from '../view/detail'
+@@ -276,6 +277,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart
+     priority?: PlotPriority,
+     flight?: GrassFlight,
+     sweep?: GrassSweep,
++    tier: DetailTier = 0,
+   ) {
+     if (!resting && dormant.size) dormant.trim(8)
+     const camera = scene.activeCamera
+@@ -284,7 +286,9 @@ export function afar({ root, material, world, sample, height, room, grid, chart
+       for (let k = 0; k < sweep.ready.length; k++) nearLines[4 * k + 2] = sweep.ready[k]
+       engine.updateTextureData(texture, nearLines, 0, 0, sweep.ready.length, 1)
+     }
+-    materials[0].setFloat('fillLawn', texture && sweep ? sweep.weight : 0)
++    // A negative value covers the entire inner field without reading or
++    // uploading a blade-readiness table. No individual blades can be drawn.
++    materials[0].setFloat('fillLawn', tier ? -1 : texture && sweep ? sweep.weight : 0)
+     // Heights use the same lens as other forms. Minimum blade width uses
+     // real output pixels, independent of intermediate render targets.
+     const { pixel } = seen()
+@@ -303,7 +307,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart
+     next[0].x = reaches[1].y = ringStart(1, stretch)
+     rings.forEach(({ side }, ring) => {
+       const from = reaches[ring].y
+-      const fill = !ring && sweep
++      const fill = !ring && (tier || sweep)
+       const reach = Math.min(ringEnd(ring), far)
+       if (above > reach || from > far) return
+       const profile = priority && {
+@@ -382,16 +386,20 @@ export function afar({ root, material, world, sample, height, room, grid, chart
+           if (p.count === undefined) p.rank = flight
+             ? flight.field((i + .5) * side - x - flight.leadX, (j + .5) * side - z - flight.leadZ, side, reach)
+             : p.near / rings[ring].from
+-          if (fill && p.count === undefined)
+-            p.rank = fill.rank((i + .5) * side - x, (j + .5) * side - z, side, p.rank)
++          if (fill && sweep && p.count === undefined)
++            p.rank = sweep.rank((i + .5) * side - x, (j + .5) * side - z, side, p.rank)
+           // A newly sown plot can leave the lens before the blades arrive.
+           // Rank the whole sweep at arrival, even ahead of the current ring.
+           if (!p.asked && (!priority || !flight || Number.isFinite(p.rank)))
+             (rank === 2 || flight ? missing : later).push(p)
+           const total = p.count ?? p.previous?.count
+           if (!p.mesh || !p.sight || !total) continue
++          if (tier === 2) {
++            p.mesh.setEnabled(false)
++            continue
++          }
+           // Introduce scattered stalks over several frames, longest sight first.
+-          const t = (p.arrived = Math.min(1, p.arrived + (fill ? Math.max(fill.advance, advance) : advance)))
++          const t = (p.arrived = Math.min(1, p.arrived + (fill && sweep ? Math.max(sweep.advance, advance) : advance)))
+           if (t < 1) arriving = true
+           const part = t * t * (3 - 2 * t)
+           const count = aheadOnly || p.near > Math.min(reach, (far * p.tallest) / longest) ? 0
+diff --git a/apps/web/src/sandbox/genesis/branchFade.ts b/apps/web/src/sandbox/genesis/branchFade.ts
+new file mode 100644
+index 000000000..0bd4d4339
+--- /dev/null
++++ b/apps/web/src/sandbox/genesis/branchFade.ts
+@@ -0,0 +1,38 @@
++import { Vector2 } from '@babylonjs/core/Maths/math.vector.js'
++import type { Scene } from '@babylonjs/core/scene.js'
++import type { DetailTier } from '../renderer/motionDetail.ts'
++import { branchLimits } from './branchSurvey.ts'
++
++// Incoming surveys share the outgoing forest's dissolve. Blend coverage at
++// a fixed distance, never a moving cutoff that crosses a whole tree in a frame.
++const scenes = new WeakMap<Scene, ReturnType<typeof dissolve>>()
++export function branchFade(scene: Scene) {
++  let current = scenes.get(scene)
++  if (!current) scenes.set(scene, current = dissolve(scene))
++  return current
++}
++
++function dissolve(scene: Scene) {
++  const weights = new Vector2()
++  let tier: DetailTier | undefined, frame = -1, elapsed = 0
++  let cruise = 0, fast = 0, reach: number = branchLimits[0]
++  const duration = 600
++  return {
++    weights,
++    advance(next: DetailTier) {
++      if (tier !== next) {
++        elapsed = tier === undefined ? duration : 0
++        tier = next
++        cruise = weights.x
++        fast = weights.y
++        reach = Math.max(reach, branchLimits[next])
++      } else if (elapsed === duration || frame === scene.getFrameId()) return reach
++      frame = scene.getFrameId()
++      elapsed = Math.min(duration, elapsed + Math.max(0, Math.min(100, scene.getEngine().getDeltaTime())))
++      const u = elapsed / duration, t = u * u * (3 - 2 * u)
++      weights.set(cruise * (1 - t) + (next === 1 ? t : 0), fast * (1 - t) + (next === 2 ? t : 0))
++      if (elapsed === duration) reach = branchLimits[next]
++      return reach
++    },
++  }
++}
+diff --git a/apps/web/src/sandbox/genesis/branchSurvey.ts b/apps/web/src/sandbox/genesis/branchSurvey.ts
+index 1ba85d5cf..921e8b9fe 100644
+--- a/apps/web/src/sandbox/genesis/branchSurvey.ts
++++ b/apps/web/src/sandbox/genesis/branchSurvey.ts
+@@ -7,6 +7,9 @@ export const handover = { near: [38, 47], far: [92, 118], open: [250, 330] } as
+ // pixels a typical crown is eight or nine pixels wide. Keep those sprays
+ // until their layers begin to merge, within the existing branch atlas.
+ export const pixels = 22, last = 980
++// Full cards remain in the canopy even when an individual tree has no
++// branch slot. At speed, grow nearby sprays only, independent of zoom.
++export const branchLimits = [last, 200, 100] as const
+ export function branchEnd(height: number, pixel: number) {
+   return Math.max(handover.far[1], Math.min(last, height / (pixels * pixel)))
+ }
+@@ -49,15 +52,16 @@ export function branchLead(now: Eye, centre: Eye, prior?: Eye): Lead | undefined
+  * trees there too, before its more distant sweep. A one-metre counting sort
+  * avoids allocating and comparing thousands of objects per camera move. */
+ export function branchSurvey(trees: Float32Array, { stands, kind, bodies, limbs }: Survey) {
+-  const span = 470, margin = 14, step = last + margin + 1
++  const margin = 14, step = last + margin + 1
+   const heads = new Int32Array(step * 5)
+   // Grow only as far as the densest neighbourhood visited in this survey.
+   let links = new Int32Array(2048), ids = new Uint32Array(2048)
+-  return ({ x, y, z, edges, pixel = 0.001 }: Eye, lead?: Lead): Selection => {
++  return ({ x, y, z, edges, pixel = 0.001, branchLimit = last }: Eye, lead?: Lead): Selection => {
+     const moving = edges && lead
+     heads.fill(-1)
+     let n = 0
+-    const reach = lead ? step + 136 : step
++    const span = Math.min(470, 1.5 * branchLimit)
++    const reach = Math.max(span, branchLimit + margin + 1 + (lead ? 136 : 0))
+     for (let j = 0; j < stands.length; j++) {
+       const s = stands[j]
+       if (Math.abs(x - s.x) > reach + 192 || Math.abs(z - s.z) > reach + 192 || y > s.yMax + reach || y < s.yMin - reach) continue
+@@ -69,13 +73,13 @@ export function branchSurvey(trees: Float32Array, { stands, kind, bodies, limbs
+         const r2 = a * a + b * b + c * c
+         if (r2 >= reach * reach) continue
+         const d = Math.sqrt(r2), h = trees[k + 3]
+-        const end = form === 1 ? branchEnd(h, pixel) : handover.open[1]
++        const end = Math.min(branchLimit, form === 1 ? branchEnd(h, pixel) : handover.open[1])
+         const close = d < end + margin
+         if (!close && d >= span && (!lead || d > end + 136)) continue
+         // Put the picture ahead of the wide rim kept for turns. Preserve
+         // all nearby forms even when a lens turns away for one frame.
+         const middle = b + 0.5 * h
+-        const near = d < (form === 1 ? handover.far[1] : handover.open[1]) + margin
++        const near = d < Math.min(branchLimit, form === 1 ? handover.far[1] : handover.open[1]) + margin
+         let rank = near && !moving || close && (!edges || !misses(edges, a, middle, c, h)) ? 0 : 3
+         let distance = d
+         // Share the first batches with the turn reserve. Sorting strictly
+diff --git a/apps/web/src/sandbox/genesis/crownCommon.wgsl.ts b/apps/web/src/sandbox/genesis/crownCommon.wgsl.ts
+index 231eac2be..e35471214 100644
+--- a/apps/web/src/sandbox/genesis/crownCommon.wgsl.ts
++++ b/apps/web/src/sandbox/genesis/crownCommon.wgsl.ts
+@@ -1,5 +1,5 @@
+ import { overtopping } from '../land/crownLight.ts'
+-import { handover, last, pixels } from './branchSurvey.ts'
++import { branchLimits, handover, last, pixels } from './branchSurvey.ts'
+ 
+ export const neighbourLight = /* wgsl */ `
+ // Sun transmitted by neighbouring crowns at a point along a stem.
+@@ -15,6 +15,10 @@ fn overtopped(xz: vec2f, above: f32, tall: f32) -> f32 {
+ 
+ // Pigments shared with the grown organs and the species table.
+ export const crownColor = /* wgsl */ `
++uniform branchWeights: vec2f;
++fn individual(d: f32) -> f32 {
++  return (1. - smoothstep(${handover.near[0]}.,${handover.near[1]}.,d))*(1. - uniforms.branchWeights.y);
++}
+ fn foliage(i: i32, seed: f32, stage: f32, turn: f32, tree: bool, age: f32) -> vec3f {
+   let shape = PlantKinds.kindForm[i];
+   let weights = vec3f(.25,.6,.15);
+@@ -36,9 +40,19 @@ fn foliage(i: i32, seed: f32, stage: f32, turn: f32, tree: bool, age: f32) -> ve
+ }
+ 
+ ${neighbourLight}
++`
+ 
+-fn branchEnd(height: f32) -> f32 {
+-  return clamp(height/max(.000001,${pixels}.*uniforms.detailGrain),${handover.far[1]}.,${last}.);
++export const branchHandover = /* wgsl */ `
++// Both representations use the same share at the root. Interpolating the
++// cutoffs instead would race through the transition of any one tree.
++fn branchShare(height: f32, open: bool, d: f32) -> f32 {
++  let normal = clamp(height/max(.000001,${pixels}.*uniforms.detailGrain),${handover.far[1]}.,${last}.);
++  let full = select(normal,${handover.open[1]}.,open);
++  let ratio = select(${handover.far[0]}./${handover.far[1]}.,${handover.open[0]}./${handover.open[1]}.,open);
++  let end = min(vec3f(full),vec3f(${branchLimits.join('.,')}.));
++  let w = uniforms.branchWeights;
++  let share = vec3f(1.) - smoothstep(end*ratio,end,vec3f(d));
++  return dot(share,vec3f(1. - (w.x + w.y),w));
+ }
+ 
+ // Both representations share a six-frame transition after the worker upload.
+diff --git a/apps/web/src/sandbox/genesis/crownMaterial.ts b/apps/web/src/sandbox/genesis/crownMaterial.ts
+index 2fe653cbf..c82077795 100644
+--- a/apps/web/src/sandbox/genesis/crownMaterial.ts
++++ b/apps/web/src/sandbox/genesis/crownMaterial.ts
+@@ -8,6 +8,7 @@ import { surfaceMaterial } from '../../gpu/surfaces.ts'
+ import { crossed } from '../land/foliage.wgsl.ts'
+ import { canopyUniforms } from '../light/canopy.ts'
+ import { airUniforms } from '../particles/airflow.ts'
++import { branchFade } from './branchFade.ts'
+ import { crowns } from './crowns.wgsl.ts'
+ import { limbs } from './limbs.wgsl.ts'
+ import { bindPlantKinds } from './species.ts'
+@@ -39,12 +40,15 @@ export function crownMaterial(scene: Scene, flags: readonly string[], name: stri
+       'moisture', 'curvature', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,
+       ...(form === 'crowns' || form === 'crossed' ? ['prevailing', 'direction', 'planting'] : []),
+       ...(form === 'stock' ? ['meadowLayer', 'meadowLimit'] : []),
+-      ...(form === 'crossed' ? ['layer'] : ['tick', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', ...airUniforms])],
++      ...(form === 'crossed' ? ['layer'] : ['tick', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', 'branchWeights', ...airUniforms])],
+     samplers: ['exposure', 'heightfield', 'terrain', 'cover', ...textures,
+       ...(defines.includes('#define WOODLAND') ? ['crownLight'] : [])],
+   })
+   surfaceMaterial(mat, 'cutout')
+-  if (form !== 'crossed') bindPlantKinds(mat)
++  if (form !== 'crossed') {
++    bindPlantKinds(mat)
++    mat.setVector2('branchWeights', branchFade(scene).weights)
++  }
+   mat.backFaceCulling = false
+   return mat
+ }
+diff --git a/apps/web/src/sandbox/genesis/crowns.wgsl.ts b/apps/web/src/sandbox/genesis/crowns.wgsl.ts
+index d7cdfd088..7cadc8f5f 100644
+--- a/apps/web/src/sandbox/genesis/crowns.wgsl.ts
++++ b/apps/web/src/sandbox/genesis/crowns.wgsl.ts
+@@ -4,7 +4,7 @@ import { crownReach } from '../light/trees.ts'
+ import { fading } from '../view/detail.ts'
+ import { forms } from '../view/forms.ts'
+ import { handover } from './branchSurvey.ts'
+-import { crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
++import { branchHandover, crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
+ import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
+ import { across, tile } from './farview.ts'
+ import { plantFrames, species } from './kinds.ts'
+@@ -42,6 +42,7 @@ var roots: texture_2d<f32>;
+ var plots: texture_2d<u32>;
+ 
+ ${crownColor}
++${branchHandover}
+ 
+ fn understory(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, plot: vec2f, cover: f32, d: f32) {
+   let shape = PlantKinds.kindForm[i];
+@@ -104,8 +105,6 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
+   let reach = select(simple[min(3,i)],shape.x,genes);
+   let green = select(0.,select(1.,2.,shape.z < .05),genes);
+   let full = .665 + .691*fract(72.347*seed);
+-  let end = branchEnd(tall);
+-  let branchStart = end*(${handover.far[0]}./${handover.far[1]}.);
+   var plot = slot;
+   var arrival = 1.f;
+   if (slot.y > 2.5) {
+@@ -113,8 +112,12 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
+     arrival = branchArrival(first,d);
+     plot.y = 1.;
+   }
+-  let start = select(select(branchStart,${handover.open[0]}.,round < -.5),${handover.near[0]}.,plot.y > 1.5);
+-  if (plot.y > .5 && d <= start && !(round > -.5 && uniforms.sprigCover > 0.) && arrival >= 1.) { return; }
++  var passed = 0.f;
++  if (plot.y > .5) {
++    let open = round < -.5;
++    passed = select(branchShare(tall,open,d),individual(d),plot.y > 1.5)*select(1. - uniforms.sprigCover,1.,open)*arrival;
++    if (passed >= 1.) { return; }
++  }
+ 
+   let bend = select(1.,shape.z,genes)*stemLean(foot,tall,seed);
+   var axis = vec4f(0.,0.,.09*vec2f(seed - .5,fract(23.21*seed) - .5));
+@@ -165,10 +168,10 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
+   vertexOutputs.wood.w = trunk;
+   vertexOutputs.kind = vec4f(select(0.,select(1.,-1.,genes && round < .5),needle),round,reach,green);
+   vertexOutputs.span = vec4f(high,centre,fronds,saturate(mask.r + .27*mask.g));
+-  vertexOutputs.nearby = vec4f(overtopped(base.xz,.25*tall,tall),overtopped(base.xz,.55*tall,tall),overtopped(base.xz,.85*tall,tall),1. + arrival);
++  vertexOutputs.nearby = vec4f(overtopped(base.xz,.25*tall,tall),overtopped(base.xz,.55*tall,tall),overtopped(base.xz,.85*tall,tall),1.);
+   vertexOutputs.own = vec4f(plot,bend);
+   vertexOutputs.axis = axis;
+-  vertexOutputs.form = vec4f(full,f32(i),end,floor(seed*65535. + .5));
++  vertexOutputs.form = vec4f(full,f32(i),passed,floor(seed*65535. + .5));
+   vertexOutputs.site = vec4f(foot,tall);
+   vertexOutputs.plane = vec4f(quad,d,coverage);
+   vertexOutputs.view = look;
+@@ -403,13 +406,7 @@ fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
+   let open = kind.y < -.5;
+   let genes = kind.w > .5;
+   let leafy = !open && !conifer && !cone;
+-  if (own.y > .5) {
+-    var visible = smoothstep(form.z*(${handover.far[0]}./${handover.far[1]}.),form.z,plane.z);
+-    if (open) { visible = smoothstep(${handover.open[0]}.,${handover.open[1]}.,plane.z); }
+-    if (own.y > 1.5) { visible = smoothstep(${handover.near[0]}.,${handover.near[1]}.,plane.z); }
+-    let passed = (1. - visible)*select(1. - uniforms.sprigCover,1.,open)*(nearby.w - 1.);
+-    if (branchGrain(grain,passed,form.w,select(plane.z,0.,own.y > 1.5)) < passed) { discard; }
+-  }
++  if (form.z > 0. && branchGrain(grain,form.z,form.w,select(plane.z,0.,own.y > 1.5)) < form.z) { discard; }
+   let right = normalize(vec3f(view.z + 1e-5,0.,-view.x));
+   let up = cross(view,right);
+   let dir = -view;
+diff --git a/apps/web/src/sandbox/genesis/growth.wgsl.ts b/apps/web/src/sandbox/genesis/growth.wgsl.ts
+index 6b4bce48e..94633d0e6 100644
+--- a/apps/web/src/sandbox/genesis/growth.wgsl.ts
++++ b/apps/web/src/sandbox/genesis/growth.wgsl.ts
+@@ -197,7 +197,7 @@ fn visible(root: Root) -> f32 {
+   let d = root.distance;
+   if (root.tree) {
+     let ready = select(1.,1. - uniforms.sprigCover,root.habit.y > -.5);
+-    return (1. - smoothstep(38.,47.,d))*ready;
++    return individual(d)*ready;
+   }
+   let span = root.height*max(1.,2.*root.habit.x);
+   var scale = 45.f;
+diff --git a/apps/web/src/sandbox/genesis/lawn.ts b/apps/web/src/sandbox/genesis/lawn.ts
+index 041b6c671..8e84303b0 100644
+--- a/apps/web/src/sandbox/genesis/lawn.ts
++++ b/apps/web/src/sandbox/genesis/lawn.ts
+@@ -26,6 +26,7 @@ import { reading } from '../land/reading'
+ import { grassOrbit } from '../renderer/grassOrbit'
+ import { grassArrivalMs, grassFlight } from '../renderer/grassFlight'
+ import { grassSweep, plotIndex } from '../renderer/grassSweep'
++import { flightDetail } from '../renderer/motionDetail.ts'
+ import { parkedCraft, plotCache } from '../renderer/plotCache'
+ import { sharedSurvey } from '../land/shared'
+ import { drying } from '../land/sere'
+@@ -700,6 +701,8 @@ export function lawn(
+   }
+   function place(name: string, p: Held, material: ShaderMaterial) {
+     const mesh = new Mesh(name, scene)
++    // A prewarmed plot may arrive after selection but before submission.
++    mesh.setEnabled(false)
+     mesh.parent = root
+     mesh.isPickable = false
+     mesh.position.set(p.i * span, 0, p.j * span)
+@@ -824,6 +827,7 @@ export function lawn(
+     forward = Vector3.Forward(true)
+   /** `x`, `y`, `z`: the camera in site metres. */
+   function update(x: number, y: number, z: number, pixel = 0, priority?: PlotPriority) {
++    const { tier, preparing: prepareTier } = flightDetail(scene)
+     const paved =
+       port &&
+       Math.abs(x - port.apron[0]) + margin + port.corner < port.apron[2] &&
+@@ -848,9 +852,11 @@ export function lawn(
+       far = lawnReach(stretch)
+     // Start sowing before any blade can be seen on approach. In particular
+     // the altitude ceiling must not cut a whole field during its fade.
+-    const reach = !paved && Math.abs(above) < far + 2 * span ? far : 0
++    // Keep unbuilt blade, litter and field work out of the worker queue.
++    // The ordinary retirement pass also invalidates late responses.
++    const reach = !prepareTier && !paved && Math.abs(above) < far + 2 * span ? far : 0
+     const movingEye = sweep(x, z, above, gaze, lens?.fov ?? 0, aspect, engine.getDeltaTime(),
+-      !!reach && resting && !line && root.isEnabled(), stats.whole)
++      !tier && !!reach && resting && !line && root.isEnabled(), stats.whole)
+     const litterRange = litterReach * stretch
+     stats.blades = stats.triangles = stats.draws = stats.bytes = 0
+     if (reach) {
+@@ -1001,7 +1007,7 @@ export function lawn(
+       // Cached plots outside the sowing circle retain their old near distance.
+       // Every root lies within 3.54 m of its centre, including the 0.5 m skirt.
+       // Keep the mesh ready for a reversal without submitting invisible plots.
+-      const distant = off > reach + span
++      const distant = !!tier || off > reach + span
+       // A confirmed empty plot also retires its temporary field.
+       if (movingEye && p.level !== 99 && !p.blades) movingEye.ready[plotIndex(p.i, p.j)] = 1
+       if (p.blades && p.ranks) {
+@@ -1010,7 +1016,7 @@ export function lawn(
+         let share = needed
+         // Late answers add widely scattered ranks over several frames. A
+         // denser plot never withdraws the blades of its predecessor.
+-        if (p.arrived !== undefined && p.arrived < 1) {
++        if (!tier && p.arrived !== undefined && p.arrived < 1) {
+           p.arrived = Math.min(1, p.arrived + Math.max(advance, movingEye?.advance ?? 0))
+           share -= Math.max(0, share - (p.previous ?? 0)) * (1 - eased(p.arrived))
+         }
+@@ -1034,10 +1040,10 @@ export function lawn(
+       }
+     }
+     wanted.push(
+-      ...fields.update(x, y, z, !paved, stretch, advance, gaze, cone, (task, done) => {
++      ...fields.update(x, y, z, !paved && prepareTier < 2, stretch, advance, gaze, cone, (task, done) => {
+         const id = turn++
+         ask({ afar: { ...task, id } }, id, ({ plot }) => done(plot!))
+-      }, resting, priority, line, movingEye),
++      }, resting, priority, line, movingEye, tier),
+     )
+     stats.draws += fields.stats.draws
+     stats.blades += fields.stats.blades
+diff --git a/apps/web/src/sandbox/genesis/lawn.wgsl.ts b/apps/web/src/sandbox/genesis/lawn.wgsl.ts
+index f4088f613..651b168e1 100644
+--- a/apps/web/src/sandbox/genesis/lawn.wgsl.ts
++++ b/apps/web/src/sandbox/genesis/lawn.wgsl.ts
+@@ -127,10 +127,13 @@ fn blade() {
+   let ramp = smoothstep(ring.y,ring.z,rangeToEye);
+   // While the parked camera swings, keep real tufts beneath the arriving blades.
+   var fill = 0.f;
+-  if (ring.x == ${real(rings[0].side)} && uniforms.fillLawn > 0. && rangeToEye < ring.z) {
+-    let cell = vec2i(floor(xz / ${span}.)) & vec2i(${wrap-1});
+-    let ready = textureLoad(table,vec2i(cell.x + cell.y * ${wrap},0),0).z;
+-    fill = uniforms.fillLawn * (1. - ready) * smoothstep(3.,10.,rangeToEye) * (1. - ramp);
++  if (ring.x == ${real(rings[0].side)} && uniforms.fillLawn != 0. && rangeToEye < ring.z) {
++    var missing = 1.f;
++    if (uniforms.fillLawn > 0.) {
++      let cell = vec2i(floor(xz / ${span}.)) & vec2i(${wrap-1});
++      missing = uniforms.fillLawn * (1. - textureLoad(table,vec2i(cell.x + cell.y * ${wrap},0),0).z);
++    }
++    fill = missing * smoothstep(3.,10.,rangeToEye) * (1. - ramp);
+   }
+   let keep = share * (ramp + fill) * (1. - smoothstep(next.x,next.y,rangeToEye));
+ #else
+diff --git a/apps/web/src/sandbox/genesis/limbs.wgsl.ts b/apps/web/src/sandbox/genesis/limbs.wgsl.ts
+index 179c55990..0869c4cd7 100644
+--- a/apps/web/src/sandbox/genesis/limbs.wgsl.ts
++++ b/apps/web/src/sandbox/genesis/limbs.wgsl.ts
+@@ -2,7 +2,7 @@ import { crownLighting, natural, plantTints } from '../land/foliage.wgsl.ts'
+ import { leafSurface, plantGround } from '../land/planting.wgsl.ts'
+ import { crownReach } from '../light/trees.ts'
+ import { handover } from './branchSurvey.ts'
+-import { crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
++import { branchHandover, crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
+ import { grownBit } from './farview.ts'
+ import { species } from './kinds.ts'
+ import { geometry } from './limbMesh.wgsl.ts'
+@@ -45,6 +45,7 @@ uniform plantFrame: f32;
+ uniform sprigCover: f32;
+ var roots: texture_2d<f32>;
+ ${crownColor}
++${branchHandover}
+ ${crownTone}
+ ${geometry}
+ 
+@@ -69,11 +70,8 @@ fn build() {
+   let foot = (uniforms.world*vec4f(p,1.)).xyz;
+   let eye = uniforms.cameraPosition - foot;
+   let d = length(eye);
+-  let end = branchEnd(tall);
+-  var turns = vec2f(select(0.,1. - smoothstep(${handover.near[0]}.,${handover.near[1]}.,d),plot >= ${grownBit}),
+-    1. - smoothstep(end*(${handover.far[0]}./${handover.far[1]}.),end,d));
+-  if (open) { turns.y = 1. - smoothstep(${handover.open[0]}.,${handover.open[1]}.,d); }
+-  else { turns *= 1. - uniforms.sprigCover; turns.y *= branchArrival(form.z,d); }
++  var turns = vec2f(select(0.,individual(d),plot >= ${grownBit}),branchShare(tall,open,d));
++  if (!open) { turns *= 1. - uniforms.sprigCover; turns.y *= branchArrival(form.z,d); }
+   if (turns.x >= 1. || turns.y <= 0.) { return; }
+ 
+   let genes = i >= ${grown};
+diff --git a/apps/web/src/sandbox/genesis/order.ts b/apps/web/src/sandbox/genesis/order.ts
+index 22483807f..3410960bc 100644
+--- a/apps/web/src/sandbox/genesis/order.ts
++++ b/apps/web/src/sandbox/genesis/order.ts
+@@ -7,6 +7,8 @@ export type Eye = {
+   cone: number
+   /** Smallest effective pixel angle while this list may be used. */
+   pixel?: number
++  /** Upper bound on individual branches in the preparation band. */
++  branchLimit?: number
+   /** Inward unit normals of the four edges of a perspective view. */
+   edges?: Float64Array
+   /** Motion allowed around the centre of an ordered view. */
+diff --git a/apps/web/src/sandbox/genesis/woods.ts b/apps/web/src/sandbox/genesis/woods.ts
+index ec4eb6a3d..b42414af1 100644
+--- a/apps/web/src/sandbox/genesis/woods.ts
++++ b/apps/web/src/sandbox/genesis/woods.ts
+@@ -9,13 +9,15 @@ import type { Scene } from '@babylonjs/core/scene'
+ import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
+ import type { Reply, Request } from './far.worker'
+ import { across, bodyRoom, bundles, grownBit, handover, limbMesh, quadsFrom, tile } from './farview'
+-import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
++import { branchEnd, branchLead, branchLimits, branchSurvey, type Selection, type Survey } from './branchSurvey'
+ import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
+ import type { Ask } from './order.worker'
+ import { canopyGPU } from './canopyGPU.ts'
+ import { ahead, inFrame, misses, passage, reedSpan, shrubSpan, turn, type Eye } from './order'
+ import { cameraEdges } from './sight'
+ import { grain } from '../view/detail'
++import { flightDetail } from '../renderer/motionDetail.ts'
++import { branchFade } from './branchFade.ts'
+ import { inSight } from '../land/footprint'
+ import { rankTag, resolved, settling, type Ranks } from '../land/standing'
+ import { sprigmap } from './sprigmap'
+@@ -198,7 +200,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
+   function covers(from: Eye, distance = from.travel ?? ahead, rotation = margin, allowance = from.swing ?? turn) {
+     const g = latest.gaze
+     const room = rotation - Math.max(0, latest.cone - from.cone)
+-    return (from.pixel ?? 0) <= (latest.pixel ?? 0) * zoom &&
++    return from.branchLimit === latest.branchLimit && (from.pixel ?? 0) <= (latest.pixel ?? 0) * zoom &&
+       inFrame(from, latest, allowance) &&
+       room > 0 && g.x * from.gaze.x + g.y * from.gaze.y + g.z * from.gaze.z > Math.cos(room) &&
+       (from.x - latest.x) ** 2 + (from.y - latest.y) ** 2 + (from.z - latest.z) ** 2 < distance ** 2
+@@ -457,6 +459,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
+   // before it receives its first live reveal clocks from the land.
+   let planting = source ? 0 : 1, elapsed = source ? 0 : settling
+   let view = ''
++  const fade = branchFade(scene)
++  let visibleReach: number = branchLimits[0], sharing = false
+   const frame: Pick<Eye, 'edges'> = {}
+   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
+     if (latest.edges) (frame.edges ??= new Float64Array(12)).set(latest.edges)
+@@ -476,7 +480,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
+       const dx = table[k] - x, dy = table[k + 1] - y, dz = table[k + 2] - z
+       const d2 = dx * dx + dy * dy + dz * dz
+       const boughs = shaped[slot] === shapes.length
+-      const end = boughs ? branchEnd(h, pixel) : handover.open[1]
++      const end = Math.min(visibleReach, boughs ? branchEnd(h, pixel) : handover.open[1])
+       if (d2 > (end + 14) ** 2) continue
+       const mid = dy + 0.5 * h
+       const along = dx * gaze.x + mid * gaze.y + dz * gaze.z
+@@ -490,7 +494,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
+       if (!admitted(id)) continue
+       if (hidden.has(id)) continue
+       const close = grown.has(id)
+-      if (close && d < handover.near[0] - 14) continue
++      if (!sharing && close && d < handover.near[0] - 14) continue
+       const at = reaches.findIndex((to) => d < to + 7)
+       const ring = rings[(at < 0 ? reaches.length - 1 : at) * sizes + shaped[slot]]
+       // Keep all branches until a nearer form is actually being drawn.
+@@ -566,6 +570,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
+   let disposed = false
+   const result = {
+     material,
++    weights: fade.weights,
+     meshes: rings.map((r) => r.mesh),
+     stats,
+     /** Leave the selected set and every resident slot intact. A stop
+@@ -577,6 +582,26 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
+     },
+     /** Camera on the site chart, its direction, and half its widest angle. */
+     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
++      const { tier, preparing } = flightDetail(scene)
++      const limit = branchLimits[preparing], target = fade.advance(tier)
++      // Never let a queued zoom or a late sorter refill the previous band.
++      // Resident limbs and the underlying canopy remain available throughout.
++      const initial = latest.branchLimit === undefined
++      if (!initial && latest.branchLimit !== limit) {
++        branching.clear()
++        deferred = undefined
++        cursor = wanted.length
++        resume = false
++        view = ''
++      }
++      latest.branchLimit = limit
++      // The shader blends resident slots. Rebuild lists only to include
++      // a newly opening band or retire it after the final shared sample.
++      if (visibleReach !== target || sharing !== (fade.weights.y > 0)) {
++        visibleReach = target
++        sharing = fade.weights.y > 0
++        changed = true
++      }
+       // Keep the grower supplied even if the sorter falls behind.
+       if (awaiting) {
+         awaiting = false
+diff --git a/apps/web/src/sandbox/land/boulders.ts b/apps/web/src/sandbox/land/boulders.ts
+index 72b588cd1..19827e87a 100644
+--- a/apps/web/src/sandbox/land/boulders.ts
++++ b/apps/web/src/sandbox/land/boulders.ts
+@@ -30,6 +30,7 @@ import type { LandData } from './field'
+ import { createFaces, type Faces, type Rocks } from './rockface'
+ import { stoneRows, type StoneRows } from './stoneRows.ts'
+ import { prepareRockFace } from '../renderer/landing.ts'
++import { flightDetail } from '../renderer/motionDetail.ts'
+ import { approachingLand, nearRockFaces } from '../renderer/shore.ts'
+ import type { Seen } from '../genesis/patches'
+ import { fall } from './curve'
+@@ -135,7 +136,9 @@ export function createBoulders(
+     step = 0,
+     limit: number = split[0],
+     width = 0,
+-    heightOfView = 0
++    heightOfView = 0,
++    displayLevel = 0,
++    requestLevel = 0
+   const last = new Vector3(Infinity, 0, 0)
+   const forward = Vector3.Forward(scene.useRightHandedSystem)
+   const gaze = new Vector3(),
+@@ -408,13 +411,16 @@ export function createBoulders(
+     // The child contains all inherited widths as well as the new ones.
+     // Skip the redundant packet well inside a split, keeping the direct
+     // column and glacier towers for immediate ground contact.
+-    const direct = width > 0 && detail > 1 && n.level > 0 && n.level < top &&
++    // Level 1 contains every rock >=24 cm and level 2 every rock >=48 cm.
++    // Never skip the target packet. Existing finer children can cover an
++    // accelerating camera while a previously skipped parent is in flight.
++    const direct = width > 0 && detail > 1 && n.level > displayLevel && n.level < top &&
+       !under && !n.ready && !n.asked && d < (detail - .5) * n.size
+-    if (measured && !partial && !direct && !n.ready && !n.asked) {
++    if (measured && n.level >= requestLevel && !partial && !direct && !n.ready && !n.asked) {
+       request(n, under ? -1 : rank)
+     }
+     const holding = !n.ready && branches.has(n.id)
+-    if (n.level > 0 && (partial || holding || d < detail * n.size)) {
++    if (n.level > 0 && (partial || holding || n.level > requestLevel && d < detail * n.size)) {
+       if (!partial && !direct && !holding && !n.ready) {
+         let cached = false
+         for (let k = 0; k < 4 && !cached; k++)
+@@ -442,6 +448,13 @@ export function createBoulders(
+         const child = node(n.level - 1, u, v)
+         whole = visit(child, eye, out, childWidth, priority, measured && (n.ready || partial || direct)) && whole
+       }
++      // Brake preparation shares the ordinary six-job budget but never
++      // replaces a displayed parent before the actual speed band changes.
++      if (n.ready && n.level === displayLevel && !partial) {
++        out.length = at
++        out.push(n)
++        return true
++      }
+       if (!n.ready && (direct || holding)) {
+         if (out.length > at) nextBranches.add(n.id)
+         return whole
+@@ -548,6 +561,12 @@ export function createBoulders(
+   /** `eye` in site metres, `pixel` the angle of one pixel. */
+   function update(eye: Vector3, pixel: number) {
+     if (disposed) return
++    const { tier, preparing } = flightDetail(scene)
++    if (tier !== displayLevel || preparing !== requestLevel) {
++      displayLevel = tier
++      requestLevel = preparing
++      stale = true
++    }
+     const target = scene.activeCamera ? splitFor() : 1
+     if (grain() !== step) {
+       step = grain()
+diff --git a/apps/web/src/sandbox/land/deadwood.ts b/apps/web/src/sandbox/land/deadwood.ts
+index dc6aaad0c..7106cd23b 100644
+--- a/apps/web/src/sandbox/land/deadwood.ts
++++ b/apps/web/src/sandbox/land/deadwood.ts
+@@ -14,6 +14,7 @@ import { random, type LandData } from './field.ts'
+ import { beds, harvest, row, variants, wetSurvey, type Bed, type Harvest } from './driftwood.ts'
+ import { fading, grain, reach, seen } from '../view/detail.ts'
+ import { passingGround } from './motionDetail.ts'
++import { flightDetail } from '../renderer/motionDetail.ts'
+ import { forms } from '../view/forms.ts'
+ import { emptySeat, grain as channels, type Seat } from '../simulation/survey.ts'
+ import { sameChart } from '../simulation/stations.ts'
+@@ -285,7 +286,8 @@ export function* createDeadwood(
+   coordinate: readonly [(v: number) => number, (v: number) => number],
+   terrain?: { owner: TransformNode },
+ ) {
+-  const threaded = typeof Worker !== 'undefined' && (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
++  const scene = root.getScene()
++  const threaded = !flightDetail(scene).preparing && typeof Worker !== 'undefined' && (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
+   let transfer: Seat | undefined
+   const areas = yield* beds(data, threaded ? (start, stop) => {
+     // The original survey stays under the craft. Copy only wet strips
+@@ -299,7 +301,6 @@ export function* createDeadwood(
+   let prior = rolling && terrain.owner !== root ? standing.get(terrain.owner) : undefined
+   if (prior && !sameBeds(data, prior.data)) prior = undefined
+   if (!areas.length && !prior) return
+-  const scene = root.getScene()
+   const material = new ShaderMaterial('Dead wood', scene, deadwoodSurface, {
+     shaderLanguage: ShaderLanguage.WGSL,
+     defines: flags.filter(flag => flag === '#define WOODLAND'),
+@@ -453,6 +454,9 @@ export function* createDeadwood(
+     const packet = transfer
+     transfer = undefined
+     for (let i = 0; i < areas.length; i++) if (!drawn[i]) work.push(i)
++    // On a fly-through, keep the sparse bed list. A full survey sort or
++    // a bulk background harvest is useful only when the ship stays here.
++    if (flightDetail(scene).preparing) return
+     if (!packet || !data.seat || work.length < 16) return nearestFirst(x, z)
+     try {
+       const lane = new Worker(new URL('./driftwood.worker.ts', import.meta.url), { type: 'module' })
+@@ -484,7 +488,7 @@ export function* createDeadwood(
+       lane.postMessage({ data: habitat, beds, x, z }, [beds.buffer, packet.cover.buffer, packet.heights.buffer])
+     } catch { stop() }
+   }
+-  let passing = false
++  let passing = false, previous = 0
+   function update(eye: { x: number; y?: number; z: number }, velocity?: { x: number; y: number; z: number }) {
+     if (closed) return
+     const { x, z, y = 0 } = eye, frame = scene.getFrameId()
+@@ -492,11 +496,15 @@ export function* createDeadwood(
+     material.setFloat('detailGrain', grain()).setFloat('woodPixel', pixel).setFloat('woodFrame', frame)
+     carry()
+     if (!Number.isFinite(atX)) start(x, z)
+-    const travelling = Math.hypot(x - atX, y - atY, z - atZ) >= margin || grain() !== lens
++    const { preparing } = flightDetail(scene)
++    if (preparing && worker) stop()
+     const now = cameraEdges(scene.activeCamera, planes)
++    const travelling = preparing !== previous || Math.hypot(x - atX, y - atY, z - atZ) >= margin ||
++      grain() !== lens || preparing > 0 && !inFrame({ edges }, { edges: now }, swing)
++    previous = preparing
+     passage.course(velocity)
+     const forecast = !worker && cursor < work.length && passage.move(x, y, z, now)
+-    let next = -1
++    let next = -1, second = -1
+     if (cursor < work.length && travelling) {
+       // A fast craft never waits for the survey worker under its feet.
+       // Above the beds, leave them to that worker until they're in reach.
+@@ -504,7 +512,10 @@ export function* createDeadwood(
+         height: tallest, pixel, fadeFrom: reach(tallest, fading.from), fadeEnd: reach(tallest),
+         rampMs: 12 * Math.min(50, scene.getEngine().getDeltaTime()), measured: { low: 0, high: 0 },
+       }
+-      let nearest = detail.fadeEnd ** 2
++      // The innermost 48 m never fade in. Even the fastest band keeps
++      // that disc plus a full movement margin until the list is rebuilt.
++      const contact = 96 - (margin / 2) * preparing
++      let nearest = detail.fadeEnd ** 2, spare = nearest
+       for (let i = 0; i < areas.length; i++) {
+         const bed = areas[i]
+         if (drawn[i]) continue
+@@ -512,25 +523,39 @@ export function* createDeadwood(
+         const dx = Math.max(0, Math.abs(bed.x - x) - bed.half)
+         const dz = Math.max(0, Math.abs(bed.z - z) - bed.half)
+         const distance = dx * dx + dy * dy + dz * dz
+-        if (distance <= 96 * 96) {
++        if (distance <= contact * contact) {
+           receive(i, grow(bed), -12)
+-        } else if (forecast && distance < nearest) {
++        } else if ((forecast || preparing) && distance < (preparing ? spare : nearest)) {
+           const side = 2 * bed.half
+           detail.measured.low = bed.bottom
+           detail.measured.high = bed.top
+-          const rank = passage.priority(bed.x / side - .5, bed.z / side - .5, side, tallest, tallest, detail.fadeEnd, detail)
+-          // A plot entering the view takes precedence over visible work
+-          // twice as far away. Never replace a completed bed.
++          // Prefer beds whose centres enter the lens, including during
++          // a camera cut. The swept estimate can also nominate edge beds.
++          const central = preparing && (!now || !misses(now, bed.x - x, (bed.top + bed.bottom) / 2 - y,
++            bed.z - z, tallest + (bed.top - bed.bottom) / 2))
++          const rank = central ? 2 : forecast
++            ? passage.priority(bed.x / side - .5, bed.z / side - .5, side, tallest, tallest, detail.fadeEnd, detail)
++            : 0
++          if (!rank) continue
+           const score = rank === 2 ? distance : 4 * distance
+-          if (rank && score < nearest) { nearest = score; next = i }
++          if (score < nearest) {
++            spare = nearest
++            second = next
++            nearest = score
++            next = i
++          } else if (score < spare) {
++            spare = score
++            second = i
++          }
+         }
+       }
+     }
+     if (!worker && cursor < work.length) {
+-      if (forecast) {
+-        // One new bed per change of the instance list. The contact rim
+-        // above remains unconditional through a pass or a sudden stop.
++      if (forecast || preparing) {
++        // No worker or background catch-up at speed. The extra bed
++        // replaces those bulk jobs, keeping turns covered.
+         if (next >= 0) receive(next, grow(areas[next]), frame)
++        if (preparing && second >= 0) receive(second, grow(areas[second]), frame)
+       } else {
+         // Resume around the camera after a crossing, skipping all the
+         // contact beds since launch. Worker replies still use the old
+@@ -542,7 +567,7 @@ export function* createDeadwood(
+           if (!drawn[i]) receive(i, grow(areas[i]), frame)
+         }
+       }
+-      passing = !!forecast
++      passing = !!(forecast || preparing)
+     }
+     const moved = travelling || !inFrame({ edges }, { edges: now }, swing) ||
+       Math.hypot(root.position.x - siteX, root.position.z - siteZ) > margin
+diff --git a/apps/web/src/sandbox/land/stands.ts b/apps/web/src/sandbox/land/stands.ts
+index 3f2cc9e17..d2456a129 100644
+--- a/apps/web/src/sandbox/land/stands.ts
++++ b/apps/web/src/sandbox/land/stands.ts
+@@ -13,6 +13,7 @@ import { established, resolved, settling, standing } from './standing'
+ import { sow, type Sun } from './sowing'
+ import { cameraEdges } from '../genesis/sight'
+ import { passingGround } from './motionDetail'
++import { flightDetail } from '../renderer/motionDetail.ts'
+ import { seedAhead, type Ahead } from './seedAhead'
+ import { betterBeds, staleBeds } from './herbBeds'
+ import { canopy, shootMap } from './canopy'
+@@ -533,13 +534,17 @@ export function* stands(
+     }
+   function groves(x: number, y: number, z: number, angle: number | null) {
+     if (!timber.length) return
++    const { tier, preparing } = flightDetail(scene)
++    if (wild && preparing === 2 && !down.size) return
+     last.splice(0, 4, x, y, z, angle)
+     const near: Near[] = []
+     const herbs: Near[] = []
+     const trees: number[][] = timber.map(() => [])
+     const east = angle === null ? 0 : Math.cos(angle * 0.25),
+       south = angle === null ? 0 : Math.sin(angle * 0.25)
+-    for (const [patch, p] of patches.entries()) {
++    // The existing crown owns the entire tree until a real replacement
++    // is shown. Felled trees have no upright crown and must keep a body.
++    if (!wild || preparing < 2) for (const [patch, p] of patches.entries()) {
+       if (Math.abs(p.x - x) > 272 || Math.abs(p.z - z) > 272) continue
+       for (let i = 0; i < p.trees.length; i += 8) {
+         if (p.trees[i + 7] === 7) continue
+@@ -560,7 +565,7 @@ export function* stands(
+         if (hire && kind >= genes) {
+           // The selection centre moves on an 8 m grid. Bring in the next
+           // strip before a root crosses the shader's fade interval.
+-          if (far < (shrubReach(kind, tall) + 8) ** 2) herbs.push({ id, record: p.trees, at: i, far })
++          if (!preparing && far < (shrubReach(kind, tall) + 8) ** 2) herbs.push({ id, record: p.trees, at: i, far })
+           continue
+         }
+         const bucket = trees[like(kind)]
+@@ -578,12 +583,13 @@ export function* stands(
+       /** The nearest in full, the rest in fewer quads. */
+       const share = (list: Near[], fine: Plot, coarse: Plot, to: number, slots: number, small = false) => {
+         list.sort((a, b) => a.far - b.far)
+-        const first = list.filter((n) => n.far < to * to).slice(0, slots)
++        const first = preparing ? [] : list.filter((n) => n.far < to * to).slice(0, slots)
+         fine.want(first)
+-        const full = new Set(first.filter((n) => fine.has(n.id)).map((n) => n.id))
++        const full = new Set(tier ? [] : first.filter((n) => fine.has(n.id)).map((n) => n.id))
+         const other = list.filter((n) => !full.has(n.id))
+         coarse.want(other)
+-        const live = other.filter((n) => coarse.has(n.id)).map((n) => n.id)
++        const enabled = !wild || tier < (small ? 1 : 2)
++        const live = other.filter((n) => (enabled || down.has(n.id)) && coarse.has(n.id)).map((n) => n.id)
+         const ids = [...full, ...live]
+         if (small) {
+           const frame = scene.getFrameId()
+@@ -627,10 +633,9 @@ export function* stands(
+   }
+   function distant(x: number, z: number, height: number, range: number) {
+     if (!shelf) return
+-    const next = ready?.arrivals()
+     // Start preparing while still above their longest approach, before
+     // nearby roots and contact shadows ask for time on the same frame.
+-    if (height > range + 64) {
++    if (!range || height > range + 64) {
+       if (horizon) {
+         horizon = undefined
+         centreRange = 0
+@@ -639,6 +644,7 @@ export function* stands(
+       outer = undefined
+       return
+     }
++    const next = ready?.arrivals()
+     const a = Math.round(x / 16) * 16, b = Math.round(z / 16) * 16
+     // Discard stale replies on turns or a zoom. A completed patch replaces
+     // only a more distant one. The local generator can still finish if the
+@@ -679,6 +685,7 @@ export function* stands(
+   function ground(x: number, y: number, z: number) {
+     const h = heightOf(data, x, z)
+     const above = Math.abs(y - h)
++    const { tier, preparing } = flightDetail(scene)
+     const needed = passage.move(x, y, z, cameraEdges(scene.activeCamera, edges))
+     // A brake, turn or camera cut invalidates the swept region even if
+     // the eye stays in the same planting cell. Refill around the new
+@@ -693,20 +700,20 @@ export function* stands(
+     const c = Math.round(y / 8) * 8
+     const low = Math.abs(c - h) < 52
+     const radius = above <= 87 && turf && shelf ? passage.stockRadius(stockReach, low ? floorReach : 0) : undefined
+-    const passed = radius === 0
++    const passed = !!tier || radius === 0
+     // The outer seed heads, tall grass, tree crowns and shrubs keep
+     // their own selection and continue even when the inner disk misses.
+-    const range = shelf ? herbRange() : 0
++    const range = shelf && !preparing ? herbRange() : 0
+     if (ready) {
+       // A survey can be drawn for the first time many frames after its
+       // creation. Put the ring under the live camera before that handoff.
+-      const live = root.isEnabled()
+-      ready.move(x, z, live && radius === undefined ? above : Infinity, live && below, above <= range + 64 ? range : 0)
++      const live = root.isEnabled() && !preparing
++      ready.move(x, z, live && radius === undefined ? above : Infinity, live && (below || !!tier && low), above <= range + 64 ? range : 0)
+     }
+     here.x = x
+     here.y = y
+     here.z = z
+-    distant(x, z, above, range)
++    distant(x, z, above, tier ? 0 : range)
+     if (close && (above > 87 || passed)) {
+       blades?.([])
+       leaves?.([])
+@@ -731,8 +738,11 @@ export function* stands(
+       }
+     }
+     stockOnly = radius !== undefined
+-    if (above > 87) {
+-      if (groveKey) {
++    const asleep = preparing === 2 && wild && !down.size
++    if (above > 87 || asleep) {
++      // Keep the last close batch in place during the exit fade. Its
++      // own 47 m screen test retires it sooner if the aircraft moves on.
++      if (groveKey && (!asleep || wild.weights.y === 1)) {
+         for (const draw of timber) draw([])
+         close20?.show([])
+         close55?.show([])
+@@ -751,7 +761,7 @@ export function* stands(
+     const cull =
+       Math.abs(gaze.y) < 0.49 && camera.fov < 0.91 && scene.getEngine().getAspectRatio(camera) < 2.15
+     const angle = cull ? Math.round(Math.atan2(gaze.z, gaze.x) * 4) : null
+-    const key = a + ' ' + b + ' ' + angle + ' ' + c
++    const key = a + ' ' + b + ' ' + angle + ' ' + c + ' ' + tier + preparing
+     // These roots already exist. A fast camera can cross the entire close
+     // ring while the nursery is still growing an earlier contact patch.
+     if (key !== groveKey) {
+@@ -961,7 +971,8 @@ export function* stands(
+       const i = Math.round(x / branchStep),
+         j = Math.round(z / branchStep),
+         h = Math.round(y / branchStep)
+-      const key = i + ' ' + j + ' ' + h
++      const floor = !flightDetail(scene).tier
++      const key = i + ' ' + j + ' ' + h + ' ' + floor
+       const near = key === previous ? undefined : patches.filter(
+         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
+       )
+@@ -969,7 +980,7 @@ export function* stands(
+       if (batch) branches([batch])
+       if (!near) return low()
+       previous = key
+-      const lower = near.some(
++      const lower = floor && near.some(
+         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
+       )
+       if (!lower && below) {
+diff --git a/apps/web/src/sandbox/port/fabrication.ts b/apps/web/src/sandbox/port/fabrication.ts
+index 9b4e66d87..a3dc1a899 100644
+--- a/apps/web/src/sandbox/port/fabrication.ts
++++ b/apps/web/src/sandbox/port/fabrication.ts
+@@ -85,6 +85,8 @@ export function stand(poses: Pose[]) {
+ // keeps shadow draws bounded as more floors and launch arms are fitted.
+ // This is only the plan, for any thread. ./raise.ts builds it.
+ export class Yard {
++  /** Enclosed, repeated buildings with an opaque outer shell. */
++  readonly skyline = new Set<string>()
+   readonly imprints: Imprint[] = []
+   readonly liftedImprints: { marks: Imprint[], height: () => number }[] = []
+   private readonly orders = new Map<string, Order>()
+@@ -141,6 +143,7 @@ export class Yard {
+   /** Let go of the plan once it stands, and keep the lamps. */
+   clear() {
+     this.ready = undefined
++    this.skyline.clear()
+     this.imprints.length = 0
+     this.levels.clear()
+     this.paths.clear()
+diff --git a/apps/web/src/sandbox/port/projected.ts b/apps/web/src/sandbox/port/projected.ts
+new file mode 100644
+index 000000000..1ce6688d9
+--- /dev/null
++++ b/apps/web/src/sandbox/port/projected.ts
+@@ -0,0 +1,77 @@
++import { gather, type Soup } from '../light/coarse'
++
++type Form = Soup & { place: Uint32Array }
++
++/** One bake per building prototype. Test each face on its broadest elevation,
++ * where foreshortening is smallest. A triangle that wins coverage retains its
++ * authored winding and all three material samples. Keep large folded surfaces
++ * even behind another facade, for grazing views down a street. */
++export function skyline(
++  position: ArrayLike<number>,
++  indices: ArrayLike<number>,
++  cell: number,
++  form?: Form,
++): Form | undefined {
++  if (form && form.index.length < 96 * 3) return form
++  const p = form ? gather(position, 3, form.place) : position
++  const index = form?.index ?? indices
++  const side = form ? 16 : 40, pixels = side * side
++  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
++  for (let i = 0; i < p.length; i++) {
++    low[i % 3] = Math.min(low[i % 3], p[i])
++    high[i % 3] = Math.max(high[i % 3], p[i])
++  }
++  if (low.some((x, i) => !(high[i] > x))) return
++  const scale = low.map((x, i) => side / (high[i] - x))
++  // The squared cross product measures four times the squared area.
++  // Keep smaller folds on densely tessellated roofs.
++  const minimum = cell ** 4 * (index.length > 2 * pixels ? 0.25 : 1)
++  const nearest = new Float32Array(6 * pixels).fill(-Infinity)
++  const winner = new Int32Array(6 * pixels).fill(-1)
++  const keep = new Uint8Array(index.length / 3)
++  for (let i = 0; i < index.length; i += 3) {
++    const a = 3 * index[i], b = 3 * index[i + 1], c = 3 * index[i + 2]
++    const x = p[b] - p[a], y = p[b + 1] - p[a + 1], z = p[b + 2] - p[a + 2]
++    const u = p[c] - p[a], v = p[c + 1] - p[a + 1], w = p[c + 2] - p[a + 2]
++    const nx = Math.abs(y * w - z * v), ny = Math.abs(z * u - x * w), nz = Math.abs(x * v - y * u)
++    if (!form && nx * nx + ny * ny + nz * nz < minimum) continue
++    const k = nx > ny ? (nx > nz ? 0 : 2) : (ny > nz ? 1 : 2)
++    const h = (k + 1) % 3, j = (k + 2) % 3
++    const dx = (p[b + h] - p[a + h]) * scale[h], dy = (p[b + j] - p[a + j]) * scale[j]
++    const ex = (p[c + h] - p[a + h]) * scale[h], ey = (p[c + j] - p[a + j]) * scale[j]
++    const area = dx * ey - dy * ex
++    if (Math.abs(area) < 1e-6) continue
++    if (Math.abs(area) >= pixels / 24) keep[i / 3] = 1
++    const sign = area < 0 ? 1 : -1, offset = pixels * (2 * k + (area < 0 ? 1 : 0))
++    const ox = (p[a + h] - low[h]) * scale[h] - 0.5, oy = (p[a + j] - low[j]) * scale[j] - 0.5
++    const endX = ox + Math.max(0, dx, ex), endY = oy + Math.max(0, dy, ey)
++    for (let row = Math.ceil(oy + Math.min(0, dy, ey)); row <= endY; row++) {
++      for (let col = Math.ceil(ox + Math.min(0, dx, ex)); col <= endX; col++) {
++        const r = ((col - ox) * ey - (row - oy) * ex) / area
++        const s = ((row - oy) * dx - (col - ox) * dy) / area
++        if (r < 0 || s < 0 || r + s > 1) continue
++        const at = offset + row * side + col
++        const depth = sign * ((1 - r - s) * p[a + k] + r * p[b + k] + s * p[c + k])
++        if (depth > nearest[at]) {
++          nearest[at] = depth
++          winner[at] = i / 3
++        }
++      }
++    }
++  }
++  for (const t of winner) if (t >= 0) keep[t] = 1
++  const out: number[] = [], source: number[] = [], place: number[] = []
++  const map = new Int32Array(p.length / 3).fill(-1)
++  for (let i = 0; i < index.length; i++) {
++    if (!keep[Math.floor(i / 3)]) continue
++    const v = index[i]
++    if (map[v] < 0) {
++      map[v] = source.length
++      source.push(form?.source[v] ?? v)
++      place.push(form?.place[v] ?? v)
++    }
++    out.push(map[v])
++  }
++  if (!out.length) return
++  return { index: Uint32Array.from(out), source: Uint32Array.from(source), place: Uint32Array.from(place) }
++}
+diff --git a/apps/web/src/sandbox/port/raise.ts b/apps/web/src/sandbox/port/raise.ts
+index fbacfdcb5..53269e95d 100644
+--- a/apps/web/src/sandbox/port/raise.ts
++++ b/apps/web/src/sandbox/port/raise.ts
+@@ -1,3 +1,4 @@
++import { flightDetail, type DetailTier } from '../renderer/motionDetail.ts'
+ import { Frustum } from '@babylonjs/core/Maths/math.frustum'
+ import type { Plane } from '@babylonjs/core/Maths/math.plane'
+ import { Mesh } from '@babylonjs/core/Meshes/mesh'
+@@ -20,6 +21,7 @@ import { instanceBounds } from './instanceBounds'
+ import { Blocks, Flyby, outside, stretch, travel } from './blocks'
+ import { Works } from './kit'
+ import { portPaint } from './sheets'
++import { skyline } from './projected'
+ import { bakeWorks, installWorks, uploadWorks, type ShellMaterial } from './upload'
+ import { wholeDeck } from './weathering'
+ 
+@@ -97,6 +99,8 @@ class Raised {
+   private unitScale = 1
+   /** Pixels per metre at one metre, and whether small things may be left out. */
+   private focal = 0
++  private tier: DetailTier = 0
++  private preparing: DetailTier = 0
+   // Retain recently seen large close-ups only. A player flying around an
+   // entire port should not pin every high-resolution tractor in the fleet.
+   // Visible models always win, even when a dense yard needs more than eight.
+@@ -117,6 +121,12 @@ class Raised {
+     // can keep distant fixed draw lists from a previous survey.
+     this.culling = false
+     this.recording = undefined
++    const detail = scene && singleObserver && camera && !camera.cameraRigMode && !scene.activeCameras?.length
++      ? flightDetail(scene) : undefined
++    const tier = detail?.tier ?? 0, preparing = detail?.preparing ?? 0
++    if (this.tier !== tier || this.preparing !== preparing) this.flyby.current = undefined
++    this.tier = tier
++    this.preparing = preparing
+     if (
+       singleObserver &&
+       world &&
+@@ -283,7 +293,8 @@ class Raised {
+         const closeDemand = demand && detail ? new Float32Array(demand.length) : undefined
+         // Seen from afar a tractor covers a few pixels, so a few hundred
+         // triangles stand in for its several thousand, and then a few dozen.
+-        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive, sourceRows) : []
++        const building = ready.rigid && !tracks && this.yard.skyline.has(name)
++        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive, building, sourceRows) : []
+         let hero: typeof mesh | undefined
+         let uploadClose: (() => void) | undefined
+         let active = false, compiled = false
+@@ -320,6 +331,11 @@ class Raised {
+             const source = fixed ?? buffer
+             const bend = lensOnly ? fall(1) : 0
+             const approach = !hero && detail?.approach
++            // Keep the complete ordinary prototype for near fly-bys. Do
++            // not synchronously construct a detailed cabin for a fraction
++            // of a second. Moving poses and lights still use absolute time.
++            const promote = !this.tier && detail
++            const quality = this.tier === 2 ? .38 : this.tier ? .67 : 1
+             let nearest = Infinity
+             instances: for (let i = 0; i < buffer.length; i += 16) {
+               if (cells && !cells[i / 16].visible) continue
+@@ -336,7 +352,7 @@ class Raised {
+               const dz = world[2] * x + world[6] * y + world[10] * z + world[14] - p.z
+               const distance2 = dx * dx + dy * dy + dz * dz
+               if ((approach || pass) && distance2 < nearest) nearest = distance2
+-              if (detail && close && distance2 < detail.radius ** 2) {
++              if (promote && close && distance2 < promote.radius ** 2) {
+                 if (tracks && pose && closeDrive)
+                   writeDrive(tracks[i / 16], seconds, pose, closeDrive, near / 4, closeDemand)
+                 if (closeRows && !compiled) closeRows[near / 16] = i
+@@ -355,7 +371,7 @@ class Raised {
+                     const distance = Math.sqrt(distance2)
+                     const lens = this.focal / distance
+                     if (radius * this.focal < 0.8 * (distance - lead)) continue instances
+-                    const pixels = girth * scale * lens
++                    const pixels = girth * scale * lens * quality
+                     const step = steps.find((s) => pixels < s.below)
+                     if (step) {
+                       const at = step.used
+@@ -386,7 +402,7 @@ class Raised {
+               simple.thinInstanceCount = used / 16
+               if (used) upload()
+             }
+-            const ready = approach && approach(nearest, near > 0)
++            const ready = approach && approach(this.preparing ? Infinity : nearest, near > 0)
+             if (near && !hero && detail && close) {
+               if (ready) hero = installWorks(ready, surface, root, name + ' • close')
+               else {
+@@ -452,7 +468,7 @@ class Raised {
+ 
+ /** Simpler copies of a crowded mesh, the coarsest first. `below` is the radius
+  * in pixels under which a copy may stand in: its cells then span about 2.5. */
+-function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean, source?: Float32Array) {
++function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean, building: boolean, source?: Float32Array) {
+   let least = mesh.getTotalIndices()
+   const steps = []
+   for (const [below, cells, loose] of [
+@@ -462,7 +478,7 @@ function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean, sourc
+   ] as const) {
+     if (least < 120) break
+     yield
+-    const simple = standIn(mesh, girth / cells, least * 0.67, loose)
++    const simple = standIn(mesh, girth / cells, least * 0.67, loose, building)
+     if (!simple) continue
+     least = simple.getTotalIndices()
+     const step = {
+@@ -480,14 +496,16 @@ function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean, sourc
+   return steps
+ }
+ 
+-function standIn(mesh: Mesh, cell: number, most: number, loose: boolean) {
++function standIn(mesh: Mesh, cell: number, most: number, loose: boolean, building: boolean) {
+   const position = mesh.getVerticesData('position')!,
+     normal = mesh.getVerticesData('normal')!,
+     uv = mesh.getVerticesData('uv')
+-  const lumped = loose ? lump(position, normal, mesh.getIndices()!, cell) : undefined
++  const triangles = mesh.getIndices()!
++  const form = loose ? lump(position, normal, triangles, cell) : undefined
++  const lumped = building ? skyline(position, triangles, cell, form) ?? form : form
+   const { index, source } =
+     lumped ??
+-    coarsen(position, normal, mesh.getIndices()!, cell, (i) =>
++    coarsen(position, normal, triangles, cell, (i) =>
+       uv ? Math.round(uv[i * 2] * 8) * 4096 + Math.round(uv[i * 2 + 1] * 8) : 0,
+     )
+   if (!index.length || index.length > most) return
+diff --git a/apps/web/src/sandbox/urban/arcades.ts b/apps/web/src/sandbox/urban/arcades.ts
+index 73582d106..9cbbe0935 100644
+--- a/apps/web/src/sandbox/urban/arcades.ts
++++ b/apps/web/src/sandbox/urban/arcades.ts
+@@ -26,6 +26,7 @@ export function arcades(
+     const pose = (u = 0, v = 0): Pose => [x + c * u + s * v, y, z - s * u + c * v, turn]
+     const key = prefix + 'hall ' + role
+     yard.order(key, (g) => bazaar(g, theme, role, false), pose())
++    yard.skyline.add(key)
+     yard.detail(
+       key,
+       (g) => {
+diff --git a/apps/web/src/sandbox/urban/batches.ts b/apps/web/src/sandbox/urban/batches.ts
+index 08ea92eef..ccda48cfa 100644
+--- a/apps/web/src/sandbox/urban/batches.ts
++++ b/apps/web/src/sandbox/urban/batches.ts
+@@ -1,3 +1,4 @@
++import { flightDetail, type DetailTier } from '../renderer/motionDetail.ts'
+ import { bakeWorks, installWorks } from '../port/upload'
+ import { prepareWorks, type Prepared } from '../port/prepared'
+ import type { StreetModel } from '../view/streetModels'
+@@ -105,6 +106,8 @@ export class Streets {
+   private sheltered=false
+   private camera?:number
+   private tick=0
++  tier:DetailTier=0
++  preparing:DetailTier=0
+   private crossing=false
+   private singleView=false
+   private sample=NaN
+@@ -349,6 +352,12 @@ export class Streets {
+     this.vessel.x=-(world[0]*this.ox+world[2]*this.oz)
+     this.vessel.y=-this.oy
+     this.vessel.z=-(world[8]*this.ox+world[10]*this.oz)
++    // The visible band and the orders being prepared have independent
++    // lifetimes. A braking event can invalidate the queue even on a held view.
++    const {tier,preparing}=flightDetail(scene)
++    const changed=this.tier!==tier||this.preparing!==preparing
++    this.tier=tier
++    this.preparing=preparing
+     const dt=flightTime-this.sample
+     this.sample=flightTime
+     const flying=dt>0&&dt<.2&&Math.hypot(this.vessel.x-x,this.vessel.y-y,this.vessel.z-z)>150*dt
+@@ -363,7 +372,7 @@ export class Streets {
+     const clip=camera.getTransformationMatrix()
+     const motion=Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)
+     const singleView=!camera.cameraRigMode&&!scene.activeCameras?.length
+-    let change=rotated||camera.uniqueId!==this.camera||singleView!==this.singleView||
++    let change=changed||rotated||camera.uniqueId!==this.camera||singleView!==this.singleView||
+       dockVisible!==this.dockVisible||sheltered!==this.sheltered||
+       Math.abs(grain()-this.pixel)>.05*this.pixel
+     // Moving traffic also queries the current lens between surveys.
+@@ -391,7 +400,7 @@ export class Streets {
+       Math.abs(this.xx*this.xx+this.xz*this.xz-1)<1e-5&&this.xx===this.zz&&this.xz===-this.zx&&
+       Math.abs(this.xx*eye.x+this.zx*eye.z+this.ox-p.x)<1&&Math.abs(eye.y+this.oy-p.y)<1&&
+       Math.abs(this.xz*eye.x+this.zz*eye.z+this.oz-p.z)<1
+-    if(this.retained&&(!this.aligned||rotated||camera.uniqueId!==this.camera||dockVisible!==this.dockVisible||
++    if(this.retained&&(changed||!this.aligned||rotated||camera.uniqueId!==this.camera||dockVisible!==this.dockVisible||
+        this.flyby&&!flying||
+        !this.retained.holds(eye,this.vessel,a,grain(),fall(1)))){
+       this.retained=undefined
+@@ -431,7 +440,7 @@ export class Streets {
+       // Leave room for the longest wall approach (954 m) plus the
+       // entire 120 m sweep. At one metre per detail pixel beyond
+       // that allowance the full travel budget is available.
+-      const spare=Math.min(1,Math.max(0,clearance-1100)*this.pixel)
++      const spare=tier===2?1:Math.min(1,Math.max(0,clearance-1100)*this.pixel)
+       this.flyby=streetView(eye,this.vessel,a,this.pixel,this.curve,48+72*spare)
+       this.expires=flightTime+.09+.12*spare
+     }
+diff --git a/apps/web/src/sandbox/urban/capital.ts b/apps/web/src/sandbox/urban/capital.ts
+index 0887b7ff3..1a1158f73 100644
+--- a/apps/web/src/sandbox/urban/capital.ts
++++ b/apps/web/src/sandbox/urban/capital.ts
+@@ -51,7 +51,7 @@ import { farPodium,farFoundation,podium,foundation } from './podium'
+ import {crossings} from './viaducts/spans'
+ import {cableways} from './viaducts/cable'
+ import {levels,sillSteps} from './terraces'
+-import {pavementLens,street} from './pavement/level'
++import {pavementLens,skylineLens,street} from './pavement/level'
+ import {railwaySteps} from '../citykit/mobility/metro'
+ import {interchangeSteps} from '../citykit/mobility/interchanges'
+ import {portRail} from '../citykit/mobility/portway'
+@@ -61,6 +61,7 @@ import {regionals} from '../citykit/mobility/regional'
+ import {lines} from '../citykit/mobility/lines'
+ import {orbitSteps} from '../citykit/orbits/survey'
+ import {districts,horizonBench,silhouette,type Sector} from './horizon'
++import {flightDetail} from '../renderer/motionDetail.ts'
+ import {distantStreet} from './distantView'
+ import {carriageways} from './carriageways'
+ import {furnishings} from './fittings'
+@@ -262,7 +263,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+       if(!streets.request(mesh,priority))return false
+       stand(mesh,i)
+       if(f===86&&k===3)post(i,book.matrix,distance,level,glazing)
+-      if(distance<260){
++      if(!streets.tier&&distance<260){
+         book.matrix(placed,0,i)
+         if(distance<94){
+           diningGlass(glazing,placed,0,theme,f,k)
+@@ -277,6 +278,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+       }
+       return true
+     }
++    // On a fly-by the resident profiles keep the footprint and silhouette.
++    // Cruise can use the shared middle stock without ordering a close
++    // interior for every address that briefly passes beneath the camera.
++    if(streets.tier)return use(1)
+     const commission=f>=9&&f<=15&&!hallFor(f,k)
+     return (distance<(commission?260:Math.max(96,h*.47))&&use(2))||(!commission&&use(1))
+   }
+@@ -285,23 +290,28 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+   // may never select a drawing, submit an instance or change a light.
+   function reserve(time:number){
+     const ship=streets.vessel,next=approach(ship,time)
++    if(streets.preparing===2)return
+     const target=next??ship
++    const braking=streets.tier>0&&streets.preparing===0
+     for(const zone of sectors.around(target,1640))for(const i of zone.streets){
+       const w=wards[i],x=w[0],z=w[1]
+       if((target.x-x)**2+(target.z-z)**2>1640**2)continue
+       const end=w[8]+w[9],plaza=plazas.at.get(w)
+       for(let j=w[8];j<end;j++){
+-        const type=templates[j]
+-        if(!sharedWall(type>>2,type&3)||middle[type]?.mesh||plaza&&retired(plaza,j))continue
++        const type=templates[j],f=type>>2,k=type&3
++        const missing=sharedWall(f,k)&&!middle[type]?.mesh
++        if((!braking&&!missing)||plaza&&retired(plaza,j))continue
+         const [,,u,v,h]=address(city,j,frontageRow)
+         const distance=wallDistance(stakes,j,target,u,v,h)
+-        if(distance<wallReach(h))streets.request(wallFor(type),distance*.3+64)
++        if(missing&&distance<wallReach(h))streets.request(wallFor(type),distance*.3+64)
++        if(braking&&distance<Math.max(170,h*.47))
++          streets.request(asset(f,k,2,true,f<3&&secondHouse(w,j)),1640+distance)
+       }
+     }
+   }
+   function deck(i:number,use:number,distance:number,eye:Eye,quarter:boolean){
+     if(use>=4)return upper(i,distance,eye,quarter)
+-    const near=distance<921,close=distance<167
++    const near=streets.tier<2&&distance<921,close=!streets.tier&&distance<167
+     for (let t=0;t<2;t++){
+       const offset=i*32+t*16
+       if(near){
+@@ -336,11 +346,13 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+     const vicinity=sectors.visible(eye,streets)
+     const wall=streetLens()
+     const paving=pavementLens()
++    const tier=streets.tier
++    const skyline=skylineLens()
+     function survey(sector:Sector){
+       // A wholly visible remote street only contributes its two persistent
+       // placements. Preserve the order of plaza and landmark draws. From
+       // inside a bay, each street still needs its own panel test.
+-      const remote=sector.whole&&sector.nearest>7300&&!covered
++      const remote=sector.whole&&sector.nearest>skyline.far&&!covered
+       if(remote)for(const i of sector.streets)seen[i]=street.skyline
+       for(const i of remote?sector.special:sector.streets){
+         const ward=wards[i],x=ward[0],z=ward[1],u=ward[2],v=ward[3],y=ward[4],d=ward[5]
+@@ -350,7 +362,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+         const start=ward[8],count=ward[9],plaza=plazas.at.get(ward)
+         if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
+         if(covered?.(x-eye.x,z-eye.z,Math.sqrt(u*u+v*v),y-d,y+high))continue
+-        if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>7300**2){
++        if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>skyline.range(i,previous[i])**2){
+           seen[i]=street.skyline
+           if(landmarks[i])for(let j=start;j<start+count;j++){
+             if(plaza&&retired(plaza,j))continue
+@@ -361,10 +373,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+         }
+         const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
+         const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
+-        const level=seen[i]=paving(i,previous[i],distance)
++        const level=seen[i]=tier===2?street.quarter:paving(i,previous[i],distance)
+         if(previous[i]===street.skyline)horizonBase.set(i,false)
+         deck(i,use,distance,eye,level===street.quarter)
+-        if(use>=4&&distance<530&&eye.y>=y-48){
++        if(!tier&&use>=4&&distance<530&&eye.y>=y-48){
+           const seats=streetLife.visit(i,eye)
+           walkers.visit(i,eye,seats)
+           signs.visit(i,eye)
+@@ -376,11 +388,13 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+           if(far){
+             // Keep every footprint, even below two pixels. A projected-size
+             // transition replaces just the wall model with its surveyed roof.
+-            const range=wall(sizes[type],errors[type]??Infinity,j,!!slots[j])
++            const range=tier===2
++              ? Math.max(480,3*sizes[type])*(slots[j]?1:1.15)
++              : wall(sizes[type],errors[type]??Infinity,j,!!slots[j])
+             distant=(eye.x-stakes[p])**2+(eye.z-stakes[p+2])**2+(eye.y-stakes[p+1])**2>range*range
+             far.set(j,distant)
+           }
+-          if(r2<1640**2){
++          if(tier<2&&r2<1640**2&&(!tier||sharedWall(type>>2,type&3))){
+             const arriving=ahead&&sharedWall(type>>2,type&3)&&!middle[type]?.mesh
+             if(distant&&!arriving)continue
+             const [,,u,v,h]=address(city,j,frontageRow),reach=wallReach(h)
+@@ -402,7 +416,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+               if(next<reach)streets.request(wallFor(type),1640+next)
+             }
+           }
+-          if(!distant)stand(type<12&&secondHouse(ward,j)?paired[type]:mass[type],j)
++          if(!distant){
++            const profile=type<12&&secondHouse(ward,j)?paired[type]:mass[type]
++            stand(profile,j)
++          }
+         }
+       }
+     }
+@@ -467,7 +484,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
+       let clearance=overhead?eye.y-dock.position.y:0
+       if(clearance>1100)for(const zone of sectors.around(eye,distantStreet))
+         clearance=Math.min(clearance,eye.y-zone.high)
+-      if(streets.begin(eye,installed,!!cover,overhead?time:NaN,clearance)){
++      const flight=flightDetail(scene)
++      if(streets.begin(eye,installed,!!cover,overhead||flight.tier?time:NaN,clearance)){
+         heat.begin(eye)
+         populate(eye,cover,lead(eye,time,streets.newView))
+         reserve(time)
+diff --git a/apps/web/src/sandbox/urban/carriageways.ts b/apps/web/src/sandbox/urban/carriageways.ts
+index 79fde45ce..77833224f 100644
+--- a/apps/web/src/sandbox/urban/carriageways.ts
++++ b/apps/web/src/sandbox/urban/carriageways.ts
+@@ -16,6 +16,8 @@ import type { Capital } from './chart'
+ import { fleet, rolling, spec } from './fleet'
+ import { dispatch, type Passing } from './carriageways/dispatch'
+ import { spill } from './carriageways/lighting'
++import { roadDetail, useSilhouette } from './fleet/roadDetail'
++import { silhouette } from './fleet/silhouette'
+ import { controls } from './signals/controls'
+ 
+ const limits = [242, 35, 5]
+@@ -46,11 +48,12 @@ function* batch(
+   theme: PortTheme,
+   kit: Facilities,
+   id: number,
+-  lod: number,
++  lod: number | 'profile',
+   contact: ReturnType<typeof rollingContact>,
+ ) {
+   const g = new Works()
+-  fleet(g, theme, id, lod)
++  if (lod === 'profile') silhouette(g,theme,id)
++  else fleet(g, theme, id, lod)
+   registerDye(g,id)
+   const mesh = yield* worksMesh(g, kit.material, garage, 'Urban • traffic ' + id + '/' + lod)
+   mesh.metadata = { gravityMobile: true, skipRadiance: true, city: true }
+@@ -58,7 +61,10 @@ function* batch(
+   mesh.doNotSyncBoundingInfo = true
+   mesh.isVisible = false
+   mesh.parent = root
+-  const size=limits[lod]+(lod===2?floorCapacity:reserved[lod])
++  // Motion can move a reservation one drawing down. Keep its slot
++  // even when all of the receiving class's ordinary places are full.
++  const size=lod==='profile' ? limits[0] : lod===2 ? limits[2]+floorCapacity :
++    limits[lod]+reserved[lod]+limits[lod+1]+reserved[lod+1]
+   const matrix = new Float32Array(16 * size)
+   const motorSpeed = new Float32Array(size)
+   const phase = new Float32Array(4 * size),
+@@ -165,15 +171,18 @@ export function* carriageways(
+   garage.setEnabled(false)
+   const contact = rollingContact(root, 'Urban')
+   const parking = rollingContact(root, 'Forecourt')
+-  function* prepare(id: number, lod: number) {
++  function* prepare(id: number, lod: number | 'profile') {
+     return yield* batch(garage, root, theme, hardware, id, lod, contact)
+   }
+   type Batch = ReturnType<typeof batch> extends Generator<unknown, infer T, unknown> ? T : never
+-  const models: Batch[][] = []
++  const models: Batch[][] = [], profiles: Batch[] = [], batches: Batch[] = []
+   for (let i = 0; i < spec.length + coachworks.length; i++) {
+     const base = yield* prepare(i, 0)
+     const mid = yield* prepare(i, 1)
++    const profile = yield* prepare(i, 'profile')
+     models.push([base, mid])
++    profiles.push(profile)
++    batches.push(base,mid,profile)
+   }
+   const glow = spill(root)
+   const posts = yield* controls(root, garage, theme, hardware)
+@@ -182,6 +191,7 @@ export function* carriageways(
+     const id = loading
+     const complete = yield* prepare(id, 2)
+     models[id].push(complete)
++    batches.push(complete)
+   }
+   let pending: ReturnType<typeof commission> | undefined
+   // A sales floor is underneath a public garage. Straight-line distance
+@@ -217,7 +227,10 @@ export function* carriageways(
+         visible.push(...express)
+         visible.sort((a, b) => a.range - b.range)
+       }
+-      for (const list of models) for (const part of list) part.begin()
++      for (const part of batches) part.begin()
++      const road = roadDetail(root.getScene())
++      const near2 = (47*road.shown)**2, middle2 = (196*road.shown)**2
++      const request2 = (84*road.warm)**2
+       let close = 0,
+         mid = 0,
+         far = 0
+@@ -226,20 +239,23 @@ export function* carriageways(
+         const id = coachSlot(car.id, car.number, !car.local)
+         const [distant, street, detail] = models[id]
+         if (range < 188 ** 2) distant.cast(car)
+-        // Leave 37 m of assembly time before the 47 m exchange. This also
+-        // covers a 26-frame software fallback at 31 m/s and 24 frames/s.
+-        if (range < 84 ** 2 && !detail && !pending) {
++        // Prewarm on braking, without switching visible detail early.
++        // At rest retain 37 m for the 26-slice fine assembly.
++        if (range < request2 && !detail && !pending) {
+           loading = id
+           pending = commission()
+         }
+-        if (range < 47 ** 2 && detail && close < limits[2]) {
+-          detail.submit(car)
++        if (range < 47**2 && detail && close < limits[2]) {
++          const body = range < near2 ? detail : street
++          body.submit(car)
+           close++
+-        } else if (range < 196 ** 2 && mid < limits[1]) {
+-          street.submit(car)
++        } else if (range < 196**2 && mid < limits[1]) {
++          const body = range < middle2 ? street : distant
++          body.submit(car)
+           mid++
+         } else if (far < limits[0]) {
+-          distant.submit(car)
++          const body = useSilhouette(range,id,road.far) ? profiles[id] : distant
++          body.submit(car)
+           far++
+         }
+       }
+@@ -247,7 +263,9 @@ export function* carriageways(
+         let curb=0,apron=0,edge=0
+         // A third display stand can borrow one street place while the
+         // observer is on the same floor. Retain the 27-car parking cap
+-        // and every original distance threshold on the roof and street.
++        // and the full 23 m close inspection radius in every speed band.
++        const curb2=Math.max(23**2,(31*road.shown)**2)
++        const apron2=(87*road.shown)**2, warm2=(63*road.warm)**2
+         const upClose=Math.max(display.length,reserved[2])
+         const nearby=reserved[1]+reserved[2]-upClose
+         const count=display.length
+@@ -256,16 +274,18 @@ export function* carriageways(
+           if(i>=0&&count&&car.showroom&&display.includes(car))continue
+           if(car.range>=195**2)break
+           const [distant,street,detail]=models[car.id]
+-          if(car.range<63**2&&!detail&&!pending){
++          if(car.range<warm2&&!detail&&!pending){
+             loading=car.id
+             pending=commission()
+           }
+           if(car.range<148**2)distant.shade(car)
+           if(car.range<31**2&&detail&&curb<upClose){
+-            detail.park(car,parking)
++            const body=car.range<curb2 ? detail : street
++            body.park(car,parking)
+             curb++
+           }else if(car.range<87**2&&apron<nearby){
+-            street.park(car,parking)
++            const body=car.range<apron2 ? street : distant
++            body.park(car,parking)
+             apron++
+           }else if(edge<reserved[0]){
+             distant.park(car,parking)
+@@ -273,7 +293,7 @@ export function* carriageways(
+           }
+         }
+       }
+-      for (const list of models) for (const part of list) part.commit()
++      for (const part of batches) part.commit()
+       contact.commit()
+       parking.commit()
+       glow?.update(visible)
+@@ -285,7 +305,7 @@ export function* carriageways(
+       parking.dispose()
+       glow?.dispose()
+       posts.dispose()
+-      for (const list of models) for (const part of list) part.dispose()
++      for (const part of batches) part.dispose()
+     },
+   }
+ }
+diff --git a/apps/web/src/sandbox/urban/carriageways/lighting.ts b/apps/web/src/sandbox/urban/carriageways/lighting.ts
+index 0a5389e17..44bd35812 100644
+--- a/apps/web/src/sandbox/urban/carriageways/lighting.ts
++++ b/apps/web/src/sandbox/urban/carriageways/lighting.ts
+@@ -5,9 +5,8 @@ import { beamSpan } from '../../citykit/mobility/motor/beamSpan'
+ import { EMBER } from '../../light/embers'
+ import type { Lamp } from '../../light/lamps'
+ import { pipelineOf } from '../../light/pipeline'
+-import { lamps } from '../fleet/schedule'
++import { roadLights } from '../fleet/roadLights'
+ import { coachSlot } from '../../citykit/mobility/workshop/identity'
+-import { coupeLamps } from '../../citykit/mobility/workshop/coupePlan'
+ import { lampPair } from '../fleet/rampLamp.ts'
+ import type { Passing } from './dispatch'
+ 
+@@ -39,29 +38,6 @@ export function spill(root: TransformNode) {
+   const pair = new Float64Array(6)
+   const high = [0.87, 1.02, 1.19],
+     low = [3.96, 0.181, 0.042]
+-  // Projected centres, in vehicle metres, of the main
+-  // white and red apertures on each commercial body. Pick a real diode
+-  // on twin projectors and on the D7's open ring.
+-  // Running gear still determines the road survey and bumper planes.
+-  const carrier = (headX:number, headY:number, stopX:number, stopY:number, span:number) =>
+-    ({ headX, headY, stopX, stopY, radius: Math.max(.131, span / Math.sqrt(6)) })
+-  const ito = carrier(.653, .626, .653, .626, .093)
+-  const tug = carrier(.677, .688, .690, .681, .371)
+-  const markers: Partial<Record<number, ReturnType<typeof carrier>>> = {
+-    1: ito,
+-    2: tug,
+-    3: carrier(.6425, .6875, .679, .739, .422), // municipal shuttle
+-    5: carrier(.714, .712, .714, .651, .366), // reefer
+-    6: ito,
+-    7: tug,
+-    8: carrier(.665, .634, .637, .716, .294), // staff transfer
+-    9: carrier(.5435, .658, .5825, .732, .321), // pickup
+-    12: carrier(.526, .711, .634, .565, .108), // D7
+-    13: carrier(.6395, .642, .6395, .642, .493), // Consul
+-    14: carrier(.550, .7646, .7355, .7815, .219), // Mica, vertical stop
+-    15: carrier(.696, .7345, .666, .6885, .139), // D2 centre fin
+-    16: carrier(.6395, .661, .6975, .676, .319), // H82
+-  }
+   function update(cars: Passing[]) {
+     const world = root.getWorldMatrix()
+     const dipped = lowBeam(frame.sunward.y, frame.air)
+@@ -73,24 +49,14 @@ export function spill(root: TransformNode) {
+       // A passing vehicle carries the running gear id. Resolve the drawn
+       // body just as the traffic batch does before choosing a lamp guide.
+       const slot = coachSlot(id, cars[i].number, !cars[i].local)
+-      const marker = markers[slot]
+-      const [gap, h, front, back] = slot===17 ? coupeLamps : lamps[id]
+-      // Millimetres measured through the white bar and lower stop bank at
+-      // x = ±552 mm. All detail levels meet the same optical station.
+-      const guide = slot===0 || slot===4 || slot===10 || slot===11 || slot===17
+-      // Ordo's 19 mm white guide spans .659–.678 m in headUnit().
+-      const day = slot===0 ? .6328 : slot===4 ? .6685 : h
+-      const stop = slot===0 ? .618 : slot===4 ? .611 : slot===17 ? .605 : h
++      const { gap, h, front, back, guide, headX, headY, stopX, stopY, radius } = roadLights[slot]
+       const pitch = 1 / Math.sqrt(1 + p.grade * p.grade)
+       for (let end = 0; end < 2; end++) {
+         const sign = end ? -1 : 1
+         const lens = end ? back : front
+         // Put the halo just clear of the glass, including at a banked
+         // approach. The separate surface beam keeps its longer standoff.
+-        if (marker) {
+-          lampPair(pair, p, end ? marker.stopX : marker.headX,
+-            end ? marker.stopY : marker.headY, lens + sign * .012, pitch)
+-        } else lampPair(pair, p, gap, end ? stop : day, lens + sign*(guide ? .018 : .085), pitch)
++        lampPair(pair, p, end ? stopX : headX, end ? stopY : headY, lens + sign*(guide ? .018 : .012), pitch)
+         const x = pair[0], y = pair[1], z = pair[2]
+         const color = end ? low : high
+         const power = end ? rearLamp(p.brake, dipped) : 630 * dipped
+@@ -102,12 +68,12 @@ export function spill(root: TransformNode) {
+         const along = end ? (-.99594 + .09 * p.grade) * pitch : .962 * pitch
+         let dx = along*p.dx, dz = along*p.dz
+         let down = end ? (-.99594 * p.grade - .09) * pitch : along * p.grade - .117
+-        if (end && marker) {
++        if (end && !guide) {
+           // Only the local down axis is banked. The lamp offsets give
+           // the rotated axle. Its cross product with the tangent gives
+           // the true roof normal, including on a compound crest.
+           const run = -Math.sqrt(1 - .09*.09) * pitch
+-          const dip = .09 * pitch / marker.stopX
++          const dip = .09 * pitch / stopX
+           dx = run*p.dx - dip*(p.grade*pair[5]-p.dz*pair[4])
+           down = run*p.grade - dip*(p.dz*pair[3]-p.dx*pair[5])
+           dz = run*p.dz - dip*(p.dx*pair[4]-p.grade*pair[3])
+@@ -115,14 +81,6 @@ export function spill(root: TransformNode) {
+         // Hold axial intensity near .78 of the calibrated power. The
+         // wet-surface beam below still receives the full measured value.
+         const haloPower = end ? .794 * power : power
+-        // A long stop guide is a resolved luminous panel, not a bare
+-        // runway marker. Match its horizontal second moment to the
+-        // soft core in Haze: sigma² = span²/12 = radius²/2. A resolved
+-        // guide supplies its own core, retaining the scatter and pool.
+-        // Keep small closed lenses above the 130 mm bare-point mode
+-        // threshold too, so the lens supplies the visible core up close.
+-        const radius = !end ? .182 : marker ? marker.radius :
+-          guide ? (slot === 17 ? .43 : .37) / Math.sqrt(6) : .113
+         for (let hand = -1; hand <= 1; hand += 2) {
+           let j = EMBER * haze.count++
+           halo(data, j, world, x + hand * pair[3], y + hand * pair[4], z + hand * pair[5])
+@@ -131,7 +89,7 @@ export function spill(root: TransformNode) {
+           data[j++] = color[0]
+           data[j++] = color[1]
+           data[j++] = color[2]
+-          data[j++] = radius
++          data[j++] = end ? radius : .182
+           data[j++] = dx
+           data[j++] = down
+           data[j++] = dz
+@@ -143,7 +101,7 @@ export function spill(root: TransformNode) {
+         if (i > 1 || range > 74 ** 2) continue
+         // The dipped and wet-road surveys stay on the common chassis,
+         // independently of the coloured core and its scatter in air.
+-        if (guide || marker) lampPair(pair, p, gap, h, lens + sign*.085, pitch)
++        lampPair(pair, p, gap, h, lens + sign*.085, pitch)
+         const beam = beams[i * 2 + end],
+           length = (end ? 0.43 : 3.56) * pitch
+         // The Riva grille is blind between its projector banks. The
+diff --git a/apps/web/src/sandbox/urban/fleet/roadDetail.ts b/apps/web/src/sandbox/urban/fleet/roadDetail.ts
+new file mode 100644
+index 000000000..6e1bf8c7a
+--- /dev/null
++++ b/apps/web/src/sandbox/urban/fleet/roadDetail.ts
+@@ -0,0 +1,24 @@
++import { flightDetail, type DetailTier } from '../../renderer/motionDetail'
++import { reach } from '../../view/detail'
++import { regionalLights, roadLights } from './roadLights'
++
++// Preserve the body at contact and shadow ranges. Beyond that fence the
++// measured bumper span, lens and speed together choose the silhouette.
++// Zooming in restores the parked, approach and street drawings as well.
++export function roadDetail(scene:object) {
++  const { tier, preparing } = flightDetail(scene)
++  const unit = reach(1,1)
++  const scale = (level:DetailTier) => level === 0 ? 1 :
++    Math.min(1,Math.max(level===1 ? .83 : .67,unit/(level===1 ? 1024 : 1270)))
++  return {
++    shown:scale(tier),
++    warm:scale(preparing),
++    far: (unit/(tier===2 ? 14 : tier===1 ? 11 : 8))**2,
++  }
++}
++
++export function useSilhouette(distance2:number, id:number, far:number, regional=false) {
++  if (distance2 <= 227**2) return false
++  const lamp = (regional ? regionalLights : roadLights)[id]
++  return distance2 > far * (lamp.front-lamp.back)**2
++}
+diff --git a/apps/web/src/sandbox/urban/fleet/roadLights.ts b/apps/web/src/sandbox/urban/fleet/roadLights.ts
+new file mode 100644
+index 000000000..04bb7cca1
+--- /dev/null
++++ b/apps/web/src/sandbox/urban/fleet/roadLights.ts
+@@ -0,0 +1,42 @@
++import { coupeLamps } from '../../citykit/mobility/workshop/coupePlan'
++import { chassis } from '../../citykit/mobility/workshop/identity'
++import { campLamps } from './bodyworkCampFrame'
++import { lamps } from './schedule'
++
++// One optical drawing for the visible far lenses, their haze and the
++// diffuse pools on wet pavement. The latter use the common axle gauge,
++// while the source is on the actual die for each head and stop lamp.
++function aperture(slot: number, frontX: number, frontY: number, stopX: number, stopY: number,
++  span: number, guide = false, chart: readonly number[] = lamps[chassis(slot)]) {
++  const [gap, h, front, back] = chart
++  // A lit strip's horizontal variance is span²/12. The soft core uses
++  // radius²/2. Keep the short lenses above the 130 mm point-marker mode.
++  return { gap, h, front, back, headX: frontX, headY: frontY, stopX, stopY, span, guide,
++    radius: Math.max(.131, span / Math.sqrt(6)) }
++}
++
++const ito = aperture(1, .653, .626, .653, .626, .093)
++const tug = aperture(2, .677, .688, .690, .681, .371)
++const strip = (id: number) => aperture(id, .552, .594, .552, .594, .37, true)
++export const roadLights = [
++  aperture(0, .552, .6328, .552, .618, .37, true),
++  ito, tug,
++  aperture(3, .6425, .6875, .679, .739, .422),
++  aperture(4, .552, .6685, .552, .611, .37, true),
++  aperture(5, .714, .712, .714, .651, .366),
++  ito, tug,
++  aperture(8, .665, .634, .637, .716, .294),
++  aperture(9, .5435, .658, .5825, .732, .321),
++  strip(10), strip(11),
++  aperture(12, .526, .711, .634, .565, .108),
++  aperture(13, .6395, .642, .6395, .642, .493),
++  aperture(14, .550, .7646, .7355, .7815, .219),
++  aperture(15, .696, .7345, .666, .6885, .139),
++  aperture(16, .6395, .661, .6975, .676, .319),
++  aperture(17, .552, .594, .552, .605, .43, true, coupeLamps),
++]
++
++// Regional slots 6 and 7 belong to camp trucks, never municipal variants.
++export const regionalLights = roadLights.slice(0, 6).concat(
++  campLamps.map(([x, y], i) => aperture(i, x, y, x, y, .100, false, campLamps[i])),
++)
+diff --git a/apps/web/src/sandbox/urban/fleet/service.ts b/apps/web/src/sandbox/urban/fleet/service.ts
+index cbd52f521..a942c4ede 100644
+--- a/apps/web/src/sandbox/urban/fleet/service.ts
++++ b/apps/web/src/sandbox/urban/fleet/service.ts
+@@ -16,6 +16,8 @@ import type { Streets } from '../batches'
+ import { fleet, rolling } from '../fleet'
+ import { campFleet, campRolling } from './bodyworkCamp'
+ import { railStock } from './serviceStock'
++import { roadDetail, useSilhouette } from './roadDetail'
++import { silhouette } from './silhouette'
+ import { serviceLight } from './serviceLight'
+ import { liftSchedule } from './rampSeats'
+ import {
+@@ -26,7 +28,7 @@ type Level = 0 | 1 | 2
+ const tau = Math.PI*2
+ 
+ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
+-  hardware: Facilities, model: number, level: Level, contact: ReturnType<typeof rollingContact>) {
++  hardware: Facilities, model: number, level: Level, contact: ReturnType<typeof rollingContact>, profile=false) {
+   const g = new Works()
+   const road = model<saloon
+   const coach = model===cab || model===saloon
+@@ -35,10 +37,11 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
+   const name = lift ? 'lift tray' : road ? 'road' : model===truck ? 'bogie' : 'metro'
+   if (lift) bayPlaten(g,theme,level,model-platen+1)
+   else if (!road) railStock(g,theme,level,model)
++  else if (profile) silhouette(g,theme,model,true)
+   else if (model>=pickup) campFleet(g,theme,model-pickup,level)
+   else fleet(g,theme,model,level)
+   yield
+-  const mesh=yield* worksMesh(g,hardware.material,garage,'Regional • '+name+' '+model+'/'+level)
++  const mesh=yield* worksMesh(g,hardware.material,garage,'Regional • '+name+' '+model+'/'+(profile ? 'profile' : level))
+   mesh.metadata={gravityMobile:true,skipRadiance:true,city:true}
+   mesh.alwaysSelectAsActiveMesh=true
+   mesh.doNotSyncBoundingInfo=true
+@@ -54,7 +57,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
+   // Follow only nearby movers in the ray scene. Use the same distant
+   // silhouette for every visual detail so an approaching cab does not
+   // rebuild the shadow tree at each change of detail.
+-  const web=level===0 ? webOf(root.getScene()) : undefined
++  const web=level===0 && !profile ? webOf(root.getScene()) : undefined
+   const shadows=web ? new Float32Array((model===truck ? 24 : 12)*16) : undefined
+   let live=0, casts=0
+   if (web && shadows)
+@@ -157,7 +160,16 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware:
+     choices[batch.level]=batch
+     batches.push(batch)
+   }
+-  for (const model of needed) accept(yield* build(model,0))
++  const profiles:Batch[]=[]
++  for (const model of needed) {
++    accept(yield* build(model,0))
++    if (model<saloon) {
++      const profile=yield* prepare(garage,root,theme,hardware,model,0,contact,true)
++      profiles[model]=profile
++      batches.push(profile)
++    }
++  }
++  let road=roadDetail(root.getScene())
+   const lighting = routes.length ? serviceLight(root) : undefined
+   function* commission(model:number,detail:Level){
+     accept(yield* build(model,detail))
+@@ -175,8 +187,8 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware:
+     const d=(view.x-x)**2+(view.y-y)**2+(view.z-z)**2
+     const range=lift || p.x<0 || p.x>active.length ? stationSight : roadSight
+     if (!rail && (d>range*range || (d>108**2 && !streets.visible(x,y,z,lift ? 8 : 6)))) return
+-    const near=rail ? 101 : lift ? 90 : 53
+-    const middle=rail ? 543 : lift ? 395 : 227
++    const near=rail ? 101 : lift ? 90 : 53*road.shown
++    const middle=rail ? 543 : lift ? 395 : 227*road.shown
+     const detail=d<near*near ? 2 : d<middle*middle ? 1 : 0
+     const choices=fleetByType[model]
+     if (d<188**2) choices[0].cast(active,p)
+@@ -185,8 +197,10 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware:
+     // Allow 26 slices per prototype at 24 Hz even on the fallback path.
+     if(!pending) {
+       const lead=rail?164:lift?27:43
+-      const request:Level=d<(near+lead)**2&&!choices[2]?2:
+-        detail!==2&&d<(middle+lead)**2&&!choices[1]?1:0
++      const fineRequest=model<saloon ? (53+lead)*road.warm : near+lead
++      const midRequest=model<saloon ? (227+lead)*road.warm : middle+lead
++      const request:Level=d<fineRequest**2&&!choices[2]?2:
++        detail!==2&&d<midRequest**2&&!choices[1]?1:0
+       const rank=request?d/(near*near):Infinity
+       if(rank<priority) {
+         priority=rank
+@@ -194,7 +208,8 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware:
+         next=request
+       }
+     }
+-    const batch=choices[detail] ?? choices[1] ?? choices[0]
++    const batch=model<saloon && useSilhouette(d,model,road.far,true)
++      ? profiles[model] : choices[detail] ?? choices[1] ?? choices[0]
+     batch.submit(active,p,d,opening)
+     if (d<186**2) lighting?.submit(active,p,d)
+   }
+@@ -206,6 +221,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware:
+       wanted=-1
+       priority=Infinity
+       view=eye
++      road=roadDetail(root.getScene())
+       for(const plan of routes) {
+         const line=active=plan.line
+         const dx=eye.x-line.x, dz=eye.z-line.z
+diff --git a/apps/web/src/sandbox/urban/fleet/serviceLight.ts b/apps/web/src/sandbox/urban/fleet/serviceLight.ts
+index 5f0ce9261..b36896e38 100644
+--- a/apps/web/src/sandbox/urban/fleet/serviceLight.ts
++++ b/apps/web/src/sandbox/urban/fleet/serviceLight.ts
+@@ -5,29 +5,11 @@ import { beamSpan } from '../../citykit/mobility/motor/beamSpan'
+ import { EMBER } from '../../light/embers'
+ import type { Lamp } from '../../light/lamps'
+ import { pipelineOf } from '../../light/pipeline'
+-import { lamps } from './schedule'
+-import { campLamps } from './bodyworkCampFrame'
+-import { type Alignment, type Run, cab, orient, pickup, saloon } from './servicePath'
++import { regionalLights } from './roadLights'
++import { type Alignment, type Run, cab, orient, saloon } from './servicePath'
+ 
+-const cabHead = [1.584, 1.981, 10.554, 0] as const
++const cabHead = { gap: 1.584, h: 1.981, front: 10.554, back: 0 }
+ const beam = [0.87, 1.02, 1.19], stop = [3.96, 0.181, 0.042]
+-// Regional roads use the six primary vehicle bodies, followed by the two
+-// camp carriers in their own slots 6/7. The regular street variants do
+-// not run here. Use a visible part of each aperture at every draw level.
+-function guide(headX:number, headY:number, stopX:number, stopY:number, span:number) {
+-  // Keep the diffuse red lens out of the <130 mm point-marker mode.
+-  return { headX, headY, stopX, stopY, radius:Math.max(.131, span / Math.sqrt(6)) }
+-}
+-const serviceGuides = [
+-  guide(.552, .6328, .552, .618, .370),   // Riva
+-  guide(.653, .626, .653, .626, .093),    // twin service pods
+-  guide(.677, .688, .690, .681, .371),    // tractor
+-  guide(.6425, .6875, .679, .739, .422),  // stop shuttle
+-  guide(.552, .6685, .552, .611, .370),   // estate
+-  guide(.714, .712, .714, .651, .366),    // reefer
+-  // The middle 100 mm pane is white or red. The outer one signals.
+-  ...campLamps.map(([x,y]) => guide(x, y, x, y, .100)),
+-]
+ const limit = 8
+ type Light = { line:Alignment, run:Run, distance:number }
+ 
+@@ -62,9 +44,8 @@ export function serviceLight(root: TransformNode) {
+     for (const light of lights) light.reach=0
+     for(const {line,run:p,distance} of nearest) {
+       const rail=p.model===cab
+-      const [side,level,front,back]=rail ? cabHead :
+-        p.model<pickup ? lamps[p.model] : campLamps[p.model-pickup]
+-      const face=serviceGuides[p.model]
++      const face=regionalLights[p.model]
++      const { gap: side, h: level, front, back } = rail ? cabHead : face
+       // Use exactly the submitted instance frame, including the signed
+       // axle chord on a crest and the full platen travel inside a shaft.
+       orient(seat,0,line,p)
+diff --git a/apps/web/src/sandbox/urban/fleet/silhouette.ts b/apps/web/src/sandbox/urban/fleet/silhouette.ts
+new file mode 100644
+index 000000000..84df2d3f6
+--- /dev/null
++++ b/apps/web/src/sandbox/urban/fleet/silhouette.ts
+@@ -0,0 +1,95 @@
++import type { PortTheme } from '../../berths/reserve'
++import { chassis } from '../../citykit/mobility/workshop/identity'
++import { pigments } from '../../citykit/mobility/workshop/palette'
++import { brake, diode } from '../../motorpool/shop'
++import type { Works } from '../../port/kit'
++import { metal } from '../../port/metalwork'
++import { type V, X, Y, Z } from '../../vessel/geometry'
++import { outfitter } from './bodyworkCampFrame'
++import { roadPane } from './cabin'
++import { regionalLights, roadLights } from './roadLights'
++import { iron, pane, sides, tyre, vehicle } from './schedule'
++
++// Surveyed belt, roof and four longitudinal points of the cabin, rear
++// to front. A seventh number is the height of the separate rear load.
++// Running gear, lamps and paint come from the same drawings as the cars.
++const cabins = [
++  [.826,1.48,-2.19,-1.42,.34,1.27],
++  [.99,2.15,.02,.16,1.73,1.98,2.15],
++  [1.14,2.07,.55,.81,2.78,3.14,1.32],
++  [1.05,2.52,-2.56,-1.97,1.94,2.56],
++  [.838,1.77,-2.29,-2.02,.68,1.55],
++  [1.21,2.49,1.19,1.41,2.57,3.12,2.79],
++  [1.09,2.16,.46,.61,1.65,1.93,2.27],
++  [1.14,2.07,.55,.81,2.78,3.14,1.76],
++  [1.13,2.48,-2.79,-2.54,2.06,2.58],
++  [1.13,1.78,-.81,-.55,.62,1.5,1.22],
++  [.835,1.41,-2.09,-1.04,.18,1.26],
++  [.865,1.41,-2.25,-1.53,.05,1.23],
++  [1.01,1.84,-2.37,-2.01,.67,1.64],
++  [1.03,1.61,-2.01,-1.53,.43,1.49],
++  [.995,1.73,-1.99,-1.62,.43,1.42],
++  [1.29,2.23,-2.72,-1.94,1.07,1.94],
++  [1.19,2.37,.81,1,2.68,3.12,2.65],
++  [.807,1.33,-1.78,-.94,.28,1.17],
++  [1.23,2.06,-.78,-.66,.87,1.53,1.64],
++  [1.33,2.72,.23,.63,3.06,3.39,3.03],
++]
++
++export function silhouette(g:Works, theme:PortTheme, id:number, regional=false) {
++  const camp = regional && id >= 6 ? outfitter(g,theme,id-6,0) : undefined
++  const b = camp ?? vehicle(g,theme,chassis(id),0)
++  const { t, rig } = b
++  const sill = camp ? camp.radius*.81 : b.sill
++  const [belt,roof,a,c,d,e,load] = cabins[camp ? 18+camp.job : id]
++  const ink = camp?.paint ?? (pigments[id] ? metal.amber(pigments[id][0]) : b.ink)
++  const lamp = (regional ? regionalLights : roadLights)[id]
++  const u = (camp?.width ?? b.half)*.958, v = u*(roof>2 ? .91 : .8)
++  const l = lamp.front-.014, h = .5*(belt-sill)
++  t.loft(ink, [[-l,u*.926,h,.08],[-l+.37,u,h,.1],[0,u,h,.1],
++    [l-.37,u,h,.1],[l,u*.926,h,.08]], [0,sill+h,0], [Z,X,Y])
++  if (load) {
++    const paint = camp?.paint ?? (id===2 || id===16 ? iron : id===6 || id===9 ? ink : b.accent)
++    const end = l-(id===16 || camp ? .24 : 0)
++    t.box(paint,[0,(load+belt)*.5,(a-end)*.5],[u*(id===16 ? 1.65 : 1.93),load-belt,a+end-.04])
++    if (id===5 || id===16)
++      t.box(id===5 ? b.livery : iron,[0,load-.048,(a-end)*.5],[u*(id===16 ? 1.36 : 1.96),.10,a+end-.034])
++  }
++  // A single emission-bearing pane per face. Its opaque rails keep
++  // the same integrated sky glow when the real window grid is subpixel.
++  const y = roof-.087, glazing = camp ? id : b.model
++  function window(left:V,right:V,foot:V,heel:V,n:V,share:number) {
++    const lerp=(a:V,b:V):V=>[a[0]+(b[0]-a[0])*share,a[1]+(b[1]-a[1])*share,a[2]+(b[2]-a[2])*share]
++    const flank=n[0]!==0
++    const c=lerp(left,heel), d=lerp(right,foot)
++    roadPane(b,[left,right,d,c],n,flank,glazing)
++    t.face([c,d,foot,heel],pane,n)
++  }
++  const slot = id===2 || id===7 && !regional
++  const flank = slot ? .22 : id===15 || id===16 ? .5 : .63
++
++  for (const s of sides) {
++    const x = s*u*.968, p = s*v
++    window([p,y,c],[p,y,d],[x,belt,e],[x,belt,a],[s,0,0],flank)
++    const start=s>0?e:a, end=s>0?d:c
++    if (s<0 && (load || id===8 || id===15)) t.face([[-p,y,end],[p,y,end],[x,belt,start],[-x,belt,start]],pane,[0,0,s])
++    else window([-p,y,end],[p,y,end],[x,belt,start],[-x,belt,start],[0,0,s],slot ? .22 : s>0 ? .55 : .34)
++    const z=s>0?lamp.front:lamp.back, level=s>0?lamp.headY:lamp.stopY
++    for (const side of sides) {
++      const centre=side*(s>0?lamp.headX:lamp.stopX)
++      const lens=(x:number,w:number,k:number,colour:number)=>{
++        const quad:V[]=[[x-w,level-.048,z],[x+w,level-.048,z],[x+w,level+.048,z],[x-w,level+.048,z]]
++        rig.skin(colour,quad,[0,0,s],k)
++      }
++      lens(centre,lamp.span*.5,s>0?diode:brake,s>0?0xe2f5ff:0xff3724)
++      lens(centre+side*(lamp.span*.5+.036),.032,9,0xffb143)
++    }
++  }
++  const top = id===8 ? b.livery : id===14 ? metal.amber(0xccc8ba) : ink
++  t.box(top,[0,(roof+y)*.5,(d+c)*.5],[2*v,roof-y,d-c])
++  // Same tyre tangent, rotor and suspension coordinates as the full body.
++  const r=camp?.radius ?? b.r, track=camp?.drive ?? b.track, w=camp?.section ?? b.halfTyre
++  for (const z of camp?.stations ?? b.axles) for (const s of sides)
++    g.articulated(-32-z,()=>t.turn(tyre,[s*track,r,z],[[-w,0],[-w,r],[w,r],[w,0]],8,
++      [[s,0,0],Y,[0,0,s]]), r*.25)
++}
+diff --git a/apps/web/src/sandbox/urban/index.ts b/apps/web/src/sandbox/urban/index.ts
+index 7fbe3edda..939c7996d 100644
+--- a/apps/web/src/sandbox/urban/index.ts
++++ b/apps/web/src/sandbox/urban/index.ts
+@@ -33,6 +33,7 @@ function premises(yard:Yard, lot:UrbanLot, theme:PortTheme){
+   const make=family<5?habitat:tower
+   const shell=(g:Works)=>make(g,family,variant,u,v,h,theme,false)
+   yard.order(name,shell,[x,y,z,heading(c,s)])
++  yard.skyline.add(name)
+   yard.detail(name,g=>{
+     shell(g)
+     make(g,family,variant,u,v,h,theme,true)
+diff --git a/apps/web/src/sandbox/urban/pavement/level.ts b/apps/web/src/sandbox/urban/pavement/level.ts
+index f759ec233..cd622a8e7 100644
+--- a/apps/web/src/sandbox/urban/pavement/level.ts
++++ b/apps/web/src/sandbox/urban/pavement/level.ts
+@@ -4,6 +4,24 @@ import { reach } from '../../view/detail.ts'
+ // paving only. The occupied floors below it still have their own view.
+ export const street = { pieces: 1, quarter: 2, skyline: 3 } as const
+ 
++const phase = (i: number) => (Math.imul(i, 0x9e3779b1) >>> 0) / 4294967296
++
++/** The survey already carries the footprint, resident skyline, roof and
++ * windows. Once a six metre bay falls below two detail pixels, keep that
++ * survey through any changes in ship speed. Stagger neighbouring wards
++ * and give a retreating camera a small margin. The entire wall approach
++ * stays inside the inner boundary, even on a phone. */
++export function skylineLens() {
++  const start = Math.max(1640, Math.min(7300, reach(6)))
++  return {
++    far: Math.min(7300, 1.25 * start),
++    range(i: number, previous: number) {
++      const hold = previous && previous !== street.skyline ? .07 : 0
++      return Math.min(7300, start * (1 + .18 * phase(i) + hold))
++    }
++  }
++}
++
+ /** The single quarter keeps the crossing, kerbs and painted bands. The
+  * remaining difference is mostly the three metre division of each verge.
+  * Never replace the close court, its lit approaches or threshold joints. */
+@@ -12,8 +30,7 @@ export function pavementLens() {
+   return (i: number, previous: number, distance: number) => {
+     if (distance <= 965) return street.pieces
+     if (distance > 2940) return street.quarter
+-    const phase = 1 + .18 * ((Math.imul(i, 0x9e3779b1) >>> 0) / 4294967296)
+-    return distance > verge * (phase + (previous >= street.quarter ? 0 : .08))
++    return distance > verge * (1 + .18 * phase(i) + (previous >= street.quarter ? 0 : .08))
+       ? street.quarter : street.pieces
+   }
+ }
