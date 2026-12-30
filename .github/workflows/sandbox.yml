@@ -1,4 +1,4 @@
-name: Capital kerbvisor30 study
+name: Capital kerbsplitter30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,44 +38,38 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: stitchPane
+      - name: senRail
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/stitchPane.mjs 2>&1 | tee stitchPane.txt
-      - name: senSpill
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/senSpill.mjs 2>&1 | tee senSpill.txt
-      - name: coupePane
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/coupePane.mjs 2>&1 | tee coupePane.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/senRail.mjs 2>&1 | tee senRail.txt
       - name: sumiRails
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/sumiRails.mjs 2>&1 | tee sumiRails.txt
+      - name: senSpill
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/senSpill.mjs 2>&1|tee spill.txt;fi
+      - name: horizonPress
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/horizonPress.mjs 2>&1 | tee horizonPress.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbvisor30-${{ matrix.mission }}
+          name: kerbsplitter30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
