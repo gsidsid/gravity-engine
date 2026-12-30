@@ -1,6 +1,6 @@
 // Work in the leased rectangle. The finished floor is y=0, the court is
 // at +v. The same section is cut twice, for the shell and its close fittings.
-import { occupied } from '../citykit/stackskin/rooms'
+import { dwelling, foldedFrame, gallery, homeWalls } from '../citykit/fitout/homestead'
 import { cottage, atrium, arcadeFloor } from './roofline/patterns'
 import { plant, collector, well } from './roofline/dwelling'
 import type { PortTheme } from '../berths/reserve'
@@ -47,8 +47,8 @@ function returnWall(
   g.sheet(tile.windows, 0xffffff, face(a, b, low, high), normal)
 }
 
-function flats(p: Lot) {
-  return occupied(p.g, p.ice ? 'ice' : p.dry ? 'badlands' : 'alpine', 1, p.variant, 'housing')
+function flats(p: Lot, family: number, hand: number) {
+  return homeWalls(p.g, p.ice ? 'ice' : p.dry ? 'badlands' : 'alpine', family, p.variant, hand)
 }
 
 // The slab supplies the bottom. Do not put a second surface under the
@@ -122,7 +122,7 @@ function shell(
 
 // A shared pressure threshold. Door widths, kick plates and reader heights
 // stay at human scale even on the largest freight hall.
-function entry(p: Lot, z: number, undercroft = false) {
+function entry(p: Lot, z: number, undercroft = false, domestic = false) {
   const { g, v, ice, dry, detail, white, accent } = p
   const t = g.g,
     edge = undercroft ? z + 2.245 : v - (dry ? 0.17 : ice ? 0.89 : 0.48)
@@ -148,6 +148,10 @@ function entry(p: Lot, z: number, undercroft = false) {
       [3.18, edge],
       [3.54, z - 0.25],
     ])
+    if (domestic) {
+      t.box(sill, [0, 2.442, front + .023], [2.807, .083, .097])
+      foldedFrame(g, loom, 0, ice ? 2.841 : 2.755, front + .022, 2.73, .082, front)
+    }
     panel(g, tile.light, 0, ice ? 2.841 : 2.755, front + 0.022, 2.73, 0.082, 1)
     g.lamp([0, 2.806, front + 0.44], 0xffd696, 1.8, -1)
     return
@@ -193,9 +197,11 @@ function maisonettes(p: Lot) {
     crown = h - 1.26
   if (!detail) {
     shell(g, dark, 0, 6.05, 1.87 - v, stair, crown, 0, tile.glazing)
-    panel(g, tile.glazing, 0, (crown + 3.78) / 2, stair + 0.038, 3.397, crown - 3.78, 1)
+    const stairHead = crown - .081
+    foldedFrame(g, accent, 0, (stairHead + 3.78) / 2, stair + .038, 3.397, stairHead - 3.78, stair)
+    panel(g, tile.glazing, 0, (stairHead + 3.78) / 2, stair + .038, 3.397, stairHead - 3.78, 1)
   }
-  entry(p, stair)
+  entry(p, stair, false, true)
   plant(p, 0, -2.06, crown, 3.338, 1.097)
   // The escape stair is exposed at the back. A hood over the lower door
   // picks up the continuous coping of the two stair cheeks.
@@ -206,6 +212,7 @@ function maisonettes(p: Lot) {
       [crown - 0.716, 1.341 - v],
       [crown - 0.057, 2.011 - v],
     ])
+    foldedFrame(g, loom, 0, 1.263, 1.301 - v, 1.577, 2.434, 1.341 - v)
     panel(g, tile.door, 0, 1.263, 1.301 - v, 1.577, 2.434)
   } else {
     t.box(sill, [0, 2.667, 0.94 - v], [3.292, 0.177, 1.027])
@@ -228,7 +235,7 @@ function maisonettes(p: Lot) {
     else
       collector(p, x, strip, first, last, tail + slope * (first - back), tail + slope * (last - back))
     if (!detail) {
-      shell(flats(p), high ? white : concrete, x, w, a, b, deck, 0, tile.windows, {
+      shell(flats(p, 0, s), high ? white : dark, x, w, a, b, deck, 0, tile.windows, {
         front: [x, w - 0.949, 0.89, deck - 0.446],
         outer: [(a + b) / 2 - 1.314, b - a - 4.388, 0.4995 - deck * 0.003, deck * 0.997 - 0.4995],
         outward: s,
@@ -290,19 +297,9 @@ function maisonettes(p: Lot) {
           [mid, y - 0.083, (b + edge) / 2 - 0.111],
           [width, 0.331, edge - b + 0.222],
         )
-      } else {
-        t.box(glass, [mid, y + 0.563, edge - 0.207], [width - 0.212, 0.791, 0.085])
-        t.box(zinc, [mid, y + 1.096, edge - 0.196], [width - 0.124, 0.084, 0.101])
-        for (const k of [-1, 0, 1]) {
-          const rail = mid + k * (width / 2 - 0.129)
-          t.box(sill, [rail, y + 0.545, edge - 0.137], [0.086, 1.083, 0.152])
-          if (k) {
-            t.box(zinc, [rail, y + 1.092, (b + edge) / 2 - 0.063], [0.093, 0.109, edge - b - 0.21])
-            t.box(glass, [rail, y + 0.558, (b + edge) / 2 - 0.073], [0.071, 0.784, edge - b - 0.244])
-          }
-        }
-        t.box(dark, [mid, y - 0.117, edge + 0.023], [width - 0.124, 0.102, 0.086])
       }
+      const ceiling = j === floors - 1 ? deck - .116 : y + (deck - 1.336) / floors - .2485
+      gallery(p, 0, mid, s, width, b, edge, y + .0825, ceiling, j)
     }
   }
 }
@@ -314,9 +311,10 @@ function wintergarden(p: Lot) {
   const t = g.g
   const { rear, door, face, ridge, eave } = atrium(u, v, h, variant, 1, ice, dry)
   const ledge = 4.377
-  entry(p, door)
+  entry(p, door, false, true)
   if (!detail) {
     shell(g, dark, 0, 10.732, rear, door, ledge)
+    foldedFrame(g, shadow, 0, 2.236, rear - .037, 8.346, 2.141, rear)
     panel(g, tile.vent, 0, 2.236, rear - 0.037, 8.346, 2.141)
     t.box(white, [0, ledge + 0.101, (door + face) / 2], [10.717, 0.449, face - door + 1.051])
     panel(g, tile.glazing, 0, (ledge + eave) / 2, face, 10.378, eave - ledge, 1)
@@ -351,7 +349,7 @@ function wintergarden(p: Lot) {
         accent,
       )
     if (!detail) {
-      shell(flats(p), full ? white : dark, x, w, a, b, r, 0, tile.windows, {
+      shell(flats(p, 1, s), full ? white : dark, x, w, a, b, r, 0, tile.windows, {
         front: [x - s * 1.199, w - 3.874, r * 0.001 + 0.746, r * 1.001 - 0.746],
         outer: [(a + b) / 2, b - a - 4.147, 1.207, r - 1.207],
         outward: s,
@@ -387,30 +385,33 @@ function wintergarden(p: Lot) {
           y = ridge - slope * (z - rear)
         t.beam(zinc, [s * 5.19, y + 0.036, z], [s * 0.022, y + 0.036, z], 0.153, 0.086)
       }
-      const floors = Math.round((r - 1.492) / 3.94)
-      const curtain = x - s * 1.199
-      for (let i = 1; i < floors; i++) {
-        const y = 0.001 * r + 0.746 + (i * (r - 1.492)) / floors
-        const lip = (i % 2 === 0) === full
-        t.box(
-          lip ? white : sill,
-          [curtain, y, b + (lip ? 0.574 : 0.204)],
-          [w - 3.31, lip ? 0.43 : 0.271, lip ? 1.369 : 0.561],
-        )
-        if (lip) {
-          t.box(loom, [curtain, y - 0.078, b + 1.264], [w - 3.542, 0.117, 0.059])
-          for (const end of limbs)
-            t.beam(
-              sill,
-              [curtain + end * 3.676, y - 0.817, b - 0.052],
-              [curtain + end * 3.676, y - 0.147, b + 1.096],
-              0.119,
-              0.284,
-            )
-        }
-      }
     }
-    const pitch = ice ? -0.454 / (edge - a + 0.976) : 0
+    // Small paired flats open to the sunny half of the wing. The next
+    // bedroom has a flush sill. Alternate decks leave a high sheltered bay.
+    const floors = Math.round((r - 1.492) / 3.94)
+    const pitch = (r - 1.492) / floors
+    const curtain = x - s * 1.199
+    for (let i = 1; i < floors; i++) {
+      const y = .001 * r + .746 + i * pitch
+      const lip = (i % 2 === 0) === full
+      if (!lip) {
+        if (detail) t.box(sill, [curtain, y, b + .204], [w - 3.31, .271, .561])
+        continue
+      }
+      const dx = x - s * 2.761, width = 5.917
+      const overhang = ice ? 1.573 : dry ? 2.146 : 1.826
+      if (!detail) {
+        t.box(white, [dx, y - .101, b + overhang * .5 - .077], [width, .367, overhang + .154])
+      } else {
+        for (const end of limbs)
+          t.beam(sill, [dx + end * 2.057, y - .953, b - .088],
+            [dx + end * 2.057, y - .147, b + overhang * .862], .164, .213)
+        t.box(accent, [dx + s * 4.738, y + .227, b + .127], [3.34, .138, .586])
+      }
+      gallery(p, 1, dx, s, width, b, b + overhang, y + .0825,
+        i === floors - 1 ? r - .129 : y + pitch - .119, i)
+    }
+    const roofPitch = ice ? -0.454 / (edge - a + 0.976) : 0
     if (full) plant(p, x, -4.22, top, 7.007, 1.592)
     else
       collector(
@@ -419,8 +420,8 @@ function wintergarden(p: Lot) {
         w * 0.639,
         -7.282,
         3.971,
-        top + pitch * (-7.282 - a + 0.976),
-        top + pitch * (3.971 - a + 0.976),
+        top + roofPitch * (-7.282 - a + 0.976),
+        top + roofPitch * (3.971 - a + 0.976),
       )
     const rearWall = x + s * (w * 0.5 - 1.578)
     if (!detail) {
@@ -521,11 +522,14 @@ function arcade(p: Lot) {
     loft = 5.113,
     door = v - 6.54,
     rear = 1.96 - v
-  entry(p, door, true)
+  entry(p, door, true, true)
   if (!detail) {
     shell(g, loom, 0, 2 * u - 5.56, rear, door, loft, tile.glazing, tile.ribbon)
-    for (const s of limbs)
-      panel(g, tile.glazing, s * (u / 2 + 0.248), 2.603, door + 0.044, u - 6.228, 4.271, 1)
+    for (const s of limbs) {
+      const x = s * (u / 2 + .248)
+      foldedFrame(g, sill, x, 2.603, door + .044, u - 6.228, 4.271, door)
+      panel(g, tile.glazing, x, 2.603, door + .044, u - 6.228, 4.271, 1)
+    }
     t.box(white, [0, loft + 0.338, -0.214], [2 * u - 0.513, 0.986, 2 * v - 0.942])
   }
   for (const i of [-5, -3, -1, 1, 3, 5]) {
@@ -547,7 +551,8 @@ function arcade(p: Lot) {
       t.box(concrete, [x, 0.349, z - 0.159], [1.517, 0.691, 1.363])
       t.beam(sill, [x, 0.419, z + 0.496], [x, loft - 0.039, z + 0.496], 0.169, 0.419)
       t.beam(zinc, [x, 2.68, z - 0.167], [x, loft - 0.12, door + 0.31], 0.19, 0.224)
-      t.box(warm, [x, 2.368, z + 0.716], [0.201, 0.497, 0.078])
+      t.box(loom, [x, 2.393, z + .594], [.284, .668, .304])
+      t.box(warm, [x, 2.368, z + .759], [.201, .497, .078])
       const toward = x > 0 ? -1 : 1
       if (Math.abs(i) !== 1) {
         const mid = x + toward * 4.12
@@ -579,7 +584,7 @@ function arcade(p: Lot) {
     const { s, x, w, y, next, soffit, a, b, lip } = arcadeFloor(u, v, h, variant, i, ice, dry)
     const core = x + s * (w / 2 - 1.622)
     if (!detail) {
-      const rooms = flats(p)
+      const rooms = flats(p, 2, s)
       panel(rooms, tile.windows, x, (y + soffit) / 2, b, w, soffit - y, 1)
       panel(rooms, tile.windows, x, (y + soffit) / 2, a, w, soffit - y)
       for (const side of limbs)
@@ -592,18 +597,12 @@ function arcade(p: Lot) {
         [next, a - 1.319],
       ])
       pier(g, i === 1 ? accent : dark, core, 3.394, y, soffit, b - 2.672, b + 1.236)
-    } else {
-      const front = i === 0 ? v - 1.138 : lip + 2.236
-      const width = w - (i === 0 ? 1.77 : 1.028)
-      t.box(loom, [x, y + 0.166, front], [width, 0.415, 0.421])
-      t.box(glass, [x, y + 0.65, front], [width - 0.197, 0.703, 0.111])
-      t.box(zinc, [x, y + 1.101, front], [width - 0.083, 0.098, 0.147])
-      for (let j = 0; j <= 8; j++)
-        t.box(
-          sill,
-          [x + (j / 8 - 0.5) * (width - 0.214), y + 0.636, front + 0.063],
-          [0.091, 0.946, 0.142],
-        )
+    }
+    const front = i === 0 ? v - 1.138 : lip + 2.236
+    const width = w - (i === 0 ? 1.77 : 1.028)
+    gallery(p, 2, x, s, width, b, front, i === 0 ? y + .076 : y, soffit - .078, i)
+    if (detail) {
+      foldedFrame(g, shadow, core, soffit - 1.442, b + 1.265, 2.209, .766, b + 1.236)
       t.box(accent, [x, soffit + 0.534, lip + 0.019], [w + 2.992, 0.103, 0.074])
       panel(g, tile.vent, core, soffit - 1.442, b + 1.265, 2.209, 0.766, 1)
       for (const side of limbs) {
@@ -614,8 +613,6 @@ function arcade(p: Lot) {
           0.116,
           0.193,
         )
-        const end = x + side * width * 0.5
-        t.box(sill, [end, y + 0.627, (front + b) * 0.5], [0.11, 0.978, front - b])
       }
     }
     if (i === levels - 1) {
@@ -922,6 +919,6 @@ export function habitat(
     ice: theme === 'ice',
     dry: theme === 'badlands',
     detail,
-    ...skin[theme],
+    ...(family < 3 ? dwelling(theme, family, variant) : skin[theme]),
   })
 }
