@@ -135,7 +135,30 @@ fn ground(p: vec3f, n: vec3f, footprint: f32, big: vec4f, mid: vec4f, fine: vec4
 }
 `
 
+export const bank = /* wgsl */ `
+// Coarse cells interpolate pool depth between both banks. At a distance
+// only actual open water excludes crowns. Nearer, use the same root limits
+// as scatter.ts. Reeds stamp at most .047 green and no trunk in alpha.
+fn bankCover(cell: vec2f, reach: vec2f, span: f32, depth: f32, water: f32, range: f32) -> f32 {
+  let roots = 1. - smoothstep(2370.,5390.,range);
+  let wet = mix(smoothstep(.03,.92,water),1.,roots);
+  let sparse = (1. - .8 * smoothstep(-.41,-.26,depth)) * (1. - smoothstep(.03,.18,depth));
+  let edge = max(abs(cell),abs(cell + reach));
+  let chart = 1. - smoothstep(.412,.491,max(edge.x,edge.y));
+  var live = 0.;
+  if (chart > 0. && textureDimensions(cover,0).x >= 64u) {
+    let lod = log2(1. + min(6.,.16 * span));
+    let a = textureSampleLevel(cover,coverSampler,cell + .5,lod);
+    let b = textureSampleLevel(cover,coverSampler,cell + reach + .5,lod);
+    let marks = max(a.ga,b.ga);
+    live = chart * max(smoothstep(.049,.27,marks.x),smoothstep(.001,.024,marks.y));
+  }
+  return mix(1.,sparse,wet * (1. - live));
+}
+`
+
 const canopy = /* wgsl */ `
+${bank}
 // A single sample costs the same at every area of a forest. Close to
 // the ground the crown shadows belong to individual trees. As the trees
 // get small the relief becomes a distribution of stands and glades.
@@ -145,7 +168,7 @@ fn forestColour(place: vec2f, row: f32) -> vec4f {
   return vec4f(kind.rgb * kind.rgb,kind.a);
 }
 
-fn forestLight(p: vec2f, n: vec3f, view: vec3f, range: f32, span: f32, big: vec4f, depth: f32, surface: ptr<function, Surface>) -> f32 {
+fn forestLight(p: vec2f, n: vec3f, view: vec3f, range: f32, span: f32, big: vec4f, depth: f32, water: f32, surface: ptr<function, Surface>) -> f32 {
   let climate = fragmentInputs.biome;
   let ground = uniforms.extent;
   let cell = (p - ground.xy) / ground.z;
@@ -157,9 +180,9 @@ fn forestLight(p: vec2f, n: vec3f, view: vec3f, range: f32, span: f32, big: vec4
     (*surface).sun *= 1. - .86 * shade;
     (*surface).sky *= 1. - .54 * shade;
   }
-  // A distant lake must remain open when the trees give way to relief.
-  let shore = 1. - smoothstep(-.04,.18,depth);
-  let woods = climate.w * shore * smoothstep(270.,1010.,range);
+  let woods = climate.w * smoothstep(270.,1010.,range);
+  if (depth >= .18 && (ground.z <= 0. || max(abs(cell.x),abs(cell.y)) >= .491 ||
+      textureDimensions(cover,0).x < 64u)) { return 0.; }
   if (woods <= .008) { return 0.; }
   let at = (p + 34. * (big.zw - .5)) / ${roofSize * roofTexel}.;
   let lod = max(0.,log2(span / ${roofTexel}));
@@ -181,9 +204,15 @@ fn forestLight(p: vec2f, n: vec3f, view: vec3f, range: f32, span: f32, big: vec4
   let top = textureSampleLevel(forest,forestSampler,at,lod);
   let toward = view.xz * (tall / ${roofSize * roofTexel}.) / max(.34,dot(n,view));
   let uv = at + toward * mix(top.r,.48,.5 + .5 * blur);
+  var live = 1.;
+  if (depth > -.41) {
+    let reach = (uv - at) * (${roofSize * roofTexel}. / max(.01,ground.z));
+    live = bankCover(cell,reach,span,depth,water,range);
+    if (live <= 0.) { return 0.; }
+  }
   let crown = textureSampleLevel(forest,forestSampler,uv,lod);
   let ranked = smoothstep(crown.a - change,crown.a + change,fill);
-  var opacity = mix(ranked,fill,blur) * smoothstep(.008,.22,fill);
+  var opacity = live * mix(ranked,fill,blur) * smoothstep(.008,.22,fill);
   let sun = uniforms.sun;
   let ahead = uv + sun.xz * (.27 * tall / ${roofSize * roofTexel}.) / max(.25,sun.y);
   let shadow = textureSampleLevel(forest,forestSampler,ahead,lod);
@@ -204,7 +233,7 @@ fn forestLight(p: vec2f, n: vec3f, view: vec3f, range: f32, span: f32, big: vec4
   tint = mix(tint,vec3f(.65,.74,.83),.49 * snow * edge);
   let group = (stand.gb - .5) * across;
   let lean = mix((crown.gb - .5) * (-.29 * tall),-1.84 * group,blur);
-  let litter = mix(vec3f(1.),vec3f(.68,.72,.52),woods * (1. - snow));
+  let litter = mix(vec3f(1.),vec3f(.68,.72,.52),live * woods * (1. - snow));
   (*surface).tone = mix((*surface).tone * litter,tint,opacity);
   (*surface).slope = mix((*surface).slope,vec3f(lean.x,0.,lean.y),opacity);
   (*surface).sun = mix((*surface).sun, fragmentInputs.illumination.x * (1. - .73 * shade), opacity);
@@ -280,6 +309,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let plain = Surface(vec3f(.116,.098,.076),vec3f(0.),.88,light.x,light.y,0.,0.);
   var surface = plain;
   var crowns = 0.;
+  let lake = smoothstep(-.09,.08,pooled);
 #ifdef TERRAIN_AIR
   let hidden = airShare(p,n,pooled,range);
 #else
@@ -290,13 +320,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
       surface = ground(p,n,footprint,big,mid,fine);
       floorDetail(p,n,range,footprint,span,mid,&surface);
     }
-    crowns = forestLight(p.xz,n,view,range,sqrt(span * max(.001,narrow)),big,pooled,&surface);
+    crowns = forestLight(p.xz,n,view,range,sqrt(span * max(.001,narrow)),big,pooled,lake,&surface);
 #ifdef STREETS
     street(p.xz,span,mid.z,&surface);
 #endif
   }
   if (pooled > -.09) {
-    let water = smoothstep(-.09,.08,pooled) * (1. - crowns);
+    let water = lake * (1. - crowns);
     let lid = 1. - smoothstep(272.,274.,fragmentInputs.biome.z);
     let shallow = 1. - smoothstep(.012,.39,pooled);
     let marsh = mix(vec3f(.017,.036,.035),vec3f(.046,.052,.025) * (.66 + .77 * mid.w),shallow);
