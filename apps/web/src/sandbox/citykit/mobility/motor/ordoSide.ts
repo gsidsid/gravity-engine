@@ -3,7 +3,7 @@ import type { V } from '../../../vessel/geometry'
 import { type Car, down, seal, iron } from '../../../urban/fleet/schedule'
 import { sheet, rubber, panel, lining, black } from './die'
 import { press } from './pressingDie'
-import { bonnetRail } from './ordoPress'
+import { bonnetRail, wingJoint } from './ordoPress'
 
 // The side of the Ordo is formed between the two arch dies. Each row
 // below the belt intersects the circular stone guard at both ends of the
@@ -151,10 +151,36 @@ export function ordoSide(b:Car,f:Frame,s:number,section:(f:Frame,z:number)=>Rib)
   const turn=bonnet.findIndex(z=>z>1.779)
   const face=[right,...[...pick([1.574,1.691],[1.632],[]),bonnet[turn-1],bonnet[turn],fore+radius]
     .map(z=>divide(q=>fore+q.shrinking,()=>1.939,(z-fore)/(1.939-fore))),
-    ...pick([1.939,2.064,2.13,2.151,2.167],[1.939,2.064,2.143],[2.064]).map(fixed),fixed(nose)]
+    ...pick([1.939,2.064],[1.939,2.064],[2.064]).map(fixed)]
   const root=frontJamb.at(-1)!,chamfer=rows.length-2
+  // Complete the tool over the last 114 mm, carrying the wing all
+  // the way to the inside face of the light. The service cut stops at
+  // the upper swage. Keep the original guard, tray and optical stops.
+  const from=face.at(-1)!,landing=wingJoint(b)
+  const run=(z:number,depth=0)=>{
+    const f=(z-2.064)/(nose-2.064)
+    const w=f*f*(3-2*f)
+    face.push(from.map(([x,y],i)=>{
+      const [a,c]=landing[i]
+      const h=lerp(y,c,f)
+      return at(lerp(s*x,a,w)-depth*ease(.765,.728,h),h,z)
+    }))
+  }
+  if(mid){
+    run(2.132)
+    if(fine)run(2.158)
+    run(2.17)
+    if(fine)run(2.1728,.00172)
+  }
+  run(nose)
   press(b,b.ink,[root,forward],-s,0,chamfer)
-  press(b,b.ink,face,-s,0,chamfer)
+  if(mid){
+    const slot=face.length-(fine?3:2),high=fine?19:11
+    press(b,b.ink,face.slice(0,slot+1),-s,0,chamfer)
+    const fold=face.slice(slot)
+    press(b,seal,fold,-s,0,high)
+    press(b,b.ink,fold,-s,high,chamfer)
+  }else press(b,b.ink,face,-s,0,chamfer)
   // Bridge the final five millimetres of the roll to the actual bonnet.
   // The two station counts need not agree. Always take the shorter
   // longitudinal diagonal as the strips converge towards the nose.
