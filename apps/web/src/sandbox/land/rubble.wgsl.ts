@@ -1,3 +1,4 @@
+import { rockPatch } from '../genesis/rockcache.wgsl.ts'
 import { blend, fading } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
 import { curveWGSL } from './curve.ts'
@@ -190,46 +191,6 @@ fn belong(tone: vec3f, bed: Mineral) -> vec3f {
 }
 `
 
-// Read a published face from the shared stone atlas. Average along the
-// longer footprint axis and soften unresolved gradients on grazing faces.
-const patches = /* wgsl */ `
-var rock_tone: texture_2d<f32>;
-var rock_toneSampler: sampler;
-var rock_form: texture_2d<f32>;
-var rock_formSampler: sampler;
-struct Patch { tint: vec4f, normal: vec3f, height: f32, pit: f32 }
-
-fn rockPatch(side: u32, address: vec4f, n: vec3f, pixel: vec2f, footprint: vec2f) -> Patch {
-  let a = side >> 1u;
-  let b = (a + 1u) % 3u;
-  let c = (a + 2u) % 3u;
-  let s = address.z;
-  let cell = address.xy + vec2f(f32(a),f32(side & 1u))*s + 1.;
-  let size = vec2f(textureDimensions(rock_tone));
-  let texels = length(footprint);
-  let taps = select(1,4,texels > 1.4);
-  var tint = vec4f(0.);
-  var form = vec4f(0.);
-  var g = vec2f(0.);
-  for (var i = 0; i < taps; i++) {
-    let p = pixel + footprint*((f32(i) + .5)/f32(taps) - .5);
-    let uv = (cell + clamp(p,vec2f(0.),vec2f(s - 2.)))/size;
-    let q = textureSampleLevel(rock_form,rock_formSampler,uv,0.);
-    let slope = q.xy*2. - 1.;
-    tint += textureSampleLevel(rock_tone,rock_toneSampler,uv,0.);
-    form += q;
-    g += 2.*slope*abs(slope);
-  }
-  form /= f32(taps);
-  g *= min(1.,5./max(texels,1e-3))/f32(taps);
-  var d = vec3f(0.);
-  d[b] = g.x;
-  d[c] = g.y;
-  d -= n*dot(n,d);
-  return Patch(tint/f32(taps),normalize(n - d),(form.b - .5)*.064,form.a);
-}
-`
-
 const glacial = /* wgsl */ `
 // The height and inward slope of a field of melt hollows.
 fn cups(p: vec2f) -> vec3f {
@@ -250,10 +211,15 @@ fn cups(p: vec2f) -> vec3f {
 }
 `
 
-const fragmentSource = surface + retain + natural + leafSurface + mineral + patches + glacial + /* wgsl */ `
+const fragmentSource = surface + retain + natural + leafSurface + mineral + glacial + /* wgsl */ `
 uniform world: mat4x4f;
 uniform climateAir: vec3f;
 uniform extent: vec3f;
+var rock_tone: texture_2d<f32>;
+var rock_toneSampler: sampler;
+var rock_form: texture_2d<f32>;
+var rock_formSampler: sampler;
+${rockPatch}
 var grit: texture_2d<f32>;
 var gritSampler: sampler;
 var cover: texture_2d<f32>;

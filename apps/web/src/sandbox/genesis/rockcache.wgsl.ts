@@ -132,3 +132,39 @@ fn finish(@builtin(global_invocation_id) at: vec3u) {
   textureStore(atlas, pixel + params.origin, vec4f(xy, clamp(0.5 + h / 0.064, 0., 1.), f.b));
 }
 `
+
+// Read a published face from the shared stone atlas. Average along the
+// longer footprint axis and soften unresolved gradients on grazing faces.
+export const rockPatch = /* wgsl */ `
+struct Patch { tint: vec4f, normal: vec3f, height: f32, pit: f32 }
+
+fn rockPatch(side: u32, address: vec4f, n: vec3f, pixel: vec2f, footprint: vec2f) -> Patch {
+  let a = side >> 1u;
+  let b = (a + 1u) % 3u;
+  let c = (a + 2u) % 3u;
+  let s = address.z;
+  let cell = address.xy + vec2f(f32(a),f32(side & 1u))*s + 1.;
+  let size = vec2f(textureDimensions(rock_tone));
+  let texels = length(footprint);
+  let taps = select(1,4,texels > 1.4);
+  var tint = vec4f(0.);
+  var form = vec4f(0.);
+  var g = vec2f(0.);
+  for (var i = 0; i < taps; i++) {
+    let p = pixel + footprint*((f32(i) + .5)/f32(taps) - .5);
+    let uv = (cell + clamp(p,vec2f(0.),vec2f(s - 2.)))/size;
+    let q = textureSampleLevel(rock_form,rock_formSampler,uv,0.);
+    let slope = q.xy*2. - 1.;
+    tint += textureSampleLevel(rock_tone,rock_toneSampler,uv,0.);
+    form += q;
+    g += 2.*slope*abs(slope);
+  }
+  form /= f32(taps);
+  g *= min(1.,5./max(texels,1e-3))/f32(taps);
+  var d = vec3f(0.);
+  d[b] = g.x;
+  d[c] = g.y;
+  d -= n*dot(n,d);
+  return Patch(tint/f32(taps),normalize(n - d),(form.b - .5)*.064,form.a);
+}
+`

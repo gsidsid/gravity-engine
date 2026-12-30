@@ -1,5 +1,4 @@
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
-import { rock_patch_glsl } from './rockcache.glsl.ts'
 import { finishSide, placeSide, shadeSide } from './rockcache.wgsl.ts'
 import { type RockPattern, rockBytes, rockPatterns } from './skin.wgsl.ts'
 import { type Cell, type Held, LARGEST, plan, type Seen, type Tiles } from './patches.ts'
@@ -7,7 +6,6 @@ import { type Cell, type Held, LARGEST, plan, type Seen, type Tiles } from './pa
 // The surface of rock is too slow to work out for every pixel of every frame.
 // Draw the actual triangles once per side, a few thousand texels a frame.
 // Patches are published only once the slope and edge dilation are complete.
-export { rock_patch_glsl }
 export type Stone = {
   first: number
   count: number
