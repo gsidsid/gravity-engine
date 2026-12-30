@@ -7,6 +7,7 @@ import { yard, type Yard, iron, seal, steel, sides } from './yard'
 import { roads } from './ramp'
 import { threshold } from './threshold'
 import { frame } from './structure'
+import { tagCourt } from './thresholdFinish'
 import { crown } from './upper'
 import { pay } from './foyer'
 import { gallery, type Gallery } from './salesKit'
@@ -141,7 +142,12 @@ function salesHall(b:Yard,edition:number){
 export function salesGarage(g:Works,theme:PortTheme,family:number,detail:number,edition=2){
   const b=yard(g,theme,family,detail)
   roads(b)
+  const first=g.g.pos.length/3
   frame(b)
-  threshold(b,yard=>salesHall(yard,edition))
+  threshold(b,yard=>{
+    // The display floor beyond this threshold has its own indoor finish.
+    tagCourt(g,first,b.v,theme)
+    salesHall(yard,edition)
+  })
   crown(b)
 }
