@@ -1,4 +1,4 @@
-name: Capital kerbrelief1256 study
+name: Capital kerbhatch1300 study
 on:
   workflow_dispatch:
 permissions:
@@ -55,25 +55,66 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Contact
+      - name: coachbodies
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
-      - name: Bounce
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 11 2>&1 | tee coachbodies.txt
+      - name: shutFit
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/dryLamp.mjs seatplan/live.json 2>&1|tee alley.txt
-      - name: Slots
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/shutFit.mjs 2>&1 | tee shutFit.txt
+      - name: namiBrow
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then cd apps/web; node --test tests/terminal-{slots,ready,world}.test.mjs 2>&1|tee ../../slots.txt;fi
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiBrow.mjs 2>&1 | tee namiBrow.txt
+      - name: namiGauge
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiGauge.mjs 2>&1 | tee namiGauge.txt
+      - name: reedlinePane
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/reedlinePane.mjs 2>&1 | tee reedlinePane.txt
+      - name: reedlineFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/reedlineFit.mjs 2>&1 | tee reedlineFit.txt
+      - name: gully
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/gully.mjs seatplan/live.json 2>&1 | tee gully.txt
+      - name: salesHeat
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/salesHeat.mjs seatplan/live.json 2>&1 | tee salesHeat.txt
+          fi
+      - name: garageSill
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/garageSill.mjs seatplan/live.json 2>&1 | tee garageSill.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbrelief1256-${{ matrix.mission }}
+          name: kerbhatch1300-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
