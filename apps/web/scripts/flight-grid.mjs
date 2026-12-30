@@ -8,10 +8,13 @@ export function visibleGrids(patches, aperture, radius, grain) {
   for (const [tile, patch] of patches) {
     const step = 8 * 2 ** tile.level
     if (!levels.has(step)) levels.set(step,new Map())
-    // Only the in-progress arrays change in place. Completed patches
-    // share immutable worker heights or their stitched edge copy.
+    // GPU springs update the coefficients, leaving the CPU height array
+    // stale until a contact reads it. Snapshot the clock and sample just
+    // the needed knots from its immutable endpoints. CPU morphs write in place.
+    const spring=patch.spring && {...patch.spring}
+    const h=patch.start && !spring ? patch.heights.slice() : patch.heights
     levels.get(step).set(key(tile.x,tile.z),{
-      y:patch.start ? patch.heights.slice() : patch.heights, preview:!!tile.provisional,
+      y:spring ? i=>spring.at(i) : i=>h[i], preview:!!tile.provisional,
       split:patches.splitState?.(tile),
     })
   }
@@ -42,8 +45,8 @@ export function visibleGrids(patches, aperture, radius, grain) {
       if(!grid){counts.offChart++;continue}
       const a=x/step,b=t/step, sx=Math.floor(a),sz=Math.floor(b)
       const A=a-sx,B=b-sz,k=(sx&63)+65*(sz&63),h=grid.y
-      const H=A+B<=1 ? h[k]*(1-A-B)+h[k+1]*A+h[k+65]*B :
-        h[k+66]*(A+B-1)+h[k+1]*(1-B)+h[k+65]*(1-A)
+      const H=A+B<=1 ? h(k)*(1-A-B)+h(k+1)*A+h(k+65)*B :
+        h(k+66)*(A+B-1)+h(k+1)*(1-B)+h(k+65)*(1-A)
       // Match the curved rendered triangle, not the flat physics chart.
       // A roof or canopy in front of it cannot prove a ground miss. Allow
       // one depth texel of projection error and half-float quantization.

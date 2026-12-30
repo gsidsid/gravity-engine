@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {visibleGrids} from '../scripts/flight-grid.mjs'
 import {delivery} from '../scripts/flight-paths.mjs'
+import {spring} from '../src/sandbox/land/morph.ts'
 
 // Look down. Positive screen X covers the coarser eastern patch.
 // Camera-space depth equals altitude, even at the outside of the lens.
@@ -33,6 +34,19 @@ test('the far side of the picture can miss a level at a healthy camera grid and 
   assert.equal(score.rawFps,100)
   assert.equal(score.problems['visible coarse terrain'].ms,30)
   assert.equal(score.unflaggedOnTime,0)
+})
+test('GPU morphs freeze their submitted spring without reading back every moving vertex',()=>{
+  const east=patch(0,-1,10), p=east[1]
+  p.start=p.heights.slice()
+  p.spring=spring(p.start,p.start.slice().fill(-10),p.start.slice().fill(20),p.heights)
+  p.spring.step(.25,.25) // submitted height 0, stale CPU array still at 10
+  const inspect=scan([east,patch(-1)])
+  assert.equal(p.heights[0],10)
+  p.spring.step(.5,.25)
+  assert.equal(p.spring.read()[0],5)
+  const score=inspect(gaze,depths(),16,8)
+  assert.deepEqual([score.tested,score.short,score.hidden],[2,1,0])
+  assert.equal(scan([east,patch(-1)])(gaze,depths(),16,8).hidden,1)
 })
 test('do not grade a skyline, hull, occluding building or replacement contact mesh as a bad tile',()=>{
   const layers=[patch(-1,-1),patch(0,-1)]
