@@ -9,9 +9,12 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { camera, response } from './glsl'
+import { RADIUS } from '../simulation/body'
 import { candelaOf, EMBER, Hearth, Kindling, placeEmbers } from './embers'
 import type { Web } from './web'
 import { advance, type Slices } from '../view/slices'
+import { cityWeatherShader, cityWeatherUniforms } from '../citykit/glazing/rainShadow'
+import { dusk } from '../citykit/roadlights/afterDark'
 import { daylight as shares } from '../sky/daylight'
 
 /** What the air between the lens and a lamp is like. */
@@ -97,9 +100,23 @@ export function adaptation(air: Air, under = 1, local = 1) {
   }
 }
 
+// A lamp in clear air has a small local skirt of spray and exhaust.
+// When the entire street is already full of suspended water the same
+// droplets are in the measured extinction. Let that column take over
+// instead of multiplying it by the full clear-air enhancement again.
+function streetHalo(sigma: number, night: number, wet: number) {
+  // Clear to about 2 km meteorological visibility. Blend by optical
+  // depth across a 16 m street above that point. Neither the surveyed
+  // sight distance nor the power reaching a receiver is changed.
+  const excess = Math.max(0, 16 * sigma - .031)
+  const spray = .02 / (.02 + excess)
+  return 1 + night * (3.1 + 1.06 * wet) * spray
+}
+
 const sources = String.raw`
 uniform highp sampler2D embers;
 uniform mat4 siteToWorld;
+uniform float chartCurve;
 uniform vec4 beam;       // extinction per metre, forward share, scene units per candela, faintest halo
 uniform float clock;
 struct Ember{vec3 at;float power;vec3 color;float radius;vec3 axis;float beat;};
@@ -109,7 +126,10 @@ Ember emberAt(int i){
   vec4 a=texelFetch(embers,p,0),b=texelFetch(embers,p+ivec2(1,0),0),c=texelFetch(embers,p+ivec2(2,0),0);
   Ember e;
   e.at=(siteToWorld*vec4(a.xyz,1.)).xyz;e.power=a.w*beam.z;
-  e.color=b.rgb;e.radius=b.a;e.axis=mat3(siteToWorld)*c.xyz;e.beat=c.w;
+  // Chart lamps carry the radius sign through both the static light
+  // tree and the moving table. Street lamps already arrive in world space.
+  if(b.a<0.)e.at.y-=dot(e.at.xz,e.at.xz)*chartCurve;
+  e.color=b.rgb;e.radius=abs(b.a);e.axis=mat3(siteToWorld)*c.xyz;e.beat=c.w;
   // The same beat as the lamps on the ground.
   float level=1.;
   if(e.beat>2.5)level=.72+1.02*pow(max(0.,cos((e.beat-3.)*18.84956+clock*9.)),9.);
@@ -168,9 +188,11 @@ float showing(vec2 uv,float depth,float ring){
 `
 
 /** Light that the air around a source sends to the lens. */
-const haloVertex = vertexHead + camera + sources + seen + String.raw`
+const haloVertex = vertexHead + camera + sources + seen + cityWeatherShader + String.raw`
 flat out vec3 vAt,vLight,vAxis;
 flat out vec4 vSpan;     // radius, reach, share that shows, distance
+flat out float downlight,carry;
+uniform float streetAir,streetDew;
 void main(){
   Ember e=emberAt(gl_InstanceID);
   vec3 eye=observer[3].xyz,to=e.at-eye;
@@ -180,19 +202,55 @@ void main(){
   // Distance from the source at which its halo is no longer worth drawing.
   float reach=beam.x*e.power*lost*.55/beam.w;
   reach=min(reach,min(4./beam.x,900.));
+  // A shielded street optic lights a volume below the fixture even
+  // when the lamp itself is hidden by the beam's steel fascia.
+  downlight=e.beat<0.?streetAir:0.;
+  // Condensed spray in the light fan. Retain bare point emitters
+  // (runway studs, tail markers) and isolate the local street table.
+  float aperture=smoothstep(.124,.264,e.radius);
+  float throwShare=downlight>0.?1.:aperture*(1.-smoothstep(.35,.81,e.axis.y));
+  carry=throwShare*streetAir*(.34+.66*streetDew);
+  if(streetAir>0.){
+    float span=clamp(1.66*sqrt(max(e.power,0.)),0.,31.);
+    // The width of an open fascia or transom matters in rain.
+    // Preserve small marker and tail optics as discrete points.
+    float exposed=mix(.34,.65,smoothstep(.13,.65,e.radius));
+    float cone=downlight>0.?1.+.18*carry:exposed+.29*carry;
+    reach=min(38.,max(reach,span*cone*streetAir));
+  }
   vSpan=vec4(max(.05,e.radius),reach,1.,d);
   vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;
   vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
   if(reach<.4||v.z>reach){gl_Position=vec4(2.,2.,2.,1.);return;}
+  // Screen frustum against the reach sphere in view space. A lamp
+  // beside the eye can cross the near plane while hundreds of metres
+  // to one side. Avoid a full-screen cover for every such lamp.
+  if(streetAir>0.){
+    vec2 slope=abs(lens.xy)*(1.+abs(lens.zw));
+    if(any(greaterThan(abs(v.xy)+min(v.z,0.)*slope,reach*sqrt(1.+slope*slope)))){
+      gl_Position=vec4(2.,2.,2.,1.);return;
+    }
+  }
+  // Recessed optics shine into air below the slab. Sample just below
+  // the mounting plane, after culling, and fade before the last surveyed
+  // eave. Keep the intensity of the actual bulb and the pool on the floor.
+  if(streetAir>0.&&localCeiling.x>0.&&d<90.){
+    float cover=1.-streetWeather(e.at-vec3(0.,.17,0.)).x;
+    float indoor=cover*streetAir*(1.-smoothstep(54.,90.,d));
+    // Spray blows in at the open ends. A snow squall in the street
+    // should not create an equally dense scattering medium inside.
+    carry*=1.-.82*indoor;
+    vLight*=mix(1.,clamp(.00184/max(beam.x,.00008),.245,.94),indoor);
+  }
   // Smaller than a pixel, the lamp itself says it all.
   if(-v.z>reach*1.25+clip.x){
     vec2 c=v.xy/-v.z/lens.xy-lens.zw,r=1.16*reach/(-v.z-reach*.8)/lens.xy;
     // Too small for the coarse grid of the halos.
     if(r.y*full.y<6.){gl_Position=vec4(2.,2.,2.,1.);return;}
-    vSpan.z=showing(c*.5+.5,-v.z,clamp(1.5*e.radius/(-v.z*lens.y),.004,.05));
+    if(downlight<=.001)vSpan.z=showing(c*.5+.5,-v.z,clamp(1.5*e.radius/(-v.z*lens.y),.004,.05));
     gl_Position=vec4(c+corner*r,0.,1.);
   }else{
-    if(v.z<-clip.x){
+    if(downlight<=.001&&v.z<-clip.x){
       vec2 c=v.xy/-v.z/lens.xy-lens.zw;
       if(all(lessThan(abs(c),vec2(1.))))vSpan.z=showing(c*.5+.5,-v.z,.02);
     }
@@ -207,6 +265,7 @@ uniform vec2 full;
 uniform vec4 beam;
 flat in vec3 vAt,vLight,vAxis;
 flat in vec4 vSpan;
+flat in float downlight,carry;
 layout(location=0) out vec4 outColor;
 ` + camera + String.raw`
 vec4 upTo(float a){
@@ -223,6 +282,46 @@ void main(){
   vec3 to=vAt-observer[3].xyz;
   float b=dot(to,ray),off=sqrt(max(1e-6,dot(to,to)-b*b));
   if(off>=vSpan.y)discard;
+  if(downlight>.001){
+    // Integrate only the part of this shield's beam crossed by the
+    // sightline, stopping at the visible depth. Four strata keep the
+    // projected width stable at a grazing view and soften its cut-off.
+    float chord=sqrt(max(.0,vSpan.y*vSpan.y-off*off));
+    float a=max(0.,b-chord),endPoint=min(wall,b+chord);
+    if(endPoint<=a)discard;
+    // Importance sample about the closest approach, not at fixed
+    // distances from the outer sphere. In s = sin(angle), the inverse
+    // square falloff and dt/ds reduce to 1/(D sqrt(1-s²)).
+    float core=sqrt(off*off+vSpan.x*vSpan.x+.29);
+    vec2 lim=vec2(a-b,endPoint-b);
+    lim*=inversesqrt(lim*lim+core*core);
+    float ds=(lim.y-lim.x)*.25;
+    // Scatter from spray is strongest inside the cone but below
+    // the sealed lamp. It is still cut off at the first opaque face.
+    float awash=0.;
+    float total=0.;
+    for(int j=0;j<4;j++){
+      float s=lim.x+(.5+float(j))*ds;
+      float inv=inversesqrt(max(1.e-6,1.-s*s));
+      float t=b+core*s*inv;
+      vec3 w=ray*t-to;
+      float d2=dot(w,w);
+      vec3 beamDir=w*inversesqrt(max(.036,d2));
+      float mu=dot(beamDir,vAxis);
+      float mask=smoothstep(.46,.86,mu)*max(0.,mu);
+      float endFade=max(0.,1.-d2/(vSpan.y*vSpan.y));
+      float phase=.039+.102*pow(max(0.,-dot(beamDir,ray)),3.);
+      float sampleLight=mask*phase*endFade*endFade*inv;
+      total+=sampleLight;
+      float height=dot(w,vAxis);
+      float mist=smoothstep(.38,3.2,height)*(1.-smoothstep(12.,21.,height));
+      awash+=sampleLight*mist;
+    }
+    float left=exp(-.58*beam.x*max(0.,b));
+    float shaft=total+carry*(.56*total+3.48*awash);
+    outColor=vec4(vLight*(left*(ds/core)*shaft*beam.x*downlight),1.);
+    return;
+  }
   float D=max(off,vSpan.x*.5);
   // What stands in front of the source also shades the air before it.
   float open=mix(vSpan.z,1.,smoothstep(-1.5,1.5,wall-b));
@@ -240,7 +339,12 @@ void main(){
   float edge=1.-off*off/(vSpan.y*vSpan.y);
   // Light scattered a little aside still arrives, so less than half of the
   // extinction is lost to a halo.
-  outColor=vec4(vLight*(lobe*s.x*exp(-.45*beam.x*(max(t,0.)+r))*beam.x*edge*edge*open/D),1.);
+  // A coloured volume in the open air in front of a fascia. The
+  // diffuser itself and a lamp seen through a foreground wall must
+  // never turn into a solid disc of colour.
+  float exposed=smoothstep(.32,1.5,D/max(.13,vSpan.x));
+  float veil=1.+carry*exposed*(1.05+1.32*edge);
+  outColor=vec4(vLight*(lobe*s.x*exp(-.45*beam.x*(max(t,0.)+r))*beam.x*edge*edge*open*veil/D),1.);
 }`.replaceAll('COARSE', String(COARSE))
 
 /** Light that the lamps send to the ground, walls and snow around them, and where
@@ -262,7 +366,7 @@ void main(){
   Ember e=emberAt(gl_InstanceID);
   vec3 to=e.at-observer[3].xyz,v=to*mat3(observer);
   float reach=min(sqrt(e.power/.12),90.);
-  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;vSpan=vec2(e.radius,reach);
+  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;vSpan=vec2(e.beat<0.?-e.radius:e.radius,reach);
   gl_Position=vec4(2.,2.,2.,1.);
   if(reach<.6||v.z>reach)return;
   vec2 x=seenFrom(v.x,-v.z,reach),y=seenFrom(v.y,-v.z,reach);
@@ -291,6 +395,28 @@ void main(){
   L/=max(d,1e-3);
   float window=1.-pow(d/vSpan.y,4.);
   float lobe=max(0.,-dot(vAxis,L))+.25*(1.-length(vAxis));
+  if(vSpan.x<0.){
+    // A full-cutoff lens does not illuminate the sky. Check two
+    // intermediate depths across the bright core, where a flyover
+    // or an enclosed loading bay can occlude the road below.
+    lobe*=smoothstep(.19,.69,-dot(vAxis,L));
+    if(lobe<.0001)discard;
+    if(d>6.&&d<46.){
+      mat3 axis=transpose(mat3(observer));
+      for(int j=0;j<2;j++){
+        vec3 v=axis*((P-observer[3].xyz)+L*d*(.28+.421*float(j)));
+        if(v.z>=-clip.x)continue;
+        vec2 uv=(v.xy/-v.z/lens.xy-lens.zw)*.5+.5;
+        if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))continue;
+        float depth=metres(texelFetch(depthMap,ivec2(uv*full),0).r);
+        float gap=-v.z-depth;
+        // An unrelated foreground object cannot block the lamp.
+        float hit=smoothstep(.053+.0014*depth,.31+.0014*depth,gap)
+          *(1.-smoothstep(.19*d+1.,.31*d+2.,gap));
+        lobe*=1.-.91*hit;
+      }
+    }
+  }
   vec3 sent=vLight*(lobe*window*window/(d2+vSpan.x*vSpan.x+.3));
   float bright=dot(sent,vec3(.2126,.7152,.0722));
   outColor=vec4(sent,1.);outWay=vec4(L*bright,bright);
@@ -321,6 +447,38 @@ void main(){
   // Windows and panels wide enough to be seen as such are drawn by their own
   // surface. A marker lamp has none.
   float small=e.radius<.13?1.:1.-smoothstep(.4,.9,e.radius/(-v.z*pixel));
+  // Motorway tail guides are already resolved horizontally for a long
+  // time after their 18–22 mm ribbons disappear between pixel rows.
+  // Restore only part of the missing vertical coverage, in the frame
+  // of the actual guide. Its halo, beam and brake power are unchanged.
+  if(e.beat==.25&&e.radius>.15&&e.radius<.178&&e.color.r>3.9&&
+     e.color.g<.19&&e.color.b<.05&&small<1.&&lobe>.58){
+    float ribbon=1.-smoothstep(.42,1.16,.022/(-v.z*pixel));
+    float recover=ribbon*smoothstep(.58,.94,lobe);
+    if(recover>0.){
+      vec3 side=vec3(e.axis.z,0.,-e.axis.x)*mat3(observer);
+      vec2 axis=side.xy+side.z*(v.xy/-v.z);
+      float extent=max(.001,length(axis));
+      axis/=extent;
+      float rx=mix(max(pixel*.91,extent*e.radius/-v.z),wide,small);
+      float ry=mix(pixel*.84,wide,small);
+      // A guide sits eighteen millimetres beyond its painted carrier.
+      // Exclude a nearer blocker, even inside the broad marker depth bias.
+      float there=metres(texelFetch(depthMap,ivec2(clamp((.5*c+.5)*full,vec2(0.),full-1.)),0).r);
+      float visible=smoothstep(-.17,-.044,there+v.z);
+      float weight=mix(.265*recover*visible,1.,small);
+      float power=e.power*lobe*exp(-beam.x*d)/(d*d*3.14159*rx*ry);
+      if(power*weight<.004)return;
+      float cover=showing(c*.5+.5,-v.z,.0035)*weight;
+      if(cover<=0.)return;
+      vCore=e.color*min(power,400.)*cover;
+      vGlare=vec3(0.);vWide=1.;
+      vAcross=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+      vec2 span=axis*(rx*vAcross.x)+vec2(-axis.y,axis.x)*(ry*vAcross.y);
+      gl_Position=vec4(c+2.4*span/lens.xy,0.,1.);
+      return;
+    }
+  }
   if(small<=0.)return;
   float light=e.power*lobe*exp(-beam.x*d)/(d*d*3.14159*wide*wide);
   if(light<.004)return;
@@ -401,6 +559,11 @@ export class Haze {
    * picture can tell them apart. */
   private readonly still: Record<'halo' | 'core', Table>
   private readonly live: Table
+  // The independent city table prevents airport traffic from evicting
+  // street lighting. It is already in curved world coordinates.
+  private readonly streets: Table
+  private readonly world = Matrix.Identity()
+  private airport = false
   private hearth?: Hearth
   private signature = ''
   private place?: number
@@ -426,8 +589,8 @@ export class Haze {
         { attributes: [], uniformsNames, uniformBuffersNames: [], samplers: ['depthMap', 'embers', 'phaseSums'], defines: '', fallbacks: null, onCompiled: null, onError: (_e: Effect, message: string) => console.error('Haze', message) } as never,
         engine,
       )
-    const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock']
-    this.effects = { halo: make(haloVertex, haloFragment, shared), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
+    const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock', 'chartCurve']
+    this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'streetAir', 'streetDew', ...cityWeatherUniforms]), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
     this.vao = (engine._gl as WebGL2RenderingContext).createVertexArray()!
     this.sums = new RawTexture(sums(), 256, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
     this.sums.name = 'Light • scattering'
@@ -439,12 +602,13 @@ export class Haze {
     }
     this.still = { halo: table('Light • halos', HALOS), core: table('Light • lamps', CORES) }
     this.live = table('Light • moving lamps', HALOS)
+    this.streets = table('Light • streets', 4 * WIDE)
   }
   get ready() {
-    return this.effects.halo.isReady() && this.effects.core.isReady()
+    return this.effects.halo.isReady() && this.effects.core.isReady() && (!this.pools || this.effects.pool.isReady())
   }
   get count() {
-    return { found: this.hearth?.size ?? 0, halos: this.still.halo.count, lamps: this.still.core.count, moving: this.live.count }
+    return { found: this.hearth?.size ?? 0, halos: this.still.halo.count, lamps: this.still.core.count, moving: this.live.count, streets: this.streets.count }
   }
 
   /** Look for sources again when the site or its buildings have changed. */
@@ -496,13 +660,14 @@ export class Haze {
     const p = mesh.getVerticesData('position'), rgb = mesh.getVerticesData('color'), uv = mesh.getVerticesData('uv')
     if (!p || !rgb || !uv) return
     const at = new Vector3()
+    const radius = mesh.metadata?.chartLamps === true ? -0.12 : 0.12
     for (let i = 0; i < p.length / 3; i += 4) {
       Vector3.TransformCoordinatesFromFloatsToRef(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], toSite, at)
       const [r, g, b] = [0, 1, 2].map((j) => Math.pow(rgb[i * 3 + j], 2.2)), k = 1 / Math.max(1e-3, 0.2126 * r + 0.7152 * g + 0.0722 * b)
       // Red warning lights on towers and cranes have 2000 candela at most.
       const power = Math.min(candelaOf(uv[i * 4 + 2]), g + b < 0.25 * r ? 2000 : Infinity)
       // Four times the candela: a source without an axis sends a quarter each way.
-      add([at.x, at.y, at.z, 4 * power, r * k, g * k, b * k, 0.12, 0, 0, 0, uv[i * 4 + 3]])
+      add([at.x, at.y, at.z, 4 * power, r * k, g * k, b * k, radius, 0, 0, 0, uv[i * 4 + 3]])
     }
   }
   /** District walls say in their finish which of them have windows. About a
@@ -531,6 +696,27 @@ export class Haze {
     this.hidden.length = 0
   }
 
+  private prepareStreets(){
+    const {data:d,limit}=this.streets
+    let n=0
+    if(this.on&&this.local.size&&this.ready){
+      for(const {root,data,count} of this.local){
+        if(!count||!root.isEnabled())continue
+        const m=root.computeWorldMatrix(true).m
+        for(let i=0;i<count&&n<limit;i++){
+          const at=i*EMBER,j=n++*EMBER
+          for(let t=3;t<EMBER;t++)d[j+t]=data[at+t]
+          for(let t=0;t<3;t++){
+            d[j+t]=m[t]*data[at]+m[t+4]*data[at+1]+m[t+8]*data[at+2]+m[t+12]
+            d[j+t+8]=m[t]*data[at+8]+m[t+4]*data[at+9]+m[t+8]*data[at+10]
+          }
+        }
+      }
+    }
+    this.streets.count=n
+    if(n)this.streets.texture.update(d)
+  }
+
   /** Before the scene is drawn: choose what to draw from this place. */
   prepare(site: TransformNode | undefined, eye: Vector3) {
     const active = this.on && !!site?.isEnabled() && this.web.usable && this.ready
@@ -547,8 +733,12 @@ export class Haze {
     // Slow frames take larger pieces, or the search would take minutes there.
     if (active && this.search && advance(this.search, Math.min(100, Math.max(3, gap * 0.15)))) this.search = undefined
     for (const mesh of this.hidden) mesh.isVisible = !active
-    this.active = active && !!this.hearth
-    if (!this.active) return
+    // The street survey is ready independently of ray geometry. Keep
+    // the lamp table usable during arrival and acceleration-tree updates.
+    this.prepareStreets()
+    this.airport = active && !!this.hearth
+    this.active = this.airport || this.streets.count>0
+    if (!this.airport){this.live.count=0;return}
     const at = Vector3.TransformCoordinates(eye, this.inverse)
     // A few metres change nothing for a far group, but near ones split. In
     // fast flight the two lists take turns.
@@ -562,20 +752,6 @@ export class Haze {
     let n = 0
     for (const { mesh, toSite } of this.moving)
       if (mesh.isEnabled()) this.lamps(mesh, toSite, (v) => n < HALOS && this.live.data.set(v, n++ * EMBER))
-    if(this.local.size){
-      for(const {root,data,count} of this.local){
-        if(!count||!root.isEnabled())continue
-        const m=root.computeWorldMatrix(true).multiply(this.inverse).m
-        for(let i=0;i<count&&n<HALOS;i++){
-          const at=i*EMBER,j=n++*EMBER,d=this.live.data
-          for(let t=3;t<EMBER;t++)d[j+t]=data[at+t]
-          for(let t=0;t<3;t++){
-            d[j+t]=m[t]*data[at]+m[t+4]*data[at+1]+m[t+8]*data[at+2]+m[t+12]
-            d[j+t+8]=m[t]*data[at+8]+m[t+4]*data[at+9]+m[t+8]*data[at+10]
-          }
-        }
-      }
-    }
     this.live.count = n
     if (n) this.live.texture.update(this.live.data)
   }
@@ -599,6 +775,7 @@ export class Haze {
     effect._bindTexture('depthMap', depth)
     effect.setFloat2('full', full[0], full[1])
     effect.setMatrix('siteToWorld', this.site)
+    effect.setFloat('chartCurve', 0.5 / RADIUS)
     const { lamp, ground, glare } = adaptation(now)
     effect.setFloat4('beam', 3.912 / Math.max(5, now.sight_m), now.forward, share * (kind === 'pool' ? lamp * ground : lamp), this.threshold)
     effect.setFloat('clock', time % (2 * Math.PI))
@@ -606,10 +783,33 @@ export class Haze {
     if (kind === 'halo') effect._bindTexture('phaseSums', this.sums.getInternalTexture())
     engine.applyStates()
     engine.bindVertexArrayObject(this.vao, null as never)
-    for (const { texture, count } of [this.still[kind === 'core' ? 'core' : 'halo'], this.live]) {
-      if (!count) continue
-      effect._bindTexture('embers', texture.getInternalTexture())
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
+    const emit=(table:Table)=>{
+      if(!table.count)return
+      effect._bindTexture('embers', table.texture.getInternalTexture())
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, table.count)
+    }
+    if(this.airport){
+      if(kind==='halo')effect.setFloat('streetAir',0)
+      emit(this.still[kind==='core'?'core':'halo'])
+      emit(this.live)
+    }
+    if(this.streets.count){
+      const night=dusk(now.sunHeight)
+      const wet=Math.max(now.precipitation, Math.min(1,4800/Math.max(5,now.sight_m)))
+      const sigma=3.912/Math.max(5,now.sight_m)
+      // Dust and condensation catch light locally. Only change the
+      // emitter's scattering integral. The weather and flight visibility
+      // remain the same outside the illuminated volume.
+      const scatter=kind==='halo'
+      const density=scatter?sigma+night*(.00072+.0007*wet):sigma
+      const gain=scatter?streetHalo(sigma,night,wet):kind==='pool'?ground*(1+.36*night):1
+      effect.setMatrix('siteToWorld',this.world)
+      if(scatter){
+        effect.setFloat('streetAir',night)
+        effect.setFloat('streetDew',Math.min(1,wet*.84+now.cloud*.16))
+      }
+      effect.setFloat4('beam',density,now.forward,share*lamp*gain,this.threshold)
+      emit(this.streets)
     }
     ;(engine as unknown as { _unbindVertexArrayObject(): void })._unbindVertexArrayObject()
     engine.setAlphaMode(Constants.ALPHA_DISABLE)
@@ -618,6 +818,7 @@ export class Haze {
     this.show()
     for (const t of Object.values(this.still)) t.texture.dispose()
     this.live.texture.dispose()
+    this.streets.texture.dispose()
     this.sums.dispose()
     this.effects.halo.dispose()
     this.effects.core.dispose()

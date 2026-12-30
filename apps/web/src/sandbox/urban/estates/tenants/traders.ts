@@ -4,6 +4,7 @@ import { metal } from '../../../port/metalwork'
 import { type V, Z } from '../../../vessel/geometry'
 import { sweep } from '../../terminal/profiles'
 import { inscription } from '../front'
+import { concession } from '../../../citykit/merchants/diningSides'
 import {
   type Room,
   sides,
@@ -20,138 +21,8 @@ import {
   seal,
 } from '../returns'
 
-// A counter inside a larger lease gets its business from that address.
-// The pump room supplies drinking water, the post office packs parcels,
-// and the map room shares its bindery with the bookseller next door.
-const concessions: Record<string, string> = {
-  'PUMP ROOM': 'FILTER BAR',
-  'THE NEST': 'HERBS',
-  'THE CLOCK': 'WATCHES',
-  RAMPART: 'STRAPS',
-  GLASSHOUSE: 'SEEDS',
-  'AIR POST': 'PACKING',
-  RESIDENTS: 'COFFEE',
-  'THE RIVER': 'RIVER MAPS',
-  RIVAGE: 'LINEN',
-  'LOCK HOUSE': 'CHARTS',
-  PAVILION: 'TEA',
-  LYRIC: 'SCORES',
-  'CIVIC HALL': 'BOOKS',
-  'APPLE YARD': 'CIDER',
-  LANTERN: 'WICKS',
-  STUDIO: 'SLEEVES',
-  MARINERS: 'CORDAGE',
-  CROSSING: 'FOLIOS',
-  NURSERY: 'HERBS',
-  TELEGRAPH: 'CABLE',
-  FAIRBANK: 'PRINTS',
-  'TRADE HALL': 'BOOKS',
-  INDIGO: 'LINEN',
-  'COUNTING HOUSE': 'RECORDS',
-  'WELD WORKS': 'FITTINGS',
-  DESPATCH: 'PACKING',
-  TRANSFER: 'COFFEE',
-  'FLIGHT TEST': 'PARTS',
-  SPRINGS: 'FLOWERS',
-  REGISTRY: 'BINDERY',
-  'THE LOOM': 'STRAPS',
-  GANTRY: 'FITTINGS',
-  'HEAVY LIFT': 'CHAIN',
-  BERYL: 'METALS',
-  'THE PALMS': 'FRUIT',
-  FERRY: 'DECK MAPS',
-  'MAP ROOM': 'BINDERY',
-  TURBINE: 'PARTS',
-  ASSEMBLY: 'COFFEE',
-  'RIVER HOUSE': 'TACKLE',
-  'BASIN HOUSE': 'CHARTS',
-  'UPPER BASIN': 'COFFEE',
-  'NORTH STAND': 'JUICE',
-  'PORT MUSEUM': 'POSTERS',
-  FORUM: 'PRINTS',
-  AUDITORIUM: 'SCORES',
-}
-type Stock = 'textile' | 'paper' | 'produce' | 'repair' | 'coffee'
-const blade: Record<Stock, string> = {
-  textile: 'LOOM',
-  paper: 'INK',
-  produce: 'FARM',
-  repair: 'DESK',
-  coffee: 'BREW',
-}
-// Match the tenants exactly. A service descriptor like "HOUSE" or "POST"
-// can be in a shop name without identifying its trade.
-const merchandise: Record<string, Stock> = {}
-function supply(stock: Stock, names: string[]) {
-  for (const name of names) merchandise[name] = stock
-}
-supply('textile', [
-  'CLOTH',
-  'CLOTHING',
-  'LINEN',
-  'DYE HOUSE',
-  'STRAPS',
-  'THREAD WORKS',
-  'LEATHER MARKET',
-  'VIREO',
-  'CORDAGE',
-  'CABLE',
-  'SLEEVES',
-  'HAVEL',
-  'BLUE SLIP',
-])
-supply('paper', [
-  'SHEET PRESS',
-  'PRINTS',
-  'PRINT SHOP',
-  'SCORES',
-  'CHARTS',
-  'BOOKS',
-  'RIVER MAPS',
-  'DECK MAPS',
-  'FOLIOS',
-  'POSTERS',
-  'RECORDS',
-  'BINDERY',
-  'ATLAS MARKET',
-  'ECHO BANK',
-])
-supply('produce', [
-  'SEEDS',
-  'HERBS',
-  'FRUIT',
-  'FLOWERS',
-  'SILVER LEAF',
-  'GRAIN',
-  'HARVEST',
-  'BRIDGE KEEP',
-  'GROUNDSWELL',
-  'RIVER TRADE',
-])
-supply('repair', [
-  'WICKS',
-  'WATCHES',
-  'FITTINGS',
-  'METALS',
-  'PACKING',
-  'TIMBER',
-  'GEM HOUSE',
-  'THE STORE',
-  'SUPPLY',
-  'PARTS',
-  'CHAIN',
-  'TACKLE',
-  'TOOLSMITH',
-  'HOURGLASS',
-  'LITTLE COPPER',
-  'PORTERS',
-  'SHUTTLE CLUB',
-])
-export function trade(b: Room) {
-  const name = b.words || concessions[b.host] || (b.d.ice ? 'TEA' : b.d.dry ? 'WATER' : 'COFFEE')
-  const stock = merchandise[name] ?? 'coffee'
-  return { name, stock, blade: blade[stock] }
-}
+import { trade } from '../../../citykit/merchants/diningTrades'
+export { trade }
 
 const clay = metal.grit(0xbd7134)
 const moss = metal.grit(0x728252)
@@ -163,6 +34,7 @@ const plum = metal.enamel(0x724355)
 export function stockroom(b: Room, x: number, w: number) {
   if (w < 2.253) return false
   const { name, stock } = trade(b)
+  if(concession(b,x,w,name))return true
   const { d, z, band, sill } = b
   const { p, g, t, box, flat, fine, ice, dry } = d
   const kit = bench(g, d.theme, fine)
@@ -200,14 +72,8 @@ export function stockroom(b: Room, x: number, w: number) {
   // The long plate on the street names the business. The shorter one
   // over the counter identifies a practical service offered inside.
   if (fine) {
-    const service = {
-      textile: 'CUT TO LENGTH',
-      paper: 'BOUND HERE',
-      produce: 'TODAY',
-      repair: 'COLLECT',
-      coffee: 'ORDER',
-    }
-    inscription(g, service[stock], [x, 2.686, v + 0.607], width - 0.524, 0.145, ivory)
+    if(stock==='repair'||stock==='coffee')
+      inscription(g,stock==='repair'?'COLLECT':'ORDER',[x,2.686,v+.607],width-.524,.145,ivory)
     const count = Math.max(2, Math.round(width / 1.117))
     for (let j = 0; j < count; j++) {
       const u = x - width * 0.5 + (width * (j + 0.5)) / count

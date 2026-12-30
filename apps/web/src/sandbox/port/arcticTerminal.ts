@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { type V, along, mul, add } from '../vessel/geometry'
 import { type Yard, type Pose, aerial, course, handrail, truss, fan } from './fabrication'
 import { type Works, tile, coat, tau, up } from './kit'
@@ -274,14 +275,20 @@ function watchPlant(g: Works, id: number, d: number) {
       [d - 59, 34, 79, 9],
     )
     for (const z of [-58, -29, 0, 29, 58]) {
-      g.face(tile.windows, -144.196, d - 85, z, 27.318, 12.67, -1)
+      // Keep the two end bays open and terminate each reveal before
+      // the suspended sign. There is no hidden glass under its feet.
+      if (z) {
+        const inner = Math.abs(z) < 35
+        g.face(tile.windows, -144.196, d - 85, inner ? Math.sign(z) * 33.84 : z,
+          inner ? 19.112 : 27.318, 12.67, -1)
+      }
       g.beam(c.zinc, [-144, d - 95, z - 12], [-129, d - 62, z - 12], 2.391)
       g.lamp([-147, d - 77, z], c.lamp, 4.278)
       g.beam(c.blue, [-119, d - 105, z], [-66, d - 166, z], 4.7, 6.613)
     }
     g.box(c.slate, [-97, d - 77, 0], [103, 4.664, 156])
     g.face(tile.orange, -148.817, d - 77, 0, 135.817, 1.416, -1)
-    g.face(tile.terminal, -144.8, d - 85, 0, 46.744, 10.821, -1)
+    airport(g, 'watch', [-144.8, d - 85, 0], 'x', -1, 46.744, 10.821)
   }
 }
 
@@ -543,7 +550,7 @@ function termination(g: Works) {
     Math.PI,
   )
   g.box(c.armour, [0, 10, 0], [172, 19, 6])
-  pane(g, [53, 47, -4.61], [-53, 47, -4.61], 26, [0, 0, -1], tile.terminal)
+  airport(g, 'pressure', [0, 47, -4.61], 'z', -1, 106, 26)
   for (let j = -7; j <= 7; j++) {
     const r = j * 10.11,
       h = 19 + Math.sqrt(78 * 78 - r * r)

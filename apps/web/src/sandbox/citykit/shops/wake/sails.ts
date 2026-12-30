@@ -349,7 +349,8 @@ function boom(s: Shop) {
       0.032,
       0.006,
     )
-    word(w, 'WAKE'[i], add(c, [0, 0.011, 0.042]), 0.368, i === 2 ? tin : m.glow, fine)
+    // A failed supply still has a white porcelain diffuser in the channel.
+    word(w, 'WAKE'[i], add(c, [0, 0.011, 0.042]), 0.368, i === 2 ? metal.ceramic(0xffefd2) : m.glow, fine)
     for (const a of sides) {
       const px = x + 0.154 * a
       const h = 2.766 - 0.031 * px

@@ -1,14 +1,19 @@
+import type { BankingHouse } from '../../citykit/branches/survey'
 import { flank } from '../flanks'
 import { rearLane } from './rear'
 import type { PortTheme } from '../../berths/reserve'
 import { tile, type Works } from '../../port/kit'
 import { type V, Y } from '../../vessel/geometry'
-import { frontage, shopfront } from './front'
+import { frontage, housing, shopfront } from './front'
 import type { Wing } from './sections'
 import { type Drawing, drawing, corner, down, roofline } from './drawing'
 import { course, returnWall } from '../../citykit/fabric/boundary'
 import { crownStep } from '../../citykit/fabric/cap'
+import { estatePier } from '../../citykit/fitout/supportsEstate.ts'
+import { weatherEdge } from '../../citykit/fitout/soffitEstate.ts'
+import { roofSigns } from '../../citykit/fitout/skylineRise'
 import { elevation } from './elevation'
+import { liftReturn } from './lift-return'
 import { roof, coping, court } from './terraces'
 
 // Where the inhabited storeys bridge two independent vertical structures,
@@ -63,8 +68,12 @@ function volume(site: Drawing, wing: Wing) {
   for (let i = 0; i < line.length; i++) {
     const a = line[i], b = line[(i + 1) % line.length]
     const dx = Math.abs(b.point[0]-a.point[0]), dz = Math.abs(b.point[1]-a.point[1])
-    if (a.rolled || (dx>0 && dz>0 && Math.hypot(dx,dz)<=2.05)) returnWall(site, wing, a, b, top)
-    else elevation(site, wing, a.point, b.point, top)
+    const diagonal = dx > 0 && dz > 0 ? Math.hypot(dx, dz) : 0
+    if (lod && wing[6] === 'lift' && top - lo > 32 && !a.rolled && diagonal >= 0.75 && diagonal <= 2.05) {
+      liftReturn(site, a.point, b.point, lo, top)
+    } else if (a.rolled || (diagonal && diagonal <= 2.05)) {
+      returnWall(site, wing, a, b, top)
+    } else elevation(site, wing, a.point, b.point, top)
   }
   if (lo > 6) {
     g.g.face(
@@ -76,7 +85,7 @@ function volume(site: Drawing, wing: Wing) {
   }
 }
 
-function lobby(site: Drawing) {
+function lobby(site: Drawing, branch?: BankingHouse) {
   const { g, lease, p, lod, concrete, deck, near } = site
   const u = site.u - 0.6,
     v = site.v - 2.85
@@ -122,54 +131,23 @@ function lobby(site: Drawing) {
       continue
     }
     flank(g, site.theme, lod, lease.name, s, u, rear, v, 6)
-    t.box(s === -1 ? p.trim : p.frame, [s * (u - 2.1), 2.61, v + 0.6], [1.24, 5.22, 1.31])
+    estatePier(site, s * (u - 2.1), v + 0.6, s)
   }
-  if (near) frontage(g, site.theme, site.index)
-  else if (lod) shopfront(g, site.theme, site.index)
+  if (lease.use === 0) housing(g, site.theme, site.index, lod)
+  else if (near) frontage(g, site.theme, site.index, branch)
+  else if (lod) shopfront(g, site.theme, site.index, branch)
   else wall(-u, u, v, lease.use === 3 ? tile.shutter : tile.glazing)
   if (!lod) return
-  // Continuous weather edge over the front wall. The projecting canopy
-  // bears on the same piers at middle and pedestrian distances.
-  const sill = 5.095
-  t.face(
-    [
-      [-u, sill, top],
-      [u, sill, top],
-      [u, 6, top],
-      [-u, 6, top],
-    ],
-    p.shell,
-    [0, 0, 1],
-  )
-  t.face(
-    [
-      [-u, sill, top],
-      [u, sill, top],
-      [u, sill, v],
-      [-u, sill, v],
-    ],
-    site.soffit,
-    down,
-  )
-  for (const x of [-u, u])
-    t.face(
-      [
-        [x, sill, v],
-        [x, sill, top],
-        [x, 6, top],
-        [x, 6, v],
-      ],
-      p.rib,
-      [x, 0, 0],
-    )
+  weatherEdge(site, u, v)
   court(site, u, top, rear)
   t.box(concrete, [0, 4.927, rear - 0.124], [2 * u - 0.14, 0.667, 0.628])
 }
 
-export function estate(g: Works, theme: PortTheme, index: number, lod: number) {
+export function estate(g: Works, theme: PortTheme, index: number, lod: number, branch?: BankingHouse) {
   const site = drawing(g, theme, index, lod)
   // Establish identical room IDs before the variable roof and street glazing.
   for (const wing of site.wings) volume(site, wing)
   for (const wing of site.wings) roof(site, wing)
-  lobby(site)
+  lobby(site, branch)
+  if(lod)roofSigns(site)
 }

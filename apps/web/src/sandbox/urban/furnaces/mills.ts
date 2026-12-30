@@ -1,14 +1,14 @@
 import { tile } from '../../port/kit'
-import { type V, Y } from '../../vessel/geometry'
-import { type Site, hall, both, ribbon } from '../valley/frame'
+import { type Site, both, ribbon, serviceBay } from '../valley/frame'
 import { intake } from '../valley/inlets'
-import { cast, feed, girder, lookout, stage } from './casting'
+import { cast, feed, girder, lookout, panes, stage } from './casting'
 import { receiving } from './door'
 import { office } from './offices'
+import { scrubber, shoe } from './toolroom'
 import { chiller, manifold } from './works'
 
-// Lamination line. The thickness of the daylight catchers follows three
-// separate press beds; the short upright face of each is the northlight.
+// Lamination line. Independent press frames carry the transfer deck,
+// the pulpit over the deep draw press and the outfeed exchanger.
 // A raised scrap conveyor lets the service vehicles cross below.
 export function pressline(b: Site) {
   const { t, p, dry, ice, mid, fine } = b
@@ -23,48 +23,67 @@ export function pressline(b: Site) {
     ],
     p.dark,
   )
+  // Each head has a paired set of guides, an undercut behind the
+  // crown beam, and a clear lift path for the removable tool cassette.
   const bays = [
-    [-81.46, -44, -27, 43, 15],
-    [-35, 11, 29, 57, 18],
-    [21, 59, 78, 48, 15],
+    [-81.46, -36.8, 39.8, 15],
+    [-35, 19.8, 53.4, 18],
+    [21.3, 77.28, 44.3, 15],
   ]
-  for (const [l, x, r, h, z] of bays) {
-    // Glass faces the short steep shoulder. The long face is backed by
-    // deep folded aluminium or angled sand shields in the dry district.
-    hall(
+  for (const [l, r, h, z] of bays) {
+    const centre = (l + r) / 2, span = r - l
+    const pulpit = h > 50
+    cast(
       b,
-      [ice ? p.flank : dry ? p.rib : b.zinc, p.frame, p.trim],
+      [p.rib, ice ? p.flank : dry ? b.brick : b.zinc, pulpit ? panes(p.frame, tile.offices) : p.frame, p.rib],
       [
-        [l, 22, 26, -32, z],
-        [x - 7, 21, h - 1, -30, z],
-        [x, 21, h, -29, z],
-        [r, 22, 25, -27, z],
+        [22.37, l, r, -31.86, z, 3.73],
+        [30.4, l, r, -31.86, z, 3.73],
+        [h - 6.37, l + 2.18, r - 2.18, -29.15, z - 1.83, 2.72],
+        [h - 1.42, l + 1.23, r - 1.23, -30.63, z + 0.61, 3.17],
+        [h, l + 1.23, r - 1.23, -30.63, z + 0.61, 3.17],
       ],
-      false,
-      1.46,
+      p.dark,
+      'workshop',
     )
-    if (!mid) continue
-    ribbon(b, tile.vent, [l + 3, 23, z], [x - 4, 23, z], 4.21, 1.21, 8)
-    for (const c of [-26, -5, z - 3]) {
-      t.beam(p.rib, [x - 0.13, h - 0.47, c], [r - 0.39, 25, c], 1.52, 1.25)
-      t.beam(b.zinc, [l + 1, 26, c], [x - 7, h - 1, c], 1.13, 0.97)
-    }
-    for (const s of [0, 1]) {
-      const a = x + 1,
-        slope = (h - 25) / (r - x)
-      const q = r - 1.83
-      const at = (xx: number, d: number): V => [xx, h - (xx - x) * slope + 0.63, d]
-      const back = s ? -4 : -25,
-        front = s ? z - 4 : -7
-      t.face([at(a, back), at(a, front), at(q, front), at(q, back)], p.glass, Y)
-      for (const depth of [back, front]) t.beam(p.frame, at(a, depth), at(q, depth), 1.73, 1.21)
-      if (fine) {
-        for (let i = 1; i < 6; i++) {
-          const v = a + ((q - a) * i) / 6
-          t.beam(ice ? p.trim : b.rail, at(v, back), at(v, front), 0.28, 0.53)
-        }
+    for (const x of [l + 7.08, r - 7.08]) {
+      shoe(b, p.frame, x, z + 0.69, 22.69, h + 0.67, 5.43, 5.96, 1.24)
+      shoe(b, ice ? b.zinc : b.brick, x, z + 0.74, h - 3.27, h - 0.58, 6.52, 7.19, 1.43)
+      if (!mid) continue
+      t.box(p.dark, [x, (h + 20.9) / 2, z + 3.68], [2.78, h - 26.28, 0.64])
+      t.box(b.rail, [x, (h + 21.2) / 2, z + 4.18], [1.56, h - 26.13, 0.69], 0.21)
+      if (!fine) continue
+      for (const u of both) {
+        t.pipe(b.rail, [x + 1.41 * u, h - 1.96, z + 4.19], [x + 1.41 * u, h - 1.96, z + 4.65], 0.43, 10)
+        t.box(p.trim, [x + 1.44 * u, 27.26, z + 3.63], [0.44, 3.21, 0.38])
       }
     }
+    if (pulpit) {
+      scrubber(b, centre, h, 5.61)
+      if (fine) stage(b, l + 10, r - 10, h - 6.13, z - 1.09)
+    } else {
+      scrubber(b, centre + (l < 0 ? -6 : 9), h, -18.73)
+      cast(
+        b,
+        [p.rib, panes(b.rail, tile.glazing), p.frame],
+        [
+          [h - 0.24, l + 8, r - 8, -6, 6, 1.52],
+          [h + 1.17, l + 8, r - 8, -6, 6, 1.52],
+          [h + 4.61, l + 7.43, r - 7.43, -6.73, 6.93, 1.89],
+          [h + 5.44, l + 7.43, r - 7.43, -6.73, 6.93, 1.89],
+        ],
+        b.zinc,
+        'air',
+        true,
+      )
+    }
+    if (!mid) continue
+    ribbon(b, tile.vent, [l + 10.42, 24.21, z], [r - 10.42, 24.21, z], 4.21, 1.21, 8)
+    t.box(p.frame, [centre, 29.1, z + 0.71], [span - 16.61, 1.46, 3.13], 0.21)
+    t.box(p.trim, [centre, 28.96, z + 2.28], [span - 20.76, 0.33, 0.22])
+    if (fine)
+      for (const depth of [-24, -8, 9])
+        t.box(b.rail, [l + 0.81, (h + 23) / 2, depth], [2.57, h - 23.42, 1.48], 0.26)
   }
   // Ventilation stacks share a throat with the tallest roof. The
   // atmospheric flue is side-fed; the upper lip stays exactly 63m.
@@ -78,17 +97,35 @@ export function pressline(b: Site) {
       [63, -12, 5, -30, -13, 1],
     ],
     b.zinc,
+    'stove',
+    true,
   )
-  hall(
+  // The scrap elevator is the end bearing for an enclosed return
+  // conveyor. The undercroft remains open above the line of dock doors.
+  cast(
     b,
-    [b.zinc, b.brick, p.frame],
+    [b.retaining, b.brick, p.frame],
     [
-      [38, 17, 25, 9, 25],
-      [68, 12, 19, 11, 30],
-      [86, 0, 12, 10, 30],
+      [0, 67.84, 86, 10.28, 30, 2.11],
+      [7.92, 67.84, 86, 10.28, 30, 2.11],
+      [16.53, 68.46, 85.42, 11.15, 29.48, 1.77],
+      [21.38, 68.46, 85.42, 11.15, 29.48, 1.77],
     ],
-    false,
-    1.84,
+    b.zinc,
+    'rail',
+    true,
+  )
+  cast(
+    b,
+    [p.frame, dry ? p.rib : b.zinc, p.flank],
+    [
+      [13.27, 38, 71.36, 15.71, 28.16, 1.36],
+      [14.52, 38, 71.36, 15.71, 28.16, 1.36],
+      [19.39, 38, 71.36, 15.71, 28.16, 1.36],
+      [20.24, 38, 71.36, 15.71, 28.16, 1.36],
+    ],
+    p.frame,
+    'rail',
   )
   receiving(b, 'STRIPWORKS', -39, 23, 37, 16.8, 9.8)
   if (!mid) return
@@ -102,9 +139,8 @@ export function pressline(b: Site) {
   t.box(b.lamp, [54, 4.96, 26.61], [17.26, 0.25, 0.29])
   lookout(b, -11, 27.21, 12.5, 23, 6.45)
   for (const u of [-2, 14]) intake(b, u, 2.2, 23, 11.63, 6.9)
-  const rim: V = [-3.5, 59, -12.88]
-  t.box(p.frame, rim, [12.5, 1.27, 2.82])
-  t.box(b.fire, [-3.5, 59, -11.43], [10.5, 0.38, 0.237])
+  t.box(p.frame, [-3.5, 59, -13.91], [12.5, 1.27, 5.22])
+  t.box(b.fire, [-3.5, 59, -11.27], [10.5, 0.38, 0.237])
   for (const x of [-69, 32]) {
     feed(
       b,
@@ -120,28 +156,18 @@ export function pressline(b: Site) {
     t.box(p.frame, [x, 15, 24.1], [5.46, 5.22, 4.84])
     t.box(p.frame, [x, 29, 14.61], [5.36, 5.78, 4.92])
   }
-  ribbon(b, tile.offices, [69, 10, 30], [83, 5, 30], 3.41, 1)
+  ribbon(b, tile.offices, [69.94, 9.13, 30], [83.84, 9.13, 30], 3.41, 1)
   ribbon(b, tile.vent, [73, 14, -33], [-77, 14, -33], 3.14, 0.92, 10.3)
   girder(b, [-67, 17.85, -33.58], [68, 17.85, -33.58], 3.99, 1.22, 14)
   if (!fine) return
   stage(b, -11, 27, 10.6, 23)
-  for (const [l, x, , h, z] of bays) {
-    const n = Math.ceil((x - 7 - l) / 4.3)
-    for (let k = 1; k < n; k++) {
-      const a = l + ((x - 7 - l) * k) / n,
-        y = 26 + ((h - 27) * k) / n
-      t.beam(b.zinc, [a, y - 0.14, -28], [a, y - 0.14, z + 0.32], 0.684, 0.581)
-      if (dry) t.beam(p.frame, [a, y + 0.11, -28.09], [a, y + 0.11, z + 0.49], 0.811, 0.32)
-      t.beam(k === 1 ? p.trim : p.flank, [a, 24, z + 0.16], [a, y, z], 0.67, 1.44)
-    }
-  }
   for (const x of [47, 54, 61]) {
-    t.box(p.frame, [x, 9.44, 23.81], [3.34, 15.66, 5.22], 0.65)
-    t.box(b.signal, [x, 10.14, 26.45], [0.24, 10.01, 0.29])
+    t.box(p.frame, [x, 9.74, 23.81], [3.34, 8.16, 5.22], 0.65)
+    t.box(b.signal, [x, 10.14, 26.45], [0.24, 5.51, 0.29])
   }
 }
 
-// A pair of refractory banks turn their slopes toward an open pouring
+// A pair of refractory banks face each other across an open pouring
 // channel. Reversible cranes cross the trench; the roof is never drawn
 // across the hot slot, even in the distant silhouette.
 export function melt(b: Site) {
@@ -157,58 +183,96 @@ export function melt(b: Site) {
     ],
     p.dark,
   )
-  hall(
+  // The first bank is a continuous exhaust trunk. Alternate paired
+  // flues leave three axial slots where the main runs turn into it.
+  cast(
     b,
-    [p.rib, b.brick, p.frame],
+    [p.rib, b.brick, p.frame, b.retaining],
     [
-      [-96, 22, 32, -39, -14],
-      [-56, 21, 84, -46, -14],
-      [-12, 21, 91, -46, -14],
-      [32, 21, 78, -46, -14],
-      [93, 22, 38, -41, -14],
+      [22.42, -96, 93, -46, -14, 3.86],
+      [42.3, -68, 62, -46, -14, 3.62],
+      [67.38, -60, 39, -45.26, -15.17, 3.16],
+      [74.21, -57, 37, -44.29, -15.93, 2.46],
+      [78.32, -57, 37, -44.29, -15.93, 2.46],
     ],
-    true,
-    5.13,
+    p.frame,
+    'stove',
   )
-  hall(
+  for (const x of [-43, -10, 23]) {
+    const h = x === -10 ? 91 : 87.62
+    cast(
+      b,
+      [b.ice ? p.flank : b.brick, p.rib, b.zinc],
+      [
+        [77.54, x - 11, x + 11, -41, -19, 2.36],
+        [h - 4.34, x - 9, x + 9, -39, -21, 2.03],
+        [h - 2.34, x - 10.36, x + 10.36, -40.36, -19.64, 2.54],
+        [h, x - 10.36, x + 10.36, -40.36, -19.64, 2.54],
+      ],
+      p.dark,
+      'air',
+      true,
+    )
+    if (!mid) continue
+    t.box(p.frame, [x, h - 3.39, -20.31], [13.19, 1.44, 1.74])
+    t.box(b.fire, [x, h - 3.28, -19.47], [10.46, 0.27, 0.36])
+  }
+  // The crane rails run across the shoulders of the casting bank.
+  // Operators sit above the refractory, outside the two travel lanes.
+  cast(
     b,
-    [b.zinc, p.frame, p.trim],
+    [b.retaining, b.brick, p.frame],
     [
-      [-83, 22, 27, 4, 25],
-      [-68, 21, 39, 4, 32],
-      [-2, 21, 61, 4, 32],
-      [59, 21, 58, 4, 32],
-      [97, 22, 35, 4, 27],
+      [22.67, -83, 97, 4, 32, 4.24],
+      [39.34, -70, 71, 4, 32, 3.74],
+      [50.66, -67, 68, 4.78, 31.21, 3.93],
+      [53.37, -67, 68, 4.78, 31.21, 3.93],
     ],
-    true,
-    4.82,
+    b.zinc,
+    'stove',
   )
-  const front = mid ? [-69, -31, 5, 38, 70] : [-47, 39]
+  cast(
+    b,
+    [p.frame, panes(b.zinc, tile.offices), p.rib],
+    [
+      [52.16, -32, 29.63, 7, 29, 2.84],
+      [55, -32, 29.63, 7, 29, 2.84],
+      [60.15, -32.85, 30.48, 6.12, 29.88, 3.14],
+      [61, -32.85, 30.48, 6.12, 29.88, 3.14],
+    ],
+    p.frame,
+    'workshop',
+    true,
+  )
+  for (const x of [-54, 55]) scrubber(b, x, 53.37, 20.71)
+  const front = [-69, -31, 5, 38, 70]
   for (const u of front) {
     t.beam(p.dark, [u, 21.7, -5], [u, 28, -5], 18.74, 12.7)
     t.beam(b.fire, [u, 27.9, -10], [u, 27.9, 0.2], 0.81, 8.88)
   }
   for (const c of [-43, 42]) {
     t.beam(p.trim, [c, 50, -23], [c, 50, 9.51], 3.27, 4.87)
-    if (mid) girder(b, [c, 50, -22], [c, 50, 10], 8.64, 1.42, 6, b.zinc)
+    girder(b, [c, 50, -22], [c, 50, 10], 8.64, 1.42, 6, b.zinc)
+    t.box(p.frame, [c, 54.62, 8.57], [7.68, 8.93, 5.91], 0.67)
+    t.box(p.frame, [c, 54.42, -15.86], [7.81, 9.64, 6.83], 0.72)
   }
   receiving(b, 'MELT SIX', 45, 37, 49, 23, 11, -1)
   if (!mid) return
   office(b, 'ASSAY', -20.5, 14, 37)
   manifold(b, -85, -25, 1.56, 37)
   chiller(b, 72, 37)
-  ribbon(b, tile.workshop, [81, 1.44, 37], [94, 1.44, 37], 5.31, 1.46)
+  serviceBay(b, 'assay', [81, 1.44, 37], [94, 1.44, 37], 5.31, 1.46)
   manifold(b, 66, 94, 8.57, 37)
   const count = b.dry ? 7 : 5
   for (let j = 0; j < count; j++) {
     const x = -57 + j * (99 / (count - 1))
-    const y = x < 0 ? 31 + (x + 57) * 0.31 : 48
-    t.beam(b.retaining, [x, 22, 35], [x, y, 30], 3.46, 3.11)
-    t.box(b.brick, [x, y, 32], [5.19, 5.76, 4.5])
-    t.box(b.fire, [x, y, 34.21], [2.32, 0.217, 0.26])
+    const y = 48
+    shoe(b, b.retaining, x, 32.93, 22.38, y, 4.82, 5.16, 0.86)
+    t.box(b.brick, [x, y, 33.26], [6.39, 5.76, 6.43], 0.72)
+    t.box(b.fire, [x, y, 36.47], [2.32, 0.217, 0.26])
     if (fine) {
-      t.beam(p.dark, [x, 23, 36.63], [x, y, 31.91], 0.54, 1.84)
-      t.pipe(b.rail, [x - 2.47, y - 1.14, 34.04], [x + 2.47, y - 1.14, 34.04], 0.82, 10)
+      t.beam(p.dark, [x, 23.3, 35.54], [x, y - 0.43, 35.54], 0.54, 1.84)
+      t.pipe(b.rail, [x - 2.47, y - 1.14, 36.21], [x + 2.47, y - 1.14, 36.21], 0.82, 10)
     }
   }
   lookout(b, -86, 12, 14, 37, 5.4)

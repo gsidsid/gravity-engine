@@ -1,3 +1,4 @@
+import { transfer } from '../citykit/letterpress/transfer'
 import { pipelineOf } from '../light/pipeline'
 import { InkPaint, Marking } from '../light/marks'
 import type { Flux, Site } from './irradiance'
@@ -34,11 +35,8 @@ function* sheets(scene: Scene, site?: Site) {
   }
   function lettering(str: string, x: number, y: number, w: number, h: number, col: string) {
     c.save()
-    c.translate(x, y)
-    c.font = '900 100px Arial, sans-serif'
-    c.scale(w / c.measureText(str).width, h / 72)
     c.fillStyle = col
-    c.fillText(str, 0, 0)
+    transfer(c, str, x, y, w, h)
     c.restore()
   }
   rect(0, 0, n, n * 2, 'white')
@@ -116,7 +114,7 @@ function* sheets(scene: Scene, site?: Site) {
     rect(0, 0, 256, 256, '#363c3e')
     rect(15, 42, 27, 126, '#bd542c')
     lettering(site?.name ?? 'RANGE', 51, 168, 188, 126, '#e1ddcb')
-    lettering('F L I G H T    O P E R A T I O N S', 52, 211, 184, 23, '#d4cebf')
+    lettering('FLIGHT OPERATIONS', 52, 211, 184, 23, '#d4cebf')
   })
   paint(tile.shutter, () => {
     for (let j = 0; j < 32; j++) {
@@ -310,14 +308,14 @@ function* sheets(scene: Scene, site?: Site) {
   paint(tile.terminal, () => {
     rect(0, 0, 256, 256, '#171e21')
     lettering(
-      site ? [...site.name].join(' ') + '   ' + site.code : 'R A N G E   0 4',
+      site ? site.name + '  ' + site.code : 'RANGE  04',
       9,
       135,
       238,
       85,
       '#edf9ef',
     )
-    lettering('S P A C E P O R T', 14, 206, 191, 45, '#e8b875')
+    lettering('SPACEPORT', 14, 206, 191, 45, '#e8b875')
     rect(219, 166, 24, 38, '#e4a343')
   })
   paint(tile.transit, () => {

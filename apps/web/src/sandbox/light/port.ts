@@ -1,5 +1,14 @@
+import { projectorGlass } from '../citykit/mobility/motor/projectorGlass'
+import { floorDefinitions, roomFloor } from '../citykit/fitout/kitchenPaving'
+import { lineReflection } from '../citykit/merchants/lineSource'
+import { fixtureSurface } from '../citykit/merchants/fixtureLight'
+import { passageLight } from '../citykit/fabric/passage'
 import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
 import { buildingFinish } from '../citykit/fabric/finish'
+import { millFinish } from '../citykit/fitout/rigWorksGlass'
+import { displaySurface } from '../citykit/fitout/display'
+import { trafficPaint } from '../citykit/mobility/trafficPaint'
+import { flowSnow, writeRoadLoad } from '../citykit/mobility/motor/flowSnow'
 import { apron } from './apron'
 import { fixings } from './fixings'
 import { heatedFloorKind, surfaceOutputs, response } from './glsl'
@@ -81,7 +90,28 @@ void lumenFrame(vec3 dpx,vec3 dpy,vec2 dux,vec2 duy,out vec3 T,out vec3 B){
   B=(dpy*dux.x-dpx*duy.x)/det;
 }
 ` +
-  fleetGLSL
+  floorDefinitions + fleetGLSL + trafficPaint + flowSnow
+
+// The forward port shader has no lumen varyings. Share only the
+// homogeneous camera depth and only for opted-in transit draws.
+export const portDepth = String.raw`
+    // A gantry can be 15 km from the port and 15 m from the eye.
+    // Rounding the distant translation separately in clip Z and W then
+    // loses centimetres of depth between its lettering and backplate.
+    // For a perspective camera derive both from the same eye depth.
+    // Preserve the projection, including TAA jitter, and leave custom
+    // oblique, orthographic and logarithmic projections untouched.
+    #if defined(WEBGL2) && !defined(SM_NORMALBIAS) && !defined(LOGARITHMICDEPTH) && !defined(MULTIVIEW) && (defined(CITY_COVER) || defined(MOTOR_TRACTION) || defined(INTERCITY_TRACK))
+      #if !defined(CITY_COVER) && !defined(INTERCITY_TRACK)
+        if(motorDemand.w<0.)
+      #endif
+      if(abs(projection[2].w)==1.&&projection[3].w==0.&&
+         projection[0].z==0.&&projection[1].z==0.&&
+         projection[0].w==0.&&projection[1].w==0.){
+        gl_Position.z=(gl_Position.w*projection[2].w)*projection[2].z+projection[3].z;
+      }
+    #endif
+`
 
 export const portVertex = {
   definitions: `varying vec3 lumenP,lumenN;`,
@@ -92,8 +122,17 @@ export const portVertex = {
     #else
       vec3 lumenScale=vec3(1.);
     #endif
+    ${portDepth}
     lumenP=positionUpdated*lumenScale;
     lumenN=normalUpdated/lumenScale;
+    #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && defined(MOTOR_TRACTION)
+      // Keep the wheel's grain in the unarticulated mesh frame. Normals
+      // used by the light stage still spin and steer with the vertex.
+      if(motorDemand.w<0.&&uv.y< -23.5&&uv.y> -43.){
+        lumenP=position*lumenScale;
+        lumenN=normal/lumenScale;
+      }
+    #endif
   }`,
 }
 
@@ -126,9 +165,10 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   #endif
   vec3 glow=vec3(0.);
   float rough=.6,metal=0.,sunlit=1.,ao=1.,kindOut=1.;
-  bool deiced=false;
+  bool deiced=false,enclosed=false;
   #if defined(PORT_FACE) && defined(DIFFUSE)
     deiced=fitted.x<-.5;
+    enclosed=fitted.x< -1.5;
   #endif
   float stockRough=-1.,finishMix=1.;
   vec3 albedo=pow(max(baseColor.rgb,vec3(0.)),vec3(2.2)),bump=vec3(0.);
@@ -176,9 +216,54 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       else if(coatId<3.5||coatId>7.5&&coatId<8.5){
         kindOut=2.;rough=.035;albedo=vec3(.012,.016,.018);
         glow=vec3(.02,.024,.026)*smoothstep(.1,.6,q.y);
+        // Only the road-window slots carry a projection from vehicleFinish.
+        // Their U sign names the flank. Applying the generic seam to that
+        // signed code would classify the entire pane as an opaque gasket.
         float seal=1.-smoothstep(.012,.02+px,seam);
+        if(roadWindow.a>=0.){
+          seal=1.-roadWindow.a;
+          glow=roadWindow.rgb;
+          rough=.069;
+          #if defined(MOTOR_TRACTION) && defined(THIN_INSTANCES)
+          // The dashboard is already seen through a clear laminate.
+          // Only road film scatters diffuse light back from that surface.
+          // In particular, a showroom ceiling must not light a second
+          // opaque layer on top of the interior.
+          if(motorLights.y<0.)albedo*=motorLights.x>3.5?.046:.118;
+          // Optical surface only. Keep ray/interior and heater classification
+          // on their original chords. U changes sign on the side lights.
+          if(motorLights.y<0.&&abs(vDiffuseUV.x)>.25&&abs(vDiffuseUV.x)<.5&&coatId==3.){
+            float key=(abs(vDiffuseUV.x)-.25)*32.;
+            bool workPane=q.y>1.03125;
+            vec2 pane=vec2((fract(key)-.0625)/.875,workPane?(q.y-1.0625)/.875:q.y);
+            vec2 meter=vec2(sign(vDiffuseUV.x)*32./.875,workPane?-1./.875:-1.);
+            vec3 T,B;
+            lumenFrame(dpx,dpy,duv*meter,duw*meter,T,B);
+            float spanX=length(T),spanY=length(B);
+            T/=max(.14,spanX);
+            B/=max(.14,spanY);
+            float near=1.-smoothstep(.019,.106,length(duv*meter)+length(duw*meter));
+            bool flank=vDiffuseUV.x<0.;
+            vec2 bend=clamp(pane-.5,vec2(-.5),vec2(.5))*min(vec2(1.),vec2(spanX,spanY));
+            bump+=(T*bend.x*(flank?.018:.061)+B*bend.y*.034)*near*roadWindow.a;
+            // .069 is also the heated-screen channel in the weather pass.
+            // Side glazing has heavier tint and keeps an unswept border.
+            if(flank&&abs(n.y)<.068){
+              float rim=min(min(pane.x,1.-pane.x),min(pane.y,1.-pane.y));
+              float dust=1.-smoothstep(.012,.082,rim);
+              rough=.109+.054*dust*near;
+              albedo*=vec3(.65,.81,.84);
+            }
+          }
+          #endif
+          // The intercity train uses safety laminate below the shade strip.
+          if(vDiffuseUV.x>.96875&&vDiffuseUV.x<.984375&&coatId==3.)rough=.083+.059*(1.-roadWindow.a);
+        }
         if(seal>.5){kindOut=1.;rough=.7;albedo=vec3(.015);}
-      }else glow=unpack(adopt(color.rgb))*2.5;
+      }else {
+        glow=unpack(adopt(color.rgb))*2.5;
+        ${projectorGlass}
+      }
       if(coatId<2.5)albedo*=1.-.6*(1.-smoothstep(.004,.008+px,seam))*(1.-smoothstep(.02,.09,px));
     }else if(vDiffuseUV.y<0.){
       albedo=pow(paint,vec3(2.2));scale=.5;
@@ -210,6 +295,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         vec4 sunny=vec4(dot(paneSun.xyz,WT),dot(paneSun.xyz,WB),dot(paneSun.xyz,N),paneSun.w);
         float day=.5*smoothstep(-.12,.3,paneSun.y);
         Pane o=paneAt(f,span,cell,many.x,paneFace.x,dir,sunny,pow(paint,vec3(2.2))*.42,footprint,paneFall,day);
+        ${millFinish}
         N=normalize(WT*o.normal.x+WB*o.normal.y+N*o.normal.z);
         glow=o.glow;albedo=o.albedo;rough=o.rough;metal=o.metal;ao=o.ao;sunlit=o.sunlit;kindOut=o.kind;
         layer=metal>.5?${L.steel}:${L.enamel};
@@ -259,6 +345,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         if(id==26||id==25||id==21||id==22)glow=albedo*step(.66,max(baseColor.r,baseColor.g))*.35;
       }
     }
+    ${displaySurface}
     #endif`
       : String.raw`
     {
@@ -307,13 +394,58 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     // Rain washes dust down walls and leaves it on ledges.
     vec3 up=normalize(siteN);
     float ground=1.-smoothstep(.1,2.6,siteP.y);
-    ${kind === 'metal' ? 'if(deiced)heated=1.;\n' + portResidue : ''}
+    ${kind === 'metal' ? `if(deiced)heated=1.;
+    #ifdef MOTOR_TRACTION
+      if(motorLights.y>=0.)
+    #endif
+    {${portResidue}}
+    ${roomFloor}` : ''}
     ${
       kind === 'metal'
         ? String.raw`
     #ifdef MOTOR_TRACTION
-      // The brake light carries the vehicle's number in steps of two.
-      fleetWear(floor(motorLights.y*.5+.25),lumenP,n,.5*(length(dpx)+length(dpy)),layer==${layers.enamel}&&metal<.5,albedo,rough,metal,ao);
+      // Negative lots are the public-road fleet. Keep the port's original
+      // dispatch lots and treatment on every dedicated apron vehicle.
+      float lot=floor(motorLights.y*.5+.25);
+      float pitch=.5*(length(dpx)+length(dpy));
+      bool painted=layer==${layers.enamel}&&metal<.5;
+      bool roadBody=painted&&kindOut<1.5&&dot(glow,glow)<.001;
+      #ifdef DIFFUSE
+        roadBody=roadBody&&vDiffuseUV.y<0.;
+      #endif
+      if(lot<0.){
+        #ifdef DIFFUSE
+          if(vDiffuseUV.y< -23.5&&vDiffuseUV.y> -43.)
+            roadHub(lot,vDiffuseUV,lumenP,pitch,layer==${layers.rubber},albedo,rough,metal,ao);
+          else
+        #endif
+        if(dot(glow,glow)<.001){
+          #if defined(PORT_FACE) && defined(DIFFUSE)
+            // A graphite grille and a painted door both use the enamel
+            // texture atlas. The stock number specifies which takes dye.
+            // Fixed ceramic covers on the three showroom chassis also
+            // retain their finish in public use. Keep the road grime.
+            bool fixedCap=stock==64&&fitted.x>109.5&&fitted.x<112.5;
+            roadBody=roadBody&&(stock<=64||stock==72)&&!fixedCap;
+          #endif
+          vec3 paintBeforeFilm=albedo;
+          float deposits=cityCoat(lot,lumenP,n,pitch,roadBody,albedo,rough,metal,ao);
+          if(motorLights.x>3.5){
+            // Preserve the launch lacquer. Keep the
+            // fine manufactured grain and gloss in roadPress below.
+            #if defined(PORT_FACE) && defined(DIFFUSE)
+            if(fitted.x>109.5&&fitted.x<112.5||!roadBody)
+              albedo=mix(paintBeforeFilm,albedo,.075);
+            #endif
+            deposits*=.075;
+          }
+          #if defined(PORT_FACE) && defined(DIFFUSE)
+            if(stock>=64&&stock<=73&&stock!=70&&stock!=71&&vDiffuseUV.y<0.)
+              roadPress(lot,lumenP,n,pitch,stock,deposits,fitted.xw,albedo,bump,rough,metal,ao);
+          #endif
+        }
+      }
+      else fleetWear(lot,lumenP,n,pitch,painted,albedo,rough,metal,ao);
     #endif`
         : String.raw`
     if(siteN.y>.7){
@@ -355,17 +487,70 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   vec3 nx=dFdx(N),ny=dFdy(N);
   float spread=min(.18,.25*(dot(nx,nx)+dot(ny,ny)));
   rough=sqrt(sqrt(clamp(pow(rough,4.)+(kindOut<1.5?spread:0.),0.,1.)));
+  ${kind === 'metal' ? passageLight : ''}
+  #if defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(DIFFUSE)
+    // A registered car can be parked. The running lights, dash and
+    // saloon are switched off, the same lenses still reflect street light.
+    if(motorLights.x>2.5 && motorLights.y<0. &&
+      (stock==70 || (vDiffuseUV.y< -11.99 && vDiffuseUV.y> -23.5) ||
+       (vDiffuseUV.y< -3.32 && vDiffuseUV.y> -3.45)))glow=vec3(0.);
+  #endif
+  ${kind === 'metal' ? fixtureSurface : ''}
+  ${kind === 'metal' ? lineReflection : ''}
   glow+=albedo*lumenLamps;
-  gl_FragColor=vec4(pack(glow),0.);
+  gl_FragColor=vec4(pack(glow),${kind === 'metal' ? 'fixtureRay' : '0.'});
   // Even worn black paint returns a few percent. Keep its hue.
-  if(kindOut<1.5)albedo+=(1.-metal)*max(0.,.025-dot(albedo,vec3(.3,.6,.1)))*mix(vec3(1.),albedo/max(.002,dot(albedo,vec3(.3,.6,.1))),.5);
+  float minimumPaint=.025;
+  ${kind === 'metal' ? `#if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES) && !defined(MOTOR_TRACTION)
+    // The garage chart includes black isolation strips and cast bearings.
+    // A paint floor on these would fill the shadow just below each joint.
+    if(fitted.y< -403.5&&fitted.y> -474.5)
+      minimumPaint=stock==67||stock==68?.006:.012;
+  #endif` : ''}
+  #if defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(DIFFUSE)
+    // Use the decoded material id. Even equal per-vertex ids become
+    // fractional after perspective interpolation, making a black sill
+    // alternate between the paint and rubber limits in a single draw.
+    // Only deep, non-rotating seals and castings. Keep the fleet's tyre
+    // and service optics, including lights in the same drawing, unchanged.
+    if(motorLights.y<0.&&vDiffuseUV.y> -23.5&&vDiffuseUV.y<0.&&
+      (stock==67||stock==68||stock==73))minimumPaint=.0055;
+    // Preserve the absorption of a registered base coat in shadow.
+    // A 2.5% minimum under a dark varnish flattens the swage, even
+    // with a good reflection. The wheel and optical charts are separate.
+    if(motorLights.y<0.&&vDiffuseUV.y> -23.5&&vDiffuseUV.y<0.&&stock==69&&
+      fitted.x>9.5&&fitted.x<17.5&&abs(fitted.x-16.)>.5)minimumPaint=.0062;
+    // Black carbon restores the distinction between the rubbed shoulder
+    // and mould land. The unmarked sidewall is darker than painted stock.
+    if(motorLights.y<0.&&vDiffuseUV.y< -23.5&&vDiffuseUV.y> -43.&&
+       layer==${layers.rubber})minimumPaint=.0082;
+  #endif
+  if(kindOut<1.5)albedo+=(1.-metal)*max(0.,minimumPaint-dot(albedo,vec3(.3,.6,.1)))*mix(vec3(1.),albedo/max(.002,dot(albedo,vec3(.3,.6,.1))),.5);
   // Keep the ordinary opaque finish through shading. Only weather needs
   // the distinction between an exposed apron and an actively heated lift.
-  if(deiced&&kindOut==1.)kindOut=${heatedFloorKind}.;
+  if(deiced&&(kindOut==1.||enclosed)){
+    kindOut=${heatedFloorKind}.;
+    // Only for this surface class, spend one bit of metalness on
+    // exposure. An outside heated ramp can get wet. A booth cannot.
+    // Both stay in the static temporal frame without another texture.
+    metal=(2.*floor(127.*clamp(metal,0.,1.)+.5)+(enclosed?1.:0.))/255.;
+  }
   // Vehicles are many copies of one mesh that report no motion of their own.
   #ifdef MOTOR_TRACTION
+    // A presentation car occupies a climate-controlled display stage.
+    // This combination is unused on the road. Preserve the glass's final
+    // roughness and Fresnel response without another material or draw.
+    if(motorLights.x>3.5&&motorLights.y<0.)kindOut=${heatedFloorKind}.;
+    ${kind === 'metal' ? writeRoadLoad : ''}
     lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,${restless}.);
   #else
-    lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,0.);
+    // A moving train has no motorPhase. Its windshield still needs the
+    // same heated-glass treatment and temporal rejection as the road fleet.
+    float motionBody=0.;
+    #if defined(DIFFUSE) && defined(THIN_INSTANCES) && !defined(CITY_SHAPES)
+      if(vDiffuseUV.x>.96875&&vDiffuseUV.x<.98828125&&vDiffuseUV.y< -10.&&vDiffuseUV.y> -11.)
+        motionBody=${restless}.;
+    #endif
+    lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,motionBody);
   #endif
 }`

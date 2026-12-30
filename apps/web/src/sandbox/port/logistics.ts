@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { serviceCircuits, streetOccupied } from './traffic'
 import { outfit, type Station } from './groundOps'
 import { type V, tau } from '../vessel/geometry'
@@ -90,7 +91,6 @@ function wharf(g: Works) {
     fan(g, 22.53, 36.219, s * 15.13, 5.37)
   }
   g.box(blue, [-28.517, 28.273, 0], [18.482, 3.661, 50.14])
-  g.face(tile.sector, -37.884, 28.416, 0, 26.481, 3.331, -1)
   g.roof(tile.vent, -27.62, 30.168, 0, 14.271, 47.916)
   g.roof(tile.deck, 1.872, 36.241, 0, 33.11, 44.818, 0xaaaa9e)
   g.face(tile.light, -48.418, 23.233, 0, 8.291, 0.47, -1)
@@ -254,6 +254,8 @@ export function logistics(y: Yard) {
   y.order('Quay • cargo gantries', quayCrane, ...cranes)
   y.order('Quay • mobile pallet stacks', packed, ...clear)
   y.order('Quay • transfer sheds', wharf, ...bays)
+  for (const cradle of bays)
+    airport(y.lights, 'manifest', [-37.949, 28.30, 0], 'x', -1, 26.481, 3.331, cradle)
   y.order('Quay • condenser skids', rack, ...utilities)
   y.order('Quay • stands', parking, ...access)
   y.order('Quay • heat recovery', thermalStation, ...power)

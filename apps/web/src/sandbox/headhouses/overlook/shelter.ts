@@ -340,7 +340,7 @@ export function canopy(g: Works, theme: PortTheme, close: boolean) {
     const face = z + 0.156 * s,
       down: V = [0, -1, 0],
       right: V = [s, 0, 0]
-    letters(g, 'CLIFF', [-0.637 * s, h, face], right, down, 0.407, 0xf3dcba, true)
+    letters(g, 'CLIFF', [-0.637 * s, h, face], right, down, 0.407, 0xf3dcba, true, theme)
     letters(
       g,
       theme === 'alpine' ? '01' : theme === 'ice' ? '02' : '03',
@@ -350,6 +350,7 @@ export function canopy(g: Works, theme: PortTheme, close: boolean) {
       0.436,
       0x88e6ed,
       true,
+      theme,
     )
     t.box(warm, [0.684 * s, h, face], [0.035, 0.415, 0.041])
     if (close) for (const i of limbs) t.pipe(zinc, [i * 2.135, h, z], [i * 2.135, h, face], 0.043, 12)

@@ -1,20 +1,21 @@
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import { vehicle } from './fleet/schedule'
-import { distance, lights } from './fleet/distance'
-import { chassis } from './fleet/running'
-import { taxi, shuttle } from './fleet/passenger'
-import { sweeper, tractor } from './fleet/working'
-import { estate, coldChain } from './fleet/couriers'
+import { passengerBody } from '../citykit/mobility/motor/passengers'
+import { heavy } from '../citykit/mobility/heavy/index'
+import { chassis } from '../citykit/mobility/workshop/identity'
+import { coachbody } from '../citykit/mobility/workshop/marqueModels'
+import { crest } from '../citykit/mobility/marques/badges'
+import { coachwork } from '../citykit/mobility/workshop'
 export { spec, rolling, axles, lamps } from './fleet/schedule'
 
 // Complete prototypes, +Z along the road. Encoded wheel centres, marker
 // and stop lamps use the same instance controls as the apron vehicles.
-const designs = [taxi, sweeper, tractor, shuttle, estate, coldChain]
 export function fleet(g: Works, theme: PortTheme, id: number, lod: number) {
-  const b = vehicle(g, theme, id, lod)
-  if (!lod) return distance(b)
-  chassis(b)
-  designs[id](b)
-  lights(b)
+  const b = vehicle(g, theme, chassis(id), lod)
+  if (id >= 10) coachbody(b,id)
+  else if (id >= 6) coachwork(b)
+  else if (id === 0 || id === 3 || id === 4) passengerBody(b)
+  else heavy(b)
+  if (b.mid) crest(b,id)
 }

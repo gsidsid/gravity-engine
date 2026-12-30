@@ -3,6 +3,7 @@ import {type Works, aluminium, steel, carbon, night, cream, coat, tile} from '..
 import {type V, X, Y, Z} from '../vessel/geometry'
 import {type Paint, ink, number} from './markings'
 import {course, slab, truss} from '../port/fabrication'
+import { carriageSkin } from '../citykit/harbours/carriageSkin'
 
 // The bogies are carried on rails at both ends. Each higher leaf overhangs
 // the lower rail at closure. Travel never intrudes into the opposite pack.
@@ -106,4 +107,5 @@ export function carriage(g:Works,c:Capital,p:Paint,j:number,near:boolean) {
       ink(g,[.13*a,-5.098,z-17],X,cross,5.15,1.87,p.stripe)
     }
   }
+  if(c.leaves===2)carriageSkin(g,inner,near)
 }

@@ -181,13 +181,13 @@ function doors(g: Works, s: Section, top: boolean, fine: boolean) {
       )
       for (const y of [0.84, 1.323]) t.pipe(frame, [x, y, 2.683], [x, y, 2.746], 0.062, 10)
       const q = hand > 0 ? 'B' : 'A'
-      letters(g, q, [x, 1.887, 2.736], [1, 0, 0], below, 0.284, 0xe1d9c3)
+      letters(g, q, [x, 1.887, 2.736], [1, 0, 0], below, 0.284, 0xe1d9c3, false, s.theme)
     }
   }
   t.box(frame, [0, 3.35, 2.464], [8.74, 1.1, 0.656], 0.071)
   t.box(web, [0, 2.908, 2.807], [2.44, 0.281, 0.072])
   if (!fine) return
-  letters(g, 'LIFT', [0, 2.914, 2.846], [1, 0, 0], below, 0.184, glow[0], true)
+  letters(g, 'LIFT', [0, 2.914, 2.846], [1, 0, 0], below, 0.184, glow[0], true, s.theme)
   for (const side of sides) {
     const x = side * 0.738,
       arrow = top ? -1 : 1

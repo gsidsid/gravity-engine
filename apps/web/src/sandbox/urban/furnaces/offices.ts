@@ -1,5 +1,6 @@
 import { tile } from '../../port/kit'
-import { label, legend } from '../../port/legends'
+import { label } from '../../port/legends'
+import { plate as placard } from '../valley/rigging'
 import { metal, press } from '../../port/metalwork'
 import { type V, Y, Z, X } from '../../vessel/geometry'
 import { inscription } from '../estates/front'
@@ -100,7 +101,7 @@ export function office(b: Site, word: string, l: number, r: number, z: number, f
   t.box(p.dark, [x, height, lip + 0.07], [r - l - 3.22, 1.54, 0.61])
   const title = freight ? b.lamp : b.signal
   if (fine) inscription(g, word, [x, height, lip + 0.401], r - l - 5.3, 1.21, title, true, true)
-  else legend(t, freight ? label.cargo : label.lift, [x, height, lip + 0.411], 5.53, 1.31, 0.64)
+  else placard(b, freight ? label.cargo : label.lift, [x, height, lip + 0.411], 5.53, 1.31, 0.64)
   // The rollover shields sit on feet behind the approach lip. Their
   // knee braces return into the canopy and remain off the clear route.
   for (const s of both) {
@@ -127,7 +128,7 @@ export function office(b: Site, word: string, l: number, r: number, z: number, f
     3,
   )
   t.box(b.p.dark, [door, 4.04, front + 0.37], [4.14, 0.97, 1.58], 0.16)
-  legend(t, label.warning, [door, 4.03, front + 1.181], 3.17, 0.72)
+  placard(b, label.warning, [door, 4.03, front + 1.181], 3.17, 0.72, 0)
   t.box(b.zinc, [door, 0.32, front + 0.51], [3.49, 0.23, 1.46], 0.045)
   const q = door + 2
   t.box(rubber, [q, 1.61, front + 0.24], [0.48, 0.79, 0.56], 0.104)

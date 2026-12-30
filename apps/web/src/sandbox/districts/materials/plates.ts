@@ -1,3 +1,6 @@
+import type { PortTheme } from '../../berths/reserve.ts'
+import { enamelLine } from '../../citykit/letterpress/enamel.ts'
+
 // This data is shared by every building. Its two derivatives are evaluated
 // *across* the wrap boundary so mip filtering never exposes the edge of a
 // sheet. The shader overlays different scales in metres on each part.
@@ -79,7 +82,7 @@ export const decalColumns = 4,
 
 // Four columns of eight isolated enamel prints. The texture is a mask only.
 // Pigment, edge damage, dust and illumination belong to the actual surface.
-export function enamel() {
+export function enamel(theme: PortTheme = 'alpine') {
   if (typeof document === 'undefined') return
   const canvas = document.createElement('canvas')
   canvas.width = decalWidth
@@ -88,10 +91,6 @@ export function enamel() {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return
   ctx.fillStyle = ctx.strokeStyle = '#fff'
-  const text = (body: string, x: number, y: number, size: number, width: number) => {
-    ctx.font = 'bold ' + size + 'px Arial,sans-serif'
-    ctx.fillText(body, x, y, width)
-  }
   const arrow = (x: number, y: number, side: number) => {
     ctx.save()
     ctx.translate(x, y)
@@ -112,13 +111,34 @@ export function enamel() {
   for (let i = 0; i < decalColumns * decalRows; i++) {
     ctx.save()
     ctx.translate((i % decalColumns) * 512, Math.floor(i / decalColumns) * 256)
+    // All work is masked inside the enamel blank. The transparent
+    // perimeter protects the first three mip levels of the R8 atlas.
+    ctx.beginPath()
+    ctx.rect(7, 7, 498, 242)
+    ctx.clip()
     ctx.lineWidth = 3
+    const standard = i >= 20 && i <= 27 ? theme : 'flight'
+    const text = (body: string, x: number, y: number, size: number, width: number, center = false) =>
+      enamelLine(ctx, standard, body, x, y, size, width, center)
     if (i < 4) {
-      text(['A', 'B', 'C', 'D'][i] + '0' + [6, 3, 8, 2][i], 24, 173, 174, 290)
+      text(['A', 'B', 'C', 'D'][i] + '0' + [6, 3, 8, 2][i], 27, 161, 174, 286)
       ctx.fillRect(31, 188, 449, 5)
       text(['AIR FREIGHT', 'SERVICE', 'LOGISTICS', 'TRANSIT'][i], 32, 224, 26, 223)
       text('CLEARANCE   4.0 M', 283, 224, 24, 195)
-      for (let j = 0; j < 3; j++) arrow(354 + j * 46, 110, 1)
+      // Three separate route chevrons in the reserved end bay. The
+      // earlier 96 px arrows overlapped at a 46 px pitch.
+      for (let j = 0; j < 3; j++) {
+        const x = 337 + j * 51
+        ctx.beginPath()
+        ctx.moveTo(x, 74)
+        ctx.lineTo(x + 18, 74)
+        ctx.lineTo(x + 43, 110)
+        ctx.lineTo(x + 18, 146)
+        ctx.lineTo(x, 146)
+        ctx.lineTo(x + 25, 110)
+        ctx.closePath()
+        ctx.fill()
+      }
     } else if (i === 4) {
       ctx.scale(1, 3)
       ctx.lineWidth = 1.6
@@ -129,7 +149,7 @@ export function enamel() {
       ctx.beginPath()
       ctx.arc(51, 30, 8, 0, Math.PI * 2)
       ctx.fill()
-      text('CREW ACCESS', 97, 56, 39, 301)
+      text('CREW ACCESS', 94, 56, 39, 303, true)
       ctx.translate(448, 43)
       ctx.scale(0.652, 0.652)
       arrow(0, 0, -1)
@@ -217,7 +237,7 @@ export function enamel() {
         ctx.fillRect(19, 29, 11, 25)
         ctx.fillRect(34, 15, 11, 39)
         ctx.fillRect(49, 23, 11, 31)
-        text('RESIDENCES', 104, 51, 48, 361)
+        text('RESIDENCES', 103, 52, 48, 383, true)
       } else {
         // Opposing platform arrows share their centre line.
         ctx.save()
@@ -226,10 +246,10 @@ export function enamel() {
         arrow(0, -31, 1)
         arrow(0, 31, -1)
         ctx.restore()
-        text('TRANSFER', 104, 51, 48, 346)
+        text('TRANSFER', 103, 52, 48, 383, true)
       }
     } else if (i === 22 || i === 23) {
-      text(i === 22 ? 'LIFTS' : 'PLATFORM', 28, 99, 86, 354)
+      text(i === 22 ? 'LIFTS' : 'PLATFORM', 28, 96, 86, 341)
       ctx.fillRect(31, 121, 452, 5)
       text(i === 22 ? 'MAIN LOBBY' : 'LOCAL', 31, 179, 48, 341)
       text(i === 22 ? 'RESIDENTS ONLY' : 'EXPRESS', 31, 228, 37, 326)
@@ -295,17 +315,17 @@ export function enamel() {
           ctx.save()
           ctx.translate((x * 512) / 6, y * 64)
           ctx.scale(1, 1.74)
-          text(room, 12, 30, 32, 63)
+          text(room, 9.5, 29, 32, 66.33, true)
           ctx.restore()
         }
       // Last quarter of the same plate carries the ticket keypad.
-      for (let key = 0; key < 10; key++) text(String(key), key * 51.2 + 13, 243, 47, 26)
+      for (let key = 0; key < 10; key++) text(String(key), key * 51.2 + 10.6, 241, 47, 30, true)
     } else if(i===28) {
       ctx.lineWidth=6
       ctx.strokeRect(14,16,484,224)
-      text('GROUND  POWER',29,132,100,451)
+      text('GROUND  POWER',29,117,100,451,true)
       ctx.fillRect(28,159,453,6)
-      text('E / 06      •      EXTERNAL  SUPPLY',29,222,41,450)
+      text('E / 06   •   EXTERNAL  SUPPLY',29,211,41,450,true)
     } else if(i===29) {
       text('READY',31,107,85,342)
       ctx.fillRect(31,121,447,3)

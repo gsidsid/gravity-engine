@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { passengerStack } from './rangeFerry'
 import { type V, add, mul, sub, tau } from '../vessel/geometry'
 import {
@@ -237,8 +238,10 @@ function stack(g: Works) {
       g.face(tile.grid, s * 16.347, 163.944, b, 5.416, 9.733, s)
     }
     g.face(tile.number, s * 19.86, 86.317, 0, 8.573, 8.773, s)
-    g.face(tile.company, s * 21.631, 194.214, 0, 12.616, 6.742, s)
-    g.box(cream, [20.212 * s, 194.193, 0], [0.997, 7.224, 13.22])
+    // The upper umbilical occupies the east plate's station. Index the
+    // pair around the same barrel to the unencumbered fore/aft faces.
+    airport(g, 'booster', [0, 194.193, s * 20.753], 'z', s, 12.616, 6.742)
+    g.box(cream, [0, 194.193, 20.212 * s], [13.22, 7.224, 0.997])
     const t = add(p, [0, 11.818, s * 8.151])
     g.g.loft(
       coat(steel),
@@ -379,7 +382,7 @@ function vehicleTower(g: Works) {
   slab(g, blue, [83, 272, 0], [44.728, 14.36, 53.841], 6.106)
   slab(g, zinc, [83, 280.166, 0], [49.11, 2.39, 56.262], 5.971)
   slab(g, armour, [83, 283.78, 0], [31.772, 5.281, 33.884], 4.776)
-  g.face(tile.sector, 60.412, 272, 0, 37.913, 8.336, -1)
+  airport(g, 'tower', [60.309, 272, 0], 'x', -1, 37.913, 8.336)
   // Crane, power pack and suspension stays.
   for (const s of [-1, 1]) {
     truss(g, [2, 288, s * 5], [137, 288, s * 5], [0, 7.356, 0], 17, 1.073, oxide)

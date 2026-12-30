@@ -54,7 +54,9 @@ export function outline(w:Works,theme:PortTheme,p:Stock) {
   const duct=(m:Coating,x:number,y:number,z:number,b:number,r:number,head=r,n=12)=>
     g.pipe(m,[x,y,z],[x,y+b,z],r,n,head)
   const brace=(m:Coating,a:V,b:V,h:number,d=h)=>g.beam(m,a,b,h,d)
-  return {g,p,ice,dust,housing,wood,glow,bar,cast,pier,deck,duct,brace}
+  // Keep heat ranges on the owning Works even through a draw-local finish.
+  const heatedFloor=(draw:()=>void)=>w.heatedFloor(draw)
+  return {g,p,ice,dust,housing,wood,glow,bar,cast,pier,deck,duct,brace,heatedFloor}
 }
 export type Outline=ReturnType<typeof outline>
 

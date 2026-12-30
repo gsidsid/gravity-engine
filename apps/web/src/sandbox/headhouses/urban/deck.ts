@@ -5,7 +5,7 @@ import type {Works} from '../../port/kit'
 import type {V,Coating} from '../../vessel/geometry'
 import {finish,stock} from '../../frontage/stock'
 import {octagon,Inlay,type Plan} from '../../frontage/inlay'
-import {outlines} from '../../frontage/sign'
+import {outlines,write} from '../../frontage/sign'
 import {skin,limbs,loom,seam,zinc} from '../section'
 import {chart} from './survey'
 
@@ -16,42 +16,15 @@ const ink=0x293038
 const white=0xe0deca
 const cyan=0x92e6e2
 
-// Match the other six figures to the stroke and cap height of the
-// passenger apron lettering. Stroke ends overlap in the cut, never in Z.
-const stems:Record<string,Plan[][]>={
- '4':[[[.57,1],[.57,0],[.431,0],[0,.582],[0,.654],[.764,.654]]],
- '5':[[[.652,0],[.021,0],[0,.44],[.49,.44],[.599,.54],[.599,.83],[.456,1],[.116,1],[0,.892],[0,.786]]],
- '6':[[[.604,.169],[.604,.106],[.48,0],[.132,0],[0,.151],[0,.873],[.121,1],[.475,1],[.611,.862],[.611,.575],[.476,.455],[0,.455]]],
- '7':[[[0,.145],[0,0],[.627,0],[.627,.142],[.197,.89],[.197,1]]],
- '8':[[[.122,.48],[0,.379],[0,.121],[.119,0],[.485,0],[.613,.121],[.613,.371],[.486,.48],[.121,.48],[0,.595],[0,.88],[.123,1],[.49,1],[.613,.88],[.613,.603],[.485,.48]]],
-}
-function figure(id:string){
- if(id<'4')return outlines(id)
- const paths:Plan[][]=[]
- for(const run of stems[id==='9'?'6':id]){
-   for(let i=1;i<run.length;i++){
-     const [x,z]=run[i-1],[u,v]=run[i]
-     const r=.081/Math.hypot(u-x,v-z),a=(u-x)*r,b=(v-z)*r
-     const s=i===1?0:.39,t=i===run.length-1?0:.39
-     const p=(m:number,n:number):Plan=>id==='9'?[.682-m*.848,.924-n*.848]:[.076+m*.848,.076+n*.848]
-     paths.push([p(x-b-a*s,z+a-b*s),p(x+b-a*s,z-a-b*s),p(u+b+a*t,v-a+b*t),p(u-b+a*t,v+a+b*t)])
-   }
- }
- return {width:.764,paths}
-}
-
-// The replaceable number plate is a separate drawing. A different
-// number does not duplicate a single vertex of the rest of the stand.
+// The same authority master is used on every landing surface. Lay out
+// the complete serial once, so its bearings, baseline and pair spacing
+// stay centred on the replaceable plate. Inlay partitions the paint and
+// backing at the same level as the load-bearing deck.
 export function serial(g:Works,id:number){
  const cut=new Inlay(blank,ink)
- const glyphs=[...String(id).padStart(2,'0')].map(figure)
- const width=glyphs.reduce((s,g)=>g.width+.16+s,-.16)
- const h=Math.min(5.2,13.6/width)
- let x=-width/2
- for(const glyph of glyphs){
-   for(const path of glyph.paths)cut.cut(path.map(([u,v])=>[h*(u+x),v*h]),white)
-   x+=glyph.width+.16
- }
+ const label=String(id).padStart(2,'0')
+ const h=Math.min(5.2,13.6/outlines(label,'flight').width)
+ write(cut,label,0,0,h,white,finish.paint,'flight')
  cut.render(g)
 }
 

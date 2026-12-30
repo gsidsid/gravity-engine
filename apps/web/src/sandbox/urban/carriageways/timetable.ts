@@ -24,6 +24,8 @@ export type State = {
   dz: number
   grade: number
   wheel: number
+  /** Speed at this instant in metres per second, including the route clock. */
+  airSpeed?: number
   yaw: number
   bend: number
   signal: number
@@ -110,6 +112,10 @@ function course(roads: Waypoint[][], id: number, calling: boolean) {
     dz = channel(),
     yaw = channel(),
     limit = channel()
+  // This class shares its course across the compact register. Distances
+  // beyond sixteen metres carry full support. Round down so interpolation
+  // can never extend the flat portion over a break in the grade.
+  const bearing = family[id] === 0 ? new Uint8Array(n) : undefined
   const origin = points[0],
     gear = Int8Array.from(gears),
     mode = Uint8Array.from(modes)
@@ -123,6 +129,7 @@ function course(roads: Waypoint[][], id: number, calling: boolean) {
     dx[i] = p.dx
     dz[i] = p.dz
     limit[i] = p.limit
+    if (bearing) bearing[i] = Math.min(255, 16 * (p.flatRun ?? 0))
     const angle = Math.atan2(p.dx, p.dz)
     yaw[i] = angle + (i ? tau * Math.round((yaw[i - 1] - angle) / tau) : 0)
     if (!i) continue
@@ -153,7 +160,7 @@ function course(roads: Waypoint[][], id: number, calling: boolean) {
     claims[j++] = left
     claims[j++] = right
   }
-  return { x, y, z, dx, dz, yaw, gear, distance, wheel, limit, mode, origin, claims }
+  return { x, y, z, dx, dz, yaw, gear, distance, wheel, limit, mode, origin, claims, bearing }
 }
 
 // Envelope speeds vary by duty and driver. Keep a reusable dry run, then
@@ -283,6 +290,169 @@ function separation(a: Schedule, b: Schedule) {
   return gap + 0.91 + (b.number % 19) * 0.032
 }
 
+
+// The cell reservations protect the vehicles. Keep a useful space in the
+// controller's green as well. Only check after both physical claims pass.
+// Crossings have a stable ordinal but different waypoint indices for the
+// compact and truck steering circles on the second half of the lap.
+function releaseRoom(drivers: Driver[], offer: Driver, clocks: number[]) {
+  const { period, time, trip } = offer
+  const occupied = new Uint8Array(clocks.length)
+  const calls = new Float64Array(clocks.length)
+  let k = 0
+  const path = trip.track.mode
+  for (let i = path.indexOf(crossing); i >= 0; i = path.indexOf(crossing, i + 1)) {
+    calls[k] = clocks[k] + time + trip.arrival[i] + trip.dwell[i]
+    k++
+  }
+  for (const other of drivers) {
+    const t = other.trip, road = t.track.mode
+    let j = 0
+    for (let i = road.indexOf(crossing); i >= 0; i = road.indexOf(crossing, i + 1)) {
+      const at = clocks[j] + other.time + t.arrival[i] + t.dwell[i]
+      const delta = at - calls[j]
+      if (Math.abs(delta - period * Math.round(delta / period)) < 12) return false
+      const wave = Math.floor(at / cycle) - Math.floor(calls[j] / cycle)
+      if (wave % (period / cycle) === 0 && ++occupied[j] > 1) return false
+      j++
+    }
+  }
+  return true
+}
+
+// A fast lead vehicle sets a corridor's clock. Slower duties can miss it
+// by one red phase, leaving several empty cycles on an otherwise busy
+// deck. Offer those holes to through cars. Do not retime a booked duty,
+// change the number stream, shorten a claim, or lengthen the lap.
+type TurnSlot = { early: number; late: number }
+type Opening = { a: Driver; b: Driver; next: number; home: TurnSlot; far: TurnSlot }
+
+// The pad reservation extends over both approach and departure. At the
+// home end its left boundary is on the previous lap. A compact needs at
+// least 17 s of approach, stop, gear changes and turning, then about 4 s
+// to clear the outbound 14 m. These bounds only reject implausible slots.
+// The complete time/space reservation below is always authoritative.
+function turnSlot(a: Driver, b: Driver, next: number, j: number): TurnSlot {
+  const first = a.trip, last = b.trip
+  const k = first.track.claims[j + 1]
+  const wrap = k < first.track.claims[j] ? a.period : 0
+  const out = a.time + first.arrival[k] + first.dwell[k]
+  const back = next + last.arrival[last.track.claims[j]] - wrap
+  return { early: out + 18, late: back - 4.5 }
+}
+
+function* relief(
+  drivers: Driver[], count: number, roads: Waypoint[][], courses: Course[],
+  clocks: number[], seed: number,
+) {
+  if (!drivers.length || drivers.length >= count) return
+  const period = drivers[0].period
+  if (drivers.length * cycle >= period) return
+  const farClaim = roads[0].length * 2
+  const homeClaim = drivers[0].trip.track.claims.length - 2
+  const rnd = random(seed ^ Math.imul(drivers[0].trip.number, 0x719ce47))
+  const free: Opening[] = []
+  const offer = (a: Driver, b: Driver, next: number) => {
+    if (next - a.time < cycle * 1.21) return
+    const home = turnSlot(a, b, next, homeClaim)
+    if (home.late < home.early) return
+    const far = turnSlot(a, b, next, farClaim)
+    if (far.late >= far.early) free.push({ a, b, next, home, far })
+  }
+  for (let i = 0; i < drivers.length; i++) {
+    const b = drivers[i + 1]
+    offer(drivers[i], b ?? drivers[0], b ? b.time : drivers[0].time + period)
+  }
+  if (!free.length) return
+  const size = ({home,far}: Opening) => Math.min(home.late - home.early, far.late - far.early)
+  const slot = ({early,late}: TurnSlot, part: number) => early + (late - early) * part
+  yield
+  const track = (courses[0] ??= course(roads, 0, false))
+  // A fixed work cap makes this independent of frame length. Yield on
+  // every proposed run, including rechecks for long terminal recovery.
+  let budget = Math.min(10, 2 + Math.ceil(count * .5))
+  while (free.length && drivers.length < count && drivers.length * cycle < period && budget > 0) {
+    let best = 0
+    for (let i = 1; i < free.length; i++) if (size(free[i]) > size(free[best])) best = i
+    const {a, b, next, home, far} = free.splice(best, 1)[0]
+    let number = 1 + Math.floor(rnd() * 230)
+    while (drivers.some(d => d.trip.number === number)) number = 1 + (number % 230)
+    const id = rnd() < .54 ? 0 : 4
+    yield
+    const plan = profile(track, id, Math.floor(rnd() * 0xfffffff), number)
+    const off = (rnd() - .5) * .12
+    // Centre the first try in *both* terminal openings. A small move at
+    // either end can find a different crossing wave if this one overruns.
+    for (let attempt = 0; attempt < 3 && budget > 0; attempt++) {
+      const part = attempt === 0 ? .5 + off : attempt === 1 ? .17 : .81
+      const time = slot(home, part)
+      const farTime = slot(far, part)
+      const share = Math.min(.65, Math.max(.35, (farTime - time) / period))
+      yield
+      budget--
+      let run = schedule(plan, clocks, time, period, share)
+      if (run.duration > period && run.recovery > .01 && budget > 0) {
+        // Let the car turn on arrival when holding for the preferred
+        // return wave would miss the next departure.
+        yield
+        budget--
+        run = schedule(plan, clocks, time, period, 0)
+      }
+      if (run.duration > period) continue
+      if (run.longest > 17 && budget > 0) {
+        yield
+        budget--
+        const pace = Math.max(.28, 1 - (1.76 * (run.recovery - 7)) / period)
+        const easy = schedule(plan, clocks, time, period, share, pace)
+        if (easy.duration <= period && easy.longest < run.longest) run = easy
+      }
+      if (run.longest > 50 || time < a.time + separation(a.trip, run) ||
+          time + separation(run, b.trip) > next) continue
+      const driver = { time, trip: run, period }
+      if (!releaseRoom(drivers, driver, clocks)) continue
+      drivers.splice(drivers.indexOf(a) + 1, 0, driver)
+      offer(a, driver, time)
+      offer(driver, b, next)
+      break
+    }
+  }
+}
+
+// Crossing clocks repeat every 67 s. A second run of the same duty can
+// therefore serve a missed signal cycle without resampling the road or
+// changing the phase of any crossing. Give each vehicle its own registration
+// and prove both neighbouring reservations, including the last turn.
+function* extraDuty(drivers: Driver[], count: number, clocks: number[], seed: number) {
+  if (!drivers.length || drivers.length >= count) return
+  const period = drivers[0].period
+  if (drivers.length * cycle >= period) return
+  const rnd = random(seed ^ Math.imul(drivers[0].trip.number, 0x4a6f35))
+  const used = new Set<Float32Array>()
+  for (let i = drivers.length - 1; i >= 0 && drivers.length < count && drivers.length * cycle < period; i--) {
+    const a = drivers[i], b = drivers[i + 1] ?? drivers[0]
+    const end = b.time + (i + 1 === drivers.length ? period : 0)
+    const gap = end - a.time
+    if (gap < cycle + 24) continue
+    const lag = cycle * Math.round(gap / (2 * cycle))
+    const first = a.trip.longest < b.trip.longest ? 0 : 1
+    for (const edge of [first, 1 - first]) {
+      const duty = edge ? b.trip : a.trip
+      if (duty.longest > 50 || used.has(duty.speed)) continue
+      const time = edge ? end - lag : a.time + lag
+      let number = 1 + Math.floor(rnd() * 230)
+      while (drivers.some(d => d.trip.number === number)) number = 1 + (number % 230)
+      const trip = { ...duty, number }
+      yield
+      if (time < a.time + separation(a.trip, trip) || time + separation(trip, b.trip) > end) continue
+      const driver = { time, trip, period }
+      if (!releaseRoom(drivers, driver, clocks)) continue
+      drivers.splice(i + 1, 0, driver)
+      used.add(trip.speed)
+      break
+    }
+  }
+}
+
 const mixes = [
   [0, 4, 0, 1, 4, 3, 4],
   [3, 5, 0, 4, 0, 3, 5],
@@ -353,6 +523,8 @@ export function* timetable(wards: Ward[], line: Corridor, roads: Waypoint[][]) {
       break
     }
   }
+  yield* relief(drivers, count, roads, courses, clocks, line.seed)
+  yield* extraDuty(drivers, count, clocks, line.seed)
   return drivers
 }
 
@@ -368,7 +540,7 @@ function pavement({ distance, y }: Course, i: number, d: number) {
 
 // Motion is an absolute-time function. Rewind and time warp do not lose
 // wheel phase or reset the vehicle on a different side of an intersection.
-export function drive({ time, trip, period }: Driver, seconds: number): State {
+export function drive({ time, trip, period }: Driver, seconds: number): State & { deflection: number } {
   const { track, duration, speed, arrival, dwell } = trip
   const { x, yaw, z, gear, distance, mode, origin, wheel } = track
   const cycle = (seconds - time) / period
@@ -411,6 +583,19 @@ export function drive({ time, trip, period }: Driver, seconds: number): State {
     d = distance[i] + dist * t
   const rearY = pavement(track, i, d + back),
     rise = pavement(track, i, d + front) - rearY
+  // Same rolling datum as the expressway. Interpolate in metres so a
+  // stop on the crossing, or time played backwards, has the same seat.
+  // The complete 6.26 m receiver and both wheels leave the knuckle
+  // before compression starts. Calling and through paths own this same
+  // flat surface. Retain the independent two-axle solution on grades.
+  let supported = 0
+  const bed = track.bearing
+  if (bed && rise === 0) {
+    const clear = (bed[i] + t * (bed[j] - bed[i])) / 16
+    const f = Math.max(0, Math.min(1, (clear - 4.25) / 7.5))
+    supported = f * f * (3 - 2 * f)
+  }
+  const deflection = .0119 * supported
   const indicator = (k: number) =>
     mode[k] === pullingIn ? -1 : mode[k] >= lift && mode[k] !== exit ? 1 : 0
   const blink = indicator(i) || indicator(j)
@@ -418,7 +603,8 @@ export function drive({ time, trip, period }: Driver, seconds: number): State {
   return {
     x: origin.x + along(x, track.dx),
     z: origin.z + along(z, track.dz),
-    y: origin.y + rearY - (rise * back) / length + 0.014,
+    y: origin.y + rearY - (rise * back) / length + .014 - .0136 * supported - deflection,
+    deflection,
     grade: rise / Math.sqrt(length * length - rise * rise),
     dx: Math.sin(angle),
     dz: Math.cos(angle),
@@ -426,6 +612,10 @@ export function drive({ time, trip, period }: Driver, seconds: number): State {
     bend,
     signal,
     wheel: wheel[i] + dist * gear[j] * t + lap * wheel[last],
+    // Differentiate the rounded interpolation above. Dwelling at a light
+    // exerts no ram pressure, even on a trip with a long timetable recovery.
+    airSpeed: dt < 0 ? 0 : 2 * dist * (speed[i] + u * (speed[j] - speed[i])) /
+      (span * (speed[i] + speed[j])) * (duration / period),
     brake: dt < 0 || (!dt && !speed[i]) ? 1 : Math.max(0, Math.min(1, -accel * 0.48)),
   }
 }

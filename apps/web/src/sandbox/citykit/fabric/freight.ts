@@ -46,7 +46,7 @@ function knee(d:Yard,p:Pin,n:V,x:number,w:number,h:number) {
   const span=b-a
   for(const side of [-1,1]){
     const u=x+w*.347*side
-    blade(d,rib,p(u,a,depth+.026),p(u,b,depth+.026),n,.154,.27)
+    blade(d,rib,p(u,a+.069,depth+.026),p(u,b-.061,depth+.026),n,.154,.27)
   }
   if(d.fine) for(let y=a+.55; y<b-.31; y+=4.69){
     blade(d,d.lip,p(x-w*.424,y,depth+.049),p(x+w*.424,y,depth+.049),n,.311,.312)
@@ -95,7 +95,7 @@ function shutter(d:Yard,p:Pin,n:V,left:number,right:number,height:number,bay:num
   blade(d,d.light,P(.387,head-.891,2.305),P(.619,head-.891,2.305),n,.207,.428)
   for(const u of [.149,.851]) {
     const post=P(u,.08,1.51)
-    t.beam(rib,P(u,.03,.133),P(u,head,.133),.761,.862,.126)
+    t.beam(rib,P(u,.03,.133),P(u,head-.142,.133),.761,.862,.126)
     t.beam(stock.frame,post,lift(post,1.833),.66,.66,.134)
     t.beam(feature,lift(post,1.14),lift(post,1.384),.669,.669,.14)
   }

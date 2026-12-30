@@ -1,15 +1,33 @@
+import { passageLight } from '../citykit/fabric/passage'
 import { frames, steerLock } from './chassis'
 import { belts } from './traction'
+import { intercityPane, intercityView } from '../citykit/fabric/railGlass'
+import { apronPane, apronView } from '../citykit/mobility/motor/apronGlass'
+import { roadGlass } from '../citykit/mobility/motor/roadGlass'
+import { expressPane, expressView } from '../citykit/rail/expressGlassShader'
+import { plugLift, plugStroke } from '../citykit/rail/expressDoors'
 // Vehicle-specific optical finishes share the port's existing metal draw.
 // Negative V bands clamp base diffuse/specular to unmarked cell zero. Their
 // fractional coordinates are the panel's own UVs, so wear, layers and
 // illuminated seams stay attached during turns. Positive V is the site atlas.
 export const finish = String.raw`
 #ifdef DIFFUSE
+  // Linear transmitted light and coverage for the deferred plate. The
+  // regular pass keeps the same projection beneath its reflected sky.
+  vec4 roadWindow=vec4(0.,0.,0.,-1.);
   if(vDiffuseUV.y< -3.5 && vDiffuseUV.y> -23.08){
     float band= -vDiffuseUV.y-4.;
     float coatId=floor(.5*band+.025);
     vec2 q=vec2((abs(vDiffuseUV.x)-.018)/.192,band-2.*coatId);
+    float cabKey=(abs(vDiffuseUV.x)-.25)*32.;
+    bool roadPane=coatId==3.&&cabKey>0.&&cabKey<8.;
+    if(roadPane)q.x=(fract(cabKey)-.0625)/.875;
+    // A fitted cab occupies the upper half of the same laminate slot.
+    // Restore a full pane before edge seals, heater lines and derivatives.
+    if(roadPane&&q.y>1.03125)q.y=(q.y-1.0625)/.875;
+    ${expressPane}
+    ${apronPane}
+    ${intercityPane}
     vec2 edgeDist=min(q,1.-q);
     float seam=max(.0,min(edgeDist.x,edgeDist.y));
     float pixel=max(.00001,length(fwidth(q)));
@@ -56,7 +74,24 @@ export const finish = String.raw`
       glazing+=min(vec3(.738),finalSpecular*1.112)*mirror;
       glazing*=1.+(.117*wash+.044*grit*fine)*closeSkin;
       float seal=1.-smoothstep(.007,.015+pixel,seam);
-      if(vDiffuseUV.x<0.){
+      if(roadPane){
+        ${roadGlass}
+        #ifdef MOTOR_TRACTION
+          // A locked cab returns the sky and seats with the instrument
+          // panel and ceiling switched off. Retain the glass coverage.
+          if(motorLights.x>2.5&&motorLights.y<0.){
+            float stopped=mix(.23,.91,clamp(bandLight+.64*skyMask,0.,1.));
+            glazing*=stopped;
+            roadWindow.rgb*=stopped;
+          }
+        #endif
+      }else if(railCoach||railCab){
+        ${expressView}
+      }else if(apronLens){
+        ${apronView}
+      }else if(intercity){
+        ${intercityView}
+      }else if(vDiffuseUV.x<0.){
         // Project two cabin depths through each real saloon window. Use
         // car-space metres across the mullions, so the seat backs and
         // continuous ceiling rails move coherently as the viewer walks by.
@@ -112,10 +147,17 @@ export const finish = String.raw`
       float strip=.74+.24*(.5-.5*cos(6.283*q.y));
       color.rgb=mix(color.rgb*.31+.018,lamp*strip*mix(1.,pulse,pilot),
         (.827+.16*sector)*(.76+.24*buff));
+      #ifdef MOTOR_TRACTION
+        if(motorLights.x>2.5&&motorLights.y<0.){
+          vec3 housing=mix(vec3(.162,.105,.036),vec3(.12,.146,.16),blue);
+          housing=mix(housing,vec3(.244,.035,.019),rear);
+          color.rgb=housing*(.27+.72*bandLight+.28*sector)+vec3(.127*reflection);
+        }
+      #endif
     }
   }
 #endif
-`
+` + '\n#ifndef LUMEN\n' + passageLight + '\n#endif\n'
 
 // A camera-independent displacement in ground metres drives both sides.
 const roller = belts
@@ -129,6 +171,16 @@ export const rotateDrive = String.raw`
     motorLights=motorDemand.zw;
   #endif
   #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && defined(MOTOR_TRACTION)
+    #ifdef PORT_FACE
+      // Signed leaf travel is charted separately from the paint and
+      // glazing bands. A cab facing the other way gets the opposite
+      // phase. Its stored transverse coordinate is minus shop Z.
+      if(motorDemand.x<-.5&&abs(portFace.y)==.375&&positionUpdated.x*motorPhase.x<0.){
+        float stroke=abs(motorPhase.x);
+        positionUpdated.x+=sign(positionUpdated.x)*${plugLift}*smoothstep(0.,.16,stroke);
+        positionUpdated.z+=sign(portFace.y)*${plugStroke}*smoothstep(.16,1.,stroke);
+      }
+    #endif
     if (uv.y < -84.) {
       vec2 centre=vec2(uv.x*4.,-90.-uv.y);
       float a=positionUpdated.x<0.?-motorDemand.x:motorDemand.y;
@@ -168,10 +220,35 @@ export const rotateDrive = String.raw`
       }
     } else if (uv.y < -23.5) {
       vec2 center=vec2(uv.x * 4., -32.-uv.y);
+      #ifdef MOTOR_LOAD
+        // Preserve radial depth in the unloaded drawing. In particular
+        // low-accuracy sin/cos units must never pump a land as it spins.
+        vec2 gaugeArm=positionUpdated.yz-center;
+      #endif
       float phase=positionUpdated.x<0.?motorPhase.x:motorPhase.y;
       mat2 spin=mat2(cos(phase),sin(phase),-sin(phase),cos(phase));
       positionUpdated.yz=center+spin*(positionUpdated.yz-center);
       normalUpdated.yz=spin*normalUpdated.yz;
+      #ifdef MOTOR_LOAD
+        // Resolve the footprint after spin, in the tyre's own vertical
+        // plane. Lifting the land alone would also collapse the kerfs.
+        // Carry their radial depth through the contact patch, tapering
+        // displacement to zero before the bead and stationary hardware.
+        if (motorLoad>0. && positionUpdated.y<motorLoad+.033) {
+          vec2 arm=positionUpdated.yz-center;
+          float rho=length(arm);
+          float cut=max(0.,(center.x*center.x-dot(gaugeArm,gaugeArm))/(center.x+rho));
+          float crush=max(0.,motorLoad+cut-positionUpdated.y);
+          float belt=1.-smoothstep(.008,.033,cut);
+          positionUpdated.y+=belt*crush;
+          // Rotate the running normal to the local ground. Preserve
+          // tangent detail on groove walls and the lateral sidewall.
+          vec2 d=arm/rho;
+          vec2 sole=mat2(-d.x,d.y,-d.y,-d.x)*normalUpdated.yz;
+          normalUpdated.yz=mix(normalUpdated.yz,sole,belt*smoothstep(0.,.002,crush));
+          normalUpdated=normalize(normalUpdated);
+        }
+      #endif
       // A rigid chassis following a tangent has velocity proportional
       // to (curvature*z, 1-curvature*x) at a pivot (x,z). Spin first,
       // then swivel the complete hub about that pivot. Rear stations

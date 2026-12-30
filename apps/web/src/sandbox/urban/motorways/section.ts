@@ -2,6 +2,7 @@ import type { Capital, Range, Ward } from '../chart'
 import type { StationBox } from '../../simulation/sites'
 import { bank, offset, stroke, groundEnd } from '../../citykit/lifts/survey.ts'
 import { mastBoxes } from '../../citykit/roadlights/survey.ts'
+import { stemAxes } from '../../citykit/orbits/seats.ts'
 import { orbits } from '../../citykit/orbits/survey.ts'
 import { exchange } from '../../citykit/orbits/alignment.ts'
 
@@ -56,10 +57,11 @@ export function footing(w: Ward, x: number, z: number) {
 }
 
 type Room = { x: number; z: number; u: number; v: number }
-const grounds = new WeakMap<Capital, Map<Ward, Room[]>>()
+type Easement=Room & {base?:Room}
+const grounds = new WeakMap<Capital, Map<Ward, Easement[]>>()
 /** Only a few of the continent's streets have bearings. Index those
  * once by the actual ward, including the lift threshold on either side. */
-export function reservePiers(city: Capital, ward: Ward, vacant: Room[]) {
+export function reservePiers(city: Capital, ward: Ward, vacant: Room[], pedestrian=false) {
   if (!city.motorways?.length) return
   let index = grounds.get(city)
   if (!index) {
@@ -72,7 +74,11 @@ export function reservePiers(city: Capital, ward: Ward, vacant: Room[]) {
       const x = (foot.x-w[0])*w[6]-(foot.z-w[1])*w[7]
       const z = (foot.x-w[0])*w[7]+(foot.z-w[1])*w[6]
       const slots = index.get(w) ?? []
-      slots.push({ x, z, u:5, v:5 })
+      // The working radius protects service access and keeps furniture
+      // clear. A flush walk can pass the actual stem, with a 16 cm toe.
+      const {c,s}=stemAxes(foot)
+      const a=Math.abs(c*w[6]+s*w[7]),b=Math.abs(c*w[7]-s*w[6])
+      slots.push({x,z,u:5,v:5,base:{x,z,u:3.12*a+3.44*b+.16,v:3.44*a+3.12*b+.16}})
       index.set(w, slots)
     }
     for (const line of city.motorways) {
@@ -99,7 +105,7 @@ export function reservePiers(city: Capital, ward: Ward, vacant: Room[]) {
     grounds.set(city, index)
   }
   const slots = index.get(ward)
-  if (slots) vacant.push(...slots)
+  if (slots) for(const r of slots)vacant.push(pedestrian&&r.base?r.base:r)
 }
 
 /** One oriented volume per chord, then individual gates, bents and piers.

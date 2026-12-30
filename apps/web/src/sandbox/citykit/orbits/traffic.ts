@@ -2,15 +2,16 @@ import type { Eye } from '../../metropolis/intercity'
 import type { Passing } from '../../urban/carriageways/dispatch'
 import type { Streets } from '../../urban/batches'
 import type { Orbit, Span } from './survey'
-import { elevation, grade, slope, type Grade } from './grade'
+import type { Interchange } from './interchange'
+import { elevation, grade, slope, type Grade } from './grade.ts'
 
 export type Section = {
   spans:Passage[], x:number, y:number, z:number, radius:number,
   start:number, end:number, lanes:Lane[], length:number
 }
-type Lane = { speed:number, step:number, count:number, offset:number, index:number }
-type Passage = Span & { entry:number, exit:number, initial:number, acceleration:number, road:Grade }
-const cruise=28.12
+export type Lane = { speed:number, step:number, count:number, offset:number, index:number }
+export type Passage = Span & { entry:number, exit:number, initial:number, acceleration:number, road:Grade }
+export const cruise=28.12
 
 // Integrate a driving clock over physical distance. Limit the outside
 // lane to 2.24 m/s² in bends and ease the speed down on steep ramps.
@@ -77,13 +78,19 @@ export function sections(loops:Orbit[]) {
 /** Query only those departure slots inside a visible section. Closing
  * distance is an integral number of headways so a car crossing the last
  * splice continues on the first one with the same plate and wheel phase. */
-export function circulate(chunks:Section[],streets:Pick<Streets,'visible'>,time:number,eye:Eye,traffic:Passing[]) {
+export function circulate(chunks:Section[],streets:Pick<Streets,'visible'>,time:number,eye:Eye,traffic:Passing[],links?:Interchange) {
   if(!Number.isFinite(time+eye.x+eye.y+eye.z))return
   for(const q of chunks){
-    const radius=q.radius+1630
-    if((eye.x-q.x)**2+(eye.z-q.z)**2+(eye.y-q.y)**2>radius*radius)continue
+    const paired=links?.ring.get(q.lanes[0])
+    // A synchronized slot may be up to 6.84 s ahead of its usual
+    // section. Only expand the broad phase for the participating lane.
+    const radius=q.radius+(paired?1810:1630)
+    const far=(eye.x-q.x)**2+(eye.z-q.z)**2+(eye.y-q.y)**2
+    if(far>radius*radius)continue
     for(const lane of q.lanes){
       const {speed,step,count,offset,index}=lane
+      const transfer=index===0?paired:undefined
+      if(!transfer&&far>(q.radius+1630)**2)continue
       const start=(time*speed+index*67)/cruise
       // A quotient just above an integer must not duplicate the same
       // car at station zero and at the end of the last section.
@@ -92,8 +99,17 @@ export function circulate(chunks:Section[],streets:Pick<Streets,'visible'>,time:
       for(let slot=first;slot<last;slot++){
         const t0=start+slot*step
         while(i<q.spans.length-1&&q.spans[i+1].entry<=t0)i++
-        const {a,b,initial,acceleration,entry,road}=q.spans[i]
-        const seconds=t0-entry
+        const trip=transfer?.(slot,time,t0)
+        if(trip?.p){
+          const {p,driver}=trip
+          const range=(eye.x-p.x)**2+(eye.z-p.z)**2+(eye.y-p.y)**2
+          if(range<=1625**2&&(range<=75**2||streets.visible(p.x,p.y+1,p.z,6))){
+            traffic.push({id:driver.id,number:driver.number,range,p})
+          }
+          continue
+        }
+        const {a,b,initial,acceleration,entry,road}=trip?.span??q.spans[i]
+        const seconds=(trip?.phase??t0)-entry
         const u=Math.max(0,Math.min(1,seconds*(initial+.5*acceleration*seconds)/a.length))
         const x0=a.x-Math.sin(a.tangent)*offset,z0=a.z+Math.cos(a.tangent)*offset
         const x1=b.x-Math.sin(b.tangent)*offset,z1=b.z+Math.cos(b.tangent)*offset
@@ -105,12 +121,13 @@ export function circulate(chunks:Section[],streets:Pick<Streets,'visible'>,time:
         const t=a.tangent+angle*u,dx=Math.cos(t),dz=Math.sin(t)
         const code=((slot%count+count)%count)*1031+index*29
         const id=index===0?[2,4,0,3,5][code%5]:code%7===0?4:index===1&&code%5===1?3:0
-        const wheel=a.station+u*a.length-Math.floor(slot/count)*q.length+code*.31
+        const wheel=a.station+u*a.length-Math.floor((trip?.slot??slot)/count)*q.length+(trip?.driver.origin??code*.31)
         const brake=Math.max(0,Math.min(1,(-acceleration-.21)*.74))
         traffic.push({
-          id,number:1+(code*47)%230,range,
+          id:trip?.driver.id??id,number:trip?.driver.number??1+(code*47)%230,range,
           p:{x,y,z,dx,dz,bend:-angle/a.length,yaw:0,
-            grade:plane.dx*dx+plane.dz*dz,signal:0,brake,wheel},
+            airSpeed:(initial+acceleration*seconds)*(trip?.rate??speed/cruise),
+            grade:plane.dx*dx+plane.dz*dz,signal:trip?.signal??0,brake,wheel},
         })
       }
     }

@@ -1,10 +1,12 @@
 import type { PortTheme } from '../../berths/reserve'
 import { finish } from '../../view/slices'
 import type { Works } from '../../port/kit'
-import { commandYard } from '../../citykit/fabric/command'
+import { flightYard } from '../../citykit/fabric/command'
+import { finishTerminalFloor } from '../../citykit/fabric/surfaces'
 import { receiving } from '../../citykit/receiving/index'
 import { response } from '../../citykit/response/index'
 import { quayGuard } from '../../citykit/tenants/quayguard'
+import { apronCoupling } from '../../citykit/garages/apronCoupling'
 import { surfaceSteps } from './apron/surface'
 import { edge } from './apron/edge'
 import { boarding } from './apron/boarding'
@@ -20,8 +22,10 @@ export function royalApron(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
 }
 
 export function* royalApronSteps(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
-  const d = commandYard(g, theme, lod)
+  const d = flightYard(g, theme, lod)
+  const first = g.uniforms.length
   yield* surfaceSteps(d)
+  finishTerminalFloor(g, theme, first)
   yield
   edge(d)
   yield
@@ -32,6 +36,8 @@ export function* royalApronSteps(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
   crosslights(d)
   yield
   service(d)
+  yield
+  apronCoupling(d)
   yield
   response(d)
   yield

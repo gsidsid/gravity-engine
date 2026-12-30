@@ -1,3 +1,6 @@
+import { contactPrint, counterRoll } from '../../citykit/letterpress/counterRoll'
+import { clients } from '../../citykit/companies/spectrum'
+import { expose } from '../../citykit/companies/cycles'
 import type { PortTheme } from '../../berths/reserve'
 import { posterHeight, posterWidth } from '../../citykit/companies/aperture'
 import { house } from '../../citykit/companies/houses'
@@ -6,7 +9,7 @@ import { hex, lockup, type Stamp, word } from '../../citykit/companies/layout'
 
 // The six airborne products alternate between the same three licensees.
 // Other walls sell the survey launches, freight links and local services.
-export const art = [0,1,2,0,1,2,3,4,5,6,7,0] as const
+export const art = clients
 const editions = [
   ['Long after.', 'Continuing care'],
   ['M90', 'ORBITAL REFIT'],
@@ -41,7 +44,7 @@ const roman='96px '+book
 const mono='600 80px "Courier New", monospace'
 const sans='700 96px Arial, sans-serif'
 
-function text(g:Brush,words:string,x:number,base:number,w:number,h:number,color:string,face:string) {
+function text(g:Brush,words:string,x:number,base:number,w:number,h:number,color:string,face:string,trap=0) {
   g.save()
   g.font=face
   g.textBaseline='alphabetic'
@@ -53,6 +56,14 @@ function text(g:Brush,words:string,x:number,base:number,w:number,h:number,color:
   g.translate(x,base)
   g.scale(k,k)
   g.fillStyle=color
+  if(trap){
+    // Ink spread on translucent stock. Preserve the hairlines when a
+    // 240-texel tall imprint passes through a magnifying cabinet face.
+    g.lineWidth=trap/k
+    g.lineJoin='round'
+    g.strokeStyle=color
+    g.strokeText(words,m.actualBoundingBoxLeft||0,0)
+  }
   g.fillText(words,m.actualBoundingBoxLeft||0,0)
   g.restore()
 }
@@ -63,7 +74,14 @@ function marks(g:Brush,dst:Stamp[],cx:number,cy:number,mono?:string) {
     g.translate(cx+x+.5*h*shear,cy+y)
     g.transform(w*.01,0,-shear*h*.01,h*.01,0,0)
     g.fillStyle=mono??'#'+rgb.toString(16).padStart(6,'0')
-    g.fill(new Path2D(path),'evenodd')
+    const glyph=new Path2D(path)
+    g.fill(glyph,'evenodd')
+    if(mono){
+      g.strokeStyle=mono
+      g.lineWidth=2.46
+      g.lineJoin='round'
+      g.stroke(glyph)
+    }
     g.restore()
   }
 }
@@ -74,11 +92,31 @@ function signature(g:Brush,id:number,x:number,y:number,w:number,h:number,mono?:s
 function shade(g:Brush,row:number,w:number,h:number,x:number,y:number) {
   const b=house(art[row])
   const fill=g.createRadialGradient(x,y,0,x,y,.91*Math.max(w,h))
-  fill.addColorStop(0,row===3?'#fff4de':b.far)
-  fill.addColorStop(.8,row===3?'#d9b1a0':b.near)
-  fill.addColorStop(1,row===3?'#b7897b':b.near)
+  const narrow=row===3&&w<h
+  // The marquee is backlit. Reserve headroom for the paper so that
+  // glare doesn't erase the pale ink. The narrow cabinet also has
+  // two downlights, and uses the darker unbleached sheet.
+  fill.addColorStop(0,narrow?'#c4a799':row===3?'#d0b3a3':b.far)
+  fill.addColorStop(.8,narrow?'#a78479':row===3?'#bc9484':b.near)
+  fill.addColorStop(1,narrow?'#9e7a70':row===3?'#ac7972':b.near)
   g.fillStyle=fill
   g.fillRect(0,0,w,h)
+}
+
+// The folded membrane uses six overlapping screens. Limit the transfer
+// of each pass and finish the dark stock before setting the type. This
+// preserves the fine filaments beneath bloom on a wet or snowy street.
+function engraving(g:Brush,row:number,x:number,y:number,zoom:number,w:number,h:number){
+  g.save()
+  if(row!==3)g.globalAlpha=.54
+  figure(g,row,0,x,y,zoom)
+  if(row!==3){
+    g.globalAlpha=1
+    g.globalCompositeOperation='multiply'
+    g.fillStyle='#d4c0bb'
+    g.fillRect(0,0,w,h)
+  }
+  g.restore()
 }
 
 function serial(g:Brush,row:number,x:number,y:number,w:number,h:number){
@@ -91,20 +129,20 @@ function serial(g:Brush,row:number,x:number,y:number,w:number,h:number){
 
 function panorama(g:Brush,row:number) {
   const id=art[row],b=house(id),[title,line]=editions[row]
-  const colour=row===3?'#4d2221':b.light
+  const colour=row===3?'#301419':b.light
   shade(g,row,560,240,row===11?118:415,98)
   if(id===0){
     // Full bleed tissue engravings with an intentionally quiet imprint.
     const left=row===11
     const x=left?267:29
-    figure(g,row,id,left?104:449,row===3?149:116,row===3?1.28:1.15)
+    engraving(g,row,left?104:row===3?440:449,row===3?138:116,row===3?1.12:1.15,560,240)
     if(!row){
       const dst:Stamp[]=[]
       word(dst,b,title,0,0,290,63,hex(colour),.15,4)
       marks(g,dst,170,104)
     }else if(row===3){
-      text(g,'One more',x,88,229,45,colour,roman)
-      text(g,'morning.',x+33,142,238,44,colour,lead)
+      text(g,'One more',x,88,229,45,colour,roman,1.18)
+      text(g,'morning.',x+33,142,238,44,colour,lead,1.23)
     }else{
       text(g,title,x,116,271,46,colour,lead)
     }
@@ -167,21 +205,25 @@ function panorama(g:Brush,row:number) {
 
 function portrait(g:Brush,row:number) {
   const id=art[row],b=house(id),[title,line]=editions[row]
-  const fg=row===3?'#542422':b.light
+  const fg=row===3?'#281317':b.light
   const marker=row===3?'#843a30':b.accent
   const face=id===0?lead:id===5||id===6?roman:sans
   shade(g,row,240,944,120,132)
   // The first 336 texels must tell the full story on the short transit
   // cases. The long return is visible only on a tower.
-  figure(g,row,id,120,158,id===0?.87:.84)
+  if(id===0)engraving(g,row,120,row===3?142:158,row===3?.82:.87,240,944)
+  else figure(g,row,id,120,158,.84)
   signature(g,id,28,21,184,32,row===3?fg:undefined)
   if(row===1||row===2)serial(g,row,29,261,182,54)
-  else text(g,title,17,302,206,34,fg,face)
+  else if(row===3){
+    text(g,'One more',30,260,165,29,fg,roman,1.19)
+    text(g,'morning.',57,298,158,29,fg,lead,1.26)
+  }else text(g,title,17,302,206,34,fg,face)
   g.save()
   g.translate(120,627)
   g.rotate(-Math.PI/2)
   if(id===0){
-    text(g,title,-252,25,504,90,fg,lead)
+    text(g,title,-252,25,504,90,fg,lead,row===3?1.44:0)
     signature(g,id,-250,55,191,43,row===3?fg:undefined)
   }else{
     signature(g,id,-254,-66,508,131)
@@ -230,8 +272,13 @@ export function* printPosters(theme:PortTheme){
     g.fillRect(1544,210,244,40)
     g.fillStyle=warm
     g.fillRect(1796,210,244,40)
-    data.set(g.getImageData(0,0,width,256).data,row*width*256*4)
+    counterRoll(g,theme,row,false,white,cool)
+    const primary=g.getImageData(0,0,width,256).data
+    yield
+    expose(g,row,primary,theme)
+    data.set(primary,row*width*256*4)
     yield
   }
+  yield* contactPrint(g,theme,data,width)
   return {width,height,data}
 }

@@ -2,8 +2,10 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.alpha'
+import { cityWeatherShader, cityWeatherUniforms } from '../citykit/glazing/rainShadow'
 import { airflowGLSL, airUniforms } from '../particles/airflow'
 import { camera, opening, response } from './glsl'
+import { beamProfile } from '../citykit/mobility/motor/beamSpan'
 import { lampLimit } from './lamps'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
 import { share, shells } from './swarm'
@@ -48,6 +50,7 @@ precision highp float;
 precision highp int;
 precision highp sampler2D;
 ` +
+  cityWeatherShader +
   airflowGLSL +
   opening +
   String.raw`
@@ -60,6 +63,8 @@ uniform vec4 plan;
 uniform float seconds,period,shutter,pixel,mapped,cabin,dropFall;
 uniform vec4 lampFrom[${lampLimit}],lampTo[${lampLimit}];
 uniform vec3 lampColor[${lampLimit}];
+uniform vec4 lampPair[${lampLimit}];
+${beamProfile}
 uniform float lamps;
 uniform sampler2D roof;
 out vec2 spot;
@@ -91,6 +96,7 @@ void main(){
   }
   vec3 p=mod(w-at[shell]+.5*cube,cube)-.5*cube;
   vec3 eye=observer[3].xyz;
+  bool onRoad=false;
   if(mapped>.5){
     vec3 site=(toSite*vec4(eye+p,1.)).xyz;
     vec2 uv=(site.xz-plan.xy)/plan.zw;
@@ -101,11 +107,24 @@ void main(){
       if(low){
         // Most grains travel within a hand's breadth of the ground.
         float hop=.03-.22*log(max(.004,seat.y))*(.4+other);
+        onRoad=true;
         p.y+=top+hop*(.6+.4*sin(seconds*whole(2.+3.*other,6.2831853)+other*50.))-site.y;
       }else if(top>site.y+.3)return;
     }
   }
   p=airAside(eye+p)-eye;
+  if(localCeiling.w>0.){
+    // Wind-carried grit has a bed. Without a surveyed surface, do not
+    // turn sand or tyre spray into a second full-height blizzard.
+    vec2 street=streetWeather(eye+p);
+    if(low&&!onRoad){
+      if(street.y < -1.4 || street.y > 9.)return;
+      float rise=.031-.143*log(max(.003,seat.y))*(.5+other);
+      p.y+=rise*(.64+.36*sin(seconds*whole(2.+3.*other,6.2831853)+other*50.))-street.y;
+      street=streetWeather(eye+p);
+    }
+    if(street.x<dice(s+23u))return;
+  }
   float d=length(p);
   if(d<max(.8,cabin)||d>.5*cube)return;
   vec4 air=airAt(eye+p);
@@ -141,6 +160,23 @@ void main(){
   for(int i=0;i<${lampLimit};i++){
     if(float(i)>=lamps)break;
     vec3 A=lampFrom[i].xyz-eye-p,D=lampTo[i].xyz-lampFrom[i].xyz;
+    vec4 mount=lampPair[i];
+    if(mount.w!=0.){
+      float span=length(D),reach=lampFrom[i].w+span;
+      if(dot(A,A)>(reach+1.)*(reach+1.))continue;
+      vec3 aim=D/max(.001,span),side=normalize(mount.xyz);
+      vec3 upright=normalize(cross(aim,side))*sign(mount.w);
+      A-=max(0.,mount.w-1.)*aim;
+      float weight=0.;
+      for(int k=0;k<2;k++){
+        vec3 delta=A+(k==0?-mount.xyz:mount.xyz);
+        float d2=dot(delta,delta);
+        float flux=beamFlux(delta,aim,side,upright,mount.w<0.);
+        weight+=flux*(1.-smoothstep(.46,1.,sqrt(d2)/reach))/(d2+.047);
+      }
+      light+=(drop?vec3(.3):stuff.rgb)*lampColor[i]*(.04*weight);
+      continue;
+    }
     vec3 L=A+D*clamp(-dot(A,D)/max(1e-6,dot(D,D)),0.,1.);
     float l2=dot(L,L),reach=lampFrom[i].w;
     float window=max(0.,1.-l2*l2/(reach*reach*reach*reach));
@@ -189,8 +225,8 @@ export class Flakes {
         attributes: [],
         uniformsNames: [
           'view', 'projection', 'toSite', 'observer', 'at', 'past', 'sunward', 'sunLight', 'skyLight', 'blend', 'fallen',
-          'loose', 'plan', 'seconds', 'period', 'shutter', 'pixel', 'mapped', 'cabin', 'dropFall', 'lampFrom', 'lampTo',
-          'lampColor', 'lamps', 'clip', 'screen', 'exposure', ...airUniforms,
+          'loose', 'plan', ...cityWeatherUniforms, 'seconds', 'period', 'shutter', 'pixel', 'mapped', 'cabin', 'dropFall', 'lampFrom', 'lampTo',
+          'lampColor', 'lampPair', 'lamps', 'clip', 'screen', 'exposure', ...airUniforms,
         ],
         uniformBuffersNames: [],
         samplers: ['roof', 'depthMap', 'meter'],

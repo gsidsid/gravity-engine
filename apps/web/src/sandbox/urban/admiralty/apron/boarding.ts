@@ -1,7 +1,8 @@
 import { metal } from '../../../port/metalwork'
 import type { V } from '../../../vessel/geometry'
+import { dispatchBooth } from '../../../citykit/fabric/dispatchBooth'
 import { canopy } from '../../../citykit/fabric/concourse'
-import { inscription } from '../../estates/front'
+import { flightLabel as inscription } from '../../../citykit/letterpress/cast'
 import { pad, slab, intake, screw } from '../../../citykit/fabric/armour'
 import { type Yard, sides, ink, rib, milk, zinc } from '../works'
 import boxes from './clearance.json' with { type: 'json' }
@@ -147,69 +148,12 @@ function belt(d: Yard, s: number) {
   for (const q of sides) g.lamp([a, 1.034, 227 + q * 58.933], light[0], 2.76, -1)
 }
 
-// Ground dispatch pockets. The counter is lowered at one end for seated
-// passengers. Luggage passes through the glazed back to a separate belt.
-function dispatch(d: Yard, s: number, z: number) {
-  const { g, t, box, mid, fine, service, glass, light, hull, lip, feature } = d
-  const x = s * 24.815
-  pad(d,x,z,8.533,9.024,0,.438,.779,rib,.101)
-  pad(d,x,z,7.987,8.251,.383,4.226,.662,service,.098)
-  slab(d,[x,2.552,6.841,2.739,.313],z+3.987,z+4.206,ink,.069,lip)
-  slab(d,[x,2.629,6.168,2.101,.291],z+4.169,z+4.248,glass,.023)
-  pad(d,x,z,9.288,9.791,4.072,4.675,.853,hull,.124)
-  // Recessed pressure equaliser on the sheltered return side.
-  box(ink,x+s*3.991,1.794,z-1.211,.153,1.817,4.298)
-  if(mid)for(let i=0;i<(fine?9:5);i++)
-    box(lip,x+s*4.101,1.091+i*(fine?.174:.341),z-1.211,.196,.086,3.992)
-  box(service, x - 0.796 * s, 1.213, z + 4.291, 5.364, 0.609, 1.211)
-  box(hull, x - 0.796 * s, 1.529, z + 4.558, 5.908, 0.206, 1.044)
-  box(service, x + 2.762 * s, 0.422, z + 4.318, 1.348, 0.844, 1.251)
-  box(hull, x + 2.958 * s, 0.861, z + 4.793, 1.578, 0.14, 1.332)
-  box(ink, x, 3.898, z + 4.146, 7.016, 0.564, 0.52)
-  box(light, x, 4.228, z + 4.874, 7.092, 0.144, 0.057)
-  if (!mid) return
-  inscription(
-    g,
-    s < 0 ? 'BAG DROP' : 'CHECK IN',
-    [x, 3.903, z + 4.429],
-    5.184,
-    0.443,
-    light,
-    true,
-    true,
-  )
-  for (const q of sides) {
-    const u = x + q * 1.451
-    box(lip, u, 2.771, z + 4.245, 0.085, 2.142, 0.124)
-    box(ink, u, 1.822, z + 4.55, 0.944, 0.582, 0.155)
-    box(d.sheen, u, 1.844, z + 4.659, 0.806, 0.427, 0.076)
-    box(feature, u, 1.728, z + 4.699, 0.685, 0.036, 0.021)
-    if (fine) {
-      box(milk, u, 1.963, z + 4.701, 0.539, 0.043, 0.016)
-      box(zinc, u, 1.633, z + 4.843, 0.812, 0.044, 0.372)
-      for (let i = 0; i < 6; i++) box(ink, u - 0.333 + i * 0.124, 1.662, z + 4.891, 0.087, 0.023, 0.084)
-      t.pipe(lip, [u, 0, z + 5.851], [u, 0.972, z + 5.851], 0.089, 8)
-      t.pipe(ink, [u, 0.942, z + 5.851], [u, 1.115, z + 5.851], 0.116, 12)
-      box(light, u, 1.124, z + 5.851, 0.193, 0.027, 0.129)
-    }
-  }
-  if (!fine) return
-  for (const q of sides) {
-    const a = x + q * 3.353
-    t.beam(zinc, [a, 0.847, z + 4.235], [a, 3.933, z + 4.235], 0.114, 0.177)
-    box(ink, a, 1.365, z + 4.843, 0.471, 1.667, 0.472, 0.044)
-    box(feature, a, 2.217, z + 4.841, 0.413, 0.091, 0.411)
-  }
-  box(ink, x, 4.731, z, 4.944, 0.214, 5.311)
-  for (let k = -4; k <= 4; k++) box(lip, x, 4.927, z + k * 0.497, 4.617, 0.224, 0.274)
-}
-
 export function boarding(d: Yard) {
   canopy(d)
   gate(d)
   for (const s of sides) {
     belt(d, s)
-    dispatch(d, s, 202)
-    dispatch(d, s, 270)
+    dispatchBooth(d, s, 202)
+    dispatchBooth(d, s, 270)
   }
 }

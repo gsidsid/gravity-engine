@@ -1,11 +1,12 @@
+import { porcelain } from '../citykit/roadlights/porcelain'
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import { label, legend } from '../port/legends'
 import { captive, formedTube, metal, milled, press, type Lip } from '../port/metalwork'
 import { X, Y, Z, type Coating, type V } from '../vessel/geometry'
-import { outlines } from '../frontage/sign'
 import { inscription } from './estates/front'
 import { stock } from './terminal/profiles'
+import { foundryRails, railSocket, streetCabinet } from '../citykit/fitout/soffitMarquee.ts'
 
 // The two spill sources are at [±.56, 9.6, 0] in street coordinates.
 // Work in the sign painter's plane, front +Z, then face both carriageways.
@@ -41,24 +42,11 @@ function lettering(
   width: number,
   height: number,
   paint: Coating,
-  rake = 0,
 ) {
-  const { t } = b
-  const first = t.pos.length
-  inscription(b.w, text, [x, y, b.fine ? typeZ : lens + 0.014], width, height, paint, b.fine)
-  if (rake) {
-    for (let i = first; i < t.pos.length; i += 3) {
-      t.pos[i] += rake * (t.pos[i + 1] - y)
-      // Transform die-cut edges by the inverse transpose of the shear.
-      const nx = t.norm[i],
-        ny = t.norm[i + 1] - rake * nx,
-        nz = t.norm[i + 2]
-      const k = 1 / Math.hypot(nx, ny, nz)
-      t.norm[i] = nx * k
-      t.norm[i + 1] = ny * k
-      t.norm[i + 2] = nz * k
-    }
-  }
+  // Lamp boxes and freestanding blades are civic fittings, even when
+  // the building behind them carries the port authority's markings.
+  inscription(b.w, text, [x, y, b.fine ? typeZ : lens + 0.014], width, height, paint,
+    b.fine, height >= .26, 0, b.theme)
 }
 
 // Build the complete double-sided case in one draw. Both faces return
@@ -240,7 +228,7 @@ function supply(b: Drawing, shell: Coating, trim: Coating) {
     [0, 0, 0],
     [Y, X, Z],
   )
-  if (!fine) return
+  if (!fine) return streetCabinet(b, false)
   for (const x of sides)
     for (const s of sides) {
       const at: V = [0.537 * x, 0.188, 0.597 * s]
@@ -496,7 +484,7 @@ function express(b: Drawing) {
       [0.364, 10.658],
       [0.527, 10.78],
     ])
-    lettering(b, 'STRATA', 0, 9.62, 1.403, 0.318, ink, 0.214)
+    lettering(b, 'STRATA', 0, 9.62, 1.403, 0.318, ink)
     lettering(b, 'NIGHT EXPRESS', 0, 9.257, 1.266, 0.15, white)
     // A folded perspective of the twin tracks; the lower pair opens
     // into the bevels on either side of the nacelle.
@@ -564,6 +552,7 @@ function foundry(b: Drawing) {
       [0, 0, 0],
       [Y, X, Z],
     )
+    railSocket(b, s, fine)
     for (const k of [2.997, 5.091]) {
       t.beam(p.frame, [0.912 * s, k, 0], [0.008 * s, k - 0.944, 0], 0.131, 0.195)
     }
@@ -651,17 +640,8 @@ function foundry(b: Drawing) {
         false,
       )
     }
-    // Use the carrier's flightline die set for these two words.
-    for (const [i, word] of ['ARC', 'LIFT'].entries()) {
-      const { paths } = outlines(word)
-      const h = i ? 0.277 : 0.505
-      const at = ([x, y]: Point): Point => [x * h, (i ? 9.102 : 9.659) - y * h]
-      die(
-        b,
-        paths.map((path) => path.map(at)),
-        i ? white : ink,
-      )
-    }
+    lettering(b, 'ARC', 0, 9.659, 1.221, 0.505, ink)
+    lettering(b, 'LIFT', 0, 9.102, 1.051, 0.277, white)
     lettering(b, 'FOUNDRY', 0, 8.521, 1.134, 0.206, white)
     lettering(b, 'AIR CARGO', 0, 8.273, 1.184, 0.184, ink)
     legend(t, label.cargo, [0, 6.774, lens + 0.013], 1.191, 0.298, 0.525)
@@ -695,65 +675,7 @@ function market(b: Drawing) {
   const rose = metal.optic(0xffb17d)
   const shell = theme === 'ice' ? zinc : bronze
   supply(b, lacquer, shell)
-  for (const s of sides) {
-    const path: V[] = [
-      [s * 0.276, 2.163, 0],
-      [s * 0.276, 3.043, 0],
-      [s * 0.503, 4.377, 0],
-      [s * 0.554, 5.416, 0],
-      [s * 0.341, 7.492, 0],
-    ]
-    if (fine) formedTube(t, shell, path, 0.109, 0.416, 12)
-    else for (let i = 1; i < path.length; i++) t.pipe(shell, path[i - 1], path[i], 0.118, 6)
-    t.pipe(lacquer, [s * 0.58, 6.995, 0], [s * 0.582, 7.675, 0], 0.058, fine ? 12 : 6)
-    if (fine) {
-      t.turn(
-        shell,
-        [s * 0.58, 6.997, 0],
-        [
-          [0, 0.041],
-          [0.067, 0.084],
-          [0.116, 0.082],
-          [0.17, 0.049],
-        ],
-        12,
-        [Y, Z, X],
-      )
-    }
-  }
-  // Matching circular die castings hold the porcelain service lantern.
-  t.pipe(graphite, [0, 2.184, 0], [0, 7.519, 0], 0.071, fine ? 12 : 6)
-  t.turn(
-    lacquer,
-    [0, 4.978, 0],
-    [
-      [-0.677, 0.053],
-      [-0.406, 0.211],
-      [-0.362, 0.278],
-      [0.368, 0.278],
-      [0.44, 0.189],
-      [0.688, 0.067],
-    ],
-    fine ? 16 : 8,
-    [Y, Z, X],
-  )
-  t.turn(
-    rose,
-    [0, 4.978, 0],
-    [
-      [-0.346, 0.261],
-      [-0.273, 0.304],
-      [0, 0.339],
-      [0.273, 0.304],
-      [0.347, 0.263],
-    ],
-    fine ? 16 : 8,
-    [Y, Z, X],
-  )
-  if (fine) {
-    for (const y of [-0.368, 0.368])
-      t.band(shell, [0, y + 4.978, 0], -0.031, 0.032, 0.295, 0, 0.008, 16, [Y, Z, X])
-  }
+  porcelain(b.w, theme, fine ? 2 : 1, lacquer, shell)
   t.loft(
     shell,
     [
@@ -949,7 +871,7 @@ function distant(b: Drawing) {
     [8.871, 1.677, 5.628, 0.233],
     [9.591, 1.91, 4.63, 0.787],
   ][id]
-  t.box(p.frame, [0, 1.076, 0], [1.315, 2.152, 1.079])
+  streetCabinet(b, true)
   t.loft(
     p.glass,
     [
@@ -960,24 +882,23 @@ function distant(b: Drawing) {
     [Z, X, Y],
   )
   if (id === 2) {
-    for (const s of sides) t.box(p.rib, [s * 0.891, 6.155, 0], [0.231, 12.31, 0.548])
-    t.box(p.trim, [0, 12.309, 0], [2.106, 0.467, 0.84])
+    foundryRails(b)
+  } else if (id === 3) {
+    const cold = b.theme === 'ice'
+    porcelain(b.w, b.theme, 0, metal.enamel(cold ? 0x3b3257 : 0x692443), cold ? zinc : bronze)
+    t.pipe(bronze, [0, 11.776, 0], [0, 12.502, 0], 1.039, 8, 0.128)
   } else {
     for (const s of sides)
       t.beam(
         id === 1 ? bronze : p.shell,
         [s * 0.278, 2.039, 0],
-        [s * (id === 3 ? 0.337 : 0.576), y - h / 2 + 0.426, 0],
+        [s * 0.576, y - h / 2 + 0.426, 0],
         0.259,
         0.433,
       )
-    if (id === 3) {
-      t.pipe(bronze, [0, 11.776, 0], [0, 12.502, 0], 1.039, 8, 0.128)
-      t.pipe(white, [0, 4.63, 0], [0, 5.32, 0], 0.343, 6)
-    }
   }
   facePair(b, () => {
-    lettering(b, ['TRAM', 'STRATA', 'ARC', 'NACRE'][id], 0, 9.6, 1.549, 0.489, ink, id % 2 ? 0.202 : 0)
+    lettering(b, ['TRAM', 'STRATA', 'ARC', 'NACRE'][id], 0, 9.6, 1.41, 0.443, ink)
     stud(b, 0, id === 2 ? 10.626 : 11.003, id === 3 ? 0.19 : 0.29, id < 2 ? white : ink)
   })
 }

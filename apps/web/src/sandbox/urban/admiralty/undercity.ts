@@ -1,3 +1,5 @@
+import { freightBounds } from '../../citykit/harbours/freight/contacts.ts'
+import type { Deck } from '../../citykit/harbours/freight/plan'
 import type { PortTheme } from '../../berths/reserve'
 import type { V } from '../../vessel/geometry'
 import type { Program, Rise } from '../../citykit/spine/plan'
@@ -7,19 +9,19 @@ import type { Station, Use } from './decks'
 // terminal plan. Values are metres from the touchdown plane, with +z
 // facing the approach. Leave the runway wall and the launch flues open.
 export type Transfer =
-  | { use:'bank', face:Program, section:Rise[] }
-  | { use:'concourse', face:Use, section:Station[] }
+  | { use:'bank', face:Program, section:Rise[], well?:'shaft' }
+  | { use:'concourse', face:Use, section:Station[], well?:Deck }
   | { use:'fork', lower:V, crown:V, width:number }
   | { use:'sign', name:string, place:V, span:number }
 
 // The load centres match the permanent feet in foundations.json. A
 // single pair of half-spans carries each shaft all the way to the plate.
 // A station across the piers has one common sill, lintel and centreline.
-const bank=(face:Program,x:number,z:number,u:number,v:number,base:number,top:number):Transfer=>({
-  use:'bank',face,section:[[base,x,z,u,v],[top,x,z,u,v]],
+const bank=(face:Program,x:number,z:number,u:number,v:number,base:number,top:number,well?:'shaft'):Transfer=>({
+  use:'bank',face,well,section:[[base,x,z,u,v],[top,x,z,u,v]],
 })
-const line=(face:Use,left:number,right:number,base:number,back:number,front:number,height:number):Transfer=>({
-  use:'concourse',face,section:[[left,base,back,front,height],[right,base,back,front,height]],
+const line=(face:Use,left:number,right:number,base:number,back:number,front:number,height:number,well?:Deck):Transfer=>({
+  use:'concourse',face,well,section:[[left,base,back,front,height],[right,base,back,front,height]],
 })
 // A knee carries a real vertical load between a pier and a level chord.
 // The two fabrication planes give exactly 45 degrees in elevation.
@@ -55,11 +57,11 @@ const copper = [
   bank('shaft',265,-8,65,87,-619,-111),
   bank('armour',-191,463,81,64,-612,-121),
   bank('duct',268,424,42,62,-439,-115),
-  bank('shaft',-771,34,81,88,-550,-127),
+  bank('shaft',-771,34,81,88,-550,-127,'shaft'),
   bank('armour',882,135,67,68,-552,-124),
   bank('duct',618,-21,58,66,-409,-123),
-  line('hangar',-903,-177,-272,-147,-12,66),
-  line('platform',-788,-172,-383,-45,64,49),
+  line('hangar',-903,-177,-272,-147,-12,66,'upper'),
+  line('platform',-788,-172,-383,-45,64,49,'lower'),
   line('operations',-148,235,-352,-73,54,68),
   line('public',-306,304,-238,128,236,64),
   line('platform',-181,261,-336,382,504,63),
@@ -129,5 +131,5 @@ export function transferBounds(part:Transfer):Envelope[]{
      sections.push([(x+r)/2,(front+back)/2,(r-x)/2+2,(front-back)/2+2,Math.min(a,b)-2,Math.max(a+h,b+g)+2])
    }
  }
- return sections
+ return part.well ? freightBounds(part.well,sections) : sections
 }

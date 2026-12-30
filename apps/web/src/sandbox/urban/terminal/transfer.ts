@@ -1,5 +1,6 @@
 // A common transfer level ties the piers to the headhouse. Its soffit
 // and roof are also the two surveyed stop heights at the bridge collar.
+import { airport } from '../../citykit/letterpress/airport'
 import { core, limbs, panel, zinc, windows, web, seam } from '../../headhouses/section'
 import { tile } from '../../port/kit'
 import { letters } from '../../frontage/sign'
@@ -75,16 +76,10 @@ function lobby(p: Terminal) {
       [30.56, 23, 10, 5, glass],
       [34.83, 29, 14, 6, dark],
     ])
-    panel(
-      g,
-      role === 0 ? tile.terminal : role === 1 ? tile.transit : tile.sector,
-      0,
-      23.63,
-      83.123,
-      32.85,
-      12.41,
-      1,
-    )
+    // The lobby faces the public bridge. Keep the transit lamp matrix
+    // and preserve the flight standard on the outlying berth codes.
+    if (role === 1) panel(g, tile.transit, 0, 23.63, 83.123, 32.85, 12.41, 1)
+    else airport(g, role === 0 ? 'concourse' : 'cargo', [0, 23.63, 83.123], 'z', 1, 32.85, 12.41, undefined, p.theme)
     panel(g, tile.glazing, 0, 7.15, 84.09, 39.64, 7.91, 1)
     t.box(seam, [0, 1.846, 84.45], [36, 3.667, 1.2])
     // A shallow shelter crosses the three pedestrian portals. Even the
@@ -247,6 +242,7 @@ export function transfer(p: Terminal) {
           2.201,
           0xf2e4be,
           true,
+          'flight',
         )
         t.box(light, [s * (x + 5.8), y + 0.416, 87.637], [3.022, 0.248, 0.376])
         t.box(trim, [s * (x + 5.8), y - 0.445, 87.637], [3.022, 0.84, 0.373])

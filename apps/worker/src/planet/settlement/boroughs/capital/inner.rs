@@ -6,7 +6,7 @@
 use super::super::{airfield, apron};
 use super::{
     Grid, Land, Plan, Point, Rect, Site, SiteFit, Stream, Theme, Town, WorldKey, frame,
-    leases::{Library, StockPlan, add},
+    leases::{Fronts, Library, StockPlan, add},
     ramp,
 };
 use serde::Deserialize;
@@ -23,6 +23,7 @@ const STACKS: usize = TOWNS + 27;
 
 fn protected(site: &Site, key: WorldKey) -> Result<Grid, String> {
     let mut sky = Grid::default();
+    super::gate::reserve(&site.town.capital, &mut sky)?;
     let (x, z, u, v, _) = apron(key.theme);
     sky.add(Rect::flat(x, z, u + 9., v + 9.), 1.);
     let field = airfield(key.theme)?;
@@ -574,6 +575,234 @@ fn address(lib: &Library, entry: usize) -> StockPlan {
     }
 }
 
+// A different address can have almost the same street elevation. Read the
+// signed envelope and the actual massing and facade schedules once. The
+// estate additions occupy their published range starting at family 124.
+#[derive(Clone, Copy, PartialEq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum Outline {
+    Bar,
+    Cascade,
+    Court,
+    Kiln,
+    Porch,
+    Saw,
+    Split,
+    Vault,
+    #[default]
+    Other,
+}
+
+#[derive(Clone, Copy, PartialEq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum Finish {
+    Glass,
+    Greenhouse,
+    Iron,
+    Portico,
+    Terrace,
+    #[default]
+    Other,
+}
+
+#[derive(Clone, Copy, Deserialize, Default)]
+struct Elevation {
+    size: [i32; 3],
+    plan: Outline,
+    line: Finish,
+}
+
+fn elevations(lib: &Library) -> &'static [Elevation] {
+    use std::sync::OnceLock;
+    use Finish::*;
+    use Outline::{Bar, Cascade, Court, Split};
+    static DRAWINGS: OnceLock<Vec<Elevation>> = OnceLock::new();
+    DRAWINGS.get_or_init(|| {
+        let mut book = vec![Elevation::default(); 124];
+        let original: Vec<Elevation> = serde_json::from_str(include_str!(
+            "../../../../../../web/src/sandbox/urban/leases.json"
+        ))
+        .expect("estate elevations");
+        book[16..46].copy_from_slice(&original);
+        let additions: Vec<Elevation> = serde_json::from_str(include_str!(
+            "../../../../../../web/src/sandbox/urban/estates/commissions.json"
+        ))
+        .expect("commission elevations");
+        book.extend(additions);
+        // The stacked addresses use a split, stepped, courtyard or slab
+        // section with a communal walk, cargo lift, atrium or lobby.
+        for (i, (plan, line)) in [
+            (Cascade, Terrace), (Split, Glass), (Split, Iron), (Bar, Iron),
+            (Court, Portico), (Bar, Terrace), (Split, Iron), (Cascade, Glass),
+            (Court, Portico), (Split, Terrace), (Court, Portico), (Bar, Glass),
+            (Cascade, Iron), (Split, Iron), (Split, Portico), (Split, Terrace),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            book[52 + i].plan = plan;
+            book[52 + i].line = line;
+        }
+        for (first, plans) in [
+            (52, &lib.stacks[..]),
+            (76, &lib.valley[..]),
+            (82, &lib.commons[..]),
+            (90, &lib.fronts[..]),
+        ] {
+            for (i, &size) in plans.iter().enumerate() {
+                book[first + i].size = size
+            }
+        }
+        book
+    })
+}
+
+#[derive(Clone, Copy)]
+struct Neighbour {
+    x: i32,
+    z: i32,
+    u: i32,
+    v: i32,
+    h: i32,
+    family: i32,
+    turn: i32,
+}
+
+pub(super) struct Street {
+    lots: Vec<Neighbour>,
+    palette: Finish,
+    stock: &'static [Elevation],
+}
+
+pub(super) struct View {
+    neighbours: [Option<Neighbour>; 6],
+    turn: i32,
+    palette: Finish,
+    stock: &'static [Elevation],
+}
+
+impl Street {
+    pub(super) fn new(t: &Town, fit: SiteFit, lib: &Library, district: u32) -> Self {
+        let mut street = Self {
+            lots: Vec::with_capacity(24),
+            palette: [Finish::Portico, Finish::Terrace, Finish::Iron, Finish::Greenhouse, Finish::Glass]
+                [district as usize % 5],
+            stock: elevations(lib),
+        };
+        // Retain the actual neighbours at the last street joint. A change
+        // of bearing or an isolated upper terrace breaks the sight line.
+        let q = fit.lot;
+        if let Some(&[x, z, u, v, y, _, c, s, start, count, purpose, _]) = t.capital.wards.last()
+            && purpose != 12. && q.c == c && q.s == s && (fit.level - y).abs() < 100.
+        {
+            let dx = (x - q.x) * c - (z - q.z) * s;
+            let dz = (x - q.x) * s + (z - q.z) * c;
+            if dx.abs() < u + q.u + 62. && dz.abs() < v + q.v + 62. {
+                for i in start as usize..start as usize + count as usize {
+                    let [a, b, u, v, h, family, variant, turn] = if let Some(&house) = t.capital.houses.get(i) {
+                        house
+                    } else {
+                        let word = t.capital.frontage[i - t.capital.houses.len()];
+                        let family = (word >> 21) as usize;
+                        let [u, v, h] = street.stock[family].size;
+                        if u == 0 {
+                            continue;
+                        }
+                        [((word >> 9) & 1023) as i32 - 512, (word & 511) as i32 - 256,
+                            u, v, h, family as i32, 0, ((word >> 19) & 3) as i32]
+                    };
+                    let (a, b) = (a + dx.round() as i32, b + dz.round() as i32);
+                    if a.abs() <= q.u as i32 + u.max(v) + 62 && b.abs() <= q.v as i32 + u.max(v) + 62 {
+                        street.record(StockPlan { size: [u, v, h], family, variant }, a, b, turn)
+                    }
+                }
+            }
+        }
+        street
+    }
+
+    pub(super) fn record(&mut self, model: StockPlan, x: i32, z: i32, turn: i32) {
+        let [mut u, mut v, h] = model.size;
+        if turn % 2 == 1 {
+            std::mem::swap(&mut u, &mut v)
+        }
+        self.lots.push(Neighbour { x, z, u, v, h, family: model.family, turn })
+    }
+
+    // Place the origin at the near corner of the next bid. Both local
+    // coordinates grow into the plot. A side street swaps its two axes.
+    // Filter once per empty slot, not once for every catalogue entry.
+    pub(super) fn view(&self, along: i32, lane: i32, hand: i32, bank: i32, turn: i32) -> View {
+        let mut view = View {
+            neighbours: [None; 6],
+            turn,
+            palette: self.palette,
+            stock: self.stock,
+        };
+        let mut count = 0;
+        for mut p in self.lots.iter().rev().copied() {
+            if turn % 2 == 1 {
+                (p.x, p.z, p.u, p.v) = (p.z, p.x, p.v, p.u)
+            }
+            p.x = p.x * hand - along;
+            p.z = p.z * bank - lane;
+            // Avoid diagonal neighbours that share only a corner.
+            if p.x + p.u < -62 || p.z + p.v < -62 || p.x - p.u > 318 || p.z - p.v > 212
+                || p.x + p.u <= 0 && p.z + p.v <= 0
+            {
+                continue;
+            }
+            view.neighbours[count] = Some(p);
+            count += 1;
+            if count == view.neighbours.len() {
+                break;
+            }
+        }
+        view
+    }
+}
+
+impl View {
+    pub(super) fn bid(&self, model: StockPlan, price: f64, best: f64) -> f64 {
+        let order = self.stock[model.family as usize];
+        // The local firm can use its district stock. Only perform detailed
+        // frontage comparisons if the bid can still win after that credit.
+        let bid = price + if order.line == self.palette { 0.43 } else { 0. };
+        if bid <= best {
+            return bid;
+        }
+        let [u, v, h] = model.size;
+        let mut worst: f64 = 0.;
+        for p in self.neighbours.iter().flatten() {
+            // Negative separation means the intervals span one another.
+            // Compare only facades with a visible run in common. Use the
+            // actual candidate width, which changes from bid to bid.
+            let dx = (p.x - 2 * u).max(-p.x) - p.u;
+            let dz = (p.z - 2 * v).max(-p.z) - p.v;
+            if dx.min(dz) > -5 || dx.max(dz) > 62 {
+                continue;
+            }
+            let face = dx < 0 && (p.turn + 2) % 4 == self.turn;
+            let weight = if face { 1.23 } else if dx.max(dz) > 38 { 0.72 } else { 1. };
+            let other = self.stock[p.family as usize];
+            let level = (h - p.h).abs() <= 4.max(h.max(p.h) / 6);
+            let same_span = (u - p.u).abs() * 5 <= u.max(p.u);
+            let mut repeat = if p.family == model.family { 8. } else { 0. };
+            if level {
+                repeat += if same_span { 3.35 } else { 0.94 };
+            }
+            if order.plan != Outline::Other && order.plan == other.plan {
+                repeat += 1.79;
+            }
+            if order.line != Finish::Other && order.line == other.line {
+                repeat += 0.79;
+            }
+            worst = worst.max(weight * repeat);
+        }
+        bid - worst
+    }
+}
+
 fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
     let q = p.fit.lot;
     let start = t.capital.houses.len();
@@ -599,6 +828,13 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
         );
     } else {
         let mut recent = Vec::new();
+        let mut fronts = Fronts::new();
+        let (s, c) = plan.angle.sin_cos();
+        let avenue = ((q.x * c - q.z * s) / 1536.).floor() as i32;
+        let bank = ((q.z * c + q.x * s) / 974.).floor() as i32;
+        let district = plan.seed ^ (avenue as u32).wrapping_mul(0x9e37_79b9)
+            ^ (bank as u32).wrapping_mul(0x55b3_2787);
+        let mut street = Street::new(t, p.fit, lib, district);
         // One large commission can replace several courses of leases.
         // Keep the opposite three corners and both through streets intact.
         let mut fund = Stream(p.seed ^ 0xa8a84246);
@@ -623,6 +859,7 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
         // lane and the service edge faces the next lease, never the reverse.
         // Leave the centre cross street clear through both banks.
         for side in [-1, 1] {
+            let turn = if side == 1 { 2 } else { 0 };
             let extent = q.v as i32 - 4;
             let mut lane = if p.main { 13 } else { 9 };
             let mut course = 0;
@@ -647,6 +884,7 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
                 };
                 let left = 9;
                 for h in [-1, 1] {
+                    let arm = Fronts::arm(course == 0, false, h);
                     let mut along = left + 2;
                     let outer = q.u as i32 - 4;
                     if side == bank
@@ -661,14 +899,17 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
                                 asset,
                                 (along + u) * h,
                                 side * (lane + v),
-                                if side == 1 { 2 } else { 0 },
+                                turn,
                             );
+                            street.record(asset, (along + u) * h, side * (lane + v), turn);
+                            fronts.record(asset, arm);
                         }
                         // A shorter infill frontage may still fit between
                         // the civic flank and the end of this same street.
                         along += 2 * u + 6;
                     }
                     while outer - along >= 30 {
+                        let view = street.view(along, lane, h, side, turn);
                         let mut best = f64::NEG_INFINITY;
                         let mut model = None;
                         let gap = if p.program == 3 {
@@ -811,12 +1052,15 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
                             } else if k >= TOWNS {
                                 score -= 1.68 + 1.04 * core;
                             }
-                            if recent.iter().rev().take(8).any(|&prior| prior == k) {
-                                score -= 5.6;
-                            }
-                            if recent.last() == Some(&k) {
+                            if !fronts.available(asset, arm) || recent.last() == Some(&k) {
                                 continue;
                             }
+                            if recent.iter().rev().take(8).any(|&prior| prior == k) {
+                                score -= 5.6;
+                            } else if fronts.already_here(asset) {
+                                score -= 3.37;
+                            }
+                            let score = view.bid(asset, score, best);
                             if score > best {
                                 best = score;
                                 model = Some((asset, k));
@@ -824,14 +1068,10 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
                         }
                         let Some((a, k)) = model else { break };
                         let [u, v, _] = a.size;
-                        add(
-                            t,
-                            p.fit,
-                            a,
-                            (along + u) * h,
-                            side * (lane + v),
-                            if side == 1 { 2 } else { 0 },
-                        );
+                        let (x, z) = ((along + u) * h, side * (lane + v));
+                        add(t, p.fit, a, x, z, turn);
+                        street.record(a, x, z, turn);
+                        fronts.record(a, arm);
                         recent.push(k);
                         along += u * 2 + gap;
                     }

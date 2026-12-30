@@ -3,6 +3,9 @@ import type { PortTheme } from '../berths/reserve'
 import type { V } from '../vessel/geometry'
 import type { CityAsset, CityDetail } from './asset.ts'
 import type { CityTransform } from './manifest.ts'
+import { postalDrop } from './merchants/drop.ts'
+import { vergeRegister } from './streetside/verge.ts'
+import { serviceRegister } from './streetside/register.ts'
 import { civic } from './civic/index.ts'
 import { foundry } from './foundry.ts'
 import { infrastructure } from './infrastructure/index.ts'
@@ -16,7 +19,7 @@ export { worldSocket, type CityExample, type CityTransform } from './manifest.ts
 export type { CityAsset, CityCategory, CityDetail, CityPlacement, CitySocket } from './asset.ts'
 
 /** Local metres, Y up, Z toward the customer. Origin is the footprint centre on the deck. */
-export const cityKit: CityAsset[] = [...market, ...civic, ...infrastructure, ...mobility, ...rail, ...workshop, ...foundry]
+export const cityKit: CityAsset[] = [...market, ...civic, ...infrastructure, ...mobility, ...rail, ...workshop, ...foundry, ...serviceRegister, ...vergeRegister, postalDrop]
 
 export const cityKitManifest = placementManifest(cityKit)
 /**

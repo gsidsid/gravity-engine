@@ -1,6 +1,21 @@
 import { tile } from '../../port/kit'
+import { horizonWeir } from '../../citykit/fitout/horizonWeir'
+import { horizonExchange } from '../../citykit/fitout/horizonExchange'
+import { avenueRiser } from '../../citykit/fitout/avenueRiser'
 import { type Coating, type V } from '../../vessel/geometry'
 import { type Wall, plane, level, left, down, signs, Z, X, Y, zinc, oak } from './district'
+
+// A stair, brick return or riser occupies part of the bay through
+// every storey. Give the same wall to the long-view artist. This keeps
+// dark window bands and solid shear walls legible as separate masses.
+function returnWidth(e: Wall) {
+  const { b, d, w, main } = e
+  if (b.bridge || b.sun && main) return 0
+  const share = b.use === 'core' ? .568 :
+    main ? b.shop ? .111 : .144 : e.cos < -.99 ? .302 :
+    b.civic || b.long ? .271 : d.ice ? .253 : d.dry ? .227 : .186
+  return Math.min(17, 2 * w * share)
+}
 
 // One section through the panelled shoulder and one through the loggia.
 // The inside wall is continuous behind the individual private terraces.
@@ -14,13 +29,16 @@ function opening(e: Wall) {
   const sill = lo ? lo : streetHead
   const edge = major ? reach : Math.min(0.681, reach * 0.674)
   const wide = Math.min(w * 0.207, major ? 1.238 : 0.813)
-  const a = -w + Math.max(wide, edge * a0),
-    c = w - Math.max(wide, edge * b0)
+  const side = returnWidth(e)
+  const a = -w + Math.max(wide, edge * a0, e.hand < 0 ? side : 0),
+    c = w - Math.max(wide, edge * b0, e.hand > 0 ? side : 0)
   const z = -edge
   t.face(plane(-w, w, sill, low, 0), belt, Z)
   t.face(plane(-w, w, high, top, 0), main, Z)
   t.face(plane(-w, a, low, high, 0), main, Z)
-  t.face(plane(c, w, low, high, 0), b.bridge ? p.flank : main, Z)
+  if (d.fine && d.dry && d.role === 0 && d.edition === 1 && b.index === 1 && e.main)
+    avenueRiser(e,c,low,high)
+  else t.face(plane(c, w, low, high, 0), b.bridge ? p.flank : main, Z)
   t.face(level(a, c, low, z, 0), d.deck, Y)
   t.face(level(a, c, high, z, 0), d.iron, down)
   const cheek = (x: number, h: number, k: number): V[] => [
@@ -187,14 +205,36 @@ function occupation(o: Opening) {
 
 export function elevation(e: Wall) {
   const { b, d, w, main, major } = e
+  if (e.cos && e.sin) {
+    // The larger clipped cuts are at pedestrian turns. Solid returns
+    // connect the two orthogonal room grids without triangular flats.
+    const start = d.mid ? b.streetHead : b.lo
+    d.t.face(plane(-w,w,start,b.top,0), b.main, Z)
+    if (d.mid) {
+      const n=Math.max(1,Math.round((b.top-start)/7.41))
+      for(let k=1;k<n;k++){
+        const y=start+k*(b.top-start)/n
+        d.flat(d.iron,0,y,.012,2*w-.328,.143)
+      }
+    }
+    return
+  }
+  if (d.role === 7 && d.edition === 1) horizonExchange(e)
   if (!d.mid) {
     const y = b.lo + Math.min(b.lo ? 1.676 : 4.786, (b.top - b.lo) * 0.243)
     if (major) d.t.face(plane(-w, w, b.lo, y, 0), main ? b.belt : b.main, Z)
     const start = major ? y : b.lo
     const end = main ? b.top - Math.min(2.223, (b.top - start) * 0.14) : b.top
-    d.g.sheet(b.id, 0xdbdfd5, plane(-w, w, start, end, 0), Z)
+    const side = returnWidth(e)
+    const l = -w + (e.hand < 0 ? side : 0), r = w - (e.hand > 0 ? side : 0)
+    if (side) d.t.face(e.hand < 0 ? plane(-w,l,start,end,0) : plane(r,w,start,end,0),
+      e.hand < 0 ? b.main : b.belt, Z)
+    d.g.sheet(b.id, 0xdbdfd5, plane(l, r, start, end, 0), Z)
     if (main) d.t.face(plane(-w, w, end, b.top, 0), b.main, Z)
     return
   }
-  occupation(opening(e))
+  const o = opening(e)
+  if (e.d.plan.name === 'Weir Court' || e.d.plan.name === 'Spinners')
+    horizonWeir(e, o.a, o.c, o.z, o.low, o.high)
+  occupation(o)
 }

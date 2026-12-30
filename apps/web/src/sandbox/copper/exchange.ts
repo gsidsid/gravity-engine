@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import {
   type Works,
   steel,
@@ -517,43 +518,14 @@ function shed(g: Works, k: number, close = false) {
   g.beam(armour, [-14, 14.36, z], [14, 14.36, z], 1.86, 2.24)
   g.box(safety, [x, 13.45, z], [7.5, 1.49, 4.7], 0.36)
   g.box(armour, [0, 16, -0.53], [22.98, 3.91, 0.93], 0.09)
-  g.sheet(
-    tile.terminal,
-    0xeee9ce,
-    [
-      [-11.04, 17.77, 0.063],
-      [11.04, 17.77, 0.063],
-      [11.04, 14.4, 0.063],
-      [-11.04, 14.4, 0.063],
-    ],
-    [0, 0, 1],
-  )
+  airport(g, 'exchange', [0, 16.032, .063], 'z', 1, 22.08, 3.256)
+  const code = String(k + 1).padStart(2, '0')
   for (const s of [-1, 1]) {
     const x = s * 14.38
     g.box(carbon, [x, 15.84, 0.064], [5.32, 3.87, 1.41], 0.185)
-    const digit = (origin: number, bits: string) => {
-      const draw = (a: number, b: number, w: number, h: number, on: boolean) => {
-        const cx = origin + a,
-          cy = 15.97 + b
-        g.sheet(
-          on ? (s < 0 ? tile.orange : tile.ice) : tile.rib,
-          on ? 0xffdfab : 0x362e24,
-          [
-            [cx - w, cy + h, 0.803],
-            [cx + w, cy + h, 0.803],
-            [cx + w, cy - h, 0.803],
-            [cx - w, cy - h, 0.803],
-          ],
-          [0, 0, 1],
-        )
-      }
-      for (let i = 0; i <= 2; i++) draw(0, (1 - i) * 1.18, 0.62, 0.102, bits[i] === '1')
-      for (let i = 0; i < 4; i++)
-        draw(i % 2 === 0 ? -0.68 : 0.68, i > 1 ? -0.59 : 0.59, 0.091, 0.435, bits[3 + i] === '1')
-    }
-    digit(x - 1.07, '1011111')
-    digit(x + 1.07, ['0000101', '1110110', '1110101', '0101101'][k])
+    airport(g, 'throat', [x, 15.879, .803], 'z', 1, 4.947, 3.389, undefined, { code, warm: s < 0 })
   }
+
   if (close) {
     handrail(g, [-18.19, 18, -0.02], [18.19, 18, -0.02], 16)
     g.box(shale, [0, 17.84, 0.46], [38, 0.22, 2.55])

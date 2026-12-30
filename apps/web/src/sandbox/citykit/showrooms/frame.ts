@@ -4,6 +4,7 @@ import { metal } from '../../port/metalwork'
 import type { Coating, V } from '../../vessel/geometry'
 import { corporateFace } from '../companies/face.ts'
 import { relay } from '../stackskin/relay.ts'
+import { outworks } from './outworks.ts'
 import { panes } from './survey.ts'
 import { both, seal, iron, edge, nickel, copper, lamp, porcelain, type Drawing } from './stock.ts'
 
@@ -111,7 +112,7 @@ function cover(d:Drawing) {
     // into the long opaque edge of the roof, never across a window.
     corporateFace(g,h.id,[0,y,s*(z+.002)],[s,0,0],[0,0,s],width,roof-lo-3,d.lod)
     light(0,lo+.94,s*(z+.019),width-.27,.116,s)
-    for(const hand of both){
+    if(!arc)for(const hand of both){
       const l=width*.5+3.13,r=x-k-2.1
       const span=r-l
       const n=pg?4:arc?8:6
@@ -178,7 +179,7 @@ function cover(d:Drawing) {
     }
     const feed=(s<0?4:arc?3:5)-(ice?1:sand?2:0)
     relay(g,d.theme,d.lod,[far,roof,0],h.height-roof-(s>0?0:2.15),feed)
-    if(mid)for(const q of both){
+    if(mid&&!arc)for(const q of both){
       const a=z*q-q
       post(rim,far,a,roof-.15,roof+1.81,.41,.5)
       box(metal.optic(0xff5635),far,roof+1.87,a,.32,.27,.39)
@@ -189,4 +190,5 @@ export function casework(d:Drawing){
   glazing(d)
   lobbies(d)
   cover(d)
+  if(d.arc)outworks(d)
 }

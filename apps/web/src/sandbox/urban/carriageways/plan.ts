@@ -23,6 +23,9 @@ export type Waypoint = {
   dz: number
   // Wheel path and posted speed are in metres and seconds.
   limit: number
+  // Distance left on the flat road surface before the nearest knuckle.
+  // Omitted on a grade, a bridge, or a reversing pocket.
+  flatRun?: number
   halt?: 'crossing' | 'shelter'
   through?: Waypoint
 }
@@ -206,6 +209,7 @@ export function carriageway(wards: Ward[], line: Corridor, stops: Map<number, Ha
       const n = Math.ceil((end - start) / 4.8)
       for (let j = i || start ? 1 : 0; j <= n; j++) {
         const d = start + ((end - start) * j) / n
+        const flatRun = bridge ? 0 : Math.max(0, Math.min(d - before, finish - d))
         const offset = bay === undefined ? 99 : d - bay
         const angle = Math.min(1, Math.max(0, (Math.abs(offset) - 4) / 16)) * Math.PI
         const k = lane + 0.784 * (1 + Math.cos(angle))
@@ -224,6 +228,7 @@ export function carriageway(wards: Ward[], line: Corridor, stops: Map<number, Ha
                 dx: p.dx,
                 dz: p.dz,
                 limit: speed,
+                flatRun,
                 halt: j === n && halt === 'crossing' ? halt : undefined,
               }
             : undefined
@@ -234,6 +239,7 @@ export function carriageway(wards: Ward[], line: Corridor, stops: Map<number, Ha
           dx: (p.dx - slope * p.dz) * c,
           dz: (p.dz + slope * p.dx) * c,
           limit: through ? 5.31 : speed,
+          flatRun,
           halt: j === n ? halt : undefined,
           through,
         })

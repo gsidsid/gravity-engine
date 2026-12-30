@@ -1,13 +1,20 @@
 import { interiorGLSL } from '../citykit/glazing/interior.ts'
+import { displayCorners, shopPitch } from '../citykit/fitout/openings.ts'
+import { joineryGLSL } from '../citykit/fitout/joinery.ts'
+import { displayGLSL } from '../citykit/fitout/shop.ts'
+import { screenGLSL } from '../citykit/fitout/screens.ts'
 
 // Windows of buildings. A ray through the pane meets the reveal of the frame,
 // the blind, and then a furnished room, all worked out in the shader from the
 // number of the window. There are no room pictures and no extra geometry.
 
 /** Share of rooms with their lights on. */
-export const litShare = 0.6
+export const litShare = 0.67
 /** Light of a lit room's white surfaces, in the units of the sun. */
-export const roomLight = 0.24
+export const roomLight = 0.254
+// Occupied suites span task-only through fully lit. Keep the old mean
+// of .95 so that block lights and the distant city retain their flux.
+const lowPower = .225, powerRange = 1.45
 
 /** Local axes: x along the face, y up, z into the building. Metres. */
 export const furnitureGLSL = String.raw`
@@ -22,6 +29,9 @@ float paneNoise(vec2 p){
 vec3 paneHue(float hue){
   return hue>.62?vec3(.71,.90,1.05):hue>.30?vec3(1.,.81,.62):vec3(1.03,.65,.34);
 }
+float panePower(vec2 id){
+  return ${lowPower.toFixed(3)}+${powerRange.toFixed(3)}*paneHash(id+61.);
+}
 float paneLoad(float use){
   return use<.60?1.:use<.72?.55:use<.8?.32:use<.88?.70:1.;
 }
@@ -34,22 +44,33 @@ void paneBox(vec3 o,vec3 inv,vec3 lo,vec3 hi,vec3 paint,float shine,inout Inside
     h.n=-sign(inv)*vec3(i==s.x,i==s.y&&i!=s.x,i==s.z&&i!=s.x&&i!=s.y);
   }
 }
+${joineryGLSL}
+${screenGLSL}
 // One work place of a row along x. The row's middle is at depth z.
-void paneDesk(vec3 o,vec3 inv,float cell,float wide,float z,vec2 id,vec3 wood,float glowing,inout Inside h){
+void paneDesk(vec3 o,vec3 inv,float cell,float wide,float z,vec2 id,vec3 wood,inout Inside h,inout vec4 panel){
   float r=paneHash(id+cell*3.7),q=paneHash(id+cell*5.1+9.),x=cell*wide,flip=q>.5?1.:-1.;
   vec3 dark=vec3(.022,.024,.027);
   if(r>.93)return;
   paneBox(o,inv,vec3(x+.04,.70,z-.36),vec3(x+wide-.04,.735,z+.36),wood,.3,h);
   paneBox(o,inv,vec3(x+.04,.0,z-.33),vec3(x+.075,.70,z+.33),wood*.7,.1,h);
-  // Drawers on one side.
-  if(q>.35)paneBox(o,inv,vec3(x+wide-.5,.06,z-.26),vec3(x+wide-.1,.62,z+.28),vec3(.42,.43,.43),.2,h);
-  // Screen on its foot, turned to the sitter.
-  float m=x+wide*(.36+.2*r),up=.86+.05*q;
+  // Return leg or a load-bearing drawer cabinet.
+  float leg=q>.35?.457:.053;
+  paneBox(o,inv,vec3(x+wide-leg-.051,.0,z-.317),vec3(x+wide-.051,.70,z+.316),wood*.77,.24,h);
+  // The screen faces the chair. Only the office side has an active
+  // display. The reverse view shows the cooling slots and upright.
+  float up=.855+.055*q;
   if(r<.78){
     float s=z-.12*flip;
-    paneBox(o,inv,vec3(m-.29,up,s-.016),vec3(m+.29,up+.345,s+.016),dark,flip>0.?glowing:.35,h);
-    paneBox(o,inv,vec3(m-.03,.735,s-.02),vec3(m+.03,up+.06,s+.02),dark,.3,h);
-    if(q>.55)paneBox(o,inv,vec3(m+.32,up,s-.016),vec3(m+.86,up+.33,s+.016),dark,flip>0.?glowing:.35,h);
+    bool twin=q>.78||(q>.17&&q<.41);
+    float m=x+wide*(twin?.264+.085*r:.393+.2*r);
+    for(int screen=0;screen<2;screen++){
+      if(screen==1&&!twin)break;
+      float a=m+float(screen)*.594,prior=h.t;
+      paneBox(o,inv,vec3(a-.287,up,s-.02),vec3(a+.287,up+.345,s+.02),dark,.9,h);
+      if(h.t<prior)panel=vec4(a,up+.1725,-.287*flip,paneHash(id+cell*17.03+float(screen)*9.113));
+      paneBox(o,inv,vec3(a-.03,.735,s-.023),vec3(a+.03,up+.047,s+.023),dark,.3,h);
+      paneBox(o,inv,vec3(a-.118,.735,s-.105),vec3(a+.118,.759,s+.105),dark,.28,h);
+    }
   }
   // Paper, a cup, a bag: small things break the empty top.
   paneBox(o,inv,vec3(x+.12,.735,z-.1),vec3(x+.12+.2+.1*q,.74+.09*r*r,z+.19),mix(vec3(.72,.71,.68),vec3(.3,.12,.08),step(.8,q)),.0,h);
@@ -57,12 +78,13 @@ void paneDesk(vec3 o,vec3 inv,float cell,float wide,float z,vec2 id,vec3 wood,fl
   float c=x+wide*(.32+.36*q),k=z+flip*(.58+.22*r);
   vec3 cloth=mix(vec3(.035,.037,.042),vec3(.05,.085,.12),step(.7,paneHash(id+2.2)));
   paneBox(o,inv,vec3(c-.24,.42,k-.23),vec3(c+.24,.5,k+.23),cloth,.0,h);
-  paneBox(o,inv,vec3(c-.22,.56,k+flip*.21-.03),vec3(c+.22,1.0+.08*r,k+flip*.21+.03),cloth,.0,h);
-  paneBox(o,inv,vec3(c-.03,.08,k-.03),vec3(c+.03,.42,k+.03),dark,.4,h);
+  paneBox(o,inv,vec3(c-.22,.474,k+flip*.21-.03),vec3(c+.22,1.0+.08*r,k+flip*.21+.03),cloth,.0,h);
+  paneBox(o,inv,vec3(c-.03,.054,k-.03),vec3(c+.03,.42,k+.03),dark,.4,h);
+  paneBox(o,inv,vec3(c-.239,0.,k-.206),vec3(c+.239,.065,k+.206),dark,.19,h);
 }
 // The colour of the room where a ray from the glass ends. 'sunward' points out
 // of the window (negative z), and 'sill' and 'top' bound the opening.
-vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 sunward,float day,float lights){
+vec3 paneRoomDetail(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 sunward,float day,float lights,float px){
   vec3 inv=(step(vec3(0.),d)*2.-1.)/max(abs(d),vec3(1e-6));
   vec3 far=(mix(vec3(0.),room,step(vec3(0.),d))-o)*inv;
   Inside h;h.t=min(far.x,min(far.y,far.z));
@@ -70,11 +92,24 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
   h.shine=0.;h.paint=vec3(0.);
   float bare=h.t;
   float r1=paneHash(id),r2=paneHash(id+17.3),r3=paneHash(id+41.7),r4=paneHash(id+71.9);
-  // 0 desks, 1 meeting, 2 lounge, 3 control room, 4 store, 5 empty.
+  // 0 desks, 1 meeting, 2 lounge, 3 control room, 4 store, 5 apartment.
   int use=r3<.46?0:r3<.6?1:r3<.72?2:r3<.8?3:r3<.88?4:5;
   vec3 wood=mix(vec3(.62,.6,.56),mix(vec3(.34,.2,.11),vec3(.5,.36,.21),r1),step(.45,r2));
   vec3 wall=mix(vec3(.66,.64,.6),mix(vec3(.5,.53,.54),vec3(.63,.57,.47),r2),r4);
   float lamps=paneLoad(r3);
+  vec4 monitor=vec4(0.);
+  // Looking up from the street the overhead services and the returning
+  // edge of a shelf are often all that can be seen of an upper room.
+  if(room.y>2.43&&r4>.47){
+    float z=.62+.78*r1,y=room.y-.17-.17*r2;
+    paneBox(o,inv,vec3(.0,y,z-.123),vec3(room.x,room.y,z+.176),wood*.57,.13,h);
+    if(use!=2&&use!=5&&room.x>1.3)
+      paneBox(o,inv,vec3(.25,y-.033,z-.038),vec3(room.x-.25,y+.008,z+.045),vec3(.61,.617,.602),1.68,h);
+  }
+  if((use==1||use==2||use==0)&&room.x>3.7&&r1>.43){
+    float a=d.x>0.?room.x-.284:0.;
+    paneBox(o,inv,vec3(a,.084,1.436),vec3(a+.284,min(room.y-.266,2.231),room.z-.732),wood,.663,h);
+  }
   if(use==0||use==3){
     float wide=1.5+.35*r1;
     for(int k=0;k<2;k++){
@@ -82,8 +117,8 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
       if(z+.9>room.z)break;
       float a=floor((o.x+d.x*(z-.8)*inv.z)/wide),b=floor((o.x+d.x*(z+.8)*inv.z)/wide);
       vec2 tag=id+float(k)*13.;
-      paneDesk(o,inv,a,wide,z,tag,use==3?vec3(.05,.055,.06):wood,.9,h);
-      if(b!=a)paneDesk(o,inv,b,wide,z,tag,use==3?vec3(.05,.055,.06):wood,.9,h);
+      paneDesk(o,inv,a,wide,z,tag,use==3?vec3(.05,.055,.06):wood,h,monitor);
+      if(b!=a)paneDesk(o,inv,b,wide,z,tag,use==3?vec3(.05,.055,.06):wood,h,monitor);
     }
     // Cabinets along the back wall.
     if(use==0&&r4>.3)paneBox(o,inv,vec3(room.x*.1,0.,room.z-.45),vec3(room.x*(.4+.4*r1),1.15+.9*step(.7,r1),room.z),mix(vec3(.5,.51,.5),wood,step(.6,r2)),.2,h);
@@ -103,6 +138,10 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
     }
     paneBox(o,inv,vec3(room.x-.07,1.,c.z-.75),vec3(room.x,1.85,c.z+.75),vec3(.02),.7,h);
     paneBox(o,inv,vec3(c.x-l*.7,room.y-.95,c.z-.06),vec3(c.x+l*.7,room.y-.88,c.z+.06),vec3(1.),2.,h);
+    for(int k=0;k<2;k++){
+      float x=c.x+(k==0?-l:l)*.56;
+      paneBox(o,inv,vec3(x-.011,room.y-.89,c.z-.011),vec3(x+.011,room.y,c.z+.011),vec3(.117),.18,h);
+    }
   }else if(use==2){
     float x=room.x*(.2+.25*r1),z=room.z*.45;
     vec3 cloth=mix(vec3(.24,.21,.17),mix(vec3(.05,.09,.11),vec3(.3,.09,.04),step(.6,r2)),r4);
@@ -111,6 +150,7 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
     paneBox(o,inv,vec3(x-.17,.1,z),vec3(x,.6,z+.87),cloth*.95,.0,h);
     paneBox(o,inv,vec3(x+1.9,.1,z),vec3(x+2.07,.6,z+.87),cloth*.95,.0,h);
     paneBox(o,inv,vec3(x+.35,.33,z-.95),vec3(x+1.4,.37,z-.4),wood,.4,h);
+    paneBox(o,inv,vec3(x+.516,0.,z-.87),vec3(x+1.235,.338,z-.48),wood*.49,.3,h);
     paneBox(o,inv,vec3(x+2.33,.0,z+.38),vec3(x+2.36,1.45,z+.41),vec3(.05),.5,h);
     paneBox(o,inv,vec3(x+2.22,1.44,z+.27),vec3(x+2.47,1.64,z+.52),vec3(1.,.8,.55),1.5,h);
     paneBox(o,inv,vec3(room.x*.7,.9,room.z-.05),vec3(room.x*.7+1.1,1.7,room.z),mix(vec3(.5,.42,.3),vec3(.08,.16,.2),r1),.1,h);
@@ -128,9 +168,15 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
       paneBox(o,inv,vec3(post-.03,0.,z-.01),vec3(post+.03,2.2,z+.04),vec3(.42,.14,.04),.2,h);
     }
   }
+  if(use==5)roomKitchen(o,inv,room,r1,h);
+  vec2 chase=bayChase(r1,r3,room.x);
+  if(chase.y>0.){
+    vec3 sheet=mix(vec3(.133,.152,.169),wood*.341,r4);
+    paneBox(o,inv,vec3(chase.x,.0,.273),vec3(chase.y,room.y,.491),sheet,.153,h);
+  }
   vec3 q=o+d*h.t,u=q/room;
   vec3 warm=paneHue(r2);
-  float power=lights*lamps*${roomLight.toFixed(3)}*(.65+.6*paneHash(id+61.));
+  float power=lights*lamps*${roomLight.toFixed(3)}*panePower(id);
   vec3 glow=vec3(0.);
   if(h.t==bare){
     if(h.n.y>.5){
@@ -142,19 +188,23 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
       if(use==0||use==3)h.paint*=1.-.55*(1.-smoothstep(.25,.75,min(abs(q.z-1.25-.5*r2),abs(q.z-3.55-.6*r2))));
       if(use==1)h.paint*=1.-.5*(1.-smoothstep(.3,1.,length(max(abs(q.xz-vec2(room.x*.5,room.z*.52))-vec2(1.2,.2),0.))));
     }else if(h.n.y<-.5){
-      h.paint=vec3(.7);
+      h.paint=roomSoffit(q.xz,px,r1);
       if(r4<.62){
-        vec2 g=q.xz/vec2(1.2,.6),k=abs(fract(g)-.5);
-        h.paint*=.93+.07*step(max(k.x*1.2,k.y*.6-.0),.59);
         vec2 p=(fract(q.xz/vec2(2.4,1.8))-.5)*vec2(2.4,1.8);
-        glow=warm*step(abs(p.x),.58)*step(abs(p.y),.28)*6.5;
+        float surround=bayStrip(p.x,-.595,.595,px)*bayStrip(p.y,-.295,.295,px);
+        float lit=bayStrip(p.x,-.541,.541,px)*bayStrip(p.y,-.235,.235,px);
+        h.paint=mix(h.paint,vec3(.109,.117,.126),surround);
+        glow=warm*lit*(5.9-1.47*baySpan(p.x/.192,.03,.107,px/.192));
       }else if(r4<.84){
         float p=(fract(q.z/1.7+.2)-.5)*1.7;
-        glow=warm*step(abs(p),.045)*step(.25,q.x)*step(q.x,room.x-.25)*11.;
+        h.paint*=1.-.67*roomLine(p,.091,px);
+        glow=warm*roomLine(p,.036,px)*step(.25,q.x)*step(q.x,room.x-.25)*9.7;
       }else{
         // Open ceiling: ducts and small round lamps.
         h.paint=vec3(.16)*(.6+.8*step(.3,abs(fract(q.x/2.3)-.5)));
-        vec2 p=(fract(q.xz/1.5)-.5)*1.5;glow=warm*step(length(p),.09)*16.;
+        vec2 p=(fract(q.xz/1.5)-.5)*1.5;
+        h.paint+=vec3(.243)*roomLine(length(p)-.107,.017,px);
+        glow=warm*roomLine(length(p),.076,px)*13.;
       }
       if(use==1||use==2)glow*=.5;
     }else{
@@ -180,13 +230,19 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
       }
     }
   }
+  if(h.shine>.66&&h.shine<.67&&abs(h.n.x)>.5){
+    h.paint=roomGoods(q.zy-vec2(1.436,.084),id,px,0.);
+  }else if(h.shine>.62&&h.shine<.64&&h.n.z<-.5){
+    // Cabinet doors, grain and brushed pulls.
+    float x=fract(q.x/.579);
+    float inset=baySpan(x,.014,.985,px/.579);
+    h.paint*=.46+.477*inset+.127*paneNoise(q.xy*vec2(63.,2.));
+    float y=q.y>1.?1.587:.819;
+    h.paint+=vec3(.17,.162,.153)*bayStrip(x,.53,.898,px/.579)*roomLine(q.y-y,.014,px);
+  }
   if(h.shine>1.4)glow=h.paint*warm*(h.shine>1.9?12.:3.);
   else if(h.shine>.85&&h.shine<.95&&h.n.z<-.5){
-    // The lit side of a computer screen.
-    // Lines of text on panels, some bright and some dark.
-    float row=floor(q.y*52.),panel=paneHash(vec2(floor(q.x*4.6),floor(q.y*5.3))+id);
-    float ink=step(fract(q.x*4.6),.25+.6*paneHash(vec2(row,panel*50.)))*step(.45,fract(q.y*52.));
-    glow=panel>.45?vec3(.62,.68,.74)*(1.-.45*ink):vec3(.03,.05,.08)+ink*vec3(.25,.42,.5);
+    glow=deskDisplay(q.xy,monitor,px,h.paint);
   }
   // Lamps above: tops are bright, sides less, undersides only see the floor.
   float down=h.n.y>.5?1.:h.n.y<-.5?.36:.6;
@@ -224,6 +280,11 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
     c+=warm*power*f*h.shine*1.6;
   }
   return c+glow*power;
+}
+
+// District skin callers have a separate, coarser sampling budget.
+vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 sunward,float day,float lights){
+  return paneRoomDetail(o,d,room,id,sill,top,bay,sunward,day,lights,.026);
 }
 
 `
@@ -356,7 +417,7 @@ Pane paneExact(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 sunw
     float down=(b.y-s.y-shift.y)/(b.y-a.y);
     vec3 inside=seen;
     // A shade that is down hides the room.
-    if(!(drop>.03&&down<drop&&kind<=.72))inside=paneRoom(from,e,room,roomId,vec2(a.x,a.y+lift),vec2(b.x,b.y+lift),span.x,light,day,on);
+    if(!(drop>.03&&down<drop&&kind<=.72))inside=paneRoomDetail(from,e,room,roomId,vec2(a.x,a.y+lift),vec2(b.x,b.y+lift),span.x,light,day,on,line);
     vec3 back=vec3(1.,.93,.8)*on*${(roomLight * 0.3).toFixed(4)},front=vec3(.9,.97,1.05)*day*.55+vec3(1.,.9,.74)*sunward.w*max(0.,sunward.z)*o.sunlit;
     if(drop>.03&&down<drop){
       vec3 cloth=mix(vec3(.42,.385,.34),vec3(.19,.215,.24),step(.7,paneHash(roomId+43.)));
@@ -446,13 +507,14 @@ Pane paneFiltered(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 s
     vec3 extent=vec3(span.x*count,height,5.8);
     float tiny=smoothstep(.27,.93,max(px.x/extent.x,px.y/extent.y));
     vec3 source=vec3(0.),key=vec3(.5);
-    float blind=.149,clothType=.3;
+    float blind=.149,clothType=.3,plan=.5;
     if(tiny<1.){
       vec2 rid=vec2(first,cell.y)+face;
       extent.z=4.2+3.2*paneHash(rid+2.);
       key=vec3(paneHash(rid),paneHash(rid+17.3),paneHash(rid+41.7));
+      plan=paneHash(rid+71.9);
       float lamp=step(${(1 - litShare).toFixed(2)},paneHash(rid+23.));
-      source=paneHue(key.y)*(lamp*paneLoad(key.z)*(.65+.6*paneHash(rid+61.)));
+      source=paneHue(key.y)*(lamp*paneLoad(key.z)*panePower(rid));
       // Blind travel and sun access use the same rail as the detailed room.
       float kind=paneHash(rid+31.),drop=paneHash(rid+37.);
       if(paneHash(tag+3.3)>.7)drop=paneHash(tag+4.4);
@@ -467,7 +529,7 @@ Pane paneFiltered(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 s
       source=mix(source,district*(${litShare.toFixed(2)}*.837*usage),tiny);
     }
     vec2 from=f+shift+vec2(here*span.x,tall?0.:.85)+d.xy*.012*(1./cosine-1./(1.52*inner));
-    inside=bayView(from,extent,d,px,vec3(.86,.96,1.1)*day,source*${roomLight.toFixed(3)},key);
+    inside=baySuite(from,extent,d,px,vec3(.86,.96,1.1)*day,source*${roomLight.toFixed(3)},key,plan);
     float sunshine=sunward.w*max(0.,sunward.z);
     vec3 cloth=mix(vec3(.42,.385,.34),vec3(.19,.215,.24),clothType);
     inside=mix(inside,cloth*(source*.109+day*vec3(.35,.39,.43)+sunshine*.48),blind);
@@ -518,6 +580,7 @@ Pane paneAt(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 sunward
   o.kind=fade<.5?o.kind:v.kind;
   return o;
 }
+${displayGLSL(roomLight,litShare)}
 `
 
 /** Sheets of the port's atlas that are walls of windows, and the size of one
@@ -534,6 +597,7 @@ export const paneIds = Object.keys(bays).map(Number)
 /** A wall of windows, in the axes of its mesh. */
 export type Face = {
   id: number
+  shop?: boolean
   /** Corner at the lower left seen from outside, then the edges from there. */
   corner: [number, number, number]
   across: [number, number, number]
@@ -549,31 +613,40 @@ export function facesOf(position: ArrayLike<number>, uv: ArrayLike<number>) {
   for (let i = 0; i + 3 < count; i++) {
     const u = uv[i * 2],
       v = uv[i * 2 + 1]
-    if (u < 0 || v < 0) continue
-    const id = Math.floor(u * 4) + 4 * Math.floor(v * 8)
+    const display = u < -6.5 && u > -7.5 && v > 7 ? displayCorners(uv, i) : undefined
+    if (!display && (u < 0 || v < 0)) continue
+    const id = display ? 3 : Math.floor(u * 4) + 4 * Math.floor(v * 8)
     if (!bays[id]) continue
     const wide = uv[i * 2 + 2] - u,
       high = uv[i * 2 + 5] - v
-    if (
+    if (!display && (
       wide < 0.2 ||
       high < 0.02 ||
       Math.abs(uv[i * 2 + 6] - u) > 1e-3 ||
       Math.abs(uv[i * 2 + 3] - v) > 1e-3
-    )
+    ))
       continue
     const at = (k: number) =>
       [0, 1, 2].map((j) => position[(i + k) * 3 + j]) as [number, number, number]
-    const top = at(0),
-      right = at(1),
-      low = at(3)
+    const top = at(display?.ul ?? 0),
+      right = at(display?.ur ?? 1),
+      low = at(display?.ll ?? 3)
     const across = right.map((x, j) => x - top[j]) as Face['across'],
       up = top.map((x, j) => x - low[j]) as Face['up']
     // Adding another facade earlier in a streamed prototype must not
     // renumber all remaining rooms. Anchor to its surveyed lower corner.
-    const idAt = Math.round(low[0] * 4) * 181 + Math.round(low[1] * 4) * 89 +
-      Math.round(low[2] * 4) * 113 + Math.round(across[0]) * 47 + Math.round(across[2]) * 59
+    // The close drawing raises the shop sill to receive the top cap.
+    // Its lintel and centreline survive that change of scale. A rider
+    // approaching a shop should retain the same merchandise and lamps.
+    const idAt = display?.shop
+      ? Math.round(low[0]+.5*across[0])*181 + Math.round(top[1])*89 +
+        Math.round(low[2]+.5*across[2])*113 + Math.round(across[0])*47 + Math.round(across[2])*59
+      : Math.round(low[0] * 4) * 181 + Math.round(low[1] * 4) * 89 +
+        Math.round(low[2] * 4) * 113 + Math.round(across[0]) * 47 + Math.round(across[2]) * 59
     const seed = 1 + (((idAt + id * 97) % 997) + 997) % 997
-    faces.push({ id, corner: low, across, up, seed })
+    const face: Face = { id, corner: low, across, up, seed }
+    if (display?.shop) face.shop = true
+    faces.push(face)
     edges ??= new Float32Array(count * 4)
     rises ??= new Float32Array(count * 3)
     for (let k = 0; k < 4; k++) {
@@ -614,7 +687,7 @@ export function roomLights(face: Face, offset = 0): WindowLight[] {
   const { across, up, corner } = face,
     width = length(across),
     height = length(up),
-    [bw, bh] = bays[face.id]
+    [bw, bh] = face.shop ? [shopPitch, 3.6] : bays[face.id]
   const columns = Math.max(1, Math.floor(width / bw + 0.5)),
     storeys = Math.max(1, Math.floor(height / bh + 0.5))
   const seed = face.seed + offset,
@@ -641,7 +714,7 @@ export function roomLights(face: Face, offset = 0): WindowLight[] {
         use = hash(41.7)
       const warm = hue > 0.62 ? [0.71, 0.90, 1.05] : hue > 0.3 ? [1, 0.81, 0.62] : [1.03, 0.65, 0.34]
       const lamps = use < 0.6 ? 1 : use < 0.72 ? 0.55 : use < 0.8 ? 0.32 : use < 0.88 ? 0.7 : 1
-      const strength = roomLight * 0.42 * lamps * (0.65 + 0.6 * hash(61)) * 0.6
+      const strength = roomLight * 0.42 * lamps * (lowPower + powerRange * hash(61)) * 0.6
       lights.push({
         at: [0, 1, 2].map((i) => corner[i] + across[i] * u + up[i] * v) as WindowLight['at'],
         normal,

@@ -7,10 +7,10 @@ import { aged, ash, blueing, bolt, boltSet, brass, iron, label, nickel, scuffs, 
 import { cutout, harness, haze, linen, mesh, mill, oxide, pewter, runoff, tar } from './salvage.ts'
 import { cheek, flaps, push, shoe } from './machinery.ts'
 import { bins, jobs, signCase, sill } from './trade.ts'
+import { dustHood, endWheel, journal, printCabinet, inkLine } from './printRoom.ts'
 import { cashbox } from './cashbox.ts'
 import { encoder } from './radio.ts'
 import { cup, glaze } from './pottery.ts'
-import { strand, cubic } from './tailor.ts'
 
 const level=.914
 // Segment order follows the outer ring clockwise from the top, then
@@ -166,27 +166,35 @@ function pattern(b:Bench){
   const c:V=[-.921,1.239,.052]
   for(const s of sides){
     const x=-.921+s*.391
-    cheek(b,aged(m.panel,.631),x,.124,[[.122,-.379],[.124,.428],[1.371,.221],[1.464,-.256]])
+    journal(b,c,s)
     g.pipe(aged(iron,.696),[x-.123,c[1],c[2]],[x+.117,c[1],c[2]],.107,n)
-    g.band(mill,c,s*.284-.024,s*.284+.024,.503,0,.023,n*2)
+    endWheel(b,c,s)
     g.box(aged(m.trim,.731),[x,.198,.004],[.164,.164,.87],.011)
   }
+  dustHood(b)
   g.band(aged(brass,.818),c,-.277,.273,.426,0,.021,n*2)
-  for(let j=-3;j<=3;j++)g.band(aged(oxide,.721),c,j*.069-.023,j*.069+.023,.431,.397,.009,n*2)
-  web(b,aged(linen,.691),-.918,.307,.011,[[1.508,.355],[1.409,.464],[1.309,.503],[1.167,.506],[1.046,.458],[.881,.315],[.847,.194],[.746,.116]])
+  // The winding already supplies the hub. Turn the exposed ridges only;
+  // the inside and side faces of a closed annulus would be buried.
+  for(let j=-3;j<=3;j++){
+    const x=j*.069
+    g.turn(aged(oxide,.721),c,[[x-.023,.422],[x-.014,.431],[x+.014,.431],[x+.023,.422]],n*2)
+  }
+  web(b,aged(linen,.691),-.918,.307,.011,[[1.508,.355],[1.409,.464],[1.309,.503],[1.167,.506],[1.046,.458],[.956,.403],[.881,.315],[.826,.238],[.703,.155]])
   g.box(ash,[.493,.494,-.053],[1.861,.737,.951],.019)
   g.box(aged(m.inlay,.687),[.567,.461,.406],[1.561,.593,.209],.029)
   screen(b,[.574,.449,.519],1.286,'7042',aged(linen,.958))
-  sill(b,[.503,level,.037],1.927,1.078,aged(m.trim,.721))
+  sill(b,[.503,level,.037],1.927,1.078,aged(nickel,.906))
   cashbox(b,[1.069,level,.241],'42')
+  printCabinet(b)
   inks(b,[.174,level,.212],4)
   jobs(b,[.557,level,-.307],1.267,['30','45','57','74'],.717)
-  g.box(aged(m.frame,.817),[-.937,.668,.179],[1.029,.223,.734],.023)
+  // Keep the fixed trough 15 mm below the flange at bottom dead centre.
+  g.box(aged(m.frame,.817),[-.937,.633,.179],[1.029,.176,.734],.023)
   signCase(b,[-.932,.677,.511],.877,.186,'INK',mill,linen)
   if(fine){
     mesh(b,[-1.424,.727,-.042],[-1,0,0],.731,1.029,.143)
     g.box(ash,[-1.387,.731,.21],[.104,1.162,.154],.009)
-    strand(b,aged(m.trim,.731),cubic([-.644,1.316,.417],[-.481,1.183,.697],[-.692,.917,.507],[-.747,.728,.259],23),.021,8)
+    inkLine(b)
     for(let j=0;j<5;j++){
       const v=1.159+.031*j
       g.box(aged(iron,.741),[-.929,v,.51],[.116+.026*(j%3),.013,.012])

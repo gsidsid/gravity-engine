@@ -128,7 +128,7 @@ export function windows(
     const landing = !service && (hall || (!hoist && !flank))
     const apron = y + Math.min(0.83, (roof - y) * 0.21)
     const ceiling = roof - Math.min(1.06, (roof - y) * 0.18)
-    const shift = upper * 1.06
+    const shift = upper
     glass(bottom, y, j === 0 ? frame : shadow)
     bottom = roof
     if (!lod) {
@@ -191,21 +191,14 @@ export function windows(
       [a, l, u, other],
       [b, r, v, side],
     ] as const) {
-      t.face(
-        [point(x, y, depth), point(w, foot, reach), point(w, apron, reach), point(d, apron, back)],
-        p.frame,
-        n,
-      )
-      t.face(
-        [
-          point(x, roof, depth),
-          point(w, cap, front),
-          point(w, ceiling, front),
-          point(d, ceiling, back),
-        ],
-        p.frame,
-        n,
-      )
+      // The cover changes plane at the nose. Each side of the fold
+      // needs its own normal, including the deep return to the jamb.
+      const heel = point(x, y, depth), toe = point(w, apron, reach)
+      const neck = point(x, roof, depth), nose = point(w, ceiling, front)
+      t.face([heel, point(w, foot, reach), toe], p.frame, n)
+      t.face([heel, toe, point(d, apron, back)], p.frame, n)
+      t.face([neck, point(w, cap, front), nose], p.frame, n)
+      t.face([neck, nose, point(d, ceiling, back)], p.frame, n)
     }
     if (walk || (court && landing)) {
       const y1 = Math.min(apron + 1.04, ceiling - 0.44)
@@ -295,7 +288,14 @@ export function staircase(f: Inset, w: number, left: number, right: number, y: n
     }
     if (i === 1 || i === groups - 1) {
       const start = reverse ? a + 0.086 : a + 0.314
-      t.face(face(start, start + 0.216, level - 0.106, level + 0.055, edge - 0.019), lamp, normal)
+      // Return the raised lens to the landing fascia on all four sides.
+      const rim = (z: number) => face(start, start + 0.216, level - 0.106, level + 0.055, z)
+      const seat = rim(edge), lens = rim(edge - 0.019)
+      t.face(lens, lamp, normal)
+      for (let k = 0; k < 4; k++) {
+        const j = (k + 1) % 4
+        t.face([seat[k], seat[j], lens[j], lens[k]], p.frame, out[(k + 2) % 4])
+      }
     }
   }
 }

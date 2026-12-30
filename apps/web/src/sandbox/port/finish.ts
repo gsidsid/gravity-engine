@@ -3,8 +3,10 @@ import { bend, curve } from '../land/curve'
 import type { Daylight } from '../urban/daylight'
 import { cityDefinitions, cityApply } from '../urban/daylight/shading'
 import { pipelineOf } from '../light/pipeline'
+import { deepest } from '../light/climate'
 import { substances } from '../light/substance'
-import { portDefinitions, portSurface, portVertex } from '../light/port'
+import { holdLights } from '../citykit/letterpress/holdLights'
+import { portDefinitions, portSurface, portVertex, portDepth } from '../light/port'
 import { beamBearing, beaconSites } from '../berths/operations'
 import airfields from '../berths/airfields.json' with { type:'json' }
 import { reliefs, transferShader } from './relief'
@@ -23,6 +25,8 @@ import { serviceFloor } from './workFloor'
 import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { finish as vehicleFinish, rotateDrive } from '../motorpool/finish'
+import { coachDye } from '../citykit/mobility/workshop/dyes'
+import { roadFrame } from '../citykit/mobility/motor/roadGlass'
 import { siteNoise, deposits, roofDeposit, infield, access, yardDeposit } from './weathering'
 import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
@@ -44,6 +48,9 @@ const functions = String.raw`
   #endif
   #ifdef MOTOR_TRACTION
     varying vec2 motorLights;
+    #ifdef MOTOR_AIR
+      varying float roadSpeed;
+    #endif
   #endif
   uniform highp sampler3D portFlux;
   float siteLight(vec3 delta,vec3 n,float radius) {
@@ -305,6 +312,26 @@ const lockLight = String.raw`
   }
 `
 
+// Test a single casting's unscaled extent. A row of many small instances can
+// have a larger world bound than the harbour. Only the kilometre-scale leaves
+// and street plates use the additional depth check.
+function terminalSheet(mesh: AbstractMesh, site?: string) {
+  const meta = mesh.metadata
+  // Range is the default port and supplies no site. In that case only
+  // its city street batches opt in, never other site-less traffic.
+  if (site === undefined ? !meta?.streetInstances :
+      site !== 'FROST' && site !== 'RANGE' && site !== 'COPPER') return false
+  if (meta?.cityShapes || !mesh.hasThinInstances) return false
+  // Fixed abutments with a pair of placements bypass the moving roof
+  // and street uploaders. The long bearing tracks on them have exactly
+  // the same grazing angles as the bridges resting on those tracks.
+  const fixed = (site === 'FROST' || site === 'COPPER') && !meta?.gravityMobile &&
+    !meta?.city && !meta?.streetInstances && meta?.movingRoof === undefined
+  if (!fixed && !(meta?.gravityMobile && (meta.streetInstances || meta.movingRoof !== undefined))) return false
+  const box = mesh.geometry?.extend
+  return !!box && Math.max(box.maximum.x - box.minimum.x, box.maximum.z - box.minimum.z) >= 1000
+}
+
 export class PortFinish extends MaterialPluginBase {
   private readonly field: Flux
   private readonly surfaces?: ReturnType<typeof substances>
@@ -313,7 +340,7 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, PORT_SHEET: false, MOTOR_TRACTION: false, MOTOR_LOAD: false, MOTOR_AIR: false, INTERCITY_TRACK: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
@@ -340,6 +367,8 @@ export class PortFinish extends MaterialPluginBase {
     if (mesh.isVerticesDataPresent('portFace')) attributes.push('portFace')
     if (mesh.metadata?.cityShapes) attributes.push('cityDrawing')
     if (mesh.isVerticesDataPresent('motorPhase')) attributes.push('motorPhase', 'motorDemand')
+    if (mesh.isVerticesDataPresent('motorLoad')) attributes.push('motorLoad')
+    if (mesh.isVerticesDataPresent('motorSpeed')) attributes.push('motorSpeed')
   }
   // The light stage wants normals although no light is evaluated here.
   override prepareDefinesBeforeAttributes(defines: MaterialDefines) {
@@ -369,25 +398,35 @@ export class PortFinish extends MaterialPluginBase {
       PORT_ROUTES: Boolean(this.guide),
       PORT_FINISH: this.name === 'PortDeck' ? 1 : this.name === 'PortStreet' ? 2 : 3,
       PORT_STYLE: this.style,
+      PORT_SHEET: !!this.surfaces && this.name === 'PortMetal' && terminalSheet(mesh, this.field.site?.name),
       MOTOR_TRACTION: mesh.isVerticesDataPresent('motorPhase'),
+      MOTOR_LOAD: mesh.isVerticesDataPresent('motorLoad'),
+      MOTOR_AIR: mesh.isVerticesDataPresent('motorSpeed'),
+      // Hero and distant carriages are separate meshes with a common
+      // chart parent. Only Scene UBO programs supply the projection row.
+      INTERCITY_TRACK: mesh.parent?.metadata?.intercityTrack === true &&
+        _scene.getEngine().supportsUniformBuffers,
     })
   }
   override getSamplers(samplers: string[]) {
-    if (this.surfaces && this.name === 'PortMetal') {
-      // A shell without a legend can now leave the optional pair bound.
-      // Keep the shared units in the same order in both programs.
-      samplers.push('portFlux','portScene','portHeights','grainMap','finishMap','legendMap','legendFar',
-        'citySurvey','cityRoofs','cityPosters','cityShapes')
-      return
+    const shell = this.name === 'PortMetal'
+    if (this.surfaces && shell) {
+      // Keep the common units before the optional legend for terminal shells.
+      samplers.push('portFlux','portScene','portHeights','grainMap','finishMap','legendMap','legendFar')
+    } else {
+      samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
+      if (this.surfaces) samplers.push('grainMap','finishMap')
     }
-    samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
-    if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs','cityPosters','cityShapes')
-    if (this.name !== 'PortMetal') samplers.push('guideways')
+    // Streets and buildings share the metal finish. Always register the
+    // directional and overhead surveys together, or WebGL will sample
+    // diffuseSampler on unit zero for the missing inputs.
+    if (this.surfaces) samplers.push('citySurvey','cityRoofs','cityPosters','cityShapes','cityDepth','cityRelief')
+    if (!shell) samplers.push('guideways')
   }
   override getUniforms() {
     return {
       ubo: [
-        ...['cityEye','partSpan','apronEye','lockLens','lockAngle','lockBay','citySun','terminalOrigin','canopyNear','canopyMid','canopyFar','projectionA','projectionB','projectionC',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
+        ...['cityEye','partSpan','apronEye','lockLens','lockAngle','lockBay','citySun','cityFrame','streetFloor','streetCentre','streetAcross','streetVertical','streetTowards','terminalOrigin','canopyNear','canopyMid','canopyFar','projectionA','projectionB','projectionC',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
         { name: 'legendGrid', type:'vec4',size:4 },
         { name: 'legendPlace', type:'vec4',size:4 },
         { name: 'portFocus', type:'vec4',size:4 },
@@ -396,9 +435,10 @@ export class PortFinish extends MaterialPluginBase {
         { name: 'portTime', type: 'float', size: 1 },
         { name: 'portClimate', type: 'float', size: 1 },
         { name: 'portShare', type: 'float', size: 1 },
+        { name: 'motorWeather', type: 'float', size: 1 },
       ],
       vertex: 'uniform float portTime; uniform vec4 cityEye;',
-      fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, citySun, terminalOrigin, canopyNear, canopyMid, canopyFar, projectionA, projectionB, projectionC, '+lampUniforms.join(', ')+';',
+      fragment: 'uniform float portTime, portClimate, portShare, motorWeather; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, citySun, cityFrame, streetFloor, streetCentre, streetAcross, streetVertical, streetTowards, terminalOrigin, canopyNear, canopyMid, canopyFar, projectionA, projectionB, projectionC, '+lampUniforms.join(', ')+';',
     }
   }
   // The forward material shades its own lamps, relief and reflections.
@@ -474,14 +514,23 @@ export class PortFinish extends MaterialPluginBase {
     if (this.surfaces) {
       const light=mesh.metadata?.daylight as Daylight|undefined
       if(light){
-        const d=(scene.getLightByName('Sun') as DirectionalLight|null)?.direction
         light.bind(ubo)
         const shapes=mesh.metadata?.cityShapes
         if(shapes){
           ubo.setTexture('cityShapes',shapes)
           bindWalls(ubo,scene,mesh)
         }
-        ubo.updateFloat4('citySun',-(d?.x??0),-(d?.y??-1),-(d?.z??0),1)
+      }else if(mesh.metadata?.gravityMobile&&mesh.metadata?.city&&mesh.metadata?.parked){
+        // Parked city traffic has no building relief binding. The dealer
+        // clear coat uses the same scene light gain as the galleries.
+        ubo.updateFloat4('citySun',0,0,0,pipelineOf(scene)?.frame.kindled??1)
+      }
+      if (mesh.isVerticesDataPresent('motorSpeed')) {
+        // Write the temporary vehicle coating only when rain() will resolve
+        // the surface in this very frame. Dry frames use the ordinary G-buffer.
+        const weather = pipelineOf(scene)?.frame.weather
+        ubo.updateFloat('motorWeather', !weather ? 0 :
+          deepest(weather) > 0 || weather.hoar > 0 ? 2 : weather.wet > .01 ? 1 : 0)
       }
       ubo.setTexture('grainMap', this.surfaces.grain)
       ubo.setTexture('finishMap', this.surfaces.finish)
@@ -512,7 +561,14 @@ export class PortFinish extends MaterialPluginBase {
           #endif
           #ifdef MOTOR_TRACTION
             attribute vec4 motorPhase, motorDemand;
+            #ifdef MOTOR_LOAD
+              attribute float motorLoad;
+            #endif
             varying vec2 motorLights;
+            #ifdef MOTOR_AIR
+              attribute float motorSpeed;
+              varying float roadSpeed;
+            #endif
           #endif
         `,
         // Ground crews share one draw per work posture. The helmet pans
@@ -551,15 +607,27 @@ export class PortFinish extends MaterialPluginBase {
         // The picture of a distant street bends with its own ground vertex.
         CUSTOM_VERTEX_UPDATE_WORLDPOS: 'worldPos.y-=fall(worldPos.xyz);',
         CUSTOM_VERTEX_MAIN_END: String.raw`
+      #if defined(MOTOR_AIR) && defined(MOTOR_TRACTION)
+        roadSpeed=motorSpeed;
+      #endif
       #ifndef PROFILE_PANES
         #ifdef CITY_SHAPES
           componentP=positionUpdated;
         #else
           componentP=position;
+          ${roadFrame}
+          #if defined(THIN_INSTANCES) && defined(UV1)
+            // The transit window code already carries its metre coordinates.
+            // Supply the grade here, even on stock without a face attribute.
+            if(uv.x>.96875&&uv.x<.98828125&&uv.y< -10.&&uv.y> -11.){
+              componentP=normalize(finalWorld[1].xyz);
+            }
+          #endif
         #endif
       #endif
       #ifdef PORT_FACE
         fitted=portFace;
+        ${coachDye}
         installedUp=normalize(finalWorld[1].xyz);
       #endif
       #ifdef THIN_INSTANCES
@@ -576,10 +644,11 @@ export class PortFinish extends MaterialPluginBase {
         siteP=position;
         siteN=normal;
       #endif
-      ` + (this.surfaces ? portVertex.end : ''),
+      ` + (this.surfaces ? portVertex.end : '\n#ifdef INTERCITY_TRACK\n' + portDepth + '\n#endif\n'),
       }
     const site = this.field?.site
     const regional = this.name !== 'PortMetal'
+    const stopBars = deck && site?.name === 'FROST' ? holdLights : ''
     const weather =
       site?.name === 'FROST' ? '#define GLACIAL' : site?.name === 'COPPER' ? '#define BADLANDS' : ''
     const roadCode = regional
@@ -595,6 +664,13 @@ export class PortFinish extends MaterialPluginBase {
         // The preview and the real terminal partition the very same pixels.
         // This also works when a new facade is in front of its old footprint.
         CUSTOM_FRAGMENT_MAIN_BEGIN: String.raw`
+          #if defined(PORT_SHEET) && defined(THIN_INSTANCES)
+            // Almost edge-on terminal strips can collapse during raster setup.
+            // An unordered window depth beats even a solid foreground wall on
+            // some drivers. Reject only impossible clip coordinates, retaining
+            // the hardware depth and ordinary coverage of every valid sample.
+            if(!(gl_FragCoord.z>=0.&&gl_FragCoord.z<=1.&&gl_FragCoord.w>0.))discard;
+          #endif
           #ifndef CITY_OPAQUE
             if(portShare<1.&&fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))>=portShare)discard;
           #endif`,
@@ -605,7 +681,7 @@ export class PortFinish extends MaterialPluginBase {
           (this.name === 'PortMetal' ? chamber(site?.name) : '') +
           marks +
           (regional ? feeder : vehicleFinish) +
-          lampField(site),
+          lampField(site) + stopBars,
         CUSTOM_FRAGMENT_MAIN_END: (regional ? portSurface(deck ? 'deck' : 'street')
           : roadSurface(portSurface('metal'))) + cityApply,
       }
@@ -623,7 +699,7 @@ export class PortFinish extends MaterialPluginBase {
               (site?.wash ?? '') +
               fittedGlass + finishedStock + vehicleFinish) +
         (regional ? feeder : '') +
-        lightField(site) + illuminate + (site ? lockLight : '') +
+        lightField(site) + stopBars + illuminate + (site ? lockLight : '') +
         (deck || site ? '' : movingSpill),
       // Babylon asks for the names before this plugin knows its scene.
       CUSTOM_FRAGMENT_MAIN_END: '',
