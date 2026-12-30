@@ -190,7 +190,7 @@ export function levels(streets:Streets,city:Capital,theme:PortTheme,blocks:Float
    }
  }
 
- return function draw(i:number,distance:number,eye:Eye){
+ return function draw(i:number,distance:number,eye:Eye,quarter:boolean){
    const w=city.wards[i]
    const [x,z,u,v,y,,c,s,,,use]=w
    const plaza=use===12
@@ -232,6 +232,6 @@ export function levels(streets:Streets,city:Capital,theme:PortTheme,blocks:Float
      }
    }
    if(distance<786)edge(w,mask,distance)
-   if(!covered)surface(i,mask,distance)
+   if(!covered)surface(i,mask,quarter)
  }
 }

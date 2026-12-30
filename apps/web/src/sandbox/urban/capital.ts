@@ -37,6 +37,7 @@ import { farPodium,farFoundation,podium,foundation } from './podium'
 import {crossings} from './viaducts/spans'
 import {cableways} from './viaducts/cable'
 import {levels,sillSteps} from './terraces'
+import {pavementLens,street} from './pavement/level'
 import {orbitSteps} from '../citykit/orbits/survey'
 import {districts,horizonBench,silhouette} from './horizon'
 import {carriageways} from './carriageways'
@@ -73,6 +74,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const sizes:number[]=[]
   const slots=new Uint32Array(count)
   const landmarks=new Uint8Array(wards.length)
+  const exposed=new Uint8Array(wards.length)
+  for(const [i] of city.bearings??[])exposed[i]=1
   const {previous,seen,finish}=residency(wards.length)
   const roofBook: (Study|undefined)[]=[]
   const asset=(f:number,k:number,lod:number)=>{
@@ -136,7 +139,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     }
     const sector=sectors.at(x,y,z,d,tallest[j])
     sector.streets.push(j)
-    if(plaza||landmarks[j])sector.special.push(j)
+    if(plaza||landmarks[j]){
+      exposed[j]=1
+      sector.special.push(j)
+    }
     if((j&255)===255)yield
   }
   const outward=new Float32Array(walks.length*4)
@@ -225,8 +231,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       spans.draw(i,d2,eye.y)
     }
   }
-  function deck(i:number,use:number,distance:number,eye:Eye){
-    if(use>=4)return upper(i,distance,eye)
+  function deck(i:number,use:number,distance:number,eye:Eye,quarter:boolean){
+    if(use>=4)return upper(i,distance,eye,quarter)
     const near=distance<921,close=distance<167
     for (let t=0;t<2;t++){
       const offset=i*32+t*16
@@ -259,12 +265,13 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     signs.begin()
     const vicinity=sectors.visible(eye,streets)
     const wall=streetLens()
+    const paving=pavementLens()
     for(const sector of vicinity){
       // A wholly visible remote street only contributes its two persistent
       // placements. Preserve the order of plaza and landmark draws. From
       // inside a bay, each street still needs its own panel test.
       const remote=sector.whole&&sector.nearest>7300&&!covered
-      if(remote)for(const i of sector.streets)seen[i]=2
+      if(remote)for(const i of sector.streets)seen[i]=street.skyline
       for(const i of remote?sector.special:sector.streets){
         const ward=wards[i],x=ward[0],z=ward[1],u=ward[2],v=ward[3],y=ward[4],d=ward[5]
         const r2=(x-eye.x)**2+(z-eye.z)**2
@@ -274,7 +281,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
         if(covered?.(x-eye.x,z-eye.z,Math.sqrt(u*u+v*v),y-d,y+high))continue
         if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>7300**2){
-          seen[i]=2
+          seen[i]=street.skyline
           if(landmarks[i])for(let j=start;j<start+count;j++){
             if(plaza&&retired(plaza,j))continue
             const type=templates[j]
@@ -282,11 +289,12 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
           }
           continue
         }
-        seen[i]=1
-        if(previous[i]===2)horizonBase.set(i,false)
         const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
         const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
-        deck(i,use,distance,eye)
+        // A solid foundation cannot replace an open crossing or an
+        // occupied canyon wall seen from below the street.
+        const level=seen[i]=paving(i,previous[i],distance,eye.y-y,!!exposed[i])
+        if(level!==street.base)deck(i,use,distance,eye,level===street.quarter)
         if(use>=4&&distance<530&&eye.y>=y-48){
           const seats=streetLife.visit(i,eye)
           walkers.visit(i,eye,seats)
@@ -324,12 +332,12 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     // Retire exactly those wards that left the view or went behind a closed
     // bay. A stationary distant ward never revisits its individual addresses.
     finish((i,level)=>{
-      if(level===2)horizonBase.set(i,false)
+      if(level>=street.base)horizonBase.set(i,false)
       const w=wards[i],end=w[8]+w[9]
       for(let j=w[8];j<end;j++)if(slots[j])horizon[templates[j]]!.set(j,false)
     },(i,level)=>{
-      if(level!==2)return
-      horizonBase.set(i,true)
+      horizonBase.set(i,level>=street.base)
+      if(level!==street.skyline)return
       const w=wards[i],end=w[8]+w[9],plaza=plazas.at.get(w)
       for(let j=w[8];j<end;j++)if(!plaza||!retired(plaza,j))horizon[templates[j]]?.set(j,true)
     })

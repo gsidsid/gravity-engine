@@ -11,6 +11,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Placements, residency } from '../src/sandbox/urban/placements.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
 import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
+import { pavementLens, street } from '../src/sandbox/urban/pavement/level.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -37,6 +38,31 @@ function survey(t) {
   t.after(() => { scene.dispose(); engine.dispose() })
   return { engine, root, streets }
 }
+
+test('pavement follows the lens but keeps the open sides of a street and every walking court', t => {
+  const prior = seen()
+  t.after(() => adopt(prior))
+  adopt({ pixel: 1 / 800, sharpness: 1 })
+  const place = pavementLens()
+  assert.equal(place(0, 0, 2000, 300, false), street.quarter)
+  assert.equal(place(0, 0, 6200, 300, false), street.base)
+  assert.equal(place(0, 0, 6200, 300, true), street.quarter)
+  assert.equal(place(0, street.base, 6200, -1, false), street.quarter)
+  assert.equal(place(0, street.quarter, 6200, 4, false), street.quarter)
+  assert.equal(place(0, street.base, 6200, 4, false), street.base)
+  assert.equal(place(0, street.quarter, 1630, 300, false), street.quarter)
+  assert.equal(place(0, street.pieces, 1630, 300, false), street.pieces)
+  assert.equal(place(0, street.base, 5000, 300, false), street.base)
+  assert.equal(place(0, street.quarter, 5000, 300, false), street.quarter)
+  const band = new Set(Array.from({ length: 32 }, (_, i) => place(i, 0, 1800, 300, false)))
+  assert.equal(band.size, 2)
+  look(.32, 1080)
+  assert.equal(pavementLens()(0, street.quarter, 2000, 300, false), street.pieces)
+  assert.equal(pavementLens()(0, street.base, 6200, 300, false), street.quarter)
+  look(1.3, 480)
+  assert.equal(pavementLens()(0, street.skyline, 965, 300, false), street.pieces)
+  assert.equal(pavementLens()(0, street.skyline, 2940, 300, false), street.quarter)
+})
 
 test('only wards which actually leave the view relinquish their slots', () => {
   const { previous, seen, finish } = residency(12)
