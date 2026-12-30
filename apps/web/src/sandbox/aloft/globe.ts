@@ -21,7 +21,9 @@ import type {AloftRequest,AloftResult} from './requests.ts'
 import {cellOf,corners,faceOf,faces,layers,layerShare,levelFor,onFace,side,span,stepOf,wanted,windowAt,type Tile} from './tiles.ts'
 
 /** Widths of the chart of the whole planet, one after the other. */
-const widths=[firstWidth,1024,2048]
+const previewWidth=96, lastWidth=2048
+const standard=[firstWidth,1024,lastWidth]
+const progressive=[previewWidth,...standard]
 /** Start the first map and weather slightly before the planet contributes. */
 const under=atlasEdge-200
 /** Three complete corners can show while the detailed chart is built. */
@@ -82,6 +84,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
  /** What the workers are at, by name, and what waits for a place on the card. */
  const asked=new Set<string>(),arrived:Extract<AloftResult,{pixels:Uint8Array}>[]=[]
  let axes={globe:Array<number>(9).fill(0),face:Array<number>(9).fill(0),charts:Array<number>(4*layers).fill(0)}
+ let widths=standard
  let stage=0,rows:ReturnType<typeof chartBuffer>|undefined,left=0
  const change=chartChange<RawTexture>()
  const received=new Set<number>()
@@ -114,18 +117,18 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
    // A 2048-wide band costs more than a near tile. Starting one on a
    // worker still reading that tile from disk can bury the cache hit
    // behind several seconds of calculation.
-   if(asked.size&&queue[0]?.kind==='whole'&&queue[0].width===widths[2])return
+   if(asked.size&&queue[0]?.kind==='whole'&&queue[0].width===lastWidth)return
    const first=stage===1&&issued<earlyTiles&&queue[0]?.kind==='whole'?queue.findIndex(t=>t.kind==='tile'):-1
    // A pull back to chase can graze the horizon for a fraction of a
    // second. Even a retained orbit crew may start only one strip here.
    if(near&&(i>0||deep>0))return
    const next=queue[first>0?first:0]
    if(!next)return
-   const urgent=next.kind==='sky'||next.kind==='whole'&&next.width===firstWidth
+   const urgent=next.kind==='sky'||next.kind==='whole'&&next.width===widths[0]
    if(!urgent&&(i>=detail||deep&&detail<capacity))return
    // Keep fast cache hits and the first corners pipelined. A detailed
    // chart strip can take seconds. Do not bury the next view behind two.
-   if(deep&&first<=0&&queue[0]?.kind==='whole'&&queue[0].width>firstWidth)return
+   if(deep&&first<=0&&queue[0]?.kind==='whole'&&queue[0].width>widths[0])return
    const q=first>0?queue.splice(first,1)[0]:queue.shift()
    if(!q)return
    h.busy++
@@ -143,6 +146,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
   // Charts from the previous world must not authorize an early handover.
   if(shown){sky.dispose();sky=chart(plain(0,0,0,0),4,byte,false)}
   shown=from=to=undefined;mixed=1;bankFade=firstChart(false,0)
+  // The default home globe has a packaged chart. Other seeds and
+  // seasons get a live preview from the same calendar and sampler.
+  widths=next.globe&&(next.day||next.seed!==homeSeed)?progressive:standard
   stage=issued=0;retried.clear();queue=[];survey()
   // Read both charts while the flight is being assembled, including
   // low starts. A pilot can pull out to orbit faster than a sky survey.
@@ -172,8 +178,8 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
   rows=chartBuffer(width*width/2);left=width/2;received.clear()
   const bands:AloftRequest[]=[]
   // Keep the same row boundaries across world changes and reversals.
-  // Small first strips let the pilot abandon a cold map mid-zoom.
-  const swath=width===firstWidth?4:8
+  // Three preview strips let a cold orbit use the entire small crew.
+  const swath=width===previewWidth?16:width===firstWidth?32:8
   for(let y=0;y<width/2;y+=swath)bands.push({world,kind:'whole',width,from:y,end:Math.min(width/2,y+swath)})
   // Don't let a backlog of tiles delay the first detailed chart until
   // the next quarter-second view check. The finest pass can wait.
@@ -320,7 +326,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
     }).map(({level,x,y}):AloftRequest=>({world:world!,kind:'tile',face,level,x,y}))
     const others=queue.filter(q=>q.kind!=='tile')
     // First a rough planet and its weather, then what is close, then the rest.
-    const first=others.filter(q=>q.kind==='sky'||q.kind==='whole'&&q.width<widths[2])
+    const first=others.filter(q=>q.kind==='sky'||q.kind==='whole'&&q.width<lastWidth)
     queue=[...first,...tiles,...others.filter(q=>!first.includes(q))]
     if(!weather&&!(Math.abs(seconds-fresh)<weatherSpan)){
      fresh=seconds
@@ -383,7 +389,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
   get forecast(){return !!shown&&bankFade===1&&sky.isReady()},
   /** For tests and pictures: whether all that is wanted now is on screen. */
   get settled(){
-   return resting||stage>=2&&!change.prior&&bankFade>=1&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
+   return resting||stage>=widths.length-1&&!change.prior&&bankFade>=1&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
   },
   get level(){return top??0},
   /** For the clouds, which have a pass of their own. */

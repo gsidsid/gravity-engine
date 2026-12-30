@@ -5,6 +5,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { orbitalRest } from '../src/sandbox/aloft/dormant.ts'
 import { goTo, RADIUS } from '../src/sandbox/simulation/body.ts'
+import { homeSeed } from '../src/sandbox/simulation/home.ts'
 import { atlasEdge } from '../src/sandbox/view/handover.ts'
 
 test('only a sustained return under the orbital layer can release the mapping crew', () => {
@@ -66,7 +67,7 @@ test('a low wait drains orbital replies without discarding the map or losing que
   }
   const globe = createGlobe(scene, shader)
   const update = (now, height, prime = false, pixel = .04) => globe.update({
-    flight: { theme: 'meadow', seed: 2027, port: false, globe: true },
+    flight: { theme: 'meadow', seed: homeSeed, port: false, globe: true },
     frame: [[0,1,0],[1,0,0],[0,0,-1]], below: [1,0,0], look: [-1,0,0],
     height, pixel, seconds: 0, now, prime,
   })

@@ -31,7 +31,7 @@ test('only charts shown to the pilot are retained, and only one at a time', () =
   assert.equal(change.share, 1)
 })
 
-test('a fast final survey waits for the incoming chart and both ray passes use the same heights', async t => {
+async function globeFixture(t) {
   const hooks = registerHooks({
     resolve(name, context, next) {
       if (context.parentURL?.includes('/src/sandbox/')) {
@@ -67,11 +67,9 @@ test('a fast final survey waits for the incoming chart and both ray passes use t
     setArray3() { return this }, setArray4() { return this }, setFloat3() { return this },
   }
   const sky = new Set(), ground = new Set()
-  const globe = createGlobe(scene, effect, (_land, weather) => {
-    if (weather.getSize().width === 512) assert.equal(sky.size, 16)
-  })
-  const update = (now, seed = 2026, height = .1, prime = false) => globe.update({
-    flight:{theme:'meadow', seed, port:false, globe:true},
+  const globe = createGlobe(scene, effect)
+  const update = (now, seed = 2026, height = .1, prime = false, day = 0) => globe.update({
+    flight:{theme:'meadow', seed, day, port:false, globe:true},
     frame:[[0,1,0],[1,0,0],[0,0,-1]], below:[1,0,0], look:[-1,0,0],
     height, pixel:.04, seconds:0, now, prime,
   })
@@ -79,7 +77,7 @@ test('a fast final survey waits for the incoming chart and both ray passes use t
     const {ask, worker} = jobs.shift()
     assert.notEqual(ask.kind, 'tile')
     if (ask.kind === 'sky') sky.add(ask.from)
-    if (ask.width === 256 && ask.world.seed === 2026) {
+    if (ask.width === 256 && ask.world.seed === 2026 && !ask.world.day) {
       for (let y = ask.from; y < ask.end; y++) ground.add(y)
     }
     const pixels = new Uint8Array(ask.width * (ask.end - ask.from) * (ask.kind === 'sky' ? 4 : 12))
@@ -102,19 +100,49 @@ test('a fast final survey waits for the incoming chart and both ray passes use t
     assert.equal(effect.baseRelief.getSize().width, width)
     assert.equal(globe.available, true)
   }
+  return { globe, scene, update, jobs, reply, check, sky, ground }
+}
+
+test('a brief chase zoom bounds seasonal work and orbit can publish a preview before the full chart', async t => {
+  const {globe, scene, update, jobs, reply, check} = await globeFixture(t)
   // Chase brushes the horizon and immediately reverses. Bound the
   // unavoidable remainder and let the current strip finish exactly once.
-  update(0, 2026, 4100 / RADIUS)
+  update(0, 2026, 4100 / RADIUS, false, 39)
   assert.equal(jobs.length, 1)
   assert.equal(jobs[0].ask.kind, 'whole')
-  assert.equal(jobs[0].ask.end - jobs[0].ask.from, 4)
-  update(.0001, 2026, 200 / RADIUS)
+  assert.equal(jobs[0].ask.width, 96)
+  assert.equal(jobs[0].ask.world.day, 39)
+  assert.equal(jobs[0].ask.end - jobs[0].ask.from, 16)
+  update(.0001, 2026, 200 / RADIUS, false, 39)
   reply()
   assert.equal(jobs.length, 0)
   // A deliberate orbit request is held at the distant stop until the
   // chart arrives. It must be able to use the full crew even below it.
-  update(.0002, 2026, 200 / RADIUS, true)
+  update(.0002, 2026, 200 / RADIUS, true, 39)
+  assert.equal(jobs.length, 2)
+  reply()
+  assert.equal(globe.available, false)
+  reply()
+  check(96, 96, 1)
+  update(.0003, 2026, .1, true, 39)
   assert.equal(new Set(jobs.map(j => j.worker)).size, 6)
+  while (jobs.some(j => j.ask.width === 256)) {
+    jobs.sort((a,b) => a.ask.width - b.ask.width)
+    reply()
+  }
+  check(256, 96, 0)
+  while (jobs.length) reply()
+  update(.1, 2027)
+  assert.equal(globe.available, false)
+  assert.equal(jobs[0].ask.width, 96)
+  assert.equal(jobs[0].ask.world.seed, 2027)
+  globe.dispose()
+  assert.equal(scene.textures.length, 0)
+})
+
+test('a fast final survey waits for the incoming chart and both ray passes use the same heights', async t => {
+  const {globe, scene, update, jobs, reply, check, sky, ground} = await globeFixture(t)
+  update(0)
   // Return before the first callbacks. Duplicate strips are valid but
   // must not trigger publication before the far side of the map exists.
   update(.001, 2027)
@@ -131,6 +159,7 @@ test('a fast final survey waits for the incoming chart and both ray passes use t
     jobs.sort((a,b) => a.ask.width - b.ask.width || a.ask.from - b.ask.from)
     reply()
   }
+  assert.equal(sky.size, 16)
   assert.equal(globe.weather.sky.getSize().width, 512)
   for (let frame = 0; frame < 16; frame++) {
     update(10 + frame / 10)
