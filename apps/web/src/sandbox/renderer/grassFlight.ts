@@ -87,7 +87,12 @@ export function grassFlight() {
       const error = Math.abs(Math.hypot(u, v, above) - middle)
       return 2 * (error + (overhead ? 0 : cross)) / middle + side / 64
     }
-    return { leadX, leadZ, chart, field }
+    // Only count a field whose inscribed circle crosses the centre of
+    // the view. There is no preferred row looking straight down.
+    function centred(u: number, v: number, side: number) {
+      return !overhead && Math.abs((u - leadX) * az - (v - leadZ) * ax) <= side / 2
+    }
+    return { leadX, leadZ, chart, field, centred }
   }
 }
 

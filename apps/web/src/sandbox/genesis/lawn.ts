@@ -1606,12 +1606,16 @@ export function lawn(
               key = i + ' ' + j
             // Hand off on actual coverage of the broad colour chart, not
             // jobs sent. All cells of a square share the same fade byte.
-            if (covered && scale === texels.length - 1) {
+            let first = false
+            if (hidden && scale === texels.length - 1) {
               const dx = (i + .5) * side - x, dz = (j + .5) * side - z
               const visible = line ? line.chart(dx, dz, side, 0) < 0 :
                 inSight(cone, dx * gaze.x + dz * gaze.z - above * gaze.y,
                   dx * dx + dz * dz + above * above, side * Math.SQRT1_2)
               if (visible && Math.max(Math.abs(dx), Math.abs(dz)) < 2 * side) {
+                // Without a flight forecast the closest, smallest squares
+                // could take the whole wait. Serve this footprint first.
+                first = !line
                 const start = ((scale * wide + v) * riseAcross + u) * riseSide
                 if (squares[slot] !== key || rises[4 * start + 1] < 240) covered = false
               }
@@ -1628,7 +1632,7 @@ export function lawn(
             const dx = (i + 0.5) * side - x, dz = (j + 0.5) * side - z
             const rank = 3 + Math.hypot(dx, dz) * 0.35 - 2 * scale
             wanted.push({
-              rank: line ? line.chart(dx, dz, side, rank, hidden) : rank,
+              rank: line ? line.chart(dx, dz, side, rank, hidden) : first ? -1 : rank,
               go() {
                 squares[slot] = key
                 const id = turn++
