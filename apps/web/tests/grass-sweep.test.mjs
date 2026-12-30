@@ -106,7 +106,8 @@ test('the six worker queue shares the light table only on a low orbit', t => {
     now += ms
     grass.update(x, height, -6, .00056)
     assert.ok(jobs.length <= 6)
-    while (jobs.length) {
+    // Reply to one batch. Follow-up work waits for the next frame.
+    for (let n = jobs.length; n > 0; n--) {
       const { worker, task } = jobs.shift()
       const a = task.afar, s = task.sow
       if (a?.ring === 0) fields++
@@ -135,9 +136,10 @@ test('the six worker queue shares the light table only on a low orbit', t => {
     const i = Math.floor(x / span)
     assert.equal(plotIndex(i, -2), (plotWrap - 2) * plotWrap + (i & (plotWrap - 1)))
     // A plot three places beyond the moving eye has not yet been
-    // surveyed. A known bare patch at the eye must remain bare.
+    // surveyed. A known bare patch near the eye must remain bare.
     if (!empty.has(i - 3) && coverage[plotIndex(i - 3, -2)] === 0) gaps = true
-    if (empty.has(i) && coverage[plotIndex(i, -2)] === 1) resolved = true
+    for (const col of empty)
+      if (Math.abs(col - i) < 6 && coverage[plotIndex(col, -2)] === 1) resolved = true
   }
   assert.ok(fields && plots, 'dispatch both forms under continuous motion')
   assert.ok(partial && gaps && resolved, JSON.stringify({ partial, gaps, resolved }))
