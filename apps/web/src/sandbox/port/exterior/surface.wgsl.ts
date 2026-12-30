@@ -1,5 +1,5 @@
 import { encodeNormal } from '../../light/normal.wgsl.ts'
-import { portCoverage } from '../../light/shelter.wgsl.ts'
+import { heatedFloorKind, portCoverage } from '../../light/shelter.wgsl.ts'
 import { facadeDetails } from '../../light/rooms.wgsl.ts'
 import { restless } from '../../light/motion.ts'
 import { vertexSource, varyings } from './vertex.wgsl.ts'
@@ -84,6 +84,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   var s = surface(pow(max(input.paint,vec3f(0.)),vec3f(2.2)),n);
 #else
   var s = detail(eye,n,panel,dx,dy,sx,sy,ux,uy);
+#ifdef MOTOR_TRACTION
+  // The road lot and brake share y. Outside the signed indicator range
+  // x=3 means parked, x=4 indoors. Isolate electrical light before
+  // adding the street's spill, retaining the glass and reflective lenses.
+  if (input.motorLights.y<0. && input.motorLights.x>2.5 && s.kind!=2.) { s.light = vec3f(0.); }
+#endif
   let local = (input.site-uniforms.fluxOrigin)*uniforms.fluxScale;
   let energy = textureSampleLevel(portFlux,portFluxSampler,local,0.).rg;
   s.light += s.base*(vec3f(1.,.52,.2)*energy.x+vec3f(.42,.72,1.)*energy.y)*.55;
@@ -106,6 +112,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #endif
 #endif
 #ifdef MOTOR_TRACTION
+#ifndef INSPECTION
+  if (input.motorLights.y<0. && input.motorLights.x>3.5) { s.kind = ${heatedFloorKind}.; }
+#endif
   s.kind += ${8 * restless}.;
 #endif
 #ifdef INSPECTION

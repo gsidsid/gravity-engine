@@ -3,6 +3,7 @@ import { rainReceiverWGSL } from '../renderer/rainGround.ts'
 import { bedProfile } from './bed.wgsl.ts'
 import { encodeNormal, decodeNormal } from './normal.wgsl.ts'
 import { heatedFloorKind, roofCoverage } from './shelter.wgsl.ts'
+import { restless } from './motion.ts'
 import { condensation } from './condensation.wgsl.ts'
 import { snowCover } from './cover.wgsl.ts'
 
@@ -13,8 +14,11 @@ uniform full: vec2f;
 var surfaceMeta: texture_2d<f32>;
 const heated = ${heatedFloorKind}i;
 
-fn canReceive(kind: i32) -> bool {
-  return (kind>0 && kind<=3) || kind==heated;
+fn canReceive(code: i32) -> bool {
+  let kind = code & 7;
+  // Heated paving can get wet. The same kind on a road instance marks
+  // a showroom vehicle under cover, including its wheels and windows.
+  return (kind>0 && kind<=3) || (kind==heated && code!=${8 * restless + heatedFloorKind});
 }
 `
 
@@ -27,8 +31,8 @@ uniform weatherTiles: f32;
 fn wetTile(origin: vec2i, span: vec2i) -> bool {
   for (var y=0; y<span.y; y++) {
     for (var x=0; x<span.x; x++) {
-      let kind = i32(textureLoad(surfaceMeta,origin+vec2i(x,y),0).a*255.+.5) & 7;
-      if (canReceive(kind)) { return true; }
+      let code = i32(textureLoad(surfaceMeta,origin+vec2i(x,y),0).a*255.+.5);
+      if (canReceive(code)) { return true; }
     }
   }
   return false;
@@ -164,8 +168,8 @@ fn weatherAt(p: vec2i) -> Pixel {
   // foliage. Static soil is already stained and carries only its pool.
   let receiver = rainReceiver(&raw.material);
   let code = i32(raw.material.a*255.+.5);
+  if (!canReceive(code)) { return raw; }
   let kind = code & 7;
-  if (!canReceive(kind)) { return raw; }
   let body = code/8;
   let ship = body==1;
   let rides = body>1;

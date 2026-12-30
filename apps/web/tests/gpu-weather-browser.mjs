@@ -35,6 +35,8 @@ export async function weather(fixture, receivers = false) {
   // All four corners, both sides of a boundary, a heated strip and a moving vehicle.
   const active = [0, w - 1, n - w, n - 1, w * 8 + 7, w * 8 + 8, w * 29 + 35, w * 29 + 36]
   active.forEach((p, i) => { meta[p * 4 + 3] = [1, 2, 3, 7, 9, 10, 17, 249][i] })
+  // A showroom car next to the exposed vehicle keeps all three channels dry.
+  meta[(w * 29 + 37) * 4 + 3] = 255
   if (receivers) {
     active.length = 0
     for (let i = 0; i < n; i++) {
