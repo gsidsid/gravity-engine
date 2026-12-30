@@ -101,7 +101,7 @@ function lid(b:Car){
 
 export function chariot(b:Car) {
   monocoque(b,chariotFrame)
-  glasshouse(b,chariotFrame,rivaPosts,-1,undefined,(car,s)=>cantRail(car,s,rivaPosts))
+  glasshouse(b,chariotFrame,rivaPosts,-1,undefined,(car,s)=>cantRail(car,s,rivaPosts),false,.0195)
   salon(b)
   for(const s of sides){
     hireSide(b,s,chariotFrame)

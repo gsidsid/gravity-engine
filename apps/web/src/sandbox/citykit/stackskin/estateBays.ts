@@ -1,3 +1,5 @@
+import { pressureBar } from '../cladding/pressureJoint'
+import { intake } from './serviceIntake'
 import { type Works, tile } from '../../port/kit'
 import type { Coating } from '../../vessel/geometry'
 import { type Elevation, stud } from '../cladding/reveals'
@@ -59,7 +61,7 @@ function plan(f: Elevation & { facing: boolean }, o: Run) {
 // Between two cast jambs the duct lid folds out of the wall on 45°
 // returns. A snow jacket puts the service door low, a dust filter draws
 // high behind blades, and the rain leaders empty into a lower collector.
-function service(f: Elevation, pier: Pier, low: number, high: number, depth: number) {
+function service(f: Elevation, pier: Pier, low: number, high: number, depth: number, equipped: boolean) {
   const { site, point, wall, quad, n } = f
   const { g, cold, hot, p, near, core, lining } = site
   const l = pier.left + pier.rail, r = pier.right - pier.rail
@@ -83,6 +85,7 @@ function service(f: Elevation, pier: Pier, low: number, high: number, depth: num
   fold(top, face, top + hem, back, lining)
   wall(core, l, r, top + hem, high - hem, back)
   fold(high - hem, back, high, depth, p.flank)
+  if (equipped) return intake(f, l, r, bottom, top, face, low+hem, high-hem, back)
   if (!near) return
   if (hot || cold) {
     const count = cold ? 1 : 3
@@ -109,6 +112,7 @@ export function estateBays(f: Elevation & { facing: boolean }, o: Run) {
   const { g, lod, p, concrete, cold, hot } = site
   const { piers, margin } = plan(f, o)
   const depth = lod ? o.depth : 0
+  const equipped = !home && depth >= .86 && n[2] > .99 && o.high-o.sill >= 5.8
   // Weather brackets bear on the cast end returns and the posts, never
   // on the recessed glass or the removable lid of the central shaft.
   const bearings = n[2] > .99 && (lod || home) ? [o.left + margin * .5] : undefined
@@ -117,7 +121,8 @@ export function estateBays(f: Elevation & { facing: boolean }, o: Run) {
       if (rail) {
         for (const x of [left + rail / 2, right - rail / 2]) {
           bearings?.push(x)
-          if (lod) stud(f, x, o.sill, o.high, rail, depth * .078, depth, cold ? p.shell : site.lining)
+          if (equipped) pressureBar(f, x, o.sill, o.high, rail, depth, o.floors, x<left+rail ? 1 : -1)
+          else if (lod) stud(f, x, o.sill, o.high, rail, depth * .078, depth, cold ? p.shell : site.lining)
         }
       } else {
         const width = Math.min((right - left) * .81, cold ? 1.47 : home ? 1.11 : .742)
@@ -156,7 +161,7 @@ export function estateBays(f: Elevation & { facing: boolean }, o: Run) {
       if (post.rail) {
         wall(site.lining, post.left - inset, post.left + post.rail, low, high, depth)
         wall(site.lining, post.right - post.rail, post.right + inset, low, high, depth)
-        service(f, post, low, high, depth)
+        service(f, post, low, high, depth, equipped)
       } else wall(pier, post.left - inset, post.right + inset, low, high, depth)
       start = post.right + inset
     }

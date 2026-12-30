@@ -12,7 +12,7 @@ export type Post = [foot:number, head:number, width:number, height:number]
 type Hole = [V,V,V,V]
 const len = (a:V,b:V)=>Math.hypot(...sub(a,b))
 
-function aperture(b:Car, p:Hole, out:V, side:boolean, backed:boolean, blind=false, crown=0) {
+function aperture(b:Car, p:Hole, out:V, side:boolean, backed:boolean, blind=false, crown=0, shoulder=0) {
   const { t, fine, mid, model } = b
   const h = (len(p[0],p[3])+len(p[1],p[2]))/2
   const w = (len(p[0],p[1])+len(p[3],p[2]))/2
@@ -60,14 +60,19 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, backed:boolean, blind=fals
       for(let q=0;q<4;q++) {
         const u=q===1||q===2?r:l
         const v=q<2?0:1
-        // The Ordo's hatch is a compound-curved light. Preserve the
-        // gasket, wash arm and cabin rays on the surveyed aperture. Use
-        // the tangent of a 12 mm vertical arch at the head and sill,
-        // interpolated over the existing 52 mm transverse crown. A ruled
-        // screen turns a single small overhead lamp into a full-height bar.
+        // A ruled pane stretches one small luminaire over its full height.
+        // Use the tangent of the specified longitudinal bow at the head
+        // and sill, retaining the transverse crown, surveyed gasket,
+        // wash arm and cabin rays on the original chords.
         const dv=pos(u,v+.004)
+        // A shallow fourth-order roll picks up the pressed corner
+        // without kinking the sight line down the middle. Use a symmetric
+        // tangent so the return leaves the vertical draw independent.
+        const turn=8*shoulder*(1-2*u)**3
+        const left=pos(u-.002,v),right=pos(u+.002,v)
         const tangent=crown ? add(dv,mul(n,.004*4*crown*(1-2*v))) : dv
-        const normal=nrm(pos(u-.002,v),pos(u+.002,v),tangent,n)
+        const normal=nrm(turn?add(left,mul(n,-.002*turn)):left,
+          turn?add(right,mul(n,.002*turn)):right,tangent,n)
         const i=first+2*q
         uv[i]=(side?-1:1)*(.25+(model+.0625+.875*u)/32)
         uv[i+1]=-10-v
@@ -181,7 +186,10 @@ export function innerCard(b:Car,f:Frame,s:number,a:V,c:V){
 
 type Opening = {hand:number;index:number;draw:(b:Car,p:Hole)=>void}
 export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Opening,
-    roof?:(b:Car,s:number)=>void, backed=b.model===3) {
+    roof?:(b:Car,s:number)=>void, backed=b.model===3,
+    // The landau callback on gauge four belongs to the Ordo alone.
+    // Other curved lights opt in at the body drawing.
+    backlightBow=b.model===4 && roof ? .012 : 0, backlightShoulder=0) {
   const {t,model,mid}=b
   const foot=(i:number,s:number):V=>{
     const [z]=posts[i],r=rib(f,z)
@@ -195,10 +203,8 @@ export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Open
   for(const s of sides) {
     const i=s>0?last:0
     const a=head(i,-s), c=head(i,s), d=foot(i,s), e=foot(i,-s)
-    // Gauge four also carries the Nami and D7. Only the Ordo has
-    // a dedicated roof callback in this gauge.
-    const crown=s<0 && model===4 && roof ? .012 : 0
-    aperture(b,[a,c,d,e],[0,0,s],false,backed,false,crown)
+    const crown=s<0 ? backlightBow : 0
+    aperture(b,[a,c,d,e],[0,0,s],false,backed,false,crown,s<0?backlightShoulder:0)
     // Continuous lintel behind the pressure seal, tied to the top skin.
     if(!roof)t.beam(black,add(a,[0,.016,-s*.016]),add(c,[0,.016,-s*.016]),.068,.063)
     for(let j=1;j<=last;j++){

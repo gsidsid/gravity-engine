@@ -159,7 +159,12 @@ function aperture(b:Car,p:Aperture,side:number,j:number){
       roadPane(b,pane,n,flank)
       for(let t0=0;t0<4;t0++){
         const u=t0===1||t0===2?r:l,v=t0<2?j:h
-        const normal=nrm(point(u-.002,v),point(u+.002,v),point(u,v+.003),n)
+        // The Sumi backlight already has a shallow physical roll. Add
+        // ten millimetres of optical crown along the long hatch axis.
+        // The middle course remains tangent and all seal stations stay put.
+        const dv=point(u,v+.003)
+        const tangent=!flank&&side<0 ? add(dv,mul(n,.003*4*.010*(1-2*v))) : dv
+        const normal=nrm(point(u-.002,v),point(u+.002,v),tangent,n)
         const i=first+2*t0
         uv[i]=(flank?-1:1)*(.25+(b.model+.0625+.875*u)/32)
         uv[i+1]=-10-v
