@@ -1,4 +1,4 @@
-// node tests/gpu-crowns.test.mjs --gpu [--crossed | --limbs] [--save /tmp/crowns.gz] [--compare /tmp/crowns.gz]
+// node tests/gpu-crowns.test.mjs --gpu [--crossed | --limbs | --wood | --stock] [--save /tmp/crowns.gz] [--compare /tmp/crowns.gz]
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import test from 'node:test'
@@ -85,7 +85,9 @@ if (process.argv.includes('--gpu')) {
   const paired = option('--save') || option('--compare')
   const cards = process.argv.includes('--crossed')
   const limbs = process.argv.includes('--limbs')
-  if (!paired || (!cards && !limbs)) test('tree crowns preserve coverage, branch transfer, seasonal pigment and wet leaves', async () => {
+  const wood = process.argv.includes('--wood')
+  const stock = process.argv.includes('--stock')
+  if (!paired || (!cards && !limbs && !wood && !stock)) test('tree crowns preserve coverage, branch transfer, seasonal pigment and wet leaves', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-crowns-browser.mjs')).exercise(window.fixture)))
   })
   if (!paired || limbs) test('real branch tables, sprouts and trunks hand their pixels to the adjacent forms', async () => {
@@ -93,5 +95,11 @@ if (process.argv.includes('--gpu')) {
   })
   if (!paired || cards) test('crossed plants keep all axes, weather and partial emergence', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-crossed-browser.mjs')).crossed(window.fixture)))
+  })
+  if (!paired || wood) test('dead wood keeps its bark, wetness and distant silhouette', async () => {
+    verify(await withGPU(async () => (await import('/tests/gpu-wood-browser.mjs')).exercise(window.fixture)))
+  })
+  if (!paired || stock) test('actual meadow stock keeps its shapes, pigments and exchanges across all four layers', async () => {
+    verify(await withGPU(async () => (await import('/tests/gpu-stock-browser.mjs')).exercise(window.fixture)))
   })
 }
