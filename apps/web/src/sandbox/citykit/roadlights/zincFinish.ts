@@ -359,6 +359,33 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
     rust+=oxide*(.114+.233*crown+.142*bite);
     slope.y+=(.052*crown+.123*hem)*sign(v)*(.44+.56*fine);
     slope.x+=(.047*drip-.011)*sign(u)*bite;
+    // The sun is a streak across the pressed edge, not a second
+    // lamp. Subpixel hems and salt crystals must not become fully
+    // polished highlights as a carriage crosses a vertical joint.
+    if(part>1.5){
+      float resolved=1.-smoothstep(.0019,.0094,pixel);
+      float spread=.58+.42*resolved;
+      flash*=spread;
+      slope*=.61+.39*resolved;
+      if(!onTop&&abs(n.z)>.48){
+        // Cast-in sockets leave a sheltered line under the rubber.
+        // Road grit is thrown up from below. The wiped top land and
+        // the run-down tails use the real hood and keeper stations.
+        bool middle=part>3.5;
+        float c=middle?abs(u-12.*floor(u/12.+.5)):abs(abs(u)-9.);
+        float limit=middle?.2045:snow?.634:sand?.488:.56;
+        float foot=middle?.5675:.5475;
+        float vGap=foot-y;
+        float drop=1.-smoothstep(.024,.235,pixel+max(0.,vGap));
+        float coverage=1.-smoothstep(limit-.024,limit+.023+pixel,c);
+        float shade=coverage*(1.-smoothstep(.002,.049+pixel,abs(vGap)));
+        float tail=(1.-smoothstep(.006,.041+pixel,abs(c-limit+.022*(rain-.34))))*
+          smoothstep(-.025,.013,vGap)*drop;
+        dirt+=.259*shade+.631*tail*(.263+.737*sheet);
+        join+=.57*shade;
+        rust+=tail*(sand?.479:snow?.18:.305);
+      }
+    }
     indent+=.31*join;
   }
   // Dry base slurries collect in the seams. Leave the chalk and
@@ -384,6 +411,55 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
   slope+=vec2(fleck+.25*(sheet-.5),.568*fleck+drip-.5)*(.061+.064*steel)*fine;
   vec3 localSlope=onTop?vec3(slope.x,0.,slope.y):w.z>w.x?vec3(slope,0.):vec3(0.,slope.y,slope.x);
   bump+=(localSlope-n*dot(n,localSlope))*rangeFade;
+}
+// Passive prismatic cassettes on the ordinary expressway. Local
+// coordinates are measured at the mould, independent of skew and
+// placement. The stainless top return is separate real geometry.
+if(stock==77&&fitted.x>231.55&&fitted.x<237.45&&
+    fitted.y> -141.01&&fitted.y< -138.99&&pixel<.041){
+  float unitId=floor(fitted.x+.5);
+  float climate=floor((unitId-232.)*.5);
+  bool outboard=unitId>232.5+2.*climate;
+  bool ice=climate==1.,ore=climate==2.;
+  vec2 span=outboard?vec2(ice?.425:ore?.279:.351,ore?.113:.089):vec2(.311,.066);
+  vec2 uv=.5+.5*vec2(fitted.y+140.,(fitted.x-unitId)*3.125);
+  vec2 mould=span*uv;
+  vec2 margin=min(mould,span-mould);
+  float corner=min(min(margin.x,margin.y),.707*(margin.x+margin.y)-.0011);
+  float aa=max(.00024,pixel*.615);
+  float fade=1.-smoothstep(.009,.041,pixel);
+  float lip=smoothstep(.003-aa,.003+aa,corner);
+  float bevel=1.-smoothstep(.0008,.002+aa,abs(corner-.005));
+  // Separately welded corner-cube strips on a common backing.
+  float panels=outboard?(ice?5.:ore?3.:4.):4.;
+  float seam=abs(fract(uv.x*panels+.5)-.5)*span.x/panels;
+  float seal=(1.-smoothstep(.0007,.0018+aa,seam))*(1.-smoothstep(.002,.015,pixel));
+  float fine=1.-smoothstep(.0008,.0047,pixel);
+  vec2 slope=vec2(0.);
+  float flare=0.;
+  if(fine>0.){
+    vec2 tile=mould/vec2(.00544,.00471);
+    tile.x+=.5*mod(floor(tile.y),2.);
+    vec2 prism=fract(tile)-.5;
+    float ridge=max(abs(prism.x),.5*abs(prism.x)+.834*abs(prism.y));
+    float wall=smoothstep(.281,.513,ridge);
+    float tilt=step(abs(prism.x)*1.62,abs(prism.y));
+    slope=fine*(.118+.272*wall)*mix(vec2(prism.x*2.,-.32),vec2(-.29,prism.y*2.),tilt);
+    flare=fine*(.093+.292*prism.x-.416*wall);
+  }
+  float grime=1.-smoothstep(.002,.017+aa,mould.y);
+  float top=1.-smoothstep(.001,.009+aa,margin.y);
+  float tooth=1.-.441*seal-.238*grime;
+  float crown=bevel*(1.-smoothstep(.003,.013,pixel));
+  vec3 enamel=albedo*(1.04+flare)*tooth;
+  vec3 resin=mix(vec3(.017,.019,.022),enamel,lip)+crown*vec3(.103,.086,.063);
+  albedo=mix(albedo,resin,fade);
+  rough=mix(rough,clamp(.337+.245*seal+.189*grime-.173*crown,.16,.74),fade);
+  metal*=1.-.82*fade;
+  ao*=1.-(.27*seal+.263*top+.117*grime)*fade;
+  vec2 gradient=slope+vec2(sign(.5-uv.x)*seal*.088,sign(.5-uv.y)*crown*.146);
+  vec3 bumpLocal=vec3(gradient,0.);
+  bump+=fade*(bumpLocal-n*dot(n,bumpLocal));
 }
 #endif
 ${headFinish}

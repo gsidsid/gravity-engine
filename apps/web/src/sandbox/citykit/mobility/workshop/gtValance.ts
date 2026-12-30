@@ -10,6 +10,8 @@ import { coal } from './shop'
 
 const hard=metal.satin(0x354044),nickel=metal.turned(0x899493)
 const burnish=metal.satin(0x796e5d),rim=metal.satin(0x555f62)
+const skid=metal.turned(0x685f54),flint=metal.satin(0x646964)
+const graphite=metal.carbon(0x101619)
 const zinc=metal.satin(0xadb4ac),plate=metal.enamel(0x999e9c)
 
 // A continuous die across the two inverter exits. The lower lip and
@@ -18,7 +20,7 @@ const zinc=metal.satin(0xadb4ac),plate=metal.enamel(0x999e9c)
 function floor(b:Car,q:number){
   const {mid,fine,t}=b
   const sections=[
-    [0,2.195,0,0,0],[.106,2.195,0,0,0],[.193,2.195,0,0,0],
+    [0,2.195,0,0,0],[.132,2.195,0,0,0],[.179,2.195,0,0,0],
     [.235,2.195,0,.021,0],[.255,2.195,0,.225,0],
     [.271,2.195,0,.874,0],[.293,2.195,0,1,0],
     [.556,2.195,0,1,0],[.581,2.195,0,.883,0],[.605,2.195,0,.19,0],
@@ -39,7 +41,7 @@ function floor(b:Car,q:number){
   if(fine)sections.push([.898,1.984,tangent,0,.01])
   sections.push([.895,1.973,tangent,0,.011])
   if(mid)sections.push([.891,1.968,tangent,0,.012])
-  const rings=sections.filter((_,i)=>i>end||!(fine?[1,2,3]:mid?[1,2,3,6,8]:[1,2,3,4,6,8,10]).includes(i))
+  const rings=sections.filter((_,i)=>i>end||!(fine?[3]:mid?[1,3,6,8]:[1,2,3,4,6,8,10]).includes(i))
   const rows=rings.map(([x,d,a,r,dh])=>{
     // Keep the exposed radii of both beads. Shallow the pressure channel
     // on the side so its back clears the shell at the crest of the bend.
@@ -50,19 +52,25 @@ function floor(b:Car,q:number){
       const recess=s-side*(.64*Math.max(0,s-.012)-.331*Math.max(0,s-.052))
       return [q*(x-recess*sn),h+dh,recess*cs-d]
     }
-    return [p(.146,.159),p(.138,.094),p(.14,.062),p(.149,.027),
-      p(.159,.008),p(.167,.002),p(.174,.004),
-      p(.181,.024),p(.192+.004*r,.049+.009*r),p(.248+.018*r,.051+.033*r),
-      p(.283+.009*r,.036+.019*r),p(.302,.014),p(.309,.012),
-      p(.316,.021),p(.333,.085),p(.351,.135)]
+    // Below each inverter the die climbs into the wake, leaving
+    // room for a 120 mm tall venturi mouth. Maintain at least 12 mm
+    // over the cold-formed crash box at the deepest return.
+    const tray=mid&&x<.18?Math.min(1,(.18-x)/.048):0
+    return [p(.146,.159),p(.138,.094),p(.14,.062),
+      p(.149-.006*r,.027+.003*r),p(.159-.011*r,.008+.002*r),
+      p(.167-.013*r,.002),p(.174-.013*r,.004),
+      p(.181-.014*r,.024),p(.192-.016*r+.006*tray,.045+.017*r-.021*tray),
+      p(.248+.02*r-.004*tray,.051+.017*r-.031*tray),
+      p(.283+.008*r,.036+.013*r-.008*tray),
+      p(.302,.014),p(.309,.012),p(.316,.021),p(.333,.085),p(.351,.135)]
   })
   if(mid){
     press(b,black,rows,-q,0,4)
-    press(b,rim,rows,-q,4,6)
+    press(b,skid,rows,-q,4,6)
     press(b,coal,rows,-q,6,8)
-    press(b,black,rows,-q,8,10)
-    press(b,cast,rows,-q,10,12)
-    press(b,nickel,rows,-q,12,13)
+    press(b,graphite,rows,-q,8,10)
+    press(b,hard,rows,-q,10,12)
+    press(b,flint,rows,-q,12,13)
     press(b,b.ink,rows,-q,13,15)
   }else{
     const shape=rows.map(v=>[v[0],v[2],v[5],v[9],v[12],v[15]])
@@ -77,32 +85,49 @@ function floor(b:Car,q:number){
     [4,6,7],[8,9,15],[9,14,15],[9,10,14],[10,13,14],[10,11,12],[10,12,13]]:
     [[0,2,9],[2,5,9],[0,9,15],[9,12,15]]
   for(const [i,j,k] of pairs)t.face([p[i],p[j],p[k]],coal,[0,0,1])
-  // Broad roots enter the underside. Only the last 60 mm of the thin
-  // rolled edge pierce the exit plane. No grille is cut into the floor.
-  for(const outer of [false,true]){
-    const rail=outer?.619:.223
+  // High outer fences seal the return beside the rear tyres. The
+  // shorter, thinner staggered strake separates each channel into
+  // two streams and runs out below the upper cooling register.
+  for(const rail of mid?[.224,.413,.623]:[.224,.623]){
+    const outer=rail>.5,split=rail===.413
+    const flare=outer?.16:split?.137:.078
+    const web=split?.0046:mid?.0074:.005
     const points=[
       [.142,2.04],[.135,2.085],[.136,2.14],[.141,2.181],[.15,2.196],
-      [.164,2.2],[.187,2.194],[.231,2.176],[.311,2.15],[.296,2.069],
+      [.164,2.2],[.201,2.194],[.246,2.182],[.311,2.152],[.296,2.069],
     ]
     const ends=points.filter((_,i)=>mid?i!==1:![1,3,6,9].includes(i))
     const side=(r:number,inset:number)=>{
       const path=ends.map(([h,z]):V=>{
-        const x=rail+(z-2.161)*(outer?.165:.103)+r
-        return [q*x,.217+(h-.217)*inset,-2.124-(z-2.124)*inset]
+        const d=2.124+(z-2.124)*inset-(split?.006:0)
+        const x=rail+(d-2.161)*flare+r
+        const y=.217+(h-.217)*inset
+        return [q*x,split?y-.39*Math.max(0,y-.17):y,-d]
       })
       path.push(path[0])
       return path
     }
-    const v=mid?[side(-.006,.97),side(-.004,1),side(.004,1),side(.006,.97)]:
-      [side(-.005,1),side(.005,1)]
-    press(b,hard,v,-q)
+    const v=mid?[side(-web,.958),side(-web*.61,1),side(web*.61,1),side(web,.958)]:
+      [side(-web,1),side(web,1)]
+    if(mid){
+      press(b,hard,v,-q,0,3)
+      press(b,split?skid:flint,v,-q,3,6)
+      press(b,hard,v,-q,6,ends.length)
+    }else press(b,hard,v,-q)
     for(const i of [0,v.length-1]){
       const edge=v[i],norm:V=[i?q:-q,0,0]
-      const center:V=[q*(rail-.037*(outer?.165:.103)+(i?.006:-.006)),.217,-2.124]
-      for(let j=1;j<edge.length;j++)t.face([center,edge[j-1],edge[j]],coal,norm)
+      const d=split?2.118:2.124
+      const center:V=[q*(rail+(d-2.161)*flare+(i?web:-web)),split?.198:.217,-d]
+      for(let j=1;j<edge.length;j++)t.face([center,edge[j-1],edge[j]],graphite,norm)
     }
   }
+  if(!fine)return
+  // Heat shield clamp. Both heads are recessed into the central
+  // landing. Nothing projects over the rolled wear edge.
+  const bolt:V=[q*.111,.227,-2.168]
+  const anchor=(h:number):V=>[bolt[0],bolt[1],bolt[2]-h]
+  t.pipe(hard,anchor(.001),anchor(.01),.015,10)
+  t.pipe(flint,anchor(.008),anchor(.0125),.0082,6)
 }
 
 // The inverter returns through these outlets. A pair of leading foils
