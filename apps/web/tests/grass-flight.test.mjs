@@ -25,8 +25,8 @@ hooks.deregister()
 test('lookahead follows the ship and resets on a parked orbit, a zoom jump or a close landing', () => {
   const flight = grassFlight()
   const chase = { x: .96, y: -.28, z: 0 }, down = { x: 0, y: -1, z: 0 }
-  const at = (ship, eye = ship, high = 29, gaze = chase) =>
-    flight({ x: -ship, z: 0 }, eye, 0, high, gaze, .73, 16 / 9, 1000 / 30)
+  const at = (ship, eye = ship, high = 29, gaze = chase, ms = 1000 / 30) =>
+    flight({ x: -ship, z: 0 }, eye, 0, high, gaze, .73, 16 / 9, ms)
   assert.equal(at(0), undefined)
   assert.equal(at(0, 18), undefined)
   assert.equal(at(0, -18), undefined)
@@ -39,6 +39,9 @@ test('lookahead follows the ship and resets on a parked orbit, a zoom jump or a 
   assert.ok(fast.leadX > 0 && fast.leadX <= 128)
   assert.ok(at(652).leadX < 0)
   assert.equal(at(652), undefined)
+  // A long frame still advances the arrival by only 50 ms.
+  const delayed = at(670, 670, 29, chase, 120)
+  assert.ok(delayed.leadX >= 4 * 18 && delayed.leadX <= 6 * 18)
 })
 
 test('a six-job grass queue keeps visible cover on a 535 m/s pass, a reversal and a stop', t => {
@@ -98,6 +101,7 @@ test('a six-job grass queue keeps visible cover on a 535 m/s pass, a reversal an
     visible.clear()
     grass.update(x, height, 0, .00056)
     assert.ok(jobs.length <= 6)
+    const field = jobs.some(({ task }) => task.afar)
     while (jobs.length && budget-- > 0) {
       const { worker, task } = jobs.shift()
       const a = task.afar
@@ -107,6 +111,7 @@ test('a six-job grass queue keeps visible cover on a 535 m/s pass, a reversal an
         : { plot: { id: task.sow.id, count: 0, level: task.sow.level } }
       worker.onmessage({ data: { ...data, ms: 1 } })
     }
+    return field
   }
   function settle() {
     for (let i = 0; i < 100; i++) {
@@ -118,11 +123,15 @@ test('a six-job grass queue keeps visible cover on a 535 m/s pass, a reversal an
   const opening = settle()
   assert.ok(opening.length > 0)
   for (const sign of [1, -1]) {
-    let covered = 0, showing = 0
+    let covered = 0, showing = 0, gap = 0
     for (let i = 1; i <= 95; i++) {
       const x = (sign > 0 ? i : 95 - i) * 535 / 30
-      step(x, 6)
+      const field = step(x, 6)
       if (i < 48) continue
+      // Whole rows of new chart squares arrive together. Even if
+      // older grass is still visible the next field needs to start.
+      gap = field ? 0 : gap + 1
+      assert.ok(gap <= 2, 'three frames without dispatching a field')
       // Mean ground colour and height are carried by the coarsest
       // chart under this point even before blades finish arriving.
       const level = texels.length - 1, width = across / tuftCell

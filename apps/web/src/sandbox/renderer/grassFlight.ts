@@ -26,9 +26,9 @@ export function grassFlight() {
     const overhead = flat <= -gaze.y * width
     if (overhead && (above < 24 || step < 4)) return
     const ax = flat ? gaze.x / flat : 0, az = flat ? gaze.z / flat : 0
-    // At most six frames of the 180 ms arrival ramp and one 128 m
-    // square. A single late frame must not move the whole working set.
-    const frames = Math.min(6, 128 / step, 180 / Math.max(1, ms))
+    // Allow one frame to dispatch, then the 180 ms arrival ramp. Match
+    // its 50 ms advancement cap, without forecasting past one 128 m square.
+    const frames = Math.min(6, 128 / step, 1 + 180 / Math.max(1, Math.min(50, ms)))
     const leadX = dx * frames, leadZ = dz * frames
 
     function underLens(u: number, v: number, side: number) {
@@ -39,8 +39,8 @@ export function grassFlight() {
     // A colour chart is just eight blocks wide. Its two finest levels
     // can turn over completely in a frame. Fill the long-lived ground
     // under the view first, before spending the same slots on fine work.
-    // Negative ranks precede the visible blades. The +100 places a
-    // block behind them without cancelling it or changing the chart.
+    // Broad squares precede the first field (rank -.5), then come the
+    // 32 m squares. +100 defers a block without cancelling it.
     function chart(u: number, v: number, side: number, ordinary: number) {
       if (side < 32) return 100 + ordinary
       if (!overhead && !underLens(u, v, side) && !underLens(u - leadX, v - leadZ, side))

@@ -404,8 +404,14 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     }
     stats.plots = fields.size
     stats.whole = !missing.length && !reading && !ready.length && !arriving
+    // Batches of colour squares can occupy the entire queue for several
+    // consecutive frames. Allow one imminent field through after broad
+    // coverage, before finer squares. Never promote an out-of-view field.
+    let first: Field | undefined
+    if (flight)
+      for (const { p } of ready) if (p.rank < (first?.rank ?? Infinity)) first = p
     return ready.map((one) => ({
-      rank: flight ? one.p.rank : 5 + one.p.near / 4 + one.p.ring * 3,
+      rank: flight ? (one.p === first ? -.5 : one.p.rank) : 5 + one.p.near / 4 + one.p.ring * 3,
       go() {
         ready = ready.filter((r) => r !== one)
         send(one.task, (plot) => held(one.p) && receive(one.p, plot))
