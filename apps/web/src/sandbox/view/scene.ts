@@ -643,11 +643,11 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     // transmission and the opening fraction above a pressure lock.
     const tangent=Math.sqrt(Math.max(0,1-(RADIUS/(RADIUS+Math.max(0,altitude)))**2))
     const daylight=smooth(-.035,.036,sunDir.y+tangent)*(lane?.inside?lane.open:1)
-    // Broken cloud throws its own shadows (sky/shade.ts). Only a closed sky dims all.
+    // Broken cloud throws its own shadows. Only a closed sky dims all.
     const cover=env?.cloud??0,closed=smooth(.7,1,cover)
     const direct=daylight*Math.exp(-under*(2.05*closed*cover**2+2.4*clamp((env?.precipitation??0))))
     sunlight.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleInPlace(sun.intensity*direct)
-    cockpit.update(time,power,sunDir,seat,intensity,daylight,sunlight,sample,lane?.inside?1:0,seated?lens.panel:1)
+    cockpit.update(power,sunDir,seat,intensity,sunlight,sample,lane?.inside?1:0,seated?lens.panel:1)
     let refresh=dirty
     if(dirty&&(seated||screens)){
       const steering=ctrl.align?guide(sample):undefined

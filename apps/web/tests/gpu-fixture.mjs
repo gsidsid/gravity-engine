@@ -54,7 +54,7 @@ export async function withGPUPage(run, {
     server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
   })
   const env = process.env
-  let browser, timer, stall
+  let browser, timer, stall, compilation
   const errors = []
   try {
     await server.listen()
@@ -70,8 +70,18 @@ export async function withGPUPage(run, {
     const phases = []
     const elapsed = () => Math.round(performance.now() - started) + 'ms'
     const location = () => [stage, ...phases, elapsed()].join(' → ')
+    let effectFailure
     const error = message => {
-      if (errors.length < 8) errors.push(String(message).slice(0, 3000))
+      const line = String(message).slice(0, 3000)
+      // Babylon reports the effect header before the actual WGSL
+      // diagnostic. Keep that first diagnostic instead of a shader dump.
+      if (line.includes('Unable to compile effect:')) {
+        effectFailure = line
+        compilation ??= setTimeout(() => failure.reject(Error(location() + '\n' + line)), 200)
+        return
+      }
+      if (effectFailure && !/error|failed/i.test(line)) return
+      if (errors.length < 8) errors.push(line)
       failure.reject(Error(location() + '\n' + errors[0]))
     }
     const progress = name => {
@@ -113,7 +123,7 @@ export async function withGPUPage(run, {
       const result = await run(page)
       progress('queue completion')
       if (autoOpen) await page.evaluate(() => window.fixture.finish())
-      if (errors.length) throw Error(errors.join('\n'))
+      if (effectFailure || errors.length) throw Error(errors.join('\n') || effectFailure)
       return result
     }
     return await Promise.race([start(), failure.promise, new Promise((_, reject) => {
@@ -124,6 +134,7 @@ export async function withGPUPage(run, {
     throw cause
   } finally {
     clearTimeout(timer)
+    clearTimeout(compilation)
     clearTimeout(stall)
     try { await browser?.close() } finally { await server.close() }
   }

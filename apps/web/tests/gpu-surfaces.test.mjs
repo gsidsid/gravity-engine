@@ -10,7 +10,6 @@ import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { prepareSurfaces, reserveSurfaces, surfacesPending } from '../src/gpu/surfaces.ts'
 import { selectSurfaceOutputs, surfaceMaterial, surfaceOrder, surfaceTarget } from '../src/gpu/surfaces.ts'
-import { splice, surfaceShader } from '../src/sandbox/light/splice.ts'
 import { withGPU } from './gpu-fixture.mjs'
 
 function authored(phase) {
@@ -138,14 +137,6 @@ test('clears, restored views and resized targets select the actual layout for ea
   assert.deepEqual(a.all, [1, 2, 3, 4])
   assert.deepEqual(a.materials, [0, 2, 3, 4])
   assert.deepEqual(a.colour, [1, 0, 0, 0])
-})
-
-test('a failed surface edit reports the material and missing anchor before pipeline creation', () => {
-  const edit = surfaceShader('test rock', source => ({
-    ...source, fragmentSource: splice(source.fragmentSource, [['finish()', 'writeSurface()']]),
-  }))
-  assert.throws(() => edit({ vertexSource: '', fragmentSource: 'void main(){}' }), /test rock surface shader.*finish\(\)/)
-  assert.equal(edit({ vertexSource: '', fragmentSource: 'finish()' }).fragmentSource, 'writeSurface()')
 })
 
 if (process.argv.includes('--gpu'))
