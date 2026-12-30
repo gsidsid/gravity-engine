@@ -1,4 +1,4 @@
-name: Capital kerbpanel0819 study
+name: Capital kerbrelay0826 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,53 +38,54 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: coupe
+      - name: taskFittings
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
-      - name: weltingFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/taskFittings.mjs 2>&1 | tee taskFittings.txt
+      - name: cabinetLight
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/weltingFit.mjs 2>&1 | tee weltingFit.txt
-      - name: weltingDoor
+          SHEET=1 THEMES=$name node tools/capital/dispatch/cabinetLight.mjs 2>&1 | tee cabinetLight.txt
+      - name: fittingFrame
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/weltingDoor.mjs 2>&1 | tee weltingDoor.txt
-      - name: weltingLatch
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fittingFrame.mjs seatplan/live.json 2>&1 | tee fittingFrame.txt
+      - name: taskLens
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/weltingLatch.mjs 2>&1 | tee weltingLatch.txt
-      - name: weltingVent
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/weltingVent.mjs 2>&1 | tee weltingVent.txt
-      - name: shutlineFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/shutlineFit.mjs 2>&1 | tee shutlineFit.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/taskLens.mjs 2>&1 | tee taskLens.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbpanel0819-${{ matrix.mission }}
+          name: kerbrelay0826-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             *.jpg
             *.json
+            *.png
