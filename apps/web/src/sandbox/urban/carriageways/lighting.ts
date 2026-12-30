@@ -1,6 +1,7 @@
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { halo, lowBeam, rearLamp, surfaceLamp } from '../../citykit/mobility/motor/contactLight'
+import { beamSpan } from '../../citykit/mobility/motor/beamSpan'
 import { EMBER } from '../../light/embers'
 import type { Lamp } from '../../light/lamps'
 import { pipelineOf } from '../../light/pipeline'
@@ -23,6 +24,7 @@ export function spill(root: TransformNode) {
     to: new Vector3(),
     color: [0, 0, 0],
     radius: 0.32,
+    opticalPair: new Float32Array(4),
     reach: 0,
   }))
   pipe.haze.local.add(haze)
@@ -119,6 +121,9 @@ export function spill(root: TransformNode) {
           pair[1] + length * (sign * p.grade - 0.08),
           pair[2] + sign * length * p.dz,
         )
+        // Keep the centre survey for the haze and any legacy consumer.
+        // The two surface emitters sit at the measured, banked offsets.
+        beamSpan(beam.opticalPair!,world,pair[3],pair[4],pair[5],end===1,run/pitch)
         beam.reach = end ? 2.97 : 7.42
         for (let k = 0; k < 3; k++) beam.color[k] = color[k] * power * 0.000057
       }
