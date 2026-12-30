@@ -2,20 +2,18 @@ import { atlasEdge as edge, horizonWeight, reachOf } from './handover'
 import { orbitalRest } from '../aloft/dormant'
 import { initialMaps } from '../aloft/first.ts'
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
-import { bankOnlyUniforms, banksOnly, planetOnly, planetOnlyUniforms, planetView } from '../aloft/shader'
+import { bankOnlyUniforms, banksOnly } from '../aloft/banks.wgsl.ts'
+import { planetOnly, planetOnlyUniforms } from '../aloft/planet.wgsl.ts'
 import { createWay } from '../aloft/way'
 import { createRinged } from '../aloft/ringed'
-import { softNoise, starrySky } from '../aloft/stars'
-import { createMoon, moonSamplers, moonUniforms, moonView } from '../aloft/moon'
-import { createWanderers, wandererUniforms, wandererView } from '../aloft/wanderers'
+import { vertexSource, fragmentSource } from '../sky/horizon.wgsl.ts'
+import { cloudOnly } from '../sky/local.wgsl.ts'
+import { createMoon, moonSamplers, moonUniforms } from '../aloft/moon'
+import { createWanderers, wandererUniforms } from '../aloft/wanderers'
 import type { Loosened, Triple } from '../simulation/schema'
 import type { WorldKey } from '../simulation/worlds'
 import { turbulentClouds } from '../sky/turbulence'
-import { response } from '../light/glsl'
-import { approach, cloudBank, highIce } from '../sky/approach'
 import {
-  cloudOnto,
-  clouds,
   cloudSamplers,
   cloudUniforms,
   createCloudPicture,
@@ -30,6 +28,7 @@ import { arrival } from '../sky/handoff'
 import { belowHorizon, shellVisible } from '../sky/charts'
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
@@ -65,150 +64,6 @@ export type PlanetWeather = {
   theme: 'alpine' | 'dune' | 'ice' | 'ocean' | 'meadow' | 'badlands' | 'marsh'
 }
 
-// Ray / sphere intersection stays in radii of the planet, while the ship and port
-// keep metre coordinates. Only the camera-relative sky dome enters the depth buffer.
-const vertexSource = `
-precision highp float;
-attribute vec3 position;
-uniform mat4 worldViewProjection;
-varying vec3 sight;
-void main(){
-  sight=position;
-  gl_Position=worldViewProjection*vec4(position,1.);
-  gl_Position.z=gl_Position.w;
-}`
-const fragmentSource = `
-precision highp float;
-varying vec3 sight;
-uniform vec3 center, sun, cameraAxis;
-uniform float mode, grain, height, site, theme, planetKm;
-uniform vec3 climate, advection;
-uniform sampler2D noiseMap;
-uniform highp sampler3D cloudVolume;
-${clouds}
-const vec3 rayleigh=vec3(.005802,.013558,.0331);
-const vec3 airHorizon=vec3(.73,.795,.832);
-${starrySky}
-${moonView}
-${wandererView}
-${cloudBank}
-${highIce}
-${approach}
-// Reflections do without the snow of the season.
-const float snowFade=0.;
-float snowFrom(vec3 g){return 99.;}
-${planetView}
-${response}
-${cloudOnto}
-// Most frames find it all in a picture that was drawn before.
-uniform float planetDrawn;
-void main(){
-  vec3 d=normalize(sight);
-  float b=dot(center,d);
-  float km=height*.001;
-  float h=km/planetKm;
-  float c=h*(2.+h);
-  float pixel=max(.000001,length(dFdy(d)));
-  float angular=length(d-sun);
-  vec3 color;
-  float visibility=1.;
-  float orbit=mode<.5?smoothstep(.019,.05,h)*(1.-smoothstep(.13,.28,h)):0.;
-  float weatherMix=(theme>.5&&mode<.5)?1.-smoothstep(3.8,10.6,km):0.;
-  // In the handoff the low sky and the orbital composite see the same
-  // ray at the same tick. Keep its original optical depth and solar gap.
-  // Only the orbital copy may be cut short by a mountain.
-  float low=lowShare();
-  vec4 bank=vec4(0.,0.,0.,1.);
-  if((weatherMix>0.&&!underHaze(d.y,km))||(weatherMix<1.&&low>0.))bank=lowClouds(d,angular);
-  if(weatherMix>=1.){
-    color=approach(d,angular,pixel,bank);
-  } else if(mode>1.5){
-    color=mix(vec3(.008,.015,.024),vec3(.064,.094,.126),sat(.4+.36*d.y));
-    color+=vec3(.042,.061,.085)*pow(max(0.,dot(d,normalize(vec3(.12,.2,-1.)))),3.);
-  } else {
-    vec3 behind;
-    bool ground;
-    vec3 light;
-    float land=0.;
-    if(planetDrawn>.5){
-      vec4 there=bankView*vec4(d,0.);
-      vec2 seat=there.xy/there.w*.5+.5;
-      vec4 rest=textureLod(bankPlace,seat,0.);
-      vec4 lit=textureLod(bankLight,seat,0.);
-      // lit.a can be the inverse range of the same cloud we are about
-      // to composite. It must not cut its own front off like a mountain.
-      light=lit.rgb;land=terrainLimit(planetKm/max(1e-5,lit.a),rest.a);
-      behind=rest.rgb;ground=rest.a>.5;
-    } else light=planetLight(d,b,c,h,pixel,behind,ground);
-    color=film(light);
-    if(low>0.){
-      vec4 near=bank,at=cloudView*vec4(d,0.);
-      vec3 both=sqrt(max(vec3(0.),near.rgb+color*color*near.a));
-      if(ground&&land>0.&&cloudDrawn>.5&&at.w>0.){
-        // Mountains of the planet hide what drifts behind them, and the two mix, as
-        // over drawn ground. Or one frame would change it all where that ends.
-        vec2 spot=at.xy/at.w*.5+.5,rim=.5/vec2(textureSize(wayMap,0)),side=rim*vec2(1.,-1.);
-        vec3 far=.25*(textureLod(wayMap,spot+rim,0.).rgb+textureLod(wayMap,spot-rim,0.).rgb
-          +textureLod(wayMap,spot+side,0.).rgb+textureLod(wayMap,spot-side,0.).rgb);
-        near=cloudOnto(near,far,iceLight(sun.y),d.y,km,land);
-        float body=1.-near.a;
-        both=body<.004?color:pack(toneCurve(unpack(mix(adopt(color),adopt(sqrt(near.rgb/body)),body))));
-      }
-      color=betweenSkies(color,both,low,climate.y);
-    }
-    visibility=ground?0.:dot(behind,vec3(.2,.6,.2));
-    vec4 moonlit=visibility>0.&&mode<.5?moonLook(d,sun,pixel):vec4(0.);
-    color+=sqrt(moonlit.rgb)*behind;
-    if(visibility>0.&&km>24.)color+=(1.-moonlit.a)*(cosmos(d,pixel)+wandererGlow(d,pixel))*behind*smoothstep(24.,69.,km)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y));
-    // Skip the disc and both glare lobes when the planet hides the sun.
-    if(visibility>0.){
-      // Project the sun in world space. The subtle streak follows camera roll.
-      float enabled=mode<.5?1.:.12;
-      float streak=abs(dot(d-sun,cameraAxis));
-      vec3 fire=vec3(1.,.64,.365)*(.114*exp(-angular*5.9)+.51*exp(-angular*18.));
-      fire+=vec3(1.,.79,.593)*(.99*exp(-angular*54.)+1.6*exp(-angular*100.));
-      fire+=vec3(1.,.965,.893)*(1.-smoothstep(.0075,.0086,angular))*2.2;
-      fire+=vec3(1.,.69,.447)*exp(-streak*550.)*exp(-angular*7.)*.26;
-      // Match the solar disc seen through the air. The wider halo is light.
-      float discLight=1.-smoothstep(.00465-pixel*.55,.00465+pixel*.55,angular);
-      vec3 glow=vec3(1.,.93,.79)*(.058*exp(-angular*4.5)+.246*exp(-angular*25.)+.94*exp(-angular*90.));
-      color+=enabled*mix(fire,glow+vec3(5.4*discLight),orbit)*visibility;
-    }
-    // The low sky knows no land. It only lies over that at the horizon.
-    if(ground)weatherMix*=1.-smoothstep(0.,.14,sqrt(max(0.,b*b-c)))*smoothstep(3.8,5.4,km);
-    if(weatherMix>0.)color=mix(color,approach(d,angular,pixel,bank),weatherMix);
-  }
-  color+=vec3((hash(gl_FragCoord.xy)-.5)*grain);
-  gl_FragColor=vec4(color,1.);
-}`
-// The same clouds alone, over the whole view.
-const cloudOnly = `
-precision highp float;precision highp int;
-layout(location=0) out vec4 light;
-layout(location=1) out vec4 far;
-varying vec2 vUV;
-uniform mat4 fromScreen;
-uniform vec3 sun,climate,advection;
-uniform float height,planetKm,cloudReady;
-const vec3 rayleigh=vec3(.005802,.013558,.0331);
-float sat(float x){return clamp(x,0.,1.);}
-${clouds}
-${cloudBank}
-uniform sampler2D noiseMap;
-${softNoise}${highIce}
-void main(){
-  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
-  vec3 d=normalize(p.xyz/p.w);
-  float shift=cloudShift();
-  float much;
-  vec4 low=bankAt(d,shift);
-  light=withIce(low,d,shift,much);
-  // Ice below the lens dims the clouds under it, and their distances with them.
-  far=vec4(bankAway,0.,min(cloudFront,bankAway),0.)*(1.-low.a)*(d.y>0.?1.:1.-much);far.g=much;
-  // The foreground and sky consume the same premultiplied picture.
-  far*=cloudReady;
-  light=mix(vec4(0.,0.,0.,1.),light,cloudReady);
-}`
 const bankUniforms = ['cloudReady', 'sun', 'climate', 'advection', 'height', 'opticalColumn', 'cloudDeck', 'cloudOrigin', 'groundHaze']
 // A periodic density volume built once from overlapping, seeded puffs.
 // Rendering can sample a full cloud bank with a single trilinear lookup.
@@ -282,6 +137,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     scene,
     { vertexSource, fragmentSource },
     {
+      shaderLanguage: ShaderLanguage.WGSL,
       attributes: ['position'],
       uniforms: [
         'worldViewProjection',
@@ -291,7 +147,6 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'grain',
         'cameraAxis',
         'height',
-        'site',
         ...globeUniforms,
         ...moonUniforms,
         ...wandererUniforms,
@@ -743,7 +598,6 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     middleOf.copyFrom(center)
     cover.planet = planetary ? planet.set(center.x * RADIUS, center.y * RADIUS, center.z * RADIUS, height) : undefined
     sky.position.copyFrom(eye)
-    shader.setFloat('site', site ? 1 : 0)
     shader.setFloat('height', height)
     shader
       .setVector3('center', center)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { withGPU } from '../../../tests/gpu-fixture.mjs'
 import test from 'node:test'
-import { cloudGround } from './shade.ts'
+import { cloudGround } from './water.wgsl.ts'
 
 // node apps/web/src/sandbox/sky/rolls.test.mjs --gpu
 if (process.argv.includes('--gpu'))
@@ -15,18 +15,20 @@ if (process.argv.includes('--gpu'))
       if (!clouds.ready) throw Error('Cloud generation did not finish')
       const fx = await fragment({
         width: size, height: size, samplers: ['cloudMap'], uniforms: ['lens', 'cloudBody', 'cloudStyle', 'cloudKind'],
+        shaderLanguage: window.fixture.ShaderLanguage.WGSL,
         source: `
-          precision highp float;
-          uniform vec2 lens;
-          layout(location=0) out vec4 colour;
+          uniform lens: vec2f;
           ${ground}
-          void main(){
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
             // 31.4 km with the wind vertical. The old 1.96 km stripes
             // repeated exactly sixteen times horizontally.
-            vec2 wind=normalize(vec2(.83,.5578)),p=gl_FragCoord.xy/${size}.-.5;
-            vec2 q=lens+31.4159265*(p.x*vec2(-wind.y,wind.x)+p.y*wind);
-            float shadow=1.-cloudShade(vec3(q.x,0.,q.y),vec3(0.,1.,0.));
-            colour=vec4(ground(q).x,shadow,0.,1.);
+            let wind = normalize(vec2f(.83,.5578));
+            let p = fragmentInputs.position.xy/${size}.-.5;
+            let q = uniforms.lens+31.4159265*(p.x*vec2f(-wind.y,wind.x)+p.y*wind);
+            let shadow = 1.-cloudShade(vec3f(q.x,0.,q.y),vec3f(0.,1.,0.));
+            let front = frontOf(uniforms.cloudStyle,uniforms.cloudBody.z);
+            fragmentOutputs.color=vec4f(ground(q,front).x,shadow,0.,1.);
           }`,
       })
       function measure(data, channel) {

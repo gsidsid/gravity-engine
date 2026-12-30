@@ -45,7 +45,8 @@ if (process.argv.includes('--gpu'))
   test('rain over Forest has distinct sunlit heads in the low and middle banks', async () => {
     const { middle, low, w, h } = await withGPU(async () => {
       const { scene, fragment } = window.fixture
-      const { createCloudscape, clouds, cloudUniforms, cloudSamplers } = await import('/src/sandbox/sky/cloudscape.ts')
+      const { clouds } = await import('/src/sandbox/sky/clouds.wgsl.ts')
+      const { createCloudscape, cloudUniforms, cloudSamplers } = await import('/src/sandbox/sky/cloudscape.ts')
       const weather = createCloudscape(scene)
       for (let i = 0; !weather.ready && i < 3000; i++) await new Promise(r => setTimeout(r, 10))
       if (!weather.ready) throw Error('Cloud generation did not finish')
@@ -54,26 +55,26 @@ if (process.argv.includes('--gpu'))
       // at 80 pixels without the flight camera's perspective and jitter.
       const fx = await fragment({
         width: w, height: h, samplers: cloudSamplers, uniforms: [...cloudUniforms, 'under'],
-        source: 'precision highp float;\nprecision highp int;\nlayout(location=0) out vec4 pixel;\n' +
-          clouds + `
-          uniform int under;
-          void main(){
-            float distance_;
-            if(under!=0){
-              vec3 p=vec3(-242.26,22.56,-1186.84);
-              p.xz+=(gl_FragCoord.xy-vec2(192.,128.))/(80.*.137);
-              vec4 cloud=cloudLight(p,vec3(0.,-1.,0.),95.,.5,vec3(1.),vec3(.7),
-                vec3(.2),normalize(vec3(-.179,.89,.419)),0.,24.,distance_);
-              pixel=vec4(cloud.rgb,1.);
-              return;
+        shaderLanguage: window.fixture.ShaderLanguage.WGSL,
+        source: clouds + `
+          uniform under: i32;
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let offset = fragmentInputs.position.xy-vec2f(192.,128.);
+            let d = vec3f(0.,-1.,0.);
+            if (uniforms.under!=0) {
+              let p = vec3f(-242.26,22.56,-1186.84)+vec3f(offset/(80.*.137),0.).xzy;
+              let sun = normalize(vec3f(-.179,.89,.419));
+              let air = SkyLight(vec3f(1.),vec3f(.7),vec3f(.2),sun,0.,24.,false);
+              let bank = cloudLight(p,d,95.,.5,air);
+              fragmentOutputs.color=vec4f(bank.light.rgb,1.);
+            } else {
+              let eye = vec3f(-242.26,9.66,-1186.84)+vec3f(offset*.025,0.).xzy;
+              let sun = normalize(vec3f(.793,.603,.088));
+              let air = SkyLight(vec3f(1.),vec3f(.7),vec3f(.2),sun,0.,24.,true);
+              let bank = allClouds(eye,eye,d,95.,.5,air,uniforms.cloudMiddle);
+              fragmentOutputs.color=vec4f(bank.light.rgb*.4,1.);
             }
-            vec3 eye=vec3(-242.26,9.66,-1186.84);
-            eye.xz+=(gl_FragCoord.xy-vec2(192.,128.))*.025;
-            int used=0;
-            vec4 cloud=middleLight(eye,vec3(0.,-1.,0.),eye.yy-cloudMiddle.yx,used,.5,
-              cloudMiddle.x,cloudMiddle.y,smoothstep(.12,.6,cloudMiddle.w),vec3(1.),vec3(.7),
-              vec3(.2),normalize(vec3(.793,.603,.088)),0.,distance_);
-            pixel=vec4(cloud.rgb*.4,1.);
           }
         `,
       })
@@ -87,7 +88,7 @@ if (process.argv.includes('--gpu'))
           e.setFloat('cloudCell', 3.81)
           e.setFloat4('cloudLook', 0.61, 0, 1.9, 0.35)
           e.setFloat('cloudBend', 0.0005)
-          e.setFloat4('cloudBody', 0.98, 7.98, 1, 0.6)
+          e.setFloat4('cloudBody', 0.98, 7.98, under, 0.6)
           e.setFloat4('cloudStyle', 1.1, 1.325, 0.5, 43.81)
           e.setFloat4('cloudKind', 0.103, 0, 0, 0)
           e.setFloat2('cloudLean', 7.59, 3.61)

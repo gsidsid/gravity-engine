@@ -14,15 +14,14 @@ if (process.argv.includes('--gpu'))
       camera.setTarget(Vector3.Zero())
       const previous = scene.textures.length
       const make = layer => createCloudPicture(scene, `
-        precision highp float;
-        varying vec2 vUV;
-        uniform mat4 fromScreen;
-        uniform float brightness;
-        layout(location=0) out vec4 light;
-        layout(location=1) out vec4 beside;
-        void main(){
-          light=vec4(brightness,0.,0.,1.-brightness);
-          beside=vec4(.011,0.,.011,1.)*brightness;
+        varying vUV: vec2f;
+        uniform fromScreen: mat4x4f;
+        uniform brightness: f32;
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let brightness = uniforms.brightness;
+          fragmentOutputs.fragData0 = vec4f(brightness,0.,0.,1.-brightness);
+          fragmentOutputs.fragData1 = vec4f(.011,0.,.011,1.)*brightness;
         }
       `, ['brightness'], [], layer)
       const picture = make('local'), bank = make('banks')

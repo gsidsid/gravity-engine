@@ -7,19 +7,19 @@ if (process.argv.includes('--gpu'))
   test('the cloud at the lens integrates its actual length for every phase of the march', async () => {
     const rows = await withGPU(async () => {
       const { scene, fragment, RawTexture, RawTexture3D, Constants } = window.fixture
-      const { clouds, cloudSamplers, cloudUniforms } = await import('/src/sandbox/sky/cloudscape.ts')
+      const { cloudSamplers, cloudUniforms } = await import('/src/sandbox/sky/cloudscape.ts')
+      const { lowerDeck } = await import('/src/sandbox/sky/lower.wgsl.ts')
       const fx = await fragment({
+        shaderLanguage: window.fixture.ShaderLanguage.WGSL,
         width: 32, height: 32, samplers: cloudSamplers, uniforms: cloudUniforms,
         source: `
-        precision highp float;
-        precision highp int;
-        layout(location=0) out vec4 colour;
-        ${clouds}
-        void main(){
-          float away,limit=(floor(gl_FragCoord.y)+1.)*.004;
-          vec4 bank=cloudLight(vec3(0.,2.5,0.),vec3(0.,-1.,0.),limit,gl_FragCoord.x/32.,
-            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
-          colour=vec4(1.-bank.a,away*10.,cloudFront*10.,1.);
+        ${lowerDeck}
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let p = fragmentInputs.position.xy;
+          let air = SkyLight(vec3f(1.),vec3f(1.),vec3f(.5),vec3f(0.,1.,0.),0.,40.,false);
+          let bank = cloudLight(vec3f(0.,2.5,0.),vec3f(0.,-1.,0.),(floor(p.y)+1.)*.004,p.x/32.,air);
+          fragmentOutputs.color = vec4f(1.-bank.light.a,bank.away*10.,bank.front*10.,1.);
         }`,
       })
       // A uniform slab with saturated density. Only the ray length and

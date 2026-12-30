@@ -1,55 +1,51 @@
 import { withGPU } from '../../../tests/gpu-fixture.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cloudsAloft } from './clouds.ts'
+import { bankDensity } from './bank.wgsl.ts'
 
 // node apps/web/src/sandbox/aloft/ceiling.test.mjs --gpu
 if (process.argv.includes('--gpu'))
   test('an upper bound on the orbital bank skips only empty samples, including soft rims', async () => {
     const measured = await withGPU(async source => {
-      const { scene, fragment, RawTexture, RawTexture3D, Constants } = window.fixture
+      const { scene, fragment, RawTexture3D, Constants } = window.fixture
       const w = 512, h = 128
-      const density = source.slice(0, source.indexOf('vec3 eyeAt;'))
-        .replace(/(vec4 grown\([^)]*\)\{)/, '$1visits++;')
+      const density = source.replace('return textureSampleLevel(', 'visits++; return textureSampleLevel(')
+      if (source === density) throw Error('Missing orbital bank density probe')
       const fx = await fragment({
-        width: w, height: h, uniforms: ['spread', 'footprint'], samplers: ['cloudBase', 'skyMap'],
+        shaderLanguage: window.fixture.ShaderLanguage.WGSL,
+        width: w, height: h, uniforms: ['spread', 'footprint'], samplers: ['cloudBase'],
         outputs: ['rgba8unorm', 'rgba32float'],
         source: `
-          precision highp float;
-          uniform highp sampler3D cloudBase;
-          uniform highp sampler2D skyMap;
-          uniform float spread,footprint;
-          const float closeBy=0.,planetKm=1000.;
-          float localCloud(float t){return 0.;}
-          float visits=0.;
-          layout(location=0) out vec4 checked;
-          layout(location=1) out vec4 details;
+          var cloudBase: texture_3d<f32>;
+          var cloudBaseSampler: sampler;
+          uniform spread: f32;
+          uniform footprint: f32;
+          var<private> visits: u32;
           ${density}
-          void main(){
-            vec2 p=floor(gl_FragCoord.xy);
-            Weather weather;
-            weather.cover=mod(p.y,8.)/7.;
-            weather.heaped=floor(p.y/8.)/15.;
-            weather.ice=0.;weather.bend=vec3(0.);
-            vec3 g=vec3(p*.24,7.);
-            float top,inside=bankOver(g,weather,footprint,top);
-            blunt=spread;
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let p = floor(fragmentInputs.position.xy);
+            let footprint = uniforms.footprint;
+            let weather = Weather((p.y%8.)/7.,floor(p.y/8.)/15.,0.,vec3f(0.));
+            let g = vec3f(p*.24,7.);
+            let bank = bankOver(g,weather,footprint);
+            let top = bank.y;
+            let blunt = uniforms.spread;
             // Include the last occupied sample on each side, even when it
             // falls between the heights of the regular sweep.
-            float z=p.x/100.;
-            if(p.x==0.)z=FOOT-.15-.5*blunt+.003;
-            if(p.x==1.)z=top+.12+.4*blunt-.003;
-            float expected=z>CREST?0.:filled(inside,weather.heaped,footprint)
+            var z = p.x/100.;
+            if (p.x==0.) { z=FOOT-.15-.5*blunt+.003; }
+            if (p.x==1.) { z=top+.12+.4*blunt-.003; }
+            let expected = select(filled(bank.x,weather.heaped,footprint)
               *(1.-smoothstep(top-.25-blunt,top+.12+.4*blunt,z))
-              *smoothstep(FOOT-.15-.5*blunt,FOOT+.1+.3*blunt,z);
-            visits=0.;
-            float found=waterAt(g,z,weather,footprint);
-            checked=vec4(found==expected,found>0.,visits==0.&&z<=CREST,found>0.&&p.x==1.);
-            details=vec4(found,expected,abs(found-expected),visits);
+              *smoothstep(FOOT-.15-.5*blunt,FOOT+.1+.3*blunt,z),0.,z>CREST);
+            visits=0u;
+            let found=waterAt(g,z,weather,footprint,blunt);
+            fragmentOutputs.fragData0=vec4f(vec4<bool>(found==expected,found>0.,visits==0u&&z<=CREST,found>0.&&p.x==1.));
+            fragmentOutputs.fragData1=vec4f(found,expected,abs(found-expected),f32(visits));
           }`,
       })
       const tile = new Uint8Array(8 ** 3 * 4)
-      const map = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false, false)
       const base = new RawTexture3D(tile, 8, 8, 8, Constants.TEXTUREFORMAT_RGBA, scene,
         false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE)
       let water = 0, empty = 0, edges = 0, changed = 0, missed = 0, largest = 0, worst
@@ -61,7 +57,6 @@ if (process.argv.includes('--gpu'))
           fx.draw(e => {
             e.setFloat('spread', spread).setFloat('footprint', footprint)
             e.setTexture('cloudBase', base)
-            e.setTexture('skyMap', map)
           })
           const bytes = await fx.read(), values = await fx.read(1)
           for (let i = 0; i < bytes.length; i += 4) {
@@ -81,7 +76,7 @@ if (process.argv.includes('--gpu'))
       }
       fx.dispose()
       return { changed, missed, largest, worst, water, empty, edges }
-    }, cloudsAloft)
+    }, bankDensity)
     // An early exit must skip exactly zero water. On evaluated samples the
     // compiler can fuse the two forms of the density calculation differently.
     assert.equal(measured.missed, 0, JSON.stringify(measured))

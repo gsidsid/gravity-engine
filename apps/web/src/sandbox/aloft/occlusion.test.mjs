@@ -6,10 +6,11 @@ import test from 'node:test'
 if (process.argv.includes('--gpu'))
   test('orbital banks yield only the covered rays and keep local sunlight during chart arrival', async () => {
     const samples = await withGPU(async () => {
-      const { banksOnly, bankOnlyUniforms } = await import('/src/sandbox/aloft/shader.ts')
+      const { banksOnly, bankOnlyUniforms } = await import('/src/sandbox/aloft/banks.wgsl.ts')
       const { cloudUniforms, cloudSamplers } = await import('/src/sandbox/sky/cloudscape.ts')
       const { scene, fragment, RawTexture, RawTexture3D, Matrix, Constants } = window.fixture
       const fx = await fragment({
+        shaderLanguage: window.fixture.ShaderLanguage.WGSL,
         source: banksOnly, outputs: ['rgba8unorm', 'rgba8unorm'],
         uniforms: [...new Set(['fromScreen', ...bankOnlyUniforms, ...cloudUniforms])],
         samplers: [...cloudSamplers, 'skyMap'],

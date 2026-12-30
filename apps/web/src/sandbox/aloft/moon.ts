@@ -15,28 +15,36 @@ export const moonUniforms=['moon','moonEast','moonNorth','moonOut']
 export const moonSamplers=['moonColour','moonSlope']
 
 /** `moonLook` gives its light along a view direction, and how much of the sky it covers. */
-export const moonView=`
-uniform vec4 moon;
-uniform vec3 moonEast,moonNorth,moonOut;
-uniform sampler2D moonColour,moonSlope;
-vec4 moonLook(vec3 d,vec3 toSun,float pixel){
-  vec3 p=(d-moon.xyz)/max(moon.w,1e-6);
-  p-=moon.xyz*dot(p,moon.xyz);
-  float r=length(p),soft=.6*pixel/max(moon.w,1e-6);
-  if(moon.w<=0.||dot(d,moon.xyz)<0.||r>1.+soft)return vec4(0.);
-  vec3 n=p*min(1.,.9999/max(r,1e-4));
-  n-=moon.xyz*sqrt(max(0.,1.-dot(n,n)));
-  vec3 q=vec3(dot(n,moonOut),dot(n,moonEast),dot(n,moonNorth));
-  vec2 uv=vec2(atan(q.y,q.x)/6.2831853+.5,asin(clamp(q.z,-1.,1.))/3.1415927+.5);
-  // The seam in longitude has no gradient, so the level comes from the size.
-  float level=max(0.,log2(soft/.6*${(width/2/Math.PI).toFixed(1)}));
-  vec3 tone=textureLod(moonColour,uv,level).rgb;
-  vec2 lean=(textureLod(moonSlope,uv,level).rg-.5)*2.;
-  vec3 east=normalize(moonEast*q.x-moonOut*q.y+1e-5*moonEast),north=cross(n,east);
-  vec3 up=normalize(n-1.6*(east*lean.x+north*lean.y));
-  // Dust sends light back the way it came, so a full moon is not darker at its rim.
-  float lit=smoothstep(-.02,.1,dot(n,toSun))*pow(max(0.,dot(up,toSun)),.55);
-  return vec4(tone*tone*(1.5*lit+.012),1.)*(1.-smoothstep(1.-soft,1.+soft,r));
+export const moonView = /* wgsl */ `
+uniform moon: vec4f;
+uniform moonEast: vec3f;
+uniform moonNorth: vec3f;
+uniform moonOut: vec3f;
+var moonColour: texture_2d<f32>;
+var moonColourSampler: sampler;
+var moonSlope: texture_2d<f32>;
+var moonSlopeSampler: sampler;
+fn moonLook(d: vec3f, toSun: vec3f, pixel: f32) -> vec4f {
+  let moon = uniforms.moon;
+  if (moon.w<=0. || dot(d,moon.xyz)<0.) { return vec4f(0.); }
+  let size = max(moon.w,1e-6);
+  let off = (d-moon.xyz)/size;
+  let p = off-moon.xyz*dot(off,moon.xyz);
+  let r = length(p);
+  let soft = .6*pixel/size;
+  if (r>1.+soft) { return vec4f(0.); }
+  let edge = p*min(1.,.9999/max(r,1e-4));
+  let n = edge-moon.xyz*sqrt(max(0.,1.-dot(edge,edge)));
+  let q = vec3f(dot(n,uniforms.moonOut),dot(n,uniforms.moonEast),dot(n,uniforms.moonNorth));
+  let uv = vec2f(atan2(q.y,q.x)/6.2831853+.5,asin(clamp(q.z,-1.,1.))/3.1415927+.5);
+  let level = log2(max(1.,soft/.6*${(width / 2 / Math.PI).toFixed(1)}));
+  let tone = textureSampleLevel(moonColour,moonColourSampler,uv,level).rgb;
+  let lean = (textureSampleLevel(moonSlope,moonSlopeSampler,uv,level).rg-.5)*2.;
+  let east = normalize(uniforms.moonEast*(q.x+1e-5)-uniforms.moonOut*q.y);
+  let up = normalize(n-1.6*(east*lean.x+cross(n,east)*lean.y));
+  // Backscatter keeps the full Moon bright at the rim.
+  let lit = smoothstep(-.02,.1,dot(n,toSun))*pow(max(0.,dot(up,toSun)),.55);
+  return vec4f(tone*tone*(1.5*lit+.012),1.)*(1.-smoothstep(1.-soft,1.+soft,r));
 }
 `
 

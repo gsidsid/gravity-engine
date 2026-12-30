@@ -2,19 +2,25 @@ import { withGPU } from '../../../tests/gpu-fixture.mjs'
 // Run with node src/sandbox/sky/phase.test.mjs --gpu
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cloudBank } from './approach.ts'
+import { bankShift } from './local.wgsl.ts'
 import { cloudBlock } from './handoff.ts'
 
 if (process.argv.includes('--gpu'))
   test('cloud samples cover a cycle without a screen-aligned beat over the coast', async () => {
-    const shift = cloudBank.slice(cloudBank.indexOf('float cloudShift()'))
-    assert.ok(shift.includes('float cloudShift()'))
     const rows = await withGPU(async ({ shift, block }) => {
       const width = 192, height = 108
       const fx = await window.fixture.fragment({
         width, height, uniforms: ['tick', 'height'],
-        source: 'precision highp float;\nuniform float tick,height;\n' +
-          shift + '\nvoid main(){gl_FragColor=vec4(cloudShift(),0.,0.,1.);}',
+        shaderLanguage: window.fixture.ShaderLanguage.WGSL,
+        source: `
+          uniform tick: f32;
+          uniform height: f32;
+          ${shift}
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let phase = cloudShift(fragmentInputs.position.xy,uniforms.height,uniforms.tick);
+            fragmentOutputs.color=vec4f(phase,0.,0.,1.);
+          }`,
       })
       const count = block * block, samples = []
       for (const metres of [0, 1700, 4700, 13600, 28000]) {
@@ -43,7 +49,7 @@ if (process.argv.includes('--gpu'))
       }
       fx.dispose()
       return samples
-    }, { shift, block: cloudBlock })
+    }, { shift: bankShift, block: cloudBlock })
     for (const r of rows) {
       assert(r.maxBeat < .05, JSON.stringify(r))
       assert(Math.abs(r.mean - .5) < .01, JSON.stringify(r))

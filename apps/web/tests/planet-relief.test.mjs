@@ -5,20 +5,23 @@ import test from 'node:test'
 
 if (process.argv.includes('--gpu')) test('orbital terrain keeps its depth, colour and silhouette through both relief crossings', async () => {
   const result = await withGPU(async () => {
-    const { planetOnly, planetOnlyUniforms } = await import('/src/sandbox/aloft/shader.ts')
+    const { planetOnly, planetOnlyUniforms } = await import('/src/sandbox/aloft/planet.wgsl.ts')
     const { scene, fragment, Matrix, RawTexture, RawTexture3D, RawTexture2DArray, Constants } = window.fixture
     const tiles = ['tileShare', 'tileRelief', 'tileColour', 'districts', 'closeDistrict']
     const fx = await fragment({
+      shaderLanguage: window.fixture.ShaderLanguage.WGSL,
       name: 'Orbital relief', source: planetOnly, outputs: ['rgba32float', 'rgba32float'],
       uniforms: ['fromScreen', ...planetOnlyUniforms],
       samplers: [...tiles, 'baseColour', 'priorColour', 'baseRelief', 'priorRelief', 'bankLight', 'bankPlace',
         'wayMap', 'skyMap', 'cloudVolume'],
       // The UV is constant over the full triangle so dFdy(ray) is zero.
-      attributeNames: [], vertexShader: `precision highp float;
-        varying vec2 vUV;
-        void main(){
-          vUV=vec2(.5);
-          gl_Position=vec4(2.*vec2((gl_VertexIndex<<1)&2,gl_VertexIndex&2)-1.,0.,1.);
+      attributeNames: [], vertexShader: `
+        varying vUV: vec2f;
+        @vertex
+        fn main(input: VertexInputs) -> FragmentInputs {
+          let id = vertexInputs.vertexIndex;
+          vertexOutputs.vUV = vec2f(.5);
+          vertexOutputs.position = vec4f(2.*vec2f(vec2u((id<<1u)&2u,id&2u))-1.,0.,1.);
         }`,
     })
     // A constant, dry plateau 2.5 km above the sea. Leave local tiles disabled.

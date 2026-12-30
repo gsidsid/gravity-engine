@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { withGPUPage } from '../../../tests/gpu-fixture.mjs'
-import { cloudExposure, terrainClip } from './handoff.ts'
-import { iceLight } from './approach.ts'
-import { cloudGround } from './shade.ts'
+import { cloudExposure, terrainClip, iceLight, cloudOnto } from './air.wgsl.ts'
+import { clouds } from './clouds.wgsl.ts'
+import { cloudGround } from './water.wgsl.ts'
 
 // node apps/web/src/sandbox/sky/reentry.test.mjs --gpu
 // A uniform bank isolates optical depth and illumination from any change
 // in the sampled weather. Each column is one height on a vertical flight.
-function strip(page, source, { middle = false, density = 189, deep = false, water = 44 } = {}) {
-  return page.evaluate(async ({ source, middle, density, deep, water }) => {
+function strip(page, source, { middle = false, density = 189, deep = false, sheet = false, water = 44 } = {}) {
+  return page.evaluate(async ({ source, middle, density, deep, sheet, water }) => {
     const { scene, fragment, RawTexture, RawTexture3D, Constants } = window.fixture
     const { cloudUniforms, cloudSamplers } = await import('/src/sandbox/sky/cloudscape.ts')
-    const declared = name => new RegExp('uniform [^;]*\\b' + name + '\\b').test(source)
+    const declared = name => new RegExp('(?:uniform|var) +\\b' + name + '\\b').test(source)
     const fx = await fragment({
       width: 256, uniforms: cloudUniforms.filter(declared), samplers: cloudSamplers.filter(declared),
-      source: 'precision highp float;\nprecision highp int;\nlayout(location=0) out vec4 pixel;\n' + source,
+      source, shaderLanguage: window.fixture.ShaderLanguage.WGSL,
     })
     const texel = new Uint8Array(4).fill(density)
     const map = RawTexture.CreateRGBATexture(texel, 1, 1, scene, false, false)
@@ -24,8 +24,8 @@ function strip(page, source, { middle = false, density = 189, deep = false, wate
       if (declared('cloudBody')) {
         e.setTexture('cloudMap', map)
         if (deep) {
-          e.setFloat4('cloudBody', 1, 8, 1, 0.6)
-          e.setFloat4('cloudStyle', 1.1, 1.325, 0.5, water)
+          e.setFloat4('cloudBody', 1, sheet ? 1.487 : 8, 1, 0.6)
+          e.setFloat4('cloudStyle', 1.1, 1.325, sheet ? 0 : 0.5, water)
         } else {
           e.setFloat4('cloudBody', 2, 3, middle ? 0 : 0.95, 0.9)
           e.setFloat4('cloudStyle', 1.1, 0.85, 0, 20)
@@ -47,24 +47,20 @@ function strip(page, source, { middle = false, density = 189, deep = false, wate
     map.dispose()
     base.dispose()
     return Array.from(values)
-  }, { source, middle, density, deep, water })
+  }, { source, middle, density, deep, sheet, water })
 }
 
 if (process.argv.includes('--gpu'))
   test('cloud reentry on a single GPU device', t => withGPUPage(page => reentry(t, page)))
 
 async function reentry(t, page) {
-  const { clouds, cloudOnto } = await page.evaluate(async () => {
-    const { clouds, cloudOnto } = await import('/src/sandbox/sky/cloudscape.ts')
-    return { clouds, cloudOnto }
-  })
-
   await t.test('the direct beam crosses the base with the craft and recovers through the bank', async () => {
     const rows = await strip(page, cloudGround + `
-      void main(){
-        vec3 p=vec3(0.,2.+(floor(gl_FragCoord.x)-16.)*.005,0.);
-        pixel=vec4(cloudShade(p,vec3(.6,.8,0.)),cloudShade(p,vec3(0.,1.,0.)),
-          cloudShade(p,vec3(1.,0.,0.)),1.);
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        let p=vec3f(0.,2.+(floor(fragmentInputs.position.x)-16.)*.005,0.);
+        fragmentOutputs.color=vec4f(cloudShade(p,vec3f(.6,.8,0.)),cloudShade(p,vec3f(0.,1.,0.)),
+          cloudShade(p,vec3f(1.,0.,0.)),1.);
       }`)
     let prior = 56
     for (let i = 0; i < rows.length; i += 4) {
@@ -79,29 +75,31 @@ async function reentry(t, page) {
   })
 
   await t.test('a cloud taking over reprojection never clips itself as a mountain', async () => {
-    const rows = await strip(page, 'const float planetKm=1000.;\n' + terrainClip + iceLight + cloudOnto + `
-      float coverage(float surface,float seen){
-        float range=terrainLimit(seen,groundSeat(true,30.,1.,surface));
-        vec4 low=cloudOnto(vec4(.4,.4,.4,.2),vec3(25.,0.,24.)*.8,vec3(1.),-1.,30.,range);
+    const rows = await strip(page, terrainClip + iceLight + cloudOnto + `
+      fn coverage(surface:f32,seen:f32) -> f32 {
+        let range=terrainLimit(seen,groundSeat(true,30.,1.,surface));
+        let low=cloudOnto(vec4f(.4,.4,.4,.2),vec3f(25.,0.,24.)*.8,vec3f(1.),-1.,30.,range,1000.);
         return 1.-low.a;
       }
-      void main(){
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
         // The projected depth changes from sea level to the top deck
         // as the underpaint crosses half opacity at a 30 km lens.
-        float seen=gl_FragCoord.x>128.?25.:30.;
-        pixel=vec4(coverage(30.,seen),coverage(23.,23.),.4*groundSeat(true,30.,.35,200.),groundSeat(false,30.,1.,0.));
+        let seen=select(30.,25.,fragmentInputs.position.x>128.);
+        fragmentOutputs.color=vec4f(coverage(30.,seen),coverage(23.,23.),.4*groundSeat(true,30.,.35,200.),groundSeat(false,30.,1.,0.));
       }`)
     for (let i = 0; i < rows.length; i += 4) assert.deepEqual(rows.slice(i, i + 4), [204, 0, 102, 0])
   })
 
   await t.test('the rainy cloud top opens only above the deck, at the same rate through a thin edge', async () => {
     const rows = await strip(page, cloudExposure + `
-      void main(){
-        float km=8.+floor(gl_FragCoord.x)*.16;
-        vec4 full=cloudTop(vec4(.4,.4,.4,0.),km,9.,.8,.76);
-        vec4 edge=cloudTop(vec4(.1,.1,.1,.75),km,9.,.8,.76);
-        vec4 tall=cloudTop(vec4(.4,.4,.4,0.),km,19.,.8,.76);
-        pixel=vec4(full.r,edge.r*4.,tall.r,edge.a);
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        let km=8.+floor(fragmentInputs.position.x)*.16;
+        let full=cloudTop(vec4f(.4,.4,.4,0.),km,9.,.8,.76);
+        let edge=cloudTop(vec4f(.1,.1,.1,.75),km,9.,.8,.76);
+        let tall=cloudTop(vec4f(.4,.4,.4,0.),km,19.,.8,.76);
+        fragmentOutputs.color=vec4f(full.r,edge.r*4.,tall.r,edge.a);
       }`)
     let prior = 102
     for (let x = 0; x < 256; x++) {
@@ -121,16 +119,17 @@ async function reentry(t, page) {
     // At noon the nearby top is about 165/255, the globe about 230/255.
     // Fading the two display values directly gave a 35/255 step.
     const rows = await strip(page, cloudExposure + `
-      void main(){
-        const float path[7]=float[7](11.25,14.36,18.15,22.82,28.62,35.47,43.40);
-        float km=path[min(6,int(gl_FragCoord.x))],share=1.-smoothstep(28.,44.,km);
-        vec4 cloud=vec4(vec3((165./255.)*(165./255.)),0.);
-        vec3 top=sqrt(cloudTop(cloud,km,9.,.89,.76).rgb);
-        vec3 noon=betweenSkies(vec3(230./255.),top,share,.76);
-        vec3 dry=cloudTop(cloud,km,9.,.89,0.).rgb;
-        vec3 dusk=cloudTop(cloud,km,9.,0.,.76).rgb;
-        vec3 both=betweenSkies(vec3(.15),vec3(.65),.5,.76);
-        pixel=vec4(noon.r,sqrt(dry.r),sqrt(dusk.r),both.r);
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        let path=array<f32,7>(11.25,14.36,18.15,22.82,28.62,35.47,43.40);
+        let km=path[min(6,i32(fragmentInputs.position.x))]; let share=1.-smoothstep(28.,44.,km);
+        let cloud=vec4f(vec3f((165./255.)*(165./255.)),0.);
+        let top=sqrt(cloudTop(cloud,km,9.,.89,.76).rgb);
+        let noon=betweenSkies(vec3f(230./255.),top,share,.76);
+        let dry=cloudTop(cloud,km,9.,.89,0.).rgb;
+        let dusk=cloudTop(cloud,km,9.,0.,.76).rgb;
+        let both=betweenSkies(vec3f(.15),vec3f(.65),.5,.76);
+        fragmentOutputs.color=vec4f(noon.r,sqrt(dry.r),sqrt(dusk.r),both.r);
       }`)
     let prior = 165
     for (let x = 0; x < 7; x++) {
@@ -146,12 +145,13 @@ async function reentry(t, page) {
 
   await t.test('light rain keeps the dry exposure and a storm sets in continuously', async () => {
     const rows = await strip(page, cloudExposure + `
-      void main(){
-        float rain=floor(gl_FragCoord.x)/255.;
-        vec3 top=cloudTop(vec4(.4,.4,.4,0.),32.,9.,.8,rain).rgb;
-        vec3 mixLight=betweenSkies(vec3(.15),vec3(.65),.5,rain);
-        vec4 trace=cloudTop(vec4(vec3(.00008),.9998),32.,9.,.8,rain);
-        pixel=vec4(top.r,mixLight.r,trace.r*5000.,1.);
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        let rain=floor(fragmentInputs.position.x)/255.;
+        let top=cloudTop(vec4f(.4,.4,.4,0.),32.,9.,.8,rain).rgb;
+        let mixLight=betweenSkies(vec3f(.15),vec3f(.65),.5,rain);
+        let trace=cloudTop(vec4f(vec3f(.00008),.9998),32.,9.,.8,rain);
+        fragmentOutputs.color=vec4f(top.r,mixLight.r,trace.r*5000.,1.);
       }`)
     // Transmission rounds to 1 in RGBA16F, while a trace of colour survives.
     for (let x = 0; x < 256; x++) assert.equal(rows[x * 4 + 2], 102)
@@ -167,11 +167,12 @@ async function reentry(t, page) {
     // A fine march through the short one blocks about 93% of the light.
     for (const density of [108, 109, 110]) {
       const rows = await strip(page, clouds + `
-        void main(){
-          float y=27.+11.*gl_FragCoord.x/256.,away;
-          vec4 bank=cloudLight(vec3(0.,y,0.),vec3(0.,-1.,0.),1e3,.5,
-            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
-          pixel=vec4(1.-cloudGap,1.-bank.a,bank.r,1.);
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let y: f32=27.+11.*fragmentInputs.position.x/256.;
+          let bank=cloudLight(vec3f(0.,y,0.),vec3f(0.,-1.,0.),1e3,.5,
+            SkyLight(vec3f(1.),vec3f(1.),vec3f(.5),vec3f(0.,1.,0.),0.,40.,false));
+          fragmentOutputs.color=vec4f(1.-bank.gap,1.-bank.light.a,bank.light.r,1.);
         }`, { deep: true, density })
       const blocked = rows.filter((_, i) => i % 4 === 0)
       if (density === 108) assert.ok(Math.max(...blocked) <= 10)
@@ -183,17 +184,48 @@ async function reentry(t, page) {
     }
   })
 
+  await t.test('a descending lens sees diffuse light below an overcast base without losing transmission', async () => {
+    // Last 25 cm to 128 m inside a saturated bank. Use a dark direct
+    // beam to isolate diffuse return from the bright haze below the lens.
+    const rows = await strip(page, clouds + `
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        let y = 1.+fragmentInputs.position.x*.0005;
+        let eye = vec3f(0.,y,0.);
+        let d = vec3f(0.,-.6,.8);
+        let sun = vec3f(0.,.7137,.70045);
+        var air = SkyLight(vec3f(.01),vec3f(.21),vec3f(.073),sun,.85,1.7,false);
+        let bright = cloudLight(eye,d,1e3,.5,air);
+        air.floor = vec3f(0.);
+        let dark = cloudLight(eye,d,1e3,.5,air);
+        let screen = sqrt(bright.light.r+.42*bright.light.a);
+        fragmentOutputs.color=vec4f(screen,bright.light.a,dark.light.a,bright.light.r-dark.light.r);
+      }`, { deep: true, sheet: true, density: 255 })
+    let last = 165
+    for (let i=0; i<rows.length; i+=4) {
+      const [screen, light, dark] = rows.slice(i, i+3)
+      assert.equal(light, dark)
+      assert.ok(Math.abs(screen-last)<=3, `step of ${screen-last} at ${i/4}`)
+      last = screen
+    }
+    const base = rows.slice(0, 120*4).filter((_,i) => i%4===0)
+    assert.ok(Math.min(...base)>=150)
+    assert.ok(rows[96*4+3]>40, 'undercast missing at 48 m')
+    assert.ok(rows[1]>245 && rows.at(-3)<20)
+  })
+
   await t.test('adding clear air above the same short cloud keeps its optical depth', async () => {
     // Above 32 km the search for the head has settled. Below 40 km no
     // sample in the column is far enough to fade into the global map.
     // Extinction in air still changes with distance, so measure the gap.
     for (const phase of [0.1, 0.5, 0.9]) {
       const rows = await strip(page, clouds + `
-        void main(){
-          float y=32.+8.*gl_FragCoord.x/256.,away;
-          vec4 bank=cloudLight(vec3(0.,y,0.),vec3(0.,-1.,0.),1e3,${phase},
-            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
-          pixel=vec4(1.-cloudGap,1.-bank.a,bank.r,1.);
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let y: f32=32.+8.*fragmentInputs.position.x/256.;
+          let bank=cloudLight(vec3f(0.,y,0.),vec3f(0.,-1.,0.),1e3,${phase},
+            SkyLight(vec3f(1.),vec3f(1.),vec3f(.5),vec3f(0.,1.,0.),0.,40.,false));
+          fragmentOutputs.color=vec4f(1.-bank.gap,1.-bank.light.a,bank.light.r,1.);
         }`, { deep: true, density: 109 })
       const blocked = rows.filter((_, i) => i % 4 === 0)
       assert.ok(Math.min(...blocked) > 185)
@@ -205,17 +237,17 @@ async function reentry(t, page) {
   await t.test('a sheet shares the shade of a dense tower but keeps its own light above a gap or thin mist', async () => {
     // A 315 m middle sheet, sampled at 2 m intervals. Compare with
     // the low bank alone along each ray through the same column.
-    const probe = clouds.replace('uniform vec4 cloudMiddle;', 'vec4 cloudMiddle;')
     for (const [base, water] of [[3.928, 44], [8.6, 44], [3.928, 0.08]]) {
-      const rows = await strip(page, probe + `
-        void main(){
-          float bottom=${base},away;
-          cloudMiddle=vec4(bottom,bottom+.315,.61,.16);
-          vec3 eye=vec3(0.,bottom+(floor(gl_FragCoord.x)-56.)*.002,0.);
-          vec3 d=vec3(0.,-1.,0.),sun=vec3(0.,1.,0.);
-          vec4 low=cloudLight(eye,d,1e3,.5,vec3(1.),vec3(.2),vec3(.08),sun,.76,1.7,away);
-          vec4 bank=allClouds(eye,eye,d,1e3,.5,vec3(1.),vec3(.2),vec3(.08),sun,.76,1.7,away);
-          pixel=vec4(low.r,bank.r,1.-low.a,1.-bank.a);
+      const rows = await strip(page, clouds + `
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let bottom: f32=${base};
+          let middle=vec4f(bottom,bottom+.315,.61,.16);
+          let eye=vec3f(0.,bottom+(floor(fragmentInputs.position.x)-56.)*.002,0.);
+          let d=vec3f(0.,-1.,0.); let sun=vec3f(0.,1.,0.);
+          let low=cloudLight(eye,d,1e3,.5,SkyLight(vec3f(1.),vec3f(.2),vec3f(.08),sun,.76,1.7,false));
+          let bank=allClouds(eye,eye,d,1e3,.5,SkyLight(vec3f(1.),vec3f(.2),vec3f(.08),sun,.76,1.7,false),middle);
+          fragmentOutputs.color=vec4f(low.light.r,bank.light.r,1.-low.light.a,1.-bank.light.a);
         }`, { deep: true, density: 160, water })
       const gain = rows.filter((_, i) => i % 4 === 0).map((r, i) => rows[4 * i + 1] - r)
       const low = rows.filter((_, i) => i % 4 === 2)
@@ -232,16 +264,15 @@ async function reentry(t, page) {
   })
 
   await t.test('a sparse sheet keeps openings as they recede into orbit', async () => {
-    const probe = clouds.replace('uniform vec4 cloudMiddle;', 'vec4 cloudMiddle;')
     for (const density of [125, 155]) {
-      const rows = await strip(page, probe + `
-        void main(){
-          cloudMiddle=vec4(3.929,4.244,.135,.159);
-          vec3 eye=vec3(0.,15.+40.*gl_FragCoord.x/256.,0.);
-          float away;
-          vec4 bank=allClouds(eye,eye,vec3(0.,-1.,0.),1e3,.5,
-            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,68.,away);
-          pixel=vec4(1.-bank.a,bank.r,away*(1.-bank.a)/eye.y,1.-cloudGap);
+      const rows = await strip(page, clouds + `
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let middle=vec4f(3.929,4.244,.135,.159);
+          let eye=vec3f(0.,15.+40.*fragmentInputs.position.x/256.,0.);
+          let bank=allClouds(eye,eye,vec3f(0.,-1.,0.),1e3,.5,
+            SkyLight(vec3f(1.),vec3f(1.),vec3f(.5),vec3f(0.,1.,0.),0.,68.,false),middle);
+          fragmentOutputs.color=vec4f(1.-bank.light.a,bank.light.r,bank.away*(1.-bank.light.a)/eye.y,1.-bank.gap);
         }`, { middle: true, density })
       const line = rows.filter((_, i) => i % 4 === 0)
       if (density === 125) assert.ok(Math.max(...line) <= 3, `gap filled to ${Math.max(...line)}/255`)
@@ -252,17 +283,16 @@ async function reentry(t, page) {
   await t.test('the first middle clouds build up continuously in the volume and distant sheet', async () => {
     // A saturated map keeps the local patch equally dense even at sparse
     // regional cover. The last column is the established layer at 10%.
-    const probe = clouds.replace('uniform vec4 cloudMiddle;', 'vec4 cloudMiddle;')
     for (const height of [6.76, 40]) {
-      const rows = await strip(page, probe + `
-        void main(){
-          float x=floor(gl_FragCoord.x);
-          cloudMiddle=vec4(2.,3.,x<255.?x/8000.:.1,0.);
-          vec3 eye=vec3(0.,${height.toFixed(2)},0.);
-          float away;
-          vec4 bank=allClouds(eye,eye,vec3(0.,-1.,0.),1e3,.5,
-            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
-          pixel=vec4(1.-bank.a,bank.r,away*(1.-bank.a)/eye.y,1.-cloudGap);
+      const rows = await strip(page, clouds + `
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let x=floor(fragmentInputs.position.x);
+          let middle=vec4f(2.,3.,select(.1,x/8000.,x<255.),0.);
+          let eye=vec3f(0.,${height.toFixed(2)},0.);
+          let bank=allClouds(eye,eye,vec3f(0.,-1.,0.),1e3,.5,
+            SkyLight(vec3f(1.),vec3f(1.),vec3f(.5),vec3f(0.,1.,0.),0.,40.,false),middle);
+          fragmentOutputs.color=vec4f(1.-bank.light.a,bank.light.r,bank.away*(1.-bank.light.a)/eye.y,1.-bank.gap);
         }`, { middle: true, density: 255 })
       for (let channel = 0; channel < 4; channel++) {
         const line = rows.filter((_, i) => i % 4 === channel)
@@ -279,15 +309,15 @@ async function reentry(t, page) {
   for (const middle of [false, true])
     await t.test(`a grazing ray keeps the ${middle ? 'middle' : 'low'} bank through its base and top`, async () => {
       const rows = await strip(page, clouds + `
-        float opacity(float y,float e){
-          float away;
-          vec3 eye=vec3(0.,y,0.),d=vec3(sqrt(1.-e*e),e,0.);
-          vec4 bank=allClouds(eye,eye,d,1e3,.5,vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
-          return 1.-bank.a;
+        fn opacity(y:f32,e:f32) -> f32 {
+          let eye=vec3f(0.,y,0.); let d=vec3f(sqrt(1.-e*e),e,0.);
+          let bank=allClouds(eye,eye,d,1e3,.5,SkyLight(vec3f(1.),vec3f(1.),vec3f(.5),vec3f(0.,1.,0.),0.,40.,false),uniforms.cloudMiddle);
+          return 1.-bank.light.a;
         }
-        void main(){
-          float dy=(floor(gl_FragCoord.x)-128.)*.00001;
-          pixel=vec4(opacity(2.+dy,-.032),opacity(3.+dy,-.032),opacity(2.+dy,-1.),1.);
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let dy=(floor(fragmentInputs.position.x)-128.)*.00001;
+          fragmentOutputs.color=vec4f(opacity(2.+dy,-.032),opacity(3.+dy,-.032),opacity(2.+dy,-1.),1.);
         }`, { middle })
       // The shallow ray meets the rising bank about 64 km ahead when
       // right at its foot. A ray into the ground sees no second bank.
@@ -303,15 +333,18 @@ async function reentry(t, page) {
 
   await t.test('an approaching horizon first reveals a fraction of the distant middle deck', async () => {
     const rows = await strip(page, clouds + `
-      float covered(float y){
+      fn covered(y:f32,x:f32) -> f32 {
         // Tangent to the 2.4 km sheet, then a small tilt in either direction.
-        float z=.002*(y-2.4),e=-sqrt(z/(1.+z))+(floor(gl_FragCoord.x)-128.)*.00007;
-        vec3 eye=vec3(0.,y,0.),d=vec3(sqrt(1.-e*e),e,0.);
-        float away;
-        vec4 bank=allClouds(eye,eye,d,1e3,.5,vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
-        return 1.-bank.a;
+        let z=.002*(y-2.4); let e=-sqrt(z/(1.+z))+(floor(x)-128.)*.00007;
+        let eye=vec3f(0.,y,0.); let d=vec3f(sqrt(1.-e*e),e,0.);
+        let bank=allClouds(eye,eye,d,1e3,.5,SkyLight(vec3f(1.),vec3f(1.),vec3f(.5),vec3f(0.,1.,0.),0.,40.,false),uniforms.cloudMiddle);
+        return 1.-bank.light.a;
       }
-      void main(){pixel=vec4(covered(5.),covered(10.),covered(15.),1.);}`, { middle: true })
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        let x=fragmentInputs.position.x;
+        fragmentOutputs.color=vec4f(covered(5.,x),covered(10.,x),covered(15.,x),1.);
+      }`, { middle: true })
     for (let channel = 0; channel < 3; channel++) {
       const line = rows.filter((_, i) => i % 4 === channel)
       assert.ok(line[0] > 75)
