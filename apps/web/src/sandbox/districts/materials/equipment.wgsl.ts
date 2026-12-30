@@ -30,8 +30,10 @@ fn stand(q: vec2f, radius: f32, px: f32, s: ptr<function, Surface>) {
   let stop = line(q.y-radius*.614,.131,px)*line(q.x,2.17,px);
   let arcs = line(r-radius*.558,.114,px)*smoothstep(1.38-px,1.38+px,crosswise);
   let white = max(max(keel,max(bars,nose)),max(bracket,max(arcs,stop)));
-  let hazard = stripe((crosswise-.52*edge)*.76+.5,.23,px*.76);
-  let yellow = max(line(edge+3.09,.104,px),line(edge+1.19,.336,px)*hazard)*side;
+  let track = select(crosswise,abs(p.x-p.y)*.707107,reach*.4142136<crosswise);
+  let hazard = stripe((track-.52*edge)*.76+.5,.23,px*.76);
+  let keep = 1.-smoothstep(.41*radius-px,.41*radius+px,crosswise);
+  let yellow = max(line(edge+3.09,.104,px),line(edge+1.19,.336,px)*hazard*keep)*side;
   paint = mix(paint,uniforms.signalPaint,.8*yellow);
   paint = mix(paint,vec3f(.921,.922,.851),.79*max(white,line(p.x-2.07,.096,px)*approach));
   let socket = vec2f(crosswise-radius*.231,reach-radius+1.617);
@@ -45,7 +47,7 @@ fn stand(q: vec2f, radius: f32, px: f32, s: ptr<function, Surface>) {
 }
 
 fn equipment(surface: Surface, q: vec2f, px: vec2f, kind: i32, part: i32, paint: vec3f,
-             chart: vec2f) -> Surface {
+             chart: vec2f, footprint: f32) -> Surface {
   var s = surface;
   let wide = max(px.x,px.y);
   let seed = fragmentInputs.finish.z;
@@ -105,10 +107,10 @@ fn equipment(surface: Surface, q: vec2f, px: vec2f, kind: i32, part: i32, paint:
       let id = select(select(20.,21.,part==18),select(24.,25.,row>1.),row>0.);
       var hue = select(vec3f(1.09,.873,.54),vec3f(.272,.836,1.),part==18);
       if (uniforms.season.x>.5) { hue = select(vec3f(.569,.876,1.),vec3f(.324,1.,.881),part==18); }
-      lamp = hue*(.036+1.31*ink(id,card,wide*select(1.,5.,row>0.)));
+      lamp = hue*(.036+1.31*ink(id,card,footprint));
     } else if (part==15 || part==16) {
       let inverter = part==15;
-      let letter = ink(select(18.,16.,inverter)+step(.5,row),card,wide*7.);
+      let letter = ink(select(18.,16.,inverter)+step(.5,row),card,footprint);
       if (row>.5) {
         let zone = rect(card+vec2f(0.,.231),vec2f(.428,.149),px*7.);
         let level = smoothstep(-.036,.846,uniforms.sun.y)*(.56+.44*s.sun);
@@ -120,7 +122,7 @@ fn equipment(surface: Surface, q: vec2f, px: vec2f, kind: i32, part: i32, paint:
         s.base = pigment(mix(plate,vec3f(.041,.058,.052),letter));
       }
     } else {
-      let letters = ink(select(4.,8.+floor(3.99*fragmentInputs.allocation),vehicle),card,wide*3.);
+      let letters = ink(select(4.,8.+floor(3.99*fragmentInputs.allocation),vehicle),card,footprint);
       lamp = select(vec3f(.328,.928,1.08)*(.042+letters),vec3f(.141,.126,.101)*letters,vehicle);
       s.base = pigment(mix(vec3f(.051,.122,.142),vec3f(.941,.958,.931),letters));
     }
@@ -133,7 +135,7 @@ fn equipment(surface: Surface, q: vec2f, px: vec2f, kind: i32, part: i32, paint:
     s.base *= 1.-.94*text;
   } else if (kind==52 || kind==53) {
     let id = select(5.,8.+floor(fract(seed*21.74)*4.),kind==52);
-    let lettering = ink(id,.5-uv*vec2f(1.,8.),wide*3.);
+    let lettering = ink(id,.5-uv*vec2f(1.,8.),footprint);
     s.base = mix(s.base,select(vec3f(.02),vec3f(.76,.73,.59),kind==52),lettering);
     s.rough = .39;
   } else if (kind==50 || kind==30 || kind==25 || (vehicle && (kind==1 || kind==2 || kind==13))) {

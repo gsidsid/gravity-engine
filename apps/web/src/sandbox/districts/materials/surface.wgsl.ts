@@ -1,6 +1,6 @@
 import { curveWGSL } from '../../land/curve.ts'
 import { encodeNormal } from '../../light/normal.wgsl.ts'
-import { decalColumns, decalRows, decalWidth, swatchSize } from './plates.ts'
+import { decalColumns, decalRows, decalHeight, decalWidth, swatchSize } from './plates.ts'
 import { equipment } from './equipment.wgsl.ts'
 import { rooms } from './rooms.wgsl.ts'
 import { survey } from './survey.wgsl.ts'
@@ -146,7 +146,7 @@ fn ink(id: f32, q: vec2f, px: f32) -> f32 {
   let grid = vec2f(${decalColumns}.,${decalRows}.);
   let cell = vec2f(id%grid.x,floor(id/grid.x));
   let at = (cell+clamp(.5-q,vec2f(.002),vec2f(.998)))/grid;
-  let mip = log2(px*${decalWidth/decalColumns}.);
+  let mip = log2(max(.001,px*${decalWidth / decalColumns}.));
   return textureSampleLevel(enamel,enamelSampler,at,mip).r*rect(q,vec2f(.5),vec2f(px));
 }
 
@@ -225,6 +225,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   if (window || clear) {
     let side = floor(atan2(bn.z,bn.x)*1.273+.5);
     s = glazing(s,p,size,eye,sun,px,kind,part,select(variation+3.*side,variation,ring),look,clear);
+  } else if (hall && upright && kind==1) {
+    // Short glazed returns have no room for a full bay.
+    s.base = vec3f(.11,.12,.125);
+    s.rough = .08;
+    s.metal = .9;
+    s.glass = 1.;
   } else if (kind == 4 || kind == 16) {
     let grid = q/vec2f(1.05,1.72);
     let frame = seams(grid,vec2f(.018,.011),px/vec2f(1.05,1.72));
@@ -236,6 +242,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let coord = select(q,p,upright);
     var pitch = select(vec2f(2.6,1.5),vec2f(5.6,1.05),kind==2);
     if (!upright) { pitch = vec2f(2.4,4.8); }
+    if (kind==3) { pitch = vec2f(7.5,10.); }
     if (ring) { pitch = vec2f(8.5,2.7); }
     let cell = size/max(vec2f(1.),round(size/pitch));
     let fit = select(pitch,cell,min(size.x,size.y)>1.);
@@ -254,14 +261,34 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
       let rib = fract(coord.x/.32);
       let close = 1.-smoothstep(.04,.18,px.x);
       s.slope.x += .8*close*(step(.1,rib)-step(.25,rib)-step(.55,rib)+step(.7,rib));
-      s.base *= 1.+.37*line(abs(fract(coord.x/7.5+.5)-.5)*7.5,.2,px.x);
+      s.base *= 1.+.37*line(side.x,.2,px.x);
+      // Service cabinets and their risers stay fixed to a particular
+      // section of cladding. Dissolve each when the opening is unresolved.
+      let boxGrid = coord/vec2f(5.1,6.8);
+      let cabinet = hash(floor(boxGrid)+variation);
+      let show = step(.63,cabinet)*(1.-smoothstep(.12,.51,wide));
+      if (show>0.) {
+        let offset = (fract(boxGrid)-vec2f(.36+.3*fract(cabinet*19.),.28+.43*fract(cabinet*13.)))*vec2f(5.1,6.8);
+        let face = rect(offset,vec2f(.38,.29),px);
+        let inside = rect(offset,vec2f(.32,.23),px);
+        let grill = stripe(offset.y/.058,.24,px.y/.058);
+        let vent = mix(vec3f(.119,.14,.156),vec3f(.091,.10,.113)*(.48+grill),inside);
+        let conduit = line(abs(offset.x)-.183,.025,px.x)*step(.0,offset.y);
+        s.base *= 1.-.49*conduit*show;
+        s.base = mix(s.base,vent,face*show);
+        s.sky *= 1.-.27*show*rect(offset+vec2f(.019,.085),vec2f(.429,.32),px);
+      }
       s.metal = .25;
       s.rough = .55;
     }
   } else {
     var chart = vec2f(1.);
     if (kind==8) { chart = textureSampleGrad(contact,contactSampler,input.grade.xy,chartX,chartY).rg; }
-    s = equipment(s,q,px,kind,part,paint,chart);
+    // Signs span arbitrary dimensions. Choose the atlas mip from the
+    // authored UVs, independently of the metre scale of the backing plate.
+    let ratio = vec2f(1.,${decalHeight / (decalWidth / decalColumns)}.);
+    let footprint = max(length(du*ratio),length(dv*ratio));
+    s = equipment(s,q,px,kind,part,paint,chart,max(footprint,.0001));
   }
 
   // Two filtered scales of runoff, dust on upward faces, and mineral
@@ -269,7 +296,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let dirt = smoothstep(.38,.84,streak.b+.3*(weather.a-.5));
   let foot = 1.-smoothstep(.05,1.2,input.profile.x);
   let mineral = weather.a-.5;
-  let ageing = (1.-s.glass);
+  let ageing = 1.-s.glass;
   s.base *= 1.+(.22*mineral+.34*(streak.a-.5)-.19*dirt)*ageing;
   s.base = mix(s.base,vec3f(.2,.085,.045),oxide*(.12+.25*facing+.2*foot)*ageing);
   let snow = frost*(.42*facing+.14*foot)*ageing;
