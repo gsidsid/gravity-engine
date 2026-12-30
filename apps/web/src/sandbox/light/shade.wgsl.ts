@@ -94,7 +94,19 @@ fn illuminate(q: vec2i) -> vec4f {
   let f0 = select(mix(vec3f(.04),albedo,metal),vec3f(metal),kind==5);
   let body = albedo*(1.-metal);
   let s = Surface(p,n,v,body,f0,depth,rough,metal,nv,kind,ship);
-  let indirectLight = indirect(q,s${traced ? ',plain' : ''});
+  var indirectLight = indirect(q,s${traced ? ',plain' : ''});
+  // A nearly black probe can erase the ship against a lit settlement.
+  // Bound the incoming light, before applying material, occlusion or fog.
+  // Keep the cockpit, daylight and orbital background on measured light.
+  if (ship && uniforms.shown<.42 && uniforms.airMass.x>0.) {
+    let night = (1.-smoothstep(.09,.42,uniforms.shown))*smoothstep(1.65,4.,distanceM);
+    let up = saturate(.5+.5*n.y);
+    let vault = mix(vec3f(.029,.021,.018),vec3f(.084,.124,.195),up*up);
+    let horizon = 1.-smoothstep(.0,.85,abs(reflect(-v,n).y));
+    let rim = mix(.38,1.25,horizon);
+    indirectLight.diffuse = max(indirectLight.diffuse,vault*night);
+    indirectLight.specular = max(indirectLight.specular,night*rim*vec3f(.097,.122,.167));
+  }
   if (uniforms.view>.5) { return inspect(s,indirectLight,albedo,ao,drawn.rgb); }
 
   var open = indirectLight.sun;
