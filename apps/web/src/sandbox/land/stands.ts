@@ -23,6 +23,7 @@ import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
 import { herbRange, seedHeadTriangle, stock, stocked } from '../genesis/stock'
 import { prepareSeedHeads, type LaunchPlant } from '../renderer/landing'
+import { prepareGroves, type GroveMeshes } from '../renderer/groveLaunch.ts'
 import { approachingLand, branchTriangle, fieldTriangle, limbTriangle } from '../renderer/shore'
 import { company, drought, shading } from './company'
 import { grown as genes, like, natives, wooded } from '../genesis/natives'
@@ -273,6 +274,7 @@ export function* stands(
   const progress = new Vector2(arrival, elapsed)
   let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
   let branchMaterial: ShaderMaterial | undefined
+  const groveMeshes: GroveMeshes = {}
   function layer(name: string, index: number, species = 0) {
     const mesh = new Mesh(name, scene)
     const { positions, indices, traits, normals } = shape(index, species, lively)
@@ -312,6 +314,7 @@ export function* stands(
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
     if (own) painted = { mesh, mat }
     if (index === 1) branchMaterial = mat
+    if (index === 6 && lively) groveMeshes.timber ??= mesh
     if (index === 0 || index === 1) mat.setVector2('planting', progress)
     if (airy) windy.push(mat)
     if (snowed) dusted.push(mat)
@@ -462,6 +465,10 @@ export function* stands(
     const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, dry, shown)
     mesh.material = mat
     if (shown) shown.mesh.material = shown.material
+    if (!fine) {
+      if (leaves) groveMeshes.trees = mesh
+      else groveMeshes.herbs = mesh
+    }
     return plot
   }
   type Plot = ReturnType<typeof grove>
@@ -500,6 +507,7 @@ export function* stands(
     if (branchMaterial) approach.push({ material: branchMaterial, triangle: branchTriangle })
     prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle, approach)
   } else if (shelf && data.theme === 'badlands') prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle)
+  else if (shelf && trees) prepareGroves(root, data, patches, groveMeshes)
   inherited = undefined
   if (wild) {
     laden.push(painted!.mat)
