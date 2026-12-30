@@ -2,7 +2,7 @@ import { type V, mul } from '../../../vessel/geometry'
 import { type Car, iron, alloy, seal, sides, steel } from '../../../urban/fleet/schedule'
 import { projectorFace } from '../motor/lowOptic'
 import { brake, diode } from '../../../motorpool/shop'
-import { end, pin } from '../heavy/form'
+import { end, insert, pin } from '../heavy/form'
 import { sheet } from '../motor/die'
 import { draw } from '../heavy/pintleKit'
 import { coal, garnet } from './shop'
@@ -145,15 +145,21 @@ function tourer(b:Car,s:number,q:number){
         i===0?flint:iron,[q*(v-h),x-u,0])
     }
     if(!mid)return
-    // Matte black sunshade, a thin lower knife edge, three unpowered
-    // condensers and a graduated field of prisms at the inner end.
-    t.box(cast,at(.552,.595,2.427),[.148,.055,.022],.005)
-    t.box(silver,at(.552,.573,2.438),[.126,.004,.006])
-    const w=fine?22:10
+    // A moulded pocket for each of the three powered elements. Leave
+    // the fronts on their measured plane, proud of the weather lips.
+    insert(b,seal,at(.478,.64,2.439),f,.503,.025,.007,.019,.002)
+    insert(b,coal,at(.755,.608,2.441),f,.049,.052,.011,.021,.004)
+    insert(b,coal,at(.552,.594,2.44),f,.154,.06,.013,.022,.004)
+    insert(b,iron,at(.552,.594,2.442),f,.135,.044,.007,.012,.003)
+    t.box(flint,at(.552,.569,2.44),[.127,.003,.005])
+    // A dark pressure ring around each unpowered condenser. Only the
+    // narrow turned lip at the mouth is exposed to the sky.
+    const w=fine?18:10
     for(const x of (fine?[.381,.439,.672]:[.403,.672])){
       const c=at(x,.592,2.435)
-      t.turn(iron,c,[[-.016,.025],[.003,.025],[.005,.021],[.002,.018]],w,f)
-      t.turn(fog,c,[[-.012,.019],[.004,.018],[.008,.013],[.009,0]],w,f)
+      t.turn(coal,c,[[-.016,.026],[.003,.026],[.005,.023]],w,f)
+      t.turn(flint,c,[[.005,.023],[.005,.021],[.002,.018]],w,f)
+      t.turn(fog,c,[[-.012,.019],[.003,.018],[.007,.013],[.009,0]],w,f)
       if(fine)t.beam(silver,at(x-.009,.603,2.441),at(x+.003,.605,2.442),.002,.002)
     }
     if(fine)for(let j=0;j<8;j++){
@@ -175,7 +181,10 @@ function tourer(b:Car,s:number,q:number){
     for(let j=0;j<count;j++){
       const x=.47+.251*j/(count-1)
       if(Math.abs(x-.575)<.014)continue
-      t.beam(j%4?garnet:coal,at(x,.61,2.434),at(x+.005,.632,2.439),fine?.006:.014,.009)
+      // The wider, less numerous ribs in the travelling model sit
+      // deeper in the carrier. Their outer corners clear the guide.
+      const seat=fine?0:.0025
+      t.beam(j%4?garnet:coal,at(x,.61,2.434-seat),at(x+.005,.632,2.439-seat),fine?.006:.014,.009)
     }
     if(fine)for(let j=0;j<7;j++)t.box(flint,at(.34+.016*j,.566,2.44),[.003,.014,.005])
   }

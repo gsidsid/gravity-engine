@@ -1,4 +1,5 @@
 import { type Car, seal, iron, sides } from '../../../urban/fleet/schedule'
+import { metal } from '../../../port/metalwork'
 import type { V, Coating } from '../../../vessel/geometry'
 import { mix, sheet, rubber, black } from '../motor/die'
 import type { Frame, Rib } from '../motor/monocoque'
@@ -11,13 +12,17 @@ import { shoulder } from './namiWell'
 // At the front the first bend forms a deep negative inlet. Rear outer
 // skin turns over a ledge wide enough to load a flight case. Dimensions
 // in the third column are the draw behind the leading return in metres.
-type Fold=[height:number,z:number,draw:number,stock:Coating|null,detail?:number]
+// A lined floor drops away behind the rolled lip. The last dimension
+// is its change in height at full draw, tapering to zero at the jambs.
+const liner=metal.elastic(0x0a0f13),mat=metal.elastic(0x080b0e)
+const hem=metal.carbon(0x374249)
+type Fold=[height:number,z:number,draw:number,stock:Coating|null,detail?:number,drop?:number]
 const nose:Fold[]=[
   [.207,2.343,0,black],[.214,2.401,0,black,1],
-  [.224,2.433,0,cast],[.237,2.438,0,cast,1],
-  [.247,2.433,0,iron],[.257,2.419,.006,iron,1],
-  [.279,2.407,.077,seal],[.294,2.405,.096,seal,1],
-  [.403,2.415,.104,black],[.415,2.422,.089,black,1],
+  [.224,2.433,0,cast],[.237,2.438,0,coal,1],
+  [.247,2.436,0,liner,0,-.011],[.257,2.433,.003,liner,1,-.005],
+  [.279,2.407,.077,mat,0,.044],[.294,2.405,.096,mat,1],
+  [.403,2.415,.104,liner],[.415,2.422,.089,liner,1],
   [.432,2.43,.018,null],[.438,2.432,.003,null,1],
   [.446,2.432,0,null],[.461,2.435,0,null,1],
   [.515,2.439,0,null],[.526,2.434,0,cast,1],
@@ -74,7 +79,7 @@ function pressEnd(b:Car,front:boolean,s:number,join:Rib,cols:Column[]){
   const die=(front?nose:stern).filter(t=>!t[4]||b.mid)
   const sign=front?1:-1
   const first=die[0][0],last=die.at(-1)![0]
-  const rows=cols.map(({x,depth,seat,edge})=>die.map(([h,d,draw]):V=>{
+  const rows=cols.map(({x,depth,seat,edge})=>die.map(([h,d,draw,,,drop=0]):V=>{
     const k=(h-first)/(last-first)
     const side=heel+(y-heel)*k
     const hip=toe+Math.max(0,(side-b.r)/(y-b.r))*(w-toe)
@@ -83,8 +88,8 @@ function pressEnd(b:Car,front:boolean,s:number,join:Rib,cols:Column[]){
     // of the bumper protects the lighting cassettes in a parking knock.
     const lip=front&&h>=.65&&h<=.747?
       Math.min(1,Math.max(0,(x-.188)/.073))*(h<.68?.01:h>.74?.01:.024):0
-    const corner=front&&h>.251&&h<.44?Math.max(0,1-Math.abs(x-.66)/.109):0
-    return [s*(x-taper),side+(h+(h-.44)*corner*.099-side)*depth,
+    const corner=front&&h<.44?Math.max(0,1-Math.abs(x-.66)/.109)*Math.min(1,(h-first)/.095):0
+    return [s*(x-taper),side+(h-drop*seat+(h-.44)*corner*.099-side)*depth,
       z+sign*depth*(d-Math.abs(z)-draw*seat-edge+lip)]
   }))
   // End the light band on the round of the wing. Carry paint right
@@ -172,19 +177,21 @@ function lid(b:Car,front:boolean,s:number,frame:Frame){
 function intake(b:Car){
   const {t,mid,fine}=b
   const f=end(1)
-  // Two graphite vanes sit behind the rolled lip. The ends disappear
-  // into the duct walls and the underside of each airfoil stays dark.
+  // The blades turn air down to the cooling pack. Keep the deep faces
+  // in the lee of the narrow leading hem, with the tail of each blade
+  // seated in the vertical carrier. Both ends key into the return.
   for(const y of [.321,.381]){
     const rail:V[][]=[]
     for(const x of [-.606,-.53,0,.53,.606]){
       const k=x*x
       const z=2.379-.074*k
-      rail.push([[x,y-.022,z-.043],[x,y-.012,z-.006],
-        [x,y-.007,z],[x,y+.001,z-.001],[x,y+.017,z-.052]])
+      rail.push([[x,y-.026,z-.061],[x,y-.011,z-.006],
+        [x,y-.006,z],[x,y-.001,z],[x,y+.001,z-.004],[x,y-.019,z-.061]])
     }
-    press(b,black,rail,1,0,2)
-    press(b,iron,rail,1,2,3)
-    press(b,coal,rail,1,3)
+    press(b,liner,rail,1,0,2)
+    press(b,hem,rail,1,2,3)
+    press(b,mat,rail,1,3)
+    if(mid)press(b,mat,rail.map(r=>[r[5],r[0]]),1)
   }
   if(!mid)return
   // Vertical anti-intrusion bars and the ranging module
@@ -192,9 +199,9 @@ function intake(b:Car){
   const count=fine?8:4
   for(let j=-count;j<=count;j++){
     const x=.531*j/count
-    t.box(black,[x,.35,2.313],[.007,.139,.025])
+    t.box(liner,[x,.34,2.313],[.007,.154,.025])
   }
-  insert(b,cast,[0,.359,2.398],f,.167,.082,.021,.116,.008)
+  insert(b,black,[0,.359,2.398],f,.167,.082,.021,.116,.008)
   insert(b,orbit,[0,.36,2.403],f,.139,.06,.013,.016,.004)
   for(const s of sides){
     // Wheel-air curtains flare under the unpainted outer return.
@@ -208,9 +215,11 @@ function intake(b:Car){
       const [x,y]=inlet[i],[u,v]=inlet[j]
       sheet(b,i===1?flint:coal,inlet[i],inlet[j],inside[j],inside[i],[s*(v-y),s*(x-u),0])
     }
-    t.face(inlet,black,[s*.18,0,1])
+    t.face(inlet,liner,[s*.18,0,1])
     if(!fine)continue
-    t.turn(fog,at(.038,.36,2.405),[[-.01,.019],[.002,.019],[.005,.014],[.007,0]],18,f)
+    const eye=at(.038,.36,2.405)
+    t.turn(hem,eye,[[-.01,.021],[.003,.021],[.004,.019],[.004,.017]],16,f)
+    t.turn(fog,eye,[[-.006,.018],[.003,.018],[.005,.014],[.007,0]],16,f)
     pin(b,at(.349,.482,2.436),f,.009,cast)
     // Register chips on the raked leading face of the splitter.
     scrub(b,at(.363,.231,2.43569),[[0,-.359,.933],f[1],[0,.933,.359]],.211,.007,31+2*s)
