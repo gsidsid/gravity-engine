@@ -96,9 +96,9 @@ function fixture(t) {
     blade[4] = 255
     blade[8] = name === 'active' ? 41 : 82
     const fields = () => root.getChildMeshes().filter(m => m.name === 'Lawn field')
-    function drain() {
+    function drain(countdown = Infinity) {
       target = jobs
-      while (jobs.length) {
+      while (jobs.length && countdown-- > 0) {
         const { worker, task } = jobs.shift()
         const a = task.afar
         const result = a ? { plot: { id: a.id, count, level: a.ring, blades: blade.buffer,
@@ -128,7 +128,7 @@ function fixture(t) {
       grass.dispose()
       drain() // Late worker messages must not populate an obsolete survey.
     }
-    return { root, grass, fields, step, settle, dispose }
+    return { root, grass, fields, step, settle, dispose, drain, jobs }
   }
   t.after(() => {
     scene.dispose()
@@ -236,4 +236,53 @@ test('cancelling a hidden survey leaves the original live; a jump evicts borrowe
   assert.ok(borrowed.every(m => m.isDisposed()))
   next.dispose()
   assert.equal(scene.meshes.length, 0)
+})
+
+test('stopping over an incoming survey finishes the first visible field before switching', t => {
+  const { survey } = fixture(t)
+  const next = survey('next')
+  next.root.setEnabled(false)
+  for (let i = 0; i < 11; i++) {
+    next.step(0, true)
+    next.drain(18)
+  }
+  assert.equal(next.grass.overlap.ready, true)
+  next.dispose()
+})
+
+test('only a central plot can come forward alongside the other ring', () => {
+  for (const [u, v] of [[1, 0], [0, -1], [.6, .8], [-.8, .6]]) {
+    const flight = grassFlight()
+    const at = (t, gaze = { x: u, y: 0, z: v }) =>
+      flight({ x: -t, z: 0 }, t, 0, 40, gaze, .73, 16 / 9, 50)
+    assert.equal(at(0), undefined)
+    for (const p of [at(18), at(0)]) {
+      const centre = offset => p.centred(p.leadX + u * 102 + v * offset, p.leadZ + v * 102 - u * offset, 64)
+      assert.equal(centre(31), true)
+      assert.equal(centre(33), false)
+    }
+    const high = at(18, { x: 0, y: -1, z: 0 })
+    assert.equal(high.centred(high.leadX, high.leadZ, 64), false)
+  }
+})
+
+test('the two middle rings share the six flight slots under frequent chart turnover', t => {
+  const { survey } = fixture(t)
+  const live = survey('active')
+  live.settle(0)
+  const step = 24
+  const gap = [0, 0]
+  for (let i = 1; i <= 96; i++) {
+    live.step(i * step, true)
+    const tasks = live.jobs.map(({ task }) => task)
+    // Both middle rings get through at least once
+    // while the camera crosses a 64 m field, even at 24 m per frame.
+    const served = [1, 2].map(r => tasks.some(t => t.afar?.ring === r))
+    for (let j = 0; j < served.length; j++) {
+      gap[j] = served[j] ? 0 : gap[j] + 1
+      assert.ok(gap[j] * step < 64, 'missed a full field of travel')
+    }
+    live.drain()
+  }
+  live.dispose()
 })

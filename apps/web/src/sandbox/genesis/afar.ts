@@ -450,8 +450,19 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     let first: Field | undefined
     if (flight)
       for (const { p } of ready) if (p.rank < (first?.rank ?? Infinity)) first = p
+    // The two middle rings travel together. When the first occupies
+    // the only free slot for several frames, the other can fall behind.
+    // Let one central plot from it through before finer colour squares.
+    let second: Field | undefined
+    if (flight && first && (first.ring === 1 || first.ring === 2))
+      for (const { p } of ready) {
+        if (p.ring !== (first.ring === 1 ? 2 : 1) || !(p.rank < (second?.rank ?? Infinity))) continue
+        const side = rings[p.ring].side
+        if (flight.centred((p.i + .5) * side - x, (p.j + .5) * side - z, side)) second = p
+      }
     return ready.map((one) => ({
-      rank: flight ? (one.p === first ? -.5 : one.p.rank) : 5 + one.p.near / 4 + one.p.ring * 3,
+      rank: flight ? (one.p === first ? -.5 : one.p === second ? -.375 : one.p.rank)
+        : 5 + one.p.near / 4 + one.p.ring * 3,
       go() {
         ready = ready.filter((r) => r !== one)
         send(one.task, (plot) => held(one.p) && receive(one.p, plot))

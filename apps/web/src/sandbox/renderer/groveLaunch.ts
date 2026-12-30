@@ -48,11 +48,16 @@ function timberTriangle(mesh: Mesh) {
   mesh.onDisposeObservable.addOnce(() => stream.dispose())
 }
 
-export type GroveMeshes = { timber?: Mesh; trees?: Mesh; herbs?: Mesh }
+export type GroveMeshes = {
+  timber?: Mesh
+  trees?: Mesh
+  herbs?: Mesh
+  heads?: { source: Mesh; triangle: LaunchPlant['triangle'] }
+}
 
 /** Turning near a stand or pulling the camera down can issue its first
- * draw long after link. Use the covered plant sequence only for forms
- * with real roots within twice the 55 m grove selection range. */
+ * draw long after link. Warm woody forms with real roots within twice
+ * the 55 m grove selection range, and the outer beds over living ground. */
 export function prepareGroves(root: TransformNode, data: LandData, patches: readonly Patch[], meshes: GroveMeshes) {
   if (!data.globe || data.port || data.town ||
       root.getScene().getEngine().getRenderingCanvas()?.dataset.launch !== 'preparing') return
@@ -83,6 +88,18 @@ export function prepareGroves(root: TransformNode, data: LandData, patches: read
   if (timber) add(meshes.timber, timberTriangle)
   if (trees) add(meshes.trees, grownTriangle)
   if (herbs) add(meshes.herbs, grownTriangle)
+  // Near the ground the close herbs already draw with the stock layout.
+  // Above them the first outer bed can arrive only after takeoff, even in
+  // treeless grass. Use the launch survey, not the world's art theme.
+  const { heads } = meshes
+  const { axis, south = axis, vertices, biomes, sea } = data
+  if (heads && biomes) {
+    const k = (south.length >> 1) * axis.length + (axis.length >> 1)
+    const floor = vertices[4 * k], above = -y - floor, b = 8 * k
+    if (above > reach / 2 && above <= reach && (sea === undefined || floor >= sea) &&
+        biomes[b] + biomes[b + 1] + biomes[b + 2] + biomes[b + 3] + biomes[b + 4] > 0)
+      add(heads.source, heads.triangle)
+  }
   // The last stage is skipped if its own mesh already drew naturally.
   const last = order.pop()
   if (last) prepareSeedHeads(root, last.source, last.triangle, order)
