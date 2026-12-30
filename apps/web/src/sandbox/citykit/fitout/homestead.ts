@@ -32,8 +32,28 @@ const ranges = {
     batch(0xb8b7a6, 0x374751, metal.enamel(0x556d7b), 0x52646e, 0x838c89, 0x475562, 0x879095, 0x875c41),
   ],
 }
-export const dwelling = (theme: PortTheme, family: number, k: number) =>
-  ranges[theme][(k + family * 2) % 3]
+
+// The second contract uses materials supplied together in each climate.
+// Cladding, cap and returns stay matched from the ridge to the entry.
+const second = {
+  alpine: [
+    batch(0xd0c3a3, 0x53443d, metal.grit(0x465e57), 0x465658, 0xb79a7c, 0x6d5646, 0x7b9087, 0x886543),
+    batch(0xaba595, 0x383d40, metal.grit(0x604437), 0x4c5c61, 0x89705a, 0x494d48, 0x83928f, 0x6c4e3b),
+    batch(0xb5b6aa, 0x35413d, metal.grit(0x677a64), 0x5b6860, 0x647063, 0x38433d, 0x8c9c8e, 0x96724e),
+  ],
+  badlands: [
+    batch(0xd3c7aa, 0x50463e, metal.grit(0x486863), 0x485451, 0xb49472, 0x705444, 0x8d8371, 0x7f563d),
+    batch(0xb5835e, 0x473b35, metal.grit(0x655950), 0x605449, 0x93543e, 0x5d3c32, 0x95735b, 0xb78555),
+    batch(0xd1bd98, 0x5a4943, metal.grit(0x98794d), 0x716248, 0x958470, 0x63493c, 0x9b8264, 0x885840),
+  ],
+  ice: [
+    batch(0xc2c4be, 0x374147, metal.enamel(0x806332), 0x586369, 0x948e7f, 0x4a5355, 0x8a918e, 0x966346),
+    batch(0x9d9fa4, 0x343844, metal.enamel(0x31495c), 0x3f505c, 0x626977, 0x424755, 0x818c98, 0x885749),
+    batch(0xc4b9a7, 0x483f3b, metal.enamel(0x525b52), 0x505652, 0x977966, 0x574a42, 0x8f928b, 0x745140),
+  ],
+}
+export const dwelling = (theme: PortTheme, family: number, k: number, alternate = false) =>
+  alternate ? second[theme][(k + family) % 3] : ranges[theme][(k + family * 2) % 3]
 export type Finish = ReturnType<typeof dwelling>
 const revealShadow = metal.carbon(0x343331)
 const down: V = [0, -1, 0]
@@ -76,8 +96,8 @@ function windows(family: number, k: number, hand: number, length: number,
 // Work directly in the signed rectangular wall. The jambs, cills and
 // glazing partition it once, with no continuous glass behind a solid wall.
 // Keep the secondary runs inexpensive by sharing their vertical returns.
-export function homeWalls(g: Works, theme: PortTheme, family: number, k: number, hand: number) {
-  const skin = dwelling(theme, family, k), view: Works = Object.create(g)
+export function homeWalls(g: Works, theme: PortTheme, family: number, k: number, hand: number, alternate = false) {
+  const skin = dwelling(theme, family, k, alternate), view: Works = Object.create(g)
   const dry = theme === 'badlands', ice = theme === 'ice'
   view.sheet = (id, tint, p, n, row) => {
     if (row !== undefined || id !== tile.windows) return g.sheet(id, tint, p, n, row)
@@ -143,11 +163,12 @@ type Terrace = {
   dry: boolean
   detail: boolean
   variant: number
+  alternate: boolean
 }
 export function gallery(p: Terrace, family: number, x: number, sign: number,
   width: number, b: number, edge: number, seat: number, ceiling: number, j: number) {
   const {g, ice, dry, detail, variant} = p, t = g.g
-  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', family, variant)
+  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', family, variant, p.alternate)
   const l = -width * .5 + .128, r = width * .5 - .128
   const at = (u: number, y: number, z: number): V => [x + u * sign, y + seat, z]
   const box = (mat: Coating, u: number, y: number, z: number, w: number, h: number, d: number) =>
@@ -155,7 +176,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
   const terrace = family === 2, narrow = family === 1 || width < 8
   const cover = edge - b
   const top = ceiling - seat
-  const wave = (variant + j + Number(sign < 0)) % 3
+  const wave = (variant + j + Number(sign < 0) + Number(p.alternate)) % 3
   const shield = terrace ? 3.71 : narrow ? 1.06 : wave === 1 ? 2.019 : 1.527
   const height = ice ? .946 : dry ? .881 : .723
   const parapet = ice ? m.field : dry ? (wave === 2 ? m.white : m.accent) : m.dark
@@ -200,7 +221,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
 
   // Vary the occupied ends by landing and hand. The leases of the
   // stair and terrace, rail datum and the entire lower storey stay fixed.
-  const use = (3 * variant + 2 * family + (sign < 0 ? 2 : 0) + (family === 1 ? Math.ceil(j / 2) : j)) % 5
+  const use = (3 * variant + Number(p.alternate) * 2 + 2 * family + (sign < 0 ? 2 : 0) + (family === 1 ? Math.ceil(j / 2) : j)) % 5
   const porch = { m, t, at, box, family, l, r, b, edge, shield, top, use, narrow }
   soffit(porch)
   if (ice) {

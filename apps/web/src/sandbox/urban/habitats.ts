@@ -1,6 +1,7 @@
 // Work in the leased rectangle. The finished floor is y=0, the court is
 // at +v. The same section is cut twice, for the shell and its close fittings.
 import { courtyardLobby, dooryard } from '../citykit/fitout/dooryard'
+import { localRoof } from '../citykit/fitout/roofHomes'
 import { dwelling, foldedFrame, gallery, homeWalls } from '../citykit/fitout/homestead'
 import { cottage, cottageDeck, atrium, arcadeFloor } from './roofline/patterns'
 import { plant, collector, well } from './roofline/dwelling'
@@ -18,6 +19,7 @@ const shadow = metal.carbon(0x262f32)
 type Lot = {
   g: Works
   variant: number
+  alternate: boolean
   u: number
   v: number
   h: number
@@ -49,7 +51,7 @@ function returnWall(
 }
 
 function flats(p: Lot, family: number, hand: number) {
-  return homeWalls(p.g, p.ice ? 'ice' : p.dry ? 'badlands' : 'alpine', family, p.variant, hand)
+  return homeWalls(p.g, p.ice ? 'ice' : p.dry ? 'badlands' : 'alpine', family, p.variant, hand, p.alternate)
 }
 
 // The slab supplies the bottom. Do not put a second surface under the
@@ -235,6 +237,9 @@ function maisonettes(p: Lot) {
     const cheek = s * (u - 1.463)
     const slope = (upper - tail) / (lip - back)
     if (high) well(p, x, w + 1.771, back, lip, deck - 0.116, tail, upper, first, last, strip, white)
+    else if (p.alternate)
+      localRoof(g, 0, variant, ice, dry, x, strip, first, last,
+        tail + slope * (first - back), tail + slope * (last - back), detail ? 2 : 1)
     else
       collector(p, x, strip, first, last, tail + slope * (first - back), tail + slope * (last - back))
     if (!detail) {
@@ -415,6 +420,9 @@ function wintergarden(p: Lot) {
     }
     const roofPitch = ice ? -0.454 / (edge - a + 0.976) : 0
     if (full) plant(p, x, -4.22, top, 7.007, 1.592)
+    else if (p.alternate)
+      localRoof(g, 1, variant, ice, dry, x, w * 0.639, -7.282, 3.971,
+        top + roofPitch * (-7.282 - a + 0.976), top + roofPitch * (3.971 - a + 0.976), detail ? 2 : 1)
     else
       collector(
         p,
@@ -616,8 +624,11 @@ function arcade(p: Lot) {
     if (i === levels - 1) {
       plant(p, x + s * w * 0.21, (a + b) / 2, next, 8.386, 1.704)
       const rack = x - s * w * 0.237
-      collector(p, rack, w * 0.327, a + 4.552, b - 0.944, next, next + 0.937)
-      if (detail)
+      if (p.alternate)
+        localRoof(g, 2, variant, ice, dry, rack, w * 0.327, a + 4.552, b - 0.944,
+          next, next, detail ? 2 : 1)
+      else collector(p, rack, w * 0.327, a + 4.552, b - 0.944, next, next + 0.937)
+      if (detail && !p.alternate)
         for (const side of limbs) {
           const edge = rack + side * w * 0.131
           t.box(sill, [edge, next + 0.436, b - 1.237], [0.195, 0.877, 0.25])
@@ -907,16 +918,18 @@ export function habitat(
   h: number,
   theme: PortTheme,
   detail: boolean,
+  alternate = false,
 ): void {
   stock[family]({
     g,
     variant,
+    alternate,
     u,
     v,
     h,
     ice: theme === 'ice',
     dry: theme === 'badlands',
     detail,
-    ...(family < 3 ? dwelling(theme, family, variant) : skin[theme]),
+    ...(family < 3 ? dwelling(theme, family, variant, alternate) : skin[theme]),
   })
 }
