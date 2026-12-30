@@ -5,27 +5,35 @@ const mark = 'flight-worker-origin'
 const round = n => Math.round(n * 1000) / 1000
 
 export async function startWorkers(page) {
+  const trace = await pageTrace(page, mark, e => e.ph === 'M' || e.name?.startsWith('flight-job:') ||
+    e.name === 'TracingSessionIdForWorker' || e.name === 'EvaluateScript')
+  return async frames => {
+    const { events, start } = await trace()
+    return workerSummary(events, start, frames)
+  }
+}
+
+export async function pageTrace(page, origin, keep, categories = []) {
   const session = await page.context().newCDPSession(page)
   const events = []
   session.on('Tracing.dataCollected', ({ value }) => {
     for (const e of value) {
-      if (e.ph === 'M' || e.name === mark || e.name === 'RunTask' || e.name?.startsWith('flight-job:') ||
-          e.name === 'TracingSessionIdForWorker' || e.name === 'EvaluateScript') events.push(e)
+      if (e.name === origin || e.name === 'RunTask' || keep(e)) events.push(e)
     }
   })
   await session.send('Tracing.start', { traceConfig: {
     recordMode: 'recordUntilFull', traceBufferSizeInKb: 256 * 1024,
     excludedCategories: ['*'], includedCategories: ['toplevel', 'devtools.timeline',
-      'blink.user_timing', 'disabled-by-default-devtools.timeline'],
+      'blink.user_timing', 'disabled-by-default-devtools.timeline', ...categories],
   } })
-  await page.addInitScript(name => { if (self === top) performance.mark(name) }, mark)
-  return async frames => {
+  await page.addInitScript(name => { if (self === top) performance.mark(name) }, origin)
+  return async () => {
     try {
-      const start = await page.evaluate(name => performance.getEntriesByName(name)[0].startTime, mark)
+      const start = await page.evaluate(name => performance.getEntriesByName(name)[0].startTime, origin)
       const finished = new Promise(resolve => session.once('Tracing.tracingComplete', resolve))
       await session.send('Tracing.end')
-      if ((await finished).dataLossOccurred) throw Error('Worker trace incomplete')
-      return workerSummary(events, start, frames)
+      if ((await finished).dataLossOccurred) throw Error('Browser trace incomplete')
+      return { events, start }
     } finally { await session.detach() }
   }
 }

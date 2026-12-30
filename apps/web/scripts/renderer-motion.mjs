@@ -4,10 +4,14 @@
 // or --profile-frame gpu. For direct main-thread spans build a separate
 // fixture with --work and run --profile-frame work. All incur overhead.
 // Use --profile-frame workers on a normal fixture for Chrome thread tasks.
+// Use --profile-frame pacing for callback intervals and queue depth.
+// Add --trace-pacing to attribute task occupancy between frames in Chrome.
+// Compare bounded queue limits on the same fixture with --in-flight 1, 2 or 3.
 // Add --tile-counts to gpu to snapshot indirect arguments and tile coverage.
 import { cpuTimer, launchTimer, startCpuProfile } from './flight-profile.mjs'
 import { installWork, workSummary } from './flight-work.mjs'
 import { startWorkers } from './flight-workers.mjs'
+import { pacingTimer, pacingSummary, startPacingTrace } from './flight-pacing.mjs'
 import { installGpuProfile, gpuSummary } from './flight-gpu-profile.mjs'
 import { webGPUArgs } from './gpu-observer.mjs'
 import { cloudSample } from './flight-cloud.mjs'
@@ -34,6 +38,7 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
+  'trace-pacing':{type:'boolean'},'in-flight':str,
   geometry:{type:'boolean'},bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},zoom:str,'profile-frame':str,'tile-counts':{type:'boolean'},'align-phase':{type:'boolean'},
   passes:{type:'boolean'},gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
@@ -43,8 +48,12 @@ const frameProfile=o['profile-frame']
 const tileCounts=!!o['tile-counts']
 assert(!o.geometry||(o.telemetry&&!o.strict&&!timeGPU&&!frameProfile),'Run --geometry separately with --telemetry')
 assert(!tileCounts||frameProfile==='gpu','Use --tile-counts with --profile-frame gpu')
-assert(frameProfile===undefined||(['cpu','launch','gpu','work','workers'].includes(frameProfile)&&!timeGPU&&!o.strict),
-  'Run --profile-frame cpu, launch, gpu, workers or work separately from --gpu, --passes and --strict')
+assert(!o['trace-pacing']||frameProfile==='pacing','Use --trace-pacing with --profile-frame pacing')
+const inFlight=o['in-flight']
+assert(inFlight===undefined||frameProfile==='pacing'&&['1','2','3'].includes(inFlight),
+  'Use --in-flight 1, 2 or 3 only with --profile-frame pacing')
+assert(frameProfile===undefined||(['cpu','launch','gpu','work','workers','pacing'].includes(frameProfile)&&!timeGPU&&!o.strict),
+  'Run --profile-frame cpu, launch, gpu, workers, work or pacing separately from --gpu, --passes and --strict')
 assert(!o.passes||!o.strict,'Use a separate full-frame flight for the strict check')
 assert(dpr>=.5&&dpr<=4,'Use --dpr between 0.5 and 4')
 const root=resolve(o.out||'artifacts/motion')
@@ -559,7 +568,7 @@ async function flight(site,n){
   const path=course(params)
   const key=[site.replace(site.startsWith('?')?/[^a-z0-9.,-]+/gi:/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')+
     (zoomStops.length?'-zoom-'+zoomStops.map(z=>z.name).join('-'):'')+(frameProfile?'-profile-'+frameProfile:'')+(tileCounts?'-tiles':'')+(o.geometry?'-geometry':'')
-  const out=join(root,key)
+  const out=join(root,key+(inFlight?'-queue-'+inFlight:'')+(o['trace-pacing']?'-tasks':''))
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
   const errors=[]
@@ -575,6 +584,7 @@ async function flight(site,n){
   try{
     const cpu=(frameProfile==='cpu'||frameProfile==='launch')&&await startCpuProfile(page,o.dist,out,frameProfile)
     const workers=frameProfile==='workers'&&await startWorkers(page)
+    const trace=o['trace-pacing']&&await startPacingTrace(page)
     const args=JSON.stringify({align,bank,cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(o.geometry?',geometry:('+installGeometryAudit.toString()+')()':'')+(bank?',opacity:'+cloudSample.toString():'')+
       (depth?',coverSamples:'+coverSamples.toString()+',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
@@ -583,6 +593,7 @@ async function flight(site,n){
       (frameProfile==='cpu'?',profileTimer:'+cpuTimer.toString():frameProfile==='gpu'?',profileTimer:('+installGpuProfile.toString()+')(false,'+tileCounts+')':'')+
       (frameProfile==='launch'?',profileTimer:('+launchTimer.toString()+')()':'')+
       (frameProfile==='work'?',profileTimer:('+installWork.toString()+')()':'')+
+      (frameProfile==='pacing'?',profileTimer:(engine,trace)=>('+pacingTimer.toString()+')(engine,trace,'+inFlight+')':'')+
       (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'+(cpu?'\n//# sourceURL=flight-recorder.js\n':'')})
     if(!pixels){
@@ -604,6 +615,7 @@ async function flight(site,n){
     report.device=await rendererDevice(page,errors)
     if(report.graphicsLosses?.length)errors.push('Graphics context lost '+report.graphicsLosses.length+' time(s)')
     if(report.captureError)errors.push(report.captureError)
+    const canvas=report.submissions&&routeRate(report.frames,report.submissions)
     if(frameProfile){
       const info=report.diagnostic ??= {}
       info.mode=frameProfile
@@ -611,6 +623,12 @@ async function flight(site,n){
       if(cpu)info.cpu=await cpu().catch(e=>({unavailable:String(e)}))
       else if(workers)info.workers=await workers(report.frames).catch(e=>({unavailable:String(e)}))
       else if(frameProfile==='work')info.work=workSummary(report.frames)
+      else if(frameProfile==='pacing'){
+        report.rafTicks=info.ticks
+        delete info.ticks
+        try { info.pacing=pacingSummary(report.frames,report.rafTicks,trace&&await trace()) }
+        catch(error){errors.push(String(error))}
+      }
       else info.gpu=gpuSummary(report.frames)
       if(info.cpu?.unavailable)errors.push(info.cpu.unavailable)
       if(info.workers?.unavailable)errors.push(info.workers.unavailable)
@@ -678,7 +696,6 @@ async function flight(site,n){
       else if(!report.gpu.boundaries)errors.push('No pass markers observed. Build the fixture with --passes.')
       else report.gpu.passes=passSummary(frames)
     }
-    const canvas=report.submissions&&routeRate(frames,report.submissions)
     if(!pixels&&(!canvas||canvas.missing))errors.push('Incomplete game canvas submissions')
     const stats=delivery(frames,{pixels,port,budget:1000/target,buffered,depth,realtime,errors})
     const gpu=frames.map(f=>f.gpuMs).filter(Number.isFinite).sort((a,b)=>a-b)
