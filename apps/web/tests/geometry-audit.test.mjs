@@ -61,6 +61,24 @@ test('instanced requests count the submitted prefix, including off-screen work',
   assert.equal(top[1].sample, undefined)
 })
 
+test('streamed grids use their real index range and preceding camera context', () => {
+  const { engine, frame, mesh } = harness()
+  engine._currentEffect = {}
+  engine._currentDrawContext = {}
+  mesh.name = 'Ground 1:0:0'
+  mesh.material = {}
+  mesh._draw(0, 0, 3072)
+  globalThis.__flightNativeTile(mesh, 3024, 36, {})
+  engine._currentRenderTarget = {}
+  globalThis.__flightNativeTile(mesh, 0, 3072, {})
+  const { indexed, residency, top } = frame()
+  assert.equal(indexed, 1036)
+  assert.equal(top[1].start, 3024)
+  assert.equal(top[1].sample, undefined)
+  assert.equal(residency.Ground.indices, 2)
+  assert.equal(residency.Ground.contexts, 1)
+})
+
 test('diagnostic includes small draws and separates exact pose, program, order and scene residency', () => {
   const { mesh, engine, frame, identity } = harness()
   mesh.name = 'Urban • profile 1/2'

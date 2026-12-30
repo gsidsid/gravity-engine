@@ -114,6 +114,9 @@ attribute farState: vec4f;
 uniform tileAt: vec3f;
 uniform surfaceAt: vec2f;
 uniform eased: vec4f;
+#ifdef TILE_STREAM
+var<storage, read> visibleGrids: array<vec4f>;
+#endif
 #ifdef SURVEY_AXIS
 uniform surveyGrid: vec3f;
 fn knot(i: i32) -> f32 {
@@ -147,17 +150,27 @@ fn main(input: VertexInputs) -> FragmentInputs {
   var pool = -.5f;
   var inset = 0.f;
 #ifdef TILED
-  let tile = uniforms.tileAt;
+  var tile = uniforms.tileAt;
+  var address = uniforms.surfaceAt;
+  var eased = uniforms.eased;
+#ifdef TILE_STREAM
+  if (input.instanceIndex != 0u) {
+    let record = input.instanceIndex * 3u;
+    tile = visibleGrids[record].xyz;
+    address = visibleGrids[record + 1u].xy;
+    eased = visibleGrids[record + 2u];
+  }
+#endif
   let step = tile.z / ${quads}.;
-  if (uniforms.surfaceAt.x >= 0.) {
+  if (address.x >= 0.) {
     let xz = tile.xy + vertex.xz * step;
-    let y = textureLoad(terrain, vec2i(uniforms.surfaceAt + vertex.xz), 0).r;
+    let y = textureLoad(terrain, vec2i(address + vertex.xz), 0).r;
     vertex = vec3f(xz.x, y + vertex.y * step, xz.y);
   }
   // Parent weights are synchronized on tile corners. Never fade a
   // retreating tile by camera range independently of its neighbours.
   let uv = saturate((vertex.xz - tile.xy) / tile.z);
-  let edge = mix(uniforms.eased.xy, uniforms.eased.zw, uv.y);
+  let edge = mix(eased.xy, eased.zw, uv.y);
   let parent = mix(edge.x, edge.y, uv.x);
   normal = mix(vertexInputs.normal, vertexInputs.farNormal, parent);
   grass = mix(grass, vertexInputs.farPasture, parent);

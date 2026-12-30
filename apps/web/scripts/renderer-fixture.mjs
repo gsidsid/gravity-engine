@@ -124,6 +124,14 @@ const fixture = {
         code=replace(code,'head.part.show!()', "head.part.show!()\n    report(head.part,'show',0)")
         code=replace(code,'checking ??= check(scene, head.snapshot, shaders)',"if(!checking)report(head.part,'check',0)\n    checking ??= check(scene, head.snapshot, shaders)")
         break
+      case 'land/tileStream.ts': {
+        const draw = '    tile.getScene()._activeIndices.addCount(count, false)'
+        const work = values.work ? 'if (globalThis.__telemetry) globalThis.__telemetry.gridDraws = (globalThis.__telemetry.gridDraws || 0) + 1' : ''
+        code=replace(code,draw,`    ${work}
+    globalThis.__flightNativeTile?.(tile, range?.start ?? part.indexStart, count, index)
+${draw}`)
+        break
+      }
       case 'land/tiles.ts':
         if(!values.stages||!code.includes('    if (focused) opening = false'))return
         // Distinguish a missing packet from a ready mesh temporarily

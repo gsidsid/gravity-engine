@@ -273,6 +273,7 @@ export function createLand(
           ...defines,
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
+          ...(tiled && axis && pipeline ? ['#define TILE_STREAM'] : []),
           ...(cut ? ['#define CUT'] : []),
           ...(openCountry ? ['#define TERRAIN_AIR'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
@@ -357,7 +358,7 @@ export function createLand(
   }
   for (const material of tileMaterials) {
     material.setVector4('aperture', aperture)
-    material.metadata = { ...material.metadata, aperture }
+    material.metadata = { ...material.metadata, aperture, tileStream: !!(axis && pipeline) }
   }
   surface.material = slopes
   patch.material = contact

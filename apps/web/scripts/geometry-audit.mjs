@@ -1,6 +1,6 @@
 // Diagnostic-only. Stringified into one isolated browser page. Inspect the
 // indexed requests Babylon sends to the main camera, including extra draws
-// from camera streams. Native draws, unindexed work and occlusion are outside
+// from camera and grid streams. Other native draws, unindexed work and occlusion are outside
 // this estimate. The sample uses the vertex data before shader deformation.
 export function installGeometryAudit() {
   let current, clip, draws, ticks = 0
@@ -18,14 +18,14 @@ export function installGeometryAudit() {
   // Snapshot the draw, not the state of the mesh when indirect reads finish.
   // Matching poses and programs are necessary but insufficient for merging.
   // In particular, distinct index buffers and instance streams still matter.
-  function state(mesh, engine) {
+  function state(mesh, engine, index = engine._currentIndexBuffer) {
     const meta = mesh.metadata, program = id(engine._currentEffect)
     const pose = mesh.getWorldMatrix().m.join(',')
     const key = program && mesh.material ? [program, id(mesh.material), id(meta?.cityShapes),
       id(meta?.daylight), id(meta?.cityEntry), mesh.renderingGroupId, mesh.visibility, pose].join('/') : Symbol()
     // A series reuses one owner for its uniforms and bind groups while
     // retaining distinct vertex streams. Count both at submission time.
-    return { mesh: id(mesh), program, pose, key, index: id(engine._currentIndexBuffer),
+    return { mesh: id(mesh), program, pose, key, index: id(index),
       context: id(engine._currentDrawContext) }
   }
   function census(scene, rows) {
@@ -169,6 +169,15 @@ export function installGeometryAudit() {
     clip = scene.getTransformMatrix().clone()
     const engine = scene.getEngine()
     const draw = proto._draw, elements = engine.drawElementsType
+    // Grids issue their own native ranges on the preceding draw context.
+    // Never sample their representative lattice as the deformed surface.
+    globalThis.__flightNativeTile = (tile, start, count, index) => {
+      if (!draws || !count || !lumen.targets || engine._currentRenderTarget !== lumen.targets.main) return
+      const row = { name: tile.name, id: tile.uniqueId, material: tile.material?.name,
+        start, triangles: count / 3, instances: 1, total: count / 3, source: tile.getTotalIndices() / 3, grid: true }
+      draws.push(row)
+      states.set(row, state(tile, engine, index))
+    }
     proto._draw = function () {
       const previous = current
       current = this

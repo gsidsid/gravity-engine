@@ -1,6 +1,8 @@
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { departureFamilies, firstView, skyline } from './departure.ts'
 import { packedFields } from './tileFields.ts'
+import { GridTile, TileStream } from './tileStream.ts'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { GroundBounds, surveyBounds } from './bounds.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
@@ -116,10 +118,11 @@ export function createTiles(
   const engine = scene.getEngine()
   const indices = tileIndices()
   const grid = ledger?.texture ? new Lattice(engine, tileLattice(), false, 3) : undefined
+  const stream = material.metadata?.tileStream ? new TileStream(engine as WebGPUEngine) : undefined
   // Unusual surveys without an aligned axis retain explicit coordinates.
   const surfaceBytes = 12 * 4 + (ledger?.axis ? 0 : 2 * 4)
   const tileBytes = (surfaceBytes + (grid ? 0 : positionBytes)) * corners
-  let gpuBytes = indices.byteLength + (grid ? corners * positionBytes : 0), resident = 0
+  let gpuBytes = indices.byteLength + (grid ? corners * positionBytes : 0) + (stream?.byteLength ?? 0), resident = 0
   let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
   const morph = transitions<Node>(top, ledger?.animated ? n => !n.position && !!n.drawn?.source : undefined)
@@ -195,6 +198,7 @@ export function createTiles(
     const n = byMesh.get(mesh)
     const effect = selected.getEffect()
     if (!effect) return
+    stream?.bind()
     const source = n && !n.position ? n.drawn?.source : undefined
     effect.setFloat2?.('surfaceAt', source?.[0] ?? -1, source?.[1] ?? -1)
     if (!n?.border) return void effect.setFloat4('eased', 0, 0, 0, 0)
@@ -320,7 +324,21 @@ export function createTiles(
         return
       }
     }
-    const mesh = new Mesh('Ground ' + n.name, scene)
+    const mesh = stream && grid && !hole ? new GridTile('Ground ' + n.name, scene) : new Mesh('Ground ' + n.name, scene)
+    if (stream && mesh instanceof GridTile) {
+      mesh.stream = stream
+      mesh.write = (data, at) => {
+        const source = n.drawn?.source
+        if (!source || !n.border) return false
+        data[at] = n.x * n.size
+        data[at + 1] = n.z * n.size
+        data[at + 2] = n.size
+        data[at + 4] = source[0]
+        data[at + 5] = source[1]
+        for (let i = 0; i < 4; i++) data[at + 8 + i] = weight(n.border[i])
+        return true
+      }
+    }
     mesh.parent = root
     mesh.isPickable = false
     mesh.material = material
@@ -1759,6 +1777,7 @@ export function createTiles(
       covered = focused = lensReady = false
       waiting = prefetch = 0
       grid?.dispose()
+      stream?.dispose()
       engine._releaseBuffer(index)
       gpuBytes = 0
       material.onBindObservable.remove(bound)

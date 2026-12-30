@@ -11,6 +11,7 @@ import { coverage } from '../visibility/tiles.ts'
 import { compact, sectionBits } from '../visibility/shallows.ts'
 import { submerged } from '../visibility/seabed.ts'
 import { GroundBounds } from '../land/bounds.ts'
+import { GridTile, type TileStream } from '../land/tileStream.ts'
 import { fall } from '../land/curve.ts'
 import { cameraStride, probeGrid, reflectedStride, type Relief, type Stride } from './probeGrid.ts'
 import { translated } from './bounds.ts'
@@ -112,10 +113,13 @@ export function tiles(scene: Scene, camera: Camera) {
   } | undefined
   const density = new WeakMap<Relief, Stride>()
   const slots = new Map<AbstractMesh, ReturnType<typeof slot>>()
+  const streams = new Set<TileStream>()
   const active: (ReturnType<typeof slot> | SubMesh | undefined)[] = []
   let used = 0
 
   function restore() {
+    for (const stream of streams) stream.end()
+    streams.clear()
     while (used) {
       const draw = active[--used]!
       if ('indexCount' in draw) draw.indexCount = draw.getMesh().getTotalIndices()
@@ -278,7 +282,12 @@ export function tiles(scene: Scene, camera: Camera) {
       }
       if (stride > 1 || reach < 2 || corner.hidden)
         select(mesh, corner.x, corner.z, reach, corner.hidden, stride)
+      if (mesh instanceof GridTile && mesh.subMeshes[0].indexCount) {
+        mesh.stream.stage(mesh, slots.get(mesh))
+        streams.add(mesh.stream)
+      }
     }
+    for (const stream of streams) stream.publish()
     if (coast?.count) engine.updateDynamicIndexBuffer(coast.buffer, coast.packed.subarray(0, coast.count))
   }, 1)
   const after = scene.onAfterDrawPhaseObservable.add(restore)

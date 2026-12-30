@@ -688,7 +688,7 @@ async function flight(site,n){
     if(o.geometry){
       const samples=frames.filter(f=>f.geometry).length
       report.diagnostic={mode:'geometry',instrumented:true,samples,
-        scope:'Babylon indexed main mesh draws, top 40. Areas from local vertices before shader deformation, without occlusion.'}
+        scope:'Indexed Babylon meshes and streamed grids on the main camera, top 40. Areas from local vertices before shader deformation, without occlusion.'}
       if(!samples)errors.push('No indexed main mesh draws captured')
     }
     if(o.passes){
