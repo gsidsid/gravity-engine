@@ -1,3 +1,4 @@
+import { indoors } from '../merchants/shelter'
 import { chargeReturn } from './chargeReturn'
 import { metal, press } from '../../port/metalwork'
 import { type V, X, Y, Z } from '../../vessel/geometry'
@@ -21,7 +22,7 @@ export function chargeArchitecture(b:Yard){
   box(b.earth,-7.023,1.85,v-11.477,7.284,3.661,.467)
   box(seal,-7.017,.159,v-11.164,7.269,.285,.322)
   box(b.frame,-10.605,1.85,v-5.723,.127,3.697,11.348)
-  chargeReturn(b)
+  indoors(b.g,()=>chargeReturn(b))
   box(iron,-3.555,1.825,v-.481,.336,3.628,.523)
   box(b.frame,-3.647,3.201,v-1.923,.519,.933,2.946)
   if(who==='ROTHE')salon(b)

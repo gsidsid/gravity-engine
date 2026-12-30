@@ -1,6 +1,7 @@
+import { passagePlant, passageWall } from './passagePlant'
 import { wayBeam } from './wayBeam'
 import { X, Y, Z } from '../../vessel/geometry'
-import { formedTube } from '../../port/metalwork'
+import { formedTube, metal } from '../../port/metalwork'
 import { castText } from '../letterpress/cast'
 import { indoors } from '../merchants/shelter'
 import { rampHalf, rampX } from './plan'
@@ -157,7 +158,7 @@ function gate(b:Yard){
   const {g,t,v,mid,fine,box,sign}=b
   const w=rampHalf*2,lo=rampX-rampHalf,hi=rampX+rampHalf
   intake(b,lo)
-  b.slab(b.earth,hi+.022,-3.384,-v+.334,v-11.568,0,3.674)
+  passageWall(b,hi+.022)
   box(b.frame,rampX,6.513,v-.866,w+.361,4.329,1.179)
   box(b.paint,rampX,5.845,v-.328,w+.638,1.189,.369)
   shutter(b,rampX,v-.671,w-.324,4.131)
@@ -174,13 +175,17 @@ function gate(b:Yard){
   // Public underpass beside the two vehicle gates.
   sign('WAY OUT',0,4.329,v-.253,5.77,.859,b.light)
   box(b.frame,0,4.39,v-.643,6.782,1.367,.541)
+  const strip=b.dry?metal.optic(0xffe5c5):b.light
   for(let i=0;i<=4;i++){
     const z=(i/4-.5)*(2*v-2.64)
     box(iron,0,3.553,z,7.267,.257,.361)
-    box(b.light,0,3.414,z,4.119,.059,.211)
-    if(fine&&i%2===0)g.lamp([0,3.331,z],b.light[0],1.786,-1)
+    box(strip,0,3.414,z,4.119,.059,.211)
+    if(fine&&i%2===0)g.lamp([0,3.331,z],strip[0],1.786,-1)
   }
-  wayBeam(b)
+  indoors(g,()=>{
+    wayBeam(b)
+    passagePlant(b)
+  })
 }
 
 export function threshold(b:Yard,unit:(b:Yard)=>void=inspection){
