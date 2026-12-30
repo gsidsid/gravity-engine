@@ -11,7 +11,7 @@ import { portCoverage, reflectedSurface, surfaceOutputs } from './glsl'
 import { sheets } from './ledger'
 import { packDeposit, type Deposit } from './matter'
 import { driftRead, sheetRead, snowNoise, type SnowSheets } from './snow'
-import { across, bankCount, bankReach, bankStart, finest, gridCells, ringPlaces, rings, sinks } from './rings'
+import { bankCount, bankExtent, bankLevel, bankReach, bankStart, gridCells, ringPlaces, rings, sinks } from './rings'
 
 // Snow deep enough to stand out is ground of its own: a mesh around the lens
 // that rises where the snow sheets say so. Banks and drifts then hide what is
@@ -49,6 +49,7 @@ varying vec3 site;
 varying vec3 away;
 varying float cellOf;
 uniform vec3 lensAt;
+uniform float bankMerge;
 ` +
   snowNoise +
   `uniform highp sampler2D nearBed,wideBed;
@@ -60,6 +61,7 @@ void main(){
   cellOf=grid.z;
   vec2 p=grid.xy+position.xy*grid.z,d=abs(p-eyeAt.xz)/grid.w;
   float turn=smoothstep(.72,.92,max(d.x,d.y));
+  if(position.z<.5)turn=max(turn,bankMerge);
   p-=mod(position.xy,2.)*grid.z*turn;
   float deep=driftAt(p,nearSnow(p,eyeAt)).x;
   float y=deep-${sinks.toFixed(3)};
@@ -155,7 +157,7 @@ function grids(scene: Scene) {
   data.positions = positions
   data.indices = indices
   data.applyToMesh(mesh)
-  mesh.alwaysSelectAsActiveMesh = true
+  mesh.cullingStrategy = Mesh.CULLINGSTRATEGY_STANDARD
   mesh.isPickable = false
   mesh.doNotSyncBoundingInfo = true
   return mesh
@@ -164,8 +166,9 @@ function grids(scene: Scene) {
 export class Drifts {
   readonly mesh: Mesh
   private readonly material: ShaderMaterial
-  private readonly centre = Vector3.Zero()
-  private ceiling = 0
+  private readonly minimum = Vector3.Zero()
+  private readonly maximum = Vector3.Zero()
+  private level = 0
   constructor(scene: Scene, sheetsOf: () => SnowSheets | undefined) {
     this.mesh = grids(scene)
     this.material = new ShaderMaterial(
@@ -177,7 +180,7 @@ export class Drifts {
       },
       {
         attributes: ['position'],
-        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'glimpse', 'firstBank', 'portShare', 'deposit', 'nearTiles', 'wideTiles', 'snowShare', 'detailGrain'],
+        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'glimpse', 'firstBank', 'bankMerge', 'portShare', 'deposit', 'nearTiles', 'wideTiles', 'snowShare', 'detailGrain'],
         samplers: ['nearBed', 'wideBed', 'snowGrain'],
       },
     )
@@ -187,34 +190,26 @@ export class Drifts {
       const effect = this.material.getEffect()
       if (effect) sheetsOf()?.lend(effect)
     })
-    this.material.setInt('firstBank', 0)
+    this.select(0)
     this.mesh.material = this.material
     this.mesh.metadata = { snowReflection: this }
     this.mesh.setEnabled(false)
   }
 
-  // Raw mesh coordinates are grid addresses. Only the shader knows where
-  // they lie. Bound its five snapped squares in site space and transform
-  // the box into the ship's cube frame once, before selecting any faces.
-  reflect(origin: Vector3, pixels: number) {
-    const world = this.mesh.computeWorldMatrix(true)
-    const m = world.m
-    const half = (across / 2 + 1) * finest * 2 ** (rings - 1)
-    const up = (this.ceiling + sinks) / 2
-    const c = Vector3.TransformCoordinates(this.centre, world).subtractInPlace(origin)
-    const x = half * (Math.abs(m[0]) + Math.abs(m[8])) + up * Math.abs(m[4])
-    const y = half * (Math.abs(m[1]) + Math.abs(m[9])) + up * Math.abs(m[5])
-    const z = half * (Math.abs(m[2]) + Math.abs(m[10])) + up * Math.abs(m[6])
-    const mask = groundFaces(c.x-x, c.y-y, c.z-z, c.x+x, c.y+y, c.z+z)
-    const first = bankStart(pixels, Math.abs(c.y) - y)
+  private select(level: number) {
+    const first = Math.floor(level)
     this.mesh.subMeshes[0].indexCount = bankCount(first)
-    this.material.setInt('firstBank', first)
-    return mask
+    this.material.setInt('firstBank', first).setFloat('bankMerge', level - first)
+  }
+
+  reflect(origin: Vector3, pixels: number) {
+    const { minimumWorld: a, maximumWorld: b } = this.mesh.getBoundingInfo().boundingBox
+    this.select(bankStart(pixels, Math.max(a.y - origin.y, origin.y - b.y)))
+    return groundFaces(a.x-origin.x, a.y-origin.y, a.z-origin.z, b.x-origin.x, b.y-origin.y, b.z-origin.z)
   }
 
   endReflection() {
-    this.mesh.subMeshes[0].indexCount = bankCount(0)
-    this.material.setInt('firstBank', 0)
+    this.select(this.level)
   }
   /** Before the scene is drawn. `site` carries the snow; without it there is none. */
   update(site: TransformNode | undefined, depth: number, matter: Deposit, sunward: Vector3, lens: Vector3, pixel: number, share: number) {
@@ -226,9 +221,15 @@ export class Drifts {
     if (Math.abs(eye.y) >= bankReach('wide')) return void this.mesh.setEnabled(false)
     // Includes wind loads, plough banks, jet lips and the sheet's
     // hysteresis on depth changes. Keep a large margin above the pack.
-    this.ceiling = 16 + depth * 24
-    this.centre.set(eye.x, (this.ceiling - sinks) / 2, eye.z)
+    const ceiling = 16 + depth * 24
     if (this.mesh.parent !== site) this.mesh.parent = site
+    // The vertex buffer contains grid addresses. Supply physical bounds
+    // to both the camera frustum and the independent reflection faces.
+    this.minimum.set(eye.x - bankExtent, -sinks, eye.z - bankExtent)
+    this.maximum.set(eye.x + bankExtent, ceiling, eye.z + bankExtent)
+    this.mesh.getBoundingInfo().reConstruct(this.minimum, this.maximum, site.getWorldMatrix())
+    this.level = bankLevel(eye.y, ceiling)
+    this.select(this.level)
     this.mesh.setEnabled(true)
     this.material
       .setArray4('places', ringPlaces(eye.x, eye.y, eye.z))
