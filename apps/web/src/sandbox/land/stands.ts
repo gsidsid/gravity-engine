@@ -6,7 +6,6 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
-import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
 import { established, resolved, settling, standing } from './standing'
@@ -99,27 +98,12 @@ export function* floorLayers(lawn: boolean, grown: boolean) {
 let sprayPixels: Uint8Array | undefined
 let crownPixels: Uint8Array | undefined
 let projected: Uint8Array | undefined
-// Somewhere it is warm enough for a blade of grass.
-function thaws(climate: Float32Array) {
-  for (let k = 2; k < climate.length; k += 4) if (frost(climate[k]) < 0.9) return true
+/** The WebGPU minima cover the six sampled textures. Skip assembly only
+ * where the whole survey is frozen or has no worker to grow the plots. */
+export function lawned(climate: Float32Array) {
+  if (typeof Worker === 'undefined') return false
+  for (let k = 2; k < climate.length; k += 4) if (frost(climate[k]) < .9) return true
   return false
-}
-/** Whether grass and litter grow blade by blade here. */
-export function lawned(scene: Scene, climate: Float32Array, theme: LandData['theme']) {
-  if (!thaws(climate)) return false
-  // Forward lighting has no cover chart for the ground of dry sites.
-  if (!pipelineOf(scene) && (theme === 'badlands' || theme === 'dune')) return false
-  // At most seven vertex samplers for the lawn, and eight fragment plus
-  // two vertex samplers when the ground has roads, litter and cloud shadows.
-  const engine = scene.getEngine()
-  const caps = engine.getCaps()
-  return (
-    caps.textureFloat &&
-    typeof Worker !== 'undefined' &&
-    caps.maxVertexTextureImageUnits >= 7 &&
-    caps.maxTexturesImageUnits >= 8 &&
-    caps.maxCombinedTexturesImageUnits >= 10
-  )
 }
 export function* stands(
   root: TransformNode,
@@ -256,8 +240,8 @@ export function* stands(
   /** Shapes that carry snow but do not bend with the airflow. */
   const dusted: ShaderMaterial[] = []
   const turf =
-    lawned(scene, climate, data.theme)
-      ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
+    lawned(climate)
+      ? lawn(root, data, climate, common, cover, sheet, terrain, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
   if (ready && !turf) {

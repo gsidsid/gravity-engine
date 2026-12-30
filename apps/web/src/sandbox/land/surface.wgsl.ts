@@ -11,12 +11,12 @@ const localSize = spacing(finest) * quads
 const atlas = /* wgsl */ `
 var terrain: texture_2d<f32>;
 
-fn sampleTriangle(at: vec2i, uv: vec2f) -> f32 {
-  let east = textureLoad(terrain, at + vec2i(1, 0), 0).r;
-  let south = textureLoad(terrain, at + vec2i(0, 1), 0).r;
+fn sampleTriangle(map: texture_2d<f32>, at: vec2i, uv: vec2f) -> f32 {
+  let east = textureLoad(map, at + vec2i(1, 0), 0).r;
+  let south = textureLoad(map, at + vec2i(0, 1), 0).r;
   let t = 1. - uv.x - uv.y;
-  if (t >= 0.) { return dot(vec3f(textureLoad(terrain, at, 0).r, east, south), vec3f(t, uv)); }
-  return dot(vec3f(textureLoad(terrain, at + vec2i(1), 0).r, east, south), vec3f(-t, 1. - uv.yx));
+  if (t >= 0.) { return dot(vec3f(textureLoad(map, at, 0).r, east, south), vec3f(t, uv)); }
+  return dot(vec3f(textureLoad(map, at + vec2i(1), 0).r, east, south), vec3f(-t, 1. - uv.yx));
 }
 `
 
@@ -40,9 +40,11 @@ fn drawnHeight(p: vec2f, fallback: f32) -> f32 {
   let slot = (entry - 1) & 1023;
   let grid = p / (step * f32(1u << level)) - vec2f((place >> vec2u(level)) * ${quads});
   let a = clamp(vec2i(floor(grid)), vec2i(0), vec2i(${quads - 1}));
-  return sampleTriangle(vec2i(slot % ${across}, slot / ${across}) * ${side} + a, grid - vec2f(a));
+  return sampleTriangle(terrain, vec2i(slot % ${across}, slot / ${across}) * ${side} + a, grid - vec2f(a));
 }
 `
+
+export const terrainHeight = atlas + heights
 
 export const pool = /* wgsl */ `
 #ifdef CONTACT_GROUND
@@ -59,7 +61,7 @@ fn waterDepth(p: vec2f) -> f32 {
   let grid = p / step - floor(at / (step * ${quads}.)) * ${quads}.;
   let a = clamp(vec2i(floor(grid)), vec2i(0), vec2i(${quads - 1}));
   let base = vec2i(${insetColumn} + slot * ${side}, ${header + 1});
-  return sampleTriangle(base + a, saturate(grid - vec2f(a)));
+  return sampleTriangle(terrain, base + a, saturate(grid - vec2f(a)));
 }
 #endif
 `
@@ -129,8 +131,7 @@ attribute normal: vec3f;
 #ifdef CONTACT_GROUND
 uniform contactBounds: vec4f;
 uniform contactShare: f32;
-${atlas}
-${heights}
+${terrainHeight}
 #endif
 #endif
 

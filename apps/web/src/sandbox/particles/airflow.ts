@@ -63,7 +63,7 @@ type Bindable = {
 
 // The solver reports an RMS gust speed. Each independent sine contributes
 // half its squared amplitude, with less vertical motion near the ground.
-const gustScale = 1 / Math.sqrt((0.8 ** 2 + 0.45 ** 2) / 2)
+export const gustScale = 1 / Math.sqrt((0.8 ** 2 + 0.45 ** 2) / 2)
 
 /** `vec4 airAt(vec3 p)`: velocity in m/s, and from 0 to 1 how far exhaust rules there. */
 export const airflowGLSL = String.raw`

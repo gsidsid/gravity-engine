@@ -14,13 +14,12 @@ import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { splice, surface } from '../light/splice'
-import { air, lighting } from '../land/atmosphere'
-import { planting } from '../land/foliage'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
+import * as grass from './lawn.wgsl.ts'
 import { inSight, sight } from '../land/footprint'
 import type { PlotPriority } from '../land/motionDetail'
 import { locate } from '../land/detail'
-import { fading, reach as projects } from '../view/detail'
+import { reach as projects } from '../view/detail'
 import { forms } from '../view/forms'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
@@ -29,18 +28,15 @@ import { parkedCraft, plotCache } from '../renderer/plotCache'
 import { sharedSurvey } from '../land/shared'
 import { drying } from '../land/sere'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
-import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
+import { airflowOf, airUniforms } from '../particles/airflow'
 import {
   bladeBytes,
   bladeRange,
   bladeShare,
   channels,
-  full,
   lawnReach,
   levels,
   litterReach,
-  longest,
-  ranges,
   ringEnd,
   rings,
   shareAt,
@@ -48,15 +44,12 @@ import {
   steps,
   stretchFor,
   tallestTuft,
-  thinning,
   vertexBytes,
-  widest,
   type Plot,
   type Strewn,
 } from './pasture'
 import { afar } from './afar'
-import { buriedGLSL, canopyGLSL, canopyOf, canopyUniforms } from '../light/canopy'
-import { bladeShape, species } from './kinds'
+import { canopyOf, canopyUniforms } from '../light/canopy'
 import { bindPlantKinds } from './species'
 import { grown, natives, organs } from './natives'
 import type { Task } from './pasture.worker'
@@ -68,346 +61,6 @@ import type { Task } from './pasture.worker'
 const flying = 6
 /** Plots whose heights are looked at again each frame. */
 const settling = 6
-/** Plots across the table of heights. More than are ever held side by side. */
-const wrap = 32
-
-const f = (v: number) => v.toFixed(6)
-const spread = ([low, high]: readonly [number, number]) => `${f(low)}+${f(high - low)}*`
-const ground = String.raw`
-uniform sampler2D cover;
-uniform vec3 extent;
-uniform highp sampler2D table;
-uniform float plotScale;
-varying vec3 lawnEye;
-// Height of the drawn ground, and where the site's light map is read there.
-#ifdef AFAR
-// Side of a plot, where its ring starts and is full, and the width of a pixel
-// one metre away. Then the same two distances for the next ring.
-uniform vec4 ring;
-uniform vec2 ringNext;
-uniform float detailGrain;
-// First place in the table, and its entries per metre, east and south.
-uniform vec4 grid;
-vec2 plotAt(vec2 e){return e*(ring.x+1.)-.5;}
-vec3 groundAt(vec2 xz,vec2 tile){
-  vec3 point=vec3(xz.x,-2e4,xz.y);
-  vec2 q=clamp((xz-grid.xy)*grid.zw,0.,float(textureSize(table,0).x)-1.001),i=floor(q);
-  q-=i;
-  return vec3(rooted(point,point+site).y,
-    mix(texelFetch(table,ivec2(i.x,0),0).x,texelFetch(table,ivec2(i.x+1.,0),0).x,q.x),
-    mix(texelFetch(table,ivec2(i.y,0),0).y,texelFetch(table,ivec2(i.y+1.,0),0).y,q.y));
-}
-#else
-vec2 plotAt(vec2 e){return e*${f(span + 1)}-.5;}
-// The table has the samples of each plot, and wraps round.
-vec3 groundAt(vec2 xz,vec2 tile){
-  ivec2 first=((ivec2(floor(tile/SPAN+.5))%WRAP)+WRAP)%WRAP*EACH;
-  vec2 q=clamp((xz-tile)*STEPS/SPAN,0.,STEPS-.001),i=floor(q);
-  q-=i;
-  ivec2 c=first+ivec2(i);
-  vec3 g=mix(mix(texelFetch(table,c,0).xyz,texelFetch(table,c+ivec2(1,0),0).xyz,q.x),
-    mix(texelFetch(table,c+ivec2(0,1),0).xyz,texelFetch(table,c+1,0).xyz,q.x),q.y);
-  vec3 point=vec3(xz.x,g.x,xz.y);
-  g.x=rooted(point,point+site).y;
-  return g;
-}
-#endif
-void lit(vec3 p,vec2 grid){
-  lawnEye=cameraPosition-p-site;
-  illuminate(p,grid);
-  vec2 stamp=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
-  illumination.r*=1.-.79*dapple(p,sun,sat(stamp.r+.51*stamp.g));
-  illumination.g*=1.-.26*stamp.g;
-}
-`
-  .replaceAll('SPAN', f(span))
-  .replaceAll('STEPS', f(steps))
-  .replaceAll('WRAP', String(wrap))
-  .replaceAll('EACH', String(steps + 1))
-// The plot's own matrix carries its place, so the light and the bend of far
-// ground find a point by `site`.
-const shared = splice('#define CLOSE_GROWTH\n' + lighting + planting, [
-  ['uniform mat4 world,', 'uniform vec3 site;\nuniform mat4 world,'],
-  ['vec3 p=(world*vec4(local,1.)).xyz;', 'vec3 p=local+site;'],
-])
-
-const bladesOf = (far: boolean) =>
-  (far ? '#define AFAR\n' : '') +
-  shared +
-  airflowGLSL +
-  canopyGLSL +
-  buriedGLSL +
-  String.raw`
-attribute vec3 position;
-attribute vec2 place;
-attribute vec4 turn,form,rest;
-uniform float sown;
-varying vec3 bladeN,bladeS,tone;
-varying vec3 bladeL;
-float profile(float kind,float t,float own){
-  if(kind>.25&&kind<.75)return t<.74?.5:.5+1.9*sin(sat((t-.74)/.26)*3.1416)*.65;
-  return .5*(.62+.38*smoothstep(0.,.3,t))*sqrt(max(0.,1.-t*t*t))*(1.-.35*t);
-}
-void main(){
-  vec2 foot=plotAt(place.xy),tile=(world[3].xyz-site).xz;
-#ifdef AFAR
-  // In low turf a record draws a second blade, beside the first and up to half
-  // the way to the next record. Behind the point stands how much it is needed.
-  float t=position.y,rows=1.,mate=floor(position.z),need=(position.z-mate)/.9,cast_=6.2831853*fract(turn.z*37.+.382);
-  foot+=mate*(.3+.2*fract(turn.w*51.+.618))*ring.x/64.*vec2(cos(cast_),sin(cast_));
-#else
-  float t=position.y,rows=position.z;
-#endif
-  // The horizontal distance is a lower bound on range. Reject only ranks
-  // outside even the unfaded share, with room for rounding in pow().
-  vec2 flatEye=cameraPosition.xz-(tile+foot)-site.xz;
-  float flatSq=dot(flatEye,flatEye),rank=rest.x*sown;
-#ifdef AFAR
-  float grown_=turn.x*turn.x*${f(tallestTuft)};
-  if(flatSq*rank>ring.y*ring.y*1.01||flatSq>ringNext.y*ringNext.y||flatSq*detailGrain*detailGrain*${f(forms.grass.forms[1].until ** 2)}>grown_*grown_){
-    gl_Position=vec4(2.,2.,2.,1.);return;
-  }
-#else
-  flatSq*=plotScale*plotScale;
-  if(flatSq*rank>${f(thinning.most * thinning.from ** 2 + 0.001)}||flatSq>${f(thinning.reach ** 2 + 1)}){
-    gl_Position=vec4(2.,2.,2.,1.);return;
-  }
-#endif
-  vec3 lie=groundAt(tile+foot,tile);
-  vec3 base=vec3(tile.x+foot.x,lie.x,tile.y+foot.y);
-  float range=length(cameraPosition-base-site);
-  // Blades leave by rank and the others widen, as far as single ones show.
-#ifdef AFAR
-  if(lie.x<-1e4){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float share=min(1.,pow(ring.y/max(range,.001),2.));
-  float stays=share*smoothstep(ring.y,ring.z,range)*(1.-smoothstep(ringNext.x,ringNext.y,range));
-#else
-  range-=max(0.,range-${f(full)})*(1.-plotScale);
-  float share=${f(thinning.most)}*min(1.,pow(${f(thinning.from)}/max(range,.001),2.));
-  float stays=share*(1.-smoothstep(${f(thinning.reach * 0.6)},${f(thinning.reach)},range));
-#endif
-  float here=sat((stays-rank)/(.25*stays+1e-6));
-  if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-#ifdef AFAR
-  // As wide as the blades nearby have become, and never less than a pixel. One
-  // too low to see is the colour of the ground.
-  float grain=ring.w*range;
-  float size=grown_*mix(.6,1.,here);
-  here*=smoothstep(${f(forms.grass.forms[1].until)},${f(fading.from)},size/(range*detailGrain))*mix(1.,need,mate);
-  if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float wide=max(turn.y*turn.y*${f(widest)}*12.,1.6*grain)*here;
-#else
-  float swell=min(12.,2.24*pow(${f(thinning.most)}/share,.75));
-  float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here)*pow(swell,.16),wide=turn.y*turn.y*${f(widest)}*swell*here;
-#endif
-#ifdef AFAR
-  size*=1.-.13*mate;
-  float way=6.2831853*fract(turn.z+mate*.31);
-  float faint=clamp(turn.y*turn.y*${f(widest)}*8./(1.6*grain),.2,1.);
-#else
-  float way=6.2831853*turn.z,faint=1.;
-#endif
-  vec2 ahead=vec2(cos(way),sin(way))*size;
-#ifdef AFAR
-  // From here on nobody sees a drooping blade meet the slope.
-  float rise=0.;
-#else
-  float rise=groundAt(base.xz+ahead,tile).x-base.y;
-#endif
-  float under=buried(base,size);
-  if(under>size){gl_Position=vec4(2.,2.,2.,1.);return;}
-  // One bound for every vertex of a blade. Gusts turn equal-length steps,
-  // the ground can lift them by |rise| and the folded edge spans <2.5 widths.
-  // Use the actual pass matrix, including off-axis projections and jitter.
-  vec4 rootClip=worldViewProjection*vec4(base-vec3(tile.x,0.,tile.y),1.);
-  mat4 planes=transpose(worldViewProjection);
-  vec2 scale=vec2(length(planes[0].xyz),length(planes[1].xyz))+length(planes[3].xyz);
-  float radius=size+abs(rise)+2.5*wide+.02;
-  if(any(greaterThan(abs(rootClip.xy),rootClip.ww+radius*scale))){
-    gl_Position=vec4(2.,2.,2.,1.);return;
-  }
-  // Bytes that hold two things, and a colour of 5, 6 and 5 bits.
-  float two=floor(form.z*255.+.5),marks=floor(form.w*255.+.5),paint=floor(rest.z*255.+.5)+256.*floor(rest.w*255.+.5);
-  float snap=floor(two/16.)/15.,drop=mod(two,16.)/15.*${f(ranges.drop[1])};
-  float kind=step(128.,marks)*.5,own=mod(marks,128.)/127.;
-  vec3 ink=vec3(floor(paint/2048.)/31.,mod(floor(paint/32.),64.)/63.,mod(paint,32.)/31.);
-  ink*=ink;
-  float lean=${spread(ranges.lean)}turn.w,bend=${spread(ranges.bend)}form.x,twist=${spread(ranges.twist)}form.y;
-  float veer=1.6*(fract(own*7.31)-.5),fold=.25+.5*fract(own*3.7),age=rest.y;
-  vec3 push=airBend(airAt(base+site+vec3(0.,.6*size,0.)).xyz,6.+10.*sat(size*2.-.2));
-  // The same walk as trail() in sward.ts: equal steps, so nothing stretches.
-  vec3 p=vec3(0.,lean>1.3?.005*own:-.002,0.),d=vec3(0.,1.,0.),e=d;
-  float stride=size/rows,give=1.5*clamp(size/.12,.12,1.2);
-  int last=int(position.y*rows+.5);
-  for(int i=0;i<4;i++){
-    if(float(i)>=rows||i>last)break;
-    float s=(float(i)+.5)/rows;
-    float down=lean+bend*s*s*(.4+.75*s)+drop*.6*smoothstep(snap-.2,snap+.2,s);
-    float w=way+veer*s;
-    vec3 n=vec3(cos(w)*sin(down),cos(down),sin(w)*sin(down));
-    n+=vec3(push.x,(push.y-.5*length(push.xz))*.6,push.z)*give*(.15+s);
-    n=normalize(n);
-    e=i==0?n:d;d=n;
-    if(i==last)break;
-    vec3 q=p+n*stride;
-    float bed=rise*dot(q.xz,ahead)/max(1e-6,size*size)+.0006+.004*own*s;
-    q.y=max(q.y,bed);
-    p=q;
-  }
-  vec3 along=normalize(d+e);
-  float w=way+veer*t;
-  vec3 side=vec3(-sin(w),0.,cos(w));
-  side=normalize(side-along*dot(side,along));
-  vec3 n=cross(along,side);
-  if(n.y<0.)n=-n;
-  float turned=twist*(.25+t)*(lean>1.3?.35:1.);
-  vec3 across=side*cos(turned)+n*sin(turned);
-  n=n*cos(turned)-side*sin(turned);
-  float broad=max(.00004,wide*profile(kind,t,own));
-  p+=across*position.x*broad+n*fold*.55*abs(position.x)*broad;
-  bladeN=n;bladeS=across*(.25+.5*fold)*-position.x;
-  float dead=sat((t-(1.12-1.25*age))*5.)*sat(age*6.);
-  // A stalk thinner than a pixel is drawn wider than it is, so it stands out less.
-  if(kind>.25)dead=sat(.45+dead)*faint;
-  vec3 straw=vec3(.56,.44,.26)*(.72+.5*fract(own*13.1));
-  tone=mix(mix(ink*(.82+.3*t),vec3(.24,.24,.12),.33*(1.-smoothstep(0.,.22,t))),straw,dead);
-  if(age>.998)tone=ink;
-  float snowy=caught(base+p,p.y-rise*dot(p.xz,ahead)/max(1e-6,size*size)-under,abs(n.y));
-  tone=mix(tone,ladenTone.rgb,snowy);
-  vec3 local=vec3(base.x+p.x,base.y+p.y-under,base.z+p.z);
-  lit(local,lie.yz);
-  float open=smoothstep(-.02,.16,p.y-rise*dot(p.xz,ahead)/max(1e-6,size*size));
-  bladeL=vec3(illumination.r*mix(.5,1.,open),illumination.g*mix(.45,1.,open),snowy);
-  gl_Position=worldViewProjection*vec4(local-vec3(tile.x,0.,tile.y),1.);
-}
-`.replace('attribute vec3 position;', 'attribute vec3 position;\n' + ground)
-export const bladeVertex = bladesOf(false)
-/** Blades of the wide plots past the lawn, see `afar.ts`. */
-export const farVertex = bladesOf(true)
-// The worker stores linear reflectance. Match the display-space pigments
-// of bracken and its two-sided sunlight, wet sheen and cooler sky fill.
-const forward = String.raw`
-varying vec3 lawnEye;
-vec4 grassLight(vec3 pigment,vec3 n,vec2 light,float leaf){
-  vec3 v=normalize(lawnEye);
-  float wet=climateAir.y;
-  vec3 color=.75*sqrt(max(pigment,vec3(0.)))*(1.-.17*wet);
-  float incidence=dot(n,sun);
-  float back=pow(sat(-dot(v,sun)),5.);
-  float diffuse=mix(.036+.94*max(0.,incidence),.36+.61*abs(incidence)+.319*back,leaf);
-  vec3 fill=vec3(.672,.742,.804)*(.81+.19*n.y)*light.y;
-  vec3 direct=beamTint()*light.x;
-  float sheen=pow(sat(dot(n,normalize(v+sun))),mix(39.,91.,wet));
-  float glancing=pow(1.-sat(abs(dot(n,v))),3.);
-  color=color*(fill+direct*diffuse)+(.052+.23*wet)*sheen*direct;
-  color+=vec3(.024,.042,.054)*glancing*wet*light.y;
-  return vec4(haze(color),1.);
-}
-`
-export const bladeFragment = (traced: boolean) =>
-  air +
-  (traced ? surface : forward) +
-  String.raw`
-varying vec3 bladeN,bladeS,tone;
-varying vec3 bladeL;
-void main(){
-  vec3 n=normalize(normalize(bladeN)+bladeS);
-  n.y=abs(n.y);
-  ${
-    traced
-      ? `gN=n;gTone=tone;gRough=mix(.5,.82,bladeL.z);gKind=bladeL.z>.6?1.:3.;gSun=bladeL.x;gAo=bladeL.y;
-  exposedLeaf=1.-smoothstep(0.,.12,bladeL.z);
-  if(moisture.x>0.){
-    // At less than a pixel the two sides of the fold share a highlight.
-    // Measure the whole quad, even across the edge of the snow.
-    float spread=length(fwidth(bladeS))+.32*length(fwidth(bladeN));
-    float unresolved=smoothstep(.105,.71,spread)*moisture.x*moisture.y*moisture.z*exposedLeaf;
-    if(unresolved>0.){
-      vec3 centre=normalize(bladeN);
-      centre.y=abs(centre.y);
-      vec3 tuft=normalize(.46*centre+vec3(0.,.54,0.));
-      gN=normalize(mix(n,tuft,.86*unresolved));
-      gTone*=1.-.30*unresolved*smoothstep(.14,.55,max(tone.r,tone.g));
-    }
-  }
-  grow();gl_FragColor=vec4(0.);`
-      : 'gl_FragColor=grassLight(tone,n,bladeL.xy,1.-bladeL.z);'
-  }
-}
-`
-export const stillVertex =
-  shared +
-  species.declaration +
-  canopyGLSL +
-  buriedGLSL +
-  String.raw`
-attribute vec3 place;
-attribute vec4 facing,ink;
-attribute vec2 trim;
-flat varying vec4 leafCut;varying vec3 leafAt;
-varying vec3 normalAt,tone;
-varying vec4 state;
-` +
-  ground +
-  String.raw`
-void main(){
-  vec2 foot=plotAt(place.xy),tile=(world[3].xyz-site).xz;
-  vec3 lie=groundAt(tile+foot,tile);
-  vec3 p=vec3(tile.x+foot.x,lie.x,tile.y+foot.y);
-  float up=place.z*.5-.05;
-  float under=buried(p,.2);
-  p.y+=up-under;
-  lit(p,lie.yz);
-  normalAt=facing.xyz;
-  float snowy=caught(p,up-under,abs(facing.y));
-  tone=mix(ink.rgb*ink.rgb,ladenTone.rgb,snowy);
-  int whose=int(facing.w*127.+.5);
-  leafCut=whose>0?kindBlade[whose-1]:vec4(0.);
-  float spot=floor(trim.x*255.+.5),row=floor(spot*.25);
-  leafAt=vec3(row/60.,(spot-4.*row-1.)*1.2*leafCut.x,trim.y);
-  float open=smoothstep(-.02,.1,up);
-  state=vec4(illumination.r*mix(.75,1.,open),illumination.g*mix(.55,1.,open),ink.a*(1.-snowy),plotScale*length(cameraPosition-p-site));
-  gl_Position=worldViewProjection*vec4(p-vec3(tile.x,0.,tile.y),1.);
-}
-`
-export const stillFragment = (traced: boolean) =>
-  air +
-  (traced ? surface : forward) +
-  bladeShape +
-  String.raw`
-uniform vec4 prevailing;
-flat varying vec4 leafCut;varying vec3 leafAt;
-varying vec3 normalAt,tone;
-varying vec4 state;
-void main(){
-  // Only traced views accumulate time-varying coverage.
-  vec2 sampleAt=gl_FragCoord.xy${traced ? '+5.588238*floor(mod(prevailing.z*61.,64.))' : ''};
-  float grain=fract(52.9829189*fract(dot(sampleAt,vec2(.06711056,.00583715))));
-  if(grain<smoothstep(${f(litterReach * 0.75)},${f(litterReach)},state.w))discard;
-  vec3 tint=tone;
-  if(leafCut.x>0.){
-    // Stalk, blade, veins and what beetles have eaten, from its genes.
-    vec4 r=fract(leafAt.z*vec4(255.,97.3,43.7,161.9)*.618);
-    float w=abs(leafAt.y),side=leafAt.y>0.?1.:-1.,u=(leafAt.x-.13)/.87;
-    float fine=max(fwidth(leafAt.y),1e-4),half_=u>0.?max(bladeHalf(u,side,leafCut,r),.012):.012;
-    vec2 hole=vec2(u-.2-.6*r.y,leafAt.y-leafCut.x*(r.z-.5));
-    float bladeCoverage=sat(.5+(half_-w)/fine);
-    if(r.w>.72)bladeCoverage=min(bladeCoverage,sat(.5+(length(hole)-.03-.07*r.x)/fine));
-    if(bladeCoverage<=.04+.92*fract(grain+.37))discard;
-    float near=1.-smoothstep(.02,.12,fine);
-    float rib=1.-smoothstep(.008,.03,w),vein=.5+.5*cos((u-w*.75)*44.);
-    tint*=1.+near*(.35*rib+.16*(vein-.5)-.3*smoothstep(.55,1.,w/half_)*r.x);
-  }
-  ${
-    traced
-      ? `gN=normalize(normalAt);
-  gTone=tint;gRough=mix(.92,.62,state.z);gKind=state.z>.5?3.:1.;gSun=state.x;gAo=state.y;
-  grow();gl_FragColor=vec4(0.);`
-      : 'gl_FragColor=grassLight(tint,normalize(normalAt),state.xy,state.z);'
-  }
-}
-`
-
 const localSide = 128, leafReach = 16
 type LocalSquare = { x: number; z: number }
 type Stand = { trees: Float32Array; offsets?: number[] }
@@ -728,6 +381,7 @@ const lawnPrograms = sharedSurvey((scene: Scene) => {
       // Babylon's createEffect acquires a reference on an exact cache hit.
       const acquired = scene.getEngine().createEffect(
         effect.name, effect.getAttributesNames(), effect.getUniformNames(), effect.getSamplers(), effect.defines,
+        undefined, undefined, undefined, undefined, ShaderLanguage.WGSL,
       )
       if (acquired === effect) held.add(effect)
       else acquired.dispose()
@@ -749,7 +403,6 @@ export function lawn(
   sheet: Vector3,
   /** Heights of the drawn tiles, from `land/footings.ts`. */
   terrain: BaseTexture,
-  traced: boolean,
   woods: readonly { trees: Float32Array }[] = [],
 ) {
   const scene = root.getScene(),
@@ -765,9 +418,9 @@ export function lawn(
   const world = sowing(data) >>> 0
   const each = steps + 1
   const table = RawTexture.CreateRGBATexture(
-    new Float32Array((wrap * each) ** 2 * 4),
-    wrap * each,
-    wrap * each,
+    new Float32Array((grass.wrap * each) ** 2 * 4),
+    grass.wrap * each,
+    grass.wrap * each,
     scene,
     false,
     false,
@@ -780,20 +433,16 @@ export function lawn(
     const i = locate(axis, v)
     return (i + (v - axis[i]) / (axis[i + 1] - axis[i]) + 0.5) / axis.length
   }
-  const make = (
-    name: string,
-    vertexSource: string,
-    fragmentSource: string,
-    attributes: string[],
-    kind: 'blades' | 'litter',
-  ) => {
+  const make = (name: string, source: typeof grass.blades) => {
+    const litter = source === grass.debris
     const m = new ShaderMaterial(
       name,
       scene,
-      { vertexSource, fragmentSource },
+      source,
       {
-        ...common,
-        attributes,
+        shaderLanguage: ShaderLanguage.WGSL,
+        defines: common.defines.filter(d => d === '#define WOODLAND'),
+        attributes: litter ? ['place', 'facing', 'ink', 'trim'] : ['position', 'place', 'turn', 'form', 'rest'],
         uniforms: [
           ...common.uniforms,
           'bounds',
@@ -802,12 +451,12 @@ export function lawn(
           'site',
           'plotScale',
           ...canopyUniforms,
-          ...(kind === 'blades' ? ['sown', 'ring', 'ringNext', 'grid', 'detailGrain', ...airUniforms] : []),
+          ...(litter ? [] : ['sown', 'ring', 'ringNext', 'grid', 'detailGrain', ...airUniforms]),
         ],
         samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'table'],
       },
     )
-    if (traced) surfaceMaterial(m, kind === 'blades' ? 'solid' : 'cutout')
+    surfaceMaterial(m, litter ? 'cutout' : 'solid')
     m.backFaceCulling = false
     m.setTexture('cover', cover)
       .setTexture('table', table)
@@ -815,34 +464,12 @@ export function lawn(
       .setVector3('extent', sheet)
     return m
   }
-  const blades = bladeFragment(traced)
-  const bladed = levels.map((l, k) =>
-    make(
-      'Lawn ' + k,
-      bladeVertex,
-      blades,
-      ['position', 'place', 'turn', 'form', 'rest'],
-      'blades',
-    ).setFloat('sown', shareAt(l.from)),
-  )
-  const litter = make(
-    'Litter',
-    stillVertex,
-    stillFragment(traced),
-    ['place', 'facing', 'ink', 'trim'],
-    'litter',
-  )
+  const bladed = levels.map((l, k) => make('Lawn ' + k, grass.blades).setFloat('sown', shareAt(l.from)))
+  const litter = make('Litter', grass.debris)
   bindPlantKinds(litter)
   const fields = afar({
     root,
-    material: (k) =>
-      make(
-        'Lawn afar ' + k,
-        farVertex,
-        blades,
-        ['position', 'place', 'turn', 'form', 'rest'],
-        'blades',
-      ).setFloat('sown', 1),
+    material: k => make('Lawn afar ' + k, grass.tufts).setFloat('sown', 1),
     world,
     sample: at,
     height: level,
@@ -870,7 +497,7 @@ export function lawn(
     return { positions, indices }
   })
   // Even the outer ring must fit inside the uninterrupted apron.
-  const port = !traced && data.port ? portSite(data.theme) : undefined
+  const port = data.port && !data.town ? portSite(data.theme) : undefined
   const margin = Math.max(lawnReach(1.5) + 3 * span, ringEnd(rings.length - 1) + 2)
   let worker: Worker | undefined
   let helper: Worker | undefined, helping = 0, started = Infinity
@@ -967,7 +594,7 @@ export function lawn(
   const dormant = plotCache<Held>(300, 16 * 1024 * 1024, clear)
   // Outside the active disc the height slot can wrap under another plot.
   // Keep only the identity of its last upload, never a mesh reference.
-  const owner = new Array<Float32Array | undefined>(wrap * wrap)
+  const owner = new Array<Float32Array | undefined>(grass.wrap * grass.wrap)
   let preparing = 0, room = true
   function forget(p: Held) {
     if (!p.reserve) return
@@ -1033,9 +660,9 @@ export function lawn(
     }
     p.slot = slot
     const texture = table.getInternalTexture()
-    const u = ((p.i % wrap) + wrap) % wrap,
-      v = ((p.j % wrap) + wrap) % wrap
-    const index = v * wrap + u
+    const u = ((p.i % grass.wrap) + grass.wrap) % grass.wrap,
+      v = ((p.j % grass.wrap) + grass.wrap) % grass.wrap
+    const index = v * grass.wrap + u
     if (!texture || (!moved && owner[index] === slot)) return
     owner[index] = slot
     engine.updateTextureData(texture, slot, u * each, v * each, each, each)

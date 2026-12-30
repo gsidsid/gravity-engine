@@ -111,18 +111,19 @@ function speciesTable() {
   }
   const name = 'PlantKinds'
   const data = new Float32Array(Object.keys(columns).length * natives.length * 4)
-  let declaration = 'uniform ' + name + ' {\n', cursor = 0
+  let declaration = 'uniform ' + name + ' {\n', table = 'struct PlantTable {\n', cursor = 0
   for (const [key, rows] of Object.entries(columns)) {
     const width = rows[0].length
     if ((width !== 3 && width !== 4) || rows.length !== natives.length) throw Error('Invalid plant column ' + key)
     declaration += '  vec' + width + ' ' + key + '[' + rows.length + '];\n'
+    table += `  ${key}: array<vec${width}f, ${rows.length}>,\n`
     for (const row of rows) {
       if (row.length !== width) throw Error('Invalid plant row in ' + key)
       for (let i = 0; i < width; i++) data[cursor + i] = rounded(row[i])
       cursor += 4
     }
   }
-  return { name, data, declaration: declaration + '};\n' }
+  return { name, data, declaration: declaration + '};\n', wgsl: table + `}\nvar<uniform> ${name}: PlantTable;\n` }
 }
 export const species = speciesTable()
 

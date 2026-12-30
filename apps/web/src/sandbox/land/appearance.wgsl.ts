@@ -1,3 +1,4 @@
+import { encodeNormal } from '../light/normal.wgsl.ts'
 import { roofSize, roofTexel, tints } from '../genesis/forest.ts'
 import { relief } from './relief.wgsl.ts'
 import { pool, terrainInputs } from './surface.wgsl.ts'
@@ -268,13 +269,7 @@ fn reflected(n: vec3f, surface: Surface, range: f32) -> vec3f {
   return mix(pow(max(vec3f(0.),response),vec3f(1. / 2.2)),uniforms.mist,fog);
 }
 
-fn encodeNormal(n: vec3f) -> vec4f {
-  let oct = n.xy / max(1e-8, dot(abs(n), vec3f(1.)));
-  let signs = select(vec2f(-1.), vec2f(1.), oct >= vec2f(0.));
-  let projected = select((1. - abs(oct.yx)) * signs,oct,n.z >= 0.);
-  let bits = vec2u(saturate(.5 + .5 * projected) * 65535.);
-  return vec4f(vec4u(bits >> vec2u(8), bits & vec2u(255))) / 255.;
-}
+${encodeNormal}
 
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {

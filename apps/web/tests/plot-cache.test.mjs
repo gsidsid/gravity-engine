@@ -79,7 +79,7 @@ function meadow(t) {
     vertices: Float32Array.from(Array(4).fill([0, .47, .03, 288]).flat()),
   }
   const common = { defines: [], uniforms: [], samplers: [] }
-  const grass = lawn(root, data, new Float32Array(16), common, texture, new Vector3(0, 0, 128), texture, true)
+  const grass = lawn(root, data, new Float32Array(16), common, texture, new Vector3(0, 0, 128), texture)
   let disposed = false
   const dispose = () => { if (!disposed) grass.dispose(); disposed = true }
   t.after(() => {
