@@ -12,7 +12,8 @@ import { ease } from './gtPlan'
 const hard=metal.satin(0x354044),nickel=metal.turned(0x899493)
 const burnish=metal.satin(0x796e5d),rim=metal.satin(0x555f62)
 const skid=metal.turned(0x4c453a),flint=metal.satin(0x444b4c)
-const graphite=metal.carbon(0x101619)
+const graphite=metal.carbon(0x101619),fibre=metal.carbon(0x0b1012)
+const oxide=metal.satin(0x272c2e),leaf=metal.satin(0x444642),brass=metal.turned(0x7c6c51)
 const zinc=metal.satin(0xadb4ac),plate=metal.enamel(0x999e9c)
 
 // A continuous die across the two inverter exits. The lower lip and
@@ -55,34 +56,38 @@ function floor(b:Car,q:number){
     // Carry the floor back to the lower tray at the turn. A raised
     // skirt all the way to the side would leave the wheel tub visible
     // below the dark lip when sighting the outlet from behind.
-    const lift=heel*(1-.71*ease((sn-.22)/.78))
+    const lift=heel*(1-.61*ease((sn-.22)/.78))
     const tuck=heel*(.028+.012*ease((2.022-d)/.057))
     const p=(h:number,s:number):V=>{
       const side=Math.min(1,sn*1.29)
       const recess=s-side*(.64*Math.max(0,s-.012)-.331*Math.max(0,s-.052))
-      return [q*(x-(recess+tuck)*sn),h+dh,(recess+.043*heel)*cs-d]
+      // A swaged cheek pulls the wear rail into the side skirt. Keep
+      // the top corner seated on the quarter, and turn the lower edge
+      // back first, so it cannot read as a separate bumper extension.
+      const inset=heel*(1-ease((h-.178)/.095))
+      return [q*(x-(recess+tuck+.009*inset)*sn),h+dh,(recess+.043*heel+.015*inset)*cs-d]
     }
-    // Below each inverter the die climbs into the wake, leaving
-    // room for a 120 mm tall venturi mouth. Maintain at least 12 mm
-    // over the cold-formed crash box at the deepest return.
+    // The central casting has a real pocket for the recovery shoe,
+    // while the outboard channels climb under each inverter exit.
     const tray=mid&&x<.18?Math.min(1,(.18-x)/.048):0
     // A stepped bumper land carries the body colour across the deck.
     // Its lower edge folds under the metal toe, exposing the shadow
     // groove before the channel widens into the dark diffuser.
-    return [p(.146+.009*lift,.159),p(.138+.009*lift-dh,.094),p(.14+.009*lift-dh,.062),
-      p(.149-.006*r+.013*lift-.78*dh,.027+.003*r),p(.159-.011*r+.017*lift-.65*dh,.008+.002*r),
-      p(.167-.013*r+.022*lift-.47*dh,.002),p(.174-.013*r+.021*lift-.44*dh,.004),
-      p(.181-.014*r+.019*lift-.36*dh,.024),p(.192-.016*r+.006*tray+.014*lift,.045+.017*r-.021*tray),
-      p(.248+.02*r-.004*tray-.021*heel,.051+.017*r-.031*tray),
-      p(.282+.008*r-.043*heel,.036+.013*r-.008*tray-.01*heel),
-      p(.293-.048*heel,.011),p(.3-.043*heel,.005),
-      p(.32-.01*heel,.001),p(.331,.017),p(.355,.135)]
+    return [p(.146+.014*lift,.159),p(.138+.017*lift-dh,.094),p(.14+.017*lift-dh,.062),
+      p(.149-.006*r+.021*lift-.78*dh,.027+.003*r),p(.159-.011*r+.026*lift-.65*dh,.008+.002*r),
+      p(.167-.013*r+.034*lift-.47*dh,.002),p(.174-.013*r+.033*lift-.44*dh,.004),
+      p(.181-.014*r+.03*lift-.36*dh,.024),p(.192-.016*r-.009*tray+.024*lift,.045+.014*r+.016*tray),
+      p(.248+.02*r+.012*tray-.008*heel,.051+.021*r+.012*tray),
+      p(.282+.009*r-.02*heel,.036+.011*r+.003*tray-.007*heel),
+      p(.293-.022*heel,.011),p(.3-.012*heel,.005),
+      p(.32-.004*heel,.001),p(.327+.004*heel,.017),p(.355,.135)]
   })
   if(mid){
     press(b,black,rows,-q,0,4)
     press(b,skid,rows,-q,4,6)
     press(b,coal,rows,-q,6,8)
-    press(b,graphite,rows,-q,8,10)
+    press(b,fibre,rows,-q,8,9)
+    press(b,graphite,rows,-q,9,10)
     press(b,hard,rows,-q,10,11)
     press(b,flint,rows,-q,11,12)
     press(b,b.ink,rows,-q,12,14)
@@ -107,11 +112,11 @@ function floor(b:Car,q:number){
   // two streams and runs out below the upper cooling register.
   for(const rail of mid?[.224,.413,.623]:[.224,.623]){
     const outer=rail>.5,split=rail===.413
-    const flare=outer?.16:split?.137:.078
-    const web=split?.0046:mid?.0074:.005
+    const flare=outer?.269:split?.131:-.058
+    const web=split?.0042:outer?.0096:mid?.007:.005
     const points=[
-      [.142,2.04],[.135,2.085],[.136,2.14],[.141,2.181],[.15,2.196],
-      [.164,2.2],[.201,2.194],[.246,2.182],[.311,2.152],[.296,2.069],
+      [.144,2.04],[.135,2.085],[.136,2.144],[.144,2.177],[.151,2.196],
+      [.16,2.2],[.19,2.196],[.248,2.181],[.304,2.151],[.293,2.069],
     ]
     const ends=points.filter((_,i)=>mid?i!==1:![1,3,6,9].includes(i))
     const side=(r:number,inset:number)=>{
@@ -119,7 +124,7 @@ function floor(b:Car,q:number){
         const d=2.124+(z-2.124)*inset-(split?.006:0)
         const x=rail+(d-2.161)*flare+r
         const y=.217+(h-.217)*inset
-        return [q*x,split?y-.39*Math.max(0,y-.17):y,-d]
+        return [q*x,split?y-.423*Math.max(0,y-.176):y,-d]
       })
       path.push(path[0])
       return path
@@ -128,7 +133,7 @@ function floor(b:Car,q:number){
       [side(-web,1),side(web,1)]
     if(mid){
       press(b,hard,v,-q,0,3)
-      press(b,split?skid:flint,v,-q,3,6)
+      press(b,split?hard:skid,v,-q,3,6)
       press(b,hard,v,-q,6,ends.length)
     }else press(b,hard,v,-q)
     for(const i of [0,v.length-1]){
@@ -138,13 +143,39 @@ function floor(b:Car,q:number){
       for(let j=1;j<edge.length;j++)t.face([center,edge[j-1],edge[j]],graphite,norm)
     }
   }
+  if(mid&&q>0)recovery(b)
+}
+
+// Bottom access door over the recovery socket. The finger lift
+// folds into the drawer. Two bronze keys keep the shoe captive.
+function recovery(b:Car){
+  const {t,fine}=b,axis=end(-1)
+  const at=(x:number,h:number,d:number):V=>[x,h,-d]
+  insert(b,oxide,at(0,.226,2.152),axis,.314,.076,.011,.031)
   if(!fine)return
-  // Heat shield clamp. Both heads are recessed into the central
-  // landing. Nothing projects over the rolled wear edge.
-  const bolt:V=[q*.111,.227,-2.168]
-  const anchor=(h:number):V=>[bolt[0],bolt[1],bolt[2]-h]
-  t.pipe(hard,anchor(.001),anchor(.01),.015,10)
-  t.pipe(flint,anchor(.008),anchor(.0125),.0082,6)
+  insert(b,seal,at(0,.226,2.154),axis,.184,.053,.009,.02)
+  // Rolled grip. Only the leading seam is bare, and both roots
+  // turn into the shoe behind the seal.
+  const sideset=[
+    [-.072,2.138],[-.065,2.167],[-.06,2.171],[-.052,2.172],
+    [.052,2.172],[.06,2.171],[.065,2.167],[.072,2.138],
+  ]
+  const rows=sideset.map(([x,z])=>{
+    const step=Math.max(0,(Math.abs(x)-.052)*.26)
+    return [at(x,.215-step,z-.009),at(x,.214-step,z-.003),
+      at(x,.217-step,z),at(x,.227-step,z),at(x,.23-step,z-.004),
+      at(x,.229-step,z-.01)]
+  })
+  press(b,graphite,rows,-1,0,2)
+  press(b,leaf,rows,-1,2,3)
+  press(b,burnish,rows,-1,3,4)
+  press(b,iron,rows,-1,4,5)
+  press(b,graphite,rows.map(r=>[r[5],r[0]]),-1)
+  for(const q of sides){
+    const p=(d:number):V=>at(q*.111,.227,d)
+    t.pipe(brass,p(2.146),p(2.1572),.015,10)
+    t.pipe(iron,p(2.156),p(2.159),.0082,6)
+  }
 }
 
 // Two negative-pressure extractors behind the bumper. A pair of long
@@ -155,7 +186,7 @@ function outlet(b:Car,q:number){
   const {mid,fine,t}=b
   const span=fine?[0,.067,.141,.41,.679,.852,.937,1]:
     mid?[0,.133,.485,.781,.925,1]:[0,.49,.843,1]
-  const bed=(u:number)=>.048-.012*u*u
+  const bed=(u:number)=>mid?.060-.017*u*u:.048-.012*u*u
   const at=(u:number,v:number,k:number):V=>{
     const s=u*u,r=s*s
     const x=.225+.555*u+(.041-.034*u)*v+.049*(v-.42)*r
@@ -196,11 +227,15 @@ function outlet(b:Car,q:number){
   // below the painted cross beam, including at the quarter turn.
   for(const v of [.316,.661]){
     const rows=span.map(f=>{
-      const u=.035+.907*f,h=v-(v>.5?.037:-.04)*u*u
-      const low=-bed(u)-.006
-      const nose=-.006-.009*u*u
-      return [at(u,h-.101,low),at(u,h-.013,nose-.005),
-        at(u,h+.01,nose),at(u,h+.029,nose-.001),at(u,h+.073,low)]
+      // The inboard toe finishes under the number pocket. The
+      // outboard toe keys into the formed jamb, not a square-ended
+      // shelf sitting in front of a blank plate.
+      const u=.009+.97*f,h=v-(v>.5?.037:-.04)*u*u
+      const low=-bed(u)-.009
+      const roll=ease((u-.79)/.19)
+      const nose=-.005-.006*u*u-.009*roll
+      return [at(u,h-.097,low),at(u,h-.032,nose-.005),
+        at(u,h+.014,nose),at(u,h+.032,nose-.002),at(u,h+.084,low)]
     })
     press(b,graphite,rows,-q,0,1)
     press(b,v>.5?hard:cast,rows,-q,1,2)
@@ -208,19 +243,37 @@ function outlet(b:Car,q:number){
     press(b,iron,rows,-q,3,4)
     for(const i of [0,rows.length-1])t.face(rows[i],iron,[i?q:-q,0,0])
   }
-  // One inset shear web at each end of the core supports both blades.
-  // Its forward edge lives in the backplate, the trailing edge dies
-  // under the blades. No exposed grille posts across the opening.
-  for(const u of [.148,.799]){
-    const p=(v:number)=>{
-      const x=u+.06*(v-.47),recess=-bed(x)
-      return [at(x-.019,v,recess-.005),at(x-.008,v,recess+.013),
-        at(x+.004,v,recess+.013),at(x+.013,v,recess-.005)]
+  // A rolled return wraps both ends of the core. Fit the outer
+  // upright over the vane ends and cast a shadow on the inner cheek.
+  for(const u of [.027,.97]){
+    const cap=(v:number)=>{
+      const shift=(u>.5?.002:-.012)*v
+      const x=u+shift,drop=u>.5?-.016:-.009
+      return [at(x-.044,v,-bed(x)-.005),at(x-.014,v,drop-.005),
+        at(x+.007,v,drop),at(x+.022,v,-bed(x)-.01)]
     }
-    const rows=[p(.123),p(.868)]
+    const rows=[cap(.121),cap(.873)]
     press(b,graphite,rows,q,0,1)
-    press(b,hard,rows,q,1,2)
+    press(b,oxide,rows,q,1,2)
     press(b,seal,rows,q,2,3)
+  }
+  if(!fine)return
+  // Folded condenser stock. Each blade bends along the airflow,
+  // leaving a narrow working edge in the deep, unpainted throat.
+  // The two broad keyways pick up the outboard and inboard mounts.
+  for(let i=0;i<20;i++){
+    const u=.063+.045*i
+    const wide=i===4||i===15
+    const rib=(v:number)=>{
+      const t=u+.046*(v-.5)
+      const h=-bed(t),depth=wide?.017:.009
+      return [at(t-.013,v,h-.005),at(t-.005,v,h+depth),
+        at(t+(wide?.014:.001),v,h+depth+.0005),at(t+.019,v,h-.005)]
+    }
+    const rows=[rib(.166),rib(.845)]
+    press(b,fibre,rows,q,0,1)
+    press(b,wide?hard:oxide,rows,q,1,2)
+    press(b,graphite,rows,q,2,3)
   }
 }
 
