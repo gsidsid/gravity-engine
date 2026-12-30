@@ -257,11 +257,13 @@ export class Streets {
     return false
   }
   add(part:Prototype,source:Float32Array,offset=0){
+    if(this.accepts(part,source,offset))put(part,source,offset)
+  }
+  accepts(part:Prototype,source:Float32Array,offset=0){
     // Unlike houses these draw lists double as the local survey of lights.
-    if(part.bounds&&this.singleView&&
-      !(part.bounds.fixtures&&nearLights(source[offset+12],source[offset+14],this.last))&&
-      !this.inFrame(part.bounds,source,offset))return
-    put(part,source,offset)
+    return !part.bounds||!this.singleView||
+      part.bounds.fixtures&&nearLights(source[offset+12],source[offset+14],this.last)||
+      this.inFrame(part.bounds,source,offset)
   }
   /** A visible ward may straddle the frustum or reach behind the camera.
    * Keep survey and level decisions independent of its individual draws. */
@@ -397,14 +399,14 @@ export class Streets {
   // Prove visible() for every centre in a sector. Bound the horizontal
   // columns after chart rotation and the additional drop of the furthest
   // corner. The smallest possible range gives the least generous margin.
-  contains(x:number,y:number,z:number,half:number,height:number,nearest:number){
+  contains(x:number,y:number,z:number,half:number,height:number,nearest:number,interior=false){
     if(!this.planes)return true
     const a=x*this.xx+z*this.zx+this.ox,c=x*this.xz+z*this.zz+this.oz
     const b=y+this.oy-this.curve*(a*a+c*c)
     const u=half*(Math.abs(this.xx)+Math.abs(this.zx))
     const v=half*(Math.abs(this.xz)+Math.abs(this.zz))
     const drop=Math.abs(this.curve)*(u*(2*Math.abs(a)+u)+v*(2*Math.abs(c)+v))
-    const margin=34+.055*nearest
+    const margin=interior?0:34+.055*nearest
     for(const plane of this.planes){
       const n=plane.normal
       const extent=Math.abs(n.x)*u+Math.abs(n.y)*(height+drop)+Math.abs(n.z)*v

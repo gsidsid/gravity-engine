@@ -25,6 +25,7 @@ const hooks = registerHooks({
 })
 const { Streets } = await import('../src/sandbox/urban/batches.ts')
 const { districts } = await import('../src/sandbox/urban/horizon.ts')
+const { crossings } = await import('../src/sandbox/urban/viaducts/spans.ts')
 hooks.deregister()
 
 function survey(t) {
@@ -69,6 +70,55 @@ test('whole districts agree with individual centre tests through chart rotation,
     }
   }
   assert(inside > 1500 && edge > 500 && remote > 1200)
+})
+
+test('the two sides of a skew bridge stay resident together across turns, arrivals and loading', t => {
+  const { root, streets, camera } = survey(t)
+  const axes = Float32Array.of(0, 1, 0, -1, 0, 1, -.6, -.8)
+  const spans = crossings(streets, [
+    [0, 20, 8900, 0, 32, 9100, 9.8, 0],
+    [32, 45, 8900, 32, 50, 9100, 9.8, 0],
+  ], 'ice')
+  const plan = districts()
+  for (let i = 0; i < 2; i++) {
+    spans.plan(i, axes)
+    const k = i * 16
+    plan.at(spans.full[k + 12], spans.full[k + 13], spans.full[k + 14], 164, 164).bridges.push(i)
+  }
+  const models = (level) => ['', ' A', ' B'].map(end =>
+    streets.part('bridge 9.8/0/' + level + end, () => assert.fail('missing bridge')))
+  const proxy = models(0), touches = proxy.map(p => t.mock.method(p.placements, 'set'))
+  let ready = false
+  t.mock.method(streets, 'request', p => ready || !p.key.endsWith(' joint'))
+  const render = (z, yaw = 0) => {
+    root.position.set(0, 0, -z)
+    camera.rotation.y = yaw
+    const eye = { x: 0, y: 0, z }
+    assert(streets.begin(eye))
+    spans.draw(eye, plan.visible(eye, streets))
+    streets.end()
+  }
+  const count = level => models(level).map(p => p.count / 16)
+  render(0)
+  assert.deepEqual(count(0), [1, 1, 1])
+  assert.deepEqual(proxy[1].data.subarray(0, 16), spans.full.subarray(16))
+  assert.notDeepEqual(proxy[1].data.subarray(0, 16), proxy[2].data.subarray(0, 16))
+  render(35)
+  assert.deepEqual(touches.map(fn => fn.mock.callCount()), [1, 1, 1])
+  render(35, Math.PI)
+  assert.deepEqual(count(0), [0, 0, 0])
+  render(-12000)
+  assert.deepEqual(count(0), [0, 0, 0])
+  render(8900)
+  assert.deepEqual(count(0), [1, 1, 1])
+  assert.deepEqual(count(2), [0, 0, 0])
+  ready = true
+  render(8920)
+  assert.deepEqual(count(0), [0, 0, 0])
+  assert.deepEqual(count(2), [1, 1, 1])
+  render(0)
+  assert.deepEqual(count(2), [0, 0, 0])
+  assert.deepEqual(count(0), [1, 1, 1])
 })
 
 test('a rolling light well visits exactly the original wards and galleries in survey order', () => {

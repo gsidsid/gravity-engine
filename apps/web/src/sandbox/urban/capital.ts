@@ -160,7 +160,9 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     spans.plan(i,outward)
     const k=i*16
     const clearance=walks[i][7]===3&&Math.abs(walks[i][1]-walks[i][4])>280?256:164
-    sectors.at(bridges[k+12],bridges[k+13],bridges[k+14],clearance,clearance).bridges.push(i)
+    const zone=sectors.at(bridges[k+12],bridges[k+13],bridges[k+14],clearance,clearance)
+    if(walks[i][7]===3)zone.lifts.push(i)
+    else zone.bridges.push(i)
     if((i&1023)===1023)yield
   }
   const freight=yield* deliveries(root,theme,hardware)
@@ -219,16 +221,6 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         const distance=wallDistance(stakes,j,target,u,v,h)
         if(distance<wallReach(h))streets.request(wallFor(type),distance*.3+64)
       }
-    }
-  }
-  function roads(eye:Eye,spansHere:readonly number[]){
-    for(const i of spansHere){
-      const j=i*16
-      const x=bridges[j+12],y=bridges[j+13],z=bridges[j+14]
-      const d2=(x-eye.x)**2+(z-eye.z)**2+(y-eye.y)**2
-      const extent=walks[i][7]===3&&Math.abs(walks[i][1]-walks[i][4])>280?256:164
-      if(d2>20000**2||d2>320**2&&!streets.visible(x,y,z,extent))continue
-      spans.draw(i,d2,eye.y)
     }
   }
   function deck(i:number,use:number,distance:number,eye:Eye,quarter:boolean){
@@ -346,8 +338,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     for(const sector of vicinity){
       lower.draw(sector.galleries,eye,sector.whole)
       transfers(sector.galleries,eye)
-      if(sector.nearest<=20000)roads(eye,sector.bridges)
     }
+    spans.draw(eye,vicinity)
     lower.finish()
     express.draw(eye)
     aerial.draw(eye)

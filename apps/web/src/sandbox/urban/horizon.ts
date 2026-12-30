@@ -16,16 +16,17 @@ import { addressModel } from './models'
 // A sector only selects streets for drawing. Its boundaries have no effect
 // on roads, marked parcels, the district plan or the construction survey.
 const width=1536
+export const halfSector=width*.5+1
 const steps=18
-type Sector={x:number,z:number,low:number,high:number,streets:number[],special:number[],
-  bridges:number[],galleries:number[],nearest:number,whole:boolean}
+export type Sector={x:number,z:number,low:number,high:number,streets:number[],special:number[],
+  bridges:number[],lifts:number[],galleries:number[],nearest:number,whole:boolean}
 export function districts(){
  const squares=new Map<number,Sector>()
  function at(x:number,y:number,z:number,lo:number,hi:number){
    const col=Math.floor(x/width),row=Math.floor(z/width),key=col*65536+row
    let zone=squares.get(key)
    if(!zone){
-     zone={x:(col+.5)*width,z:(row+.5)*width,low:y-lo,high:y+hi,streets:[],special:[],bridges:[],galleries:[],nearest:0,whole:false}
+     zone={x:(col+.5)*width,z:(row+.5)*width,low:y-lo,high:y+hi,streets:[],special:[],bridges:[],lifts:[],galleries:[],nearest:0,whole:false}
      squares.set(key,zone)
    }
    zone.low=Math.min(zone.low,y-lo)
@@ -44,7 +45,7 @@ export function districts(){
      const extent=Math.sqrt(1495**2+((high-low)*.5)**2)
      if(r>=extent**2&&!streets.visible(x,h,z,extent))continue
      // Retain a metre on all sides for the float survey of the galleries.
-     const half=width*.5+1
+     const half=halfSector
      const dx=Math.max(0,Math.abs(x-eye.x)-half),dz=Math.max(0,Math.abs(z-eye.z)-half)
      zone.nearest=Math.sqrt(dx*dx+dz*dz)
      zone.whole=zone.nearest>1600&&streets.contains(x,h,z,half,(high-low)*.5+1,zone.nearest)
