@@ -6,7 +6,7 @@ import { clamp, type P } from './exact.ts'
 // tone, across, along as u8; normal 3 x i8 and a spare; key, slot, organs
 // along, width / length as u16.
 export const stride = 28
-/** What a quad shows. 0 is bark, and the shaders in `spray.ts` know the rest.
+/** What a quad shows. 0 is bark, and the shaders in `stock.wgsl.ts` know the rest.
  * A quarter of the age is added in steps of 32. */
 export const shows = {
   bark: 0,

@@ -6,6 +6,7 @@
 //   node scripts/anywhere.mjs pictures [WIDTHxHEIGHT] [first] [last]
 // takes two pictures of each marked place, beside the ship and from 300 m.
 // `green` takes 12 green places instead, from 2 m and from 60 m.
+import { softwareWebGPU as software, webGPUArgs } from './gpu-observer.mjs'
 import { createServer } from 'vite'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -144,17 +145,18 @@ async function pictures(size = '960x540', first = 0, last = Infinity, green = fa
   const { chromium } = await import('playwright')
   const [width, height] = size.split('x').map(Number)
   const url = 'http://127.0.0.1:' + server.httpServer.address().port
-  const soft = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
-  // GRAVITY_CHROME names a browser for machines without a graphics card.
   const own = process.env.GRAVITY_CHROME
-  const browser = await chromium.launch(own ? { executablePath: own, args: soft } : { channel: process.env.GRAVITY_BROWSER ?? 'chrome' })
-  const patience = own ? 400000 : 90000
+  const browser = await chromium.launch({
+    ...(own ? { executablePath: own } : { channel: process.env.GRAVITY_BROWSER ?? 'chrome' }),
+    args: webGPUArgs(),
+  })
+  const patience = software ? 400000 : 90000
   const places = JSON.parse(readFileSync(out + 'places.json', 'utf8')).filter((p) => (green ? p.green : p.picture))
   for (const [i, place] of places.entries()) {
     if (i < first || i > last) continue
     const name = `${String(i).padStart(2, '0')}-${place.theme}`
     // Software drawing loads several times faster into a tiny picture.
-    const page = await browser.newPage({ viewport: own ? { width: 160, height: 90 } : { width, height } })
+    const page = await browser.newPage({ viewport: software ? { width: 160, height: 90 } : { width, height } })
     page.on('pageerror', (e) => console.error(name, e.message.slice(0, 400)))
     page.on('console', (m) => m.type() === 'error' && console.error(name, m.text().slice(0, 400)))
     const start = Date.now()
@@ -164,7 +166,7 @@ async function pictures(size = '960x540', first = 0, last = Infinity, green = fa
       await page.keyboard.press('h')
       for (const view of green ? ['low', 'over'] : ['beside', 'above']) {
         // Small frames while the ground comes in, then one of full size.
-        if (own) await page.setViewportSize({ width: 160, height: 90 })
+        if (software) await page.setViewportSize({ width: 160, height: 90 })
         await page.evaluate((view) => {
           const land = window.__scene.transformNodes.find((n) => n.name.startsWith('Basin • '))
           const from = (x, y, z) => [x + land.position.x, y + land.position.y, z + land.position.z]
@@ -198,14 +200,14 @@ async function pictures(size = '960x540', first = 0, last = Infinity, green = fa
             { timeout: patience, polling: 400 },
           )
           .catch(() => console.error(name, view, 'still waits for ground'))
-        if (own) await page.setViewportSize({ width, height })
+        if (software) await page.setViewportSize({ width, height })
         await page.evaluate(
           (frames) =>
             new Promise((done) => {
               const next = () => (frames-- ? requestAnimationFrame(next) : done())
               requestAnimationFrame(next)
             }),
-          own ? 6 : 40,
+          software ? 6 : 40,
         )
         await page.screenshot({ path: `${out}${name}-${view}.jpg`, type: 'jpeg', quality: 88, timeout: patience })
       }

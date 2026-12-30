@@ -18,7 +18,7 @@ const halfSpan = bins * metres * 0.5
 type Strip = Omit<Road, 'deck'> & { deck?: Road['deck']; service?: number }
 
 // A pad fits in the same guide texture as its approaches. Outside the
-// measured extent or on WebGL 1 the isolated pad mesh remains available.
+// measured extent the isolated pad mesh remains available.
 export function chartedPad(d: District) {
   return !!(d.pad && d.hub && Math.max(Math.abs(d.hub[0]), Math.abs(d.hub[1])) + d.pad + 12 < halfSpan)
 }

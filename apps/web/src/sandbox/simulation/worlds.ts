@@ -39,6 +39,10 @@ export function portOf(mission:string){
  const a=Object.hasOwn(approaches,mission)?approaches[mission as keyof typeof approaches]:undefined
  return a?.port?ports.find(p=>p.layout===a.theme):undefined
 }
+/** Number of distinct lots available through siteFor, before the index wraps. */
+export function siteCount(mission:string){
+ return portOf(mission)?1:Object.hasOwn(sites,mission)?sites[mission].length:0
+}
 /** A landing on the globe for a wild flight: the usual one, or one by lot. */
 export function siteFor(mission:string,lot=0):{seed:number,place:Place,globe:true}|undefined{
  const port=portOf(mission)

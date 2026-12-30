@@ -49,6 +49,16 @@ test('landing trials exercise both target layouts without a real patch or a sing
   linked=true
   assert.ok(!needsLandingCapture(root))
   engine.currentRenderPassId=scene.activeCamera.renderPassId
+  // Babylon notifies the mesh even when the new pipeline omits the draw.
+  engine._lastPipelineWaitFrameId=engine.frameId
+  for(let n=0;n<2;n++){
+    trial.onBeforeDrawObservable.notifyObservers(trial)
+    scene.onAfterRenderObservable.notifyObservers(scene)
+    assert.ok(landingPending(root))
+    assert.ok(trial.metadata.skipRadiance)
+    assert.ok(!needsLandingCapture(root))
+    engine.endFrame()
+  }
   trial.onBeforeDrawObservable.notifyObservers(trial)
   scene.onAfterRenderObservable.notifyObservers(scene)
   assert.ok(!trial.metadata.skipRadiance)

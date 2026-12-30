@@ -36,8 +36,8 @@ function group(records: Float32Array, portraits: boolean) {
     const start = i
     let left = records[i], right = left, north = records[i + 2], south = north, high = 0
     for (; i < records.length; i += 8) {
-      // growth.cards draws mature trees only in the primary pass. In
-      // layer 1 its H is zero at *every* distance, including underneath.
+      // The grown crown owns mature trees at every distance. Reserve
+      // these crossed cards for seedlings, shrubs and reeds.
       if (portraits && records[i + 7] < 3.5 && records[i + 3] >= 4.5) break
       const x = records[i], z = records[i + 2]
       if (x < right - 48 || x > left + 48 || z < south - 48 || z > north + 48) break

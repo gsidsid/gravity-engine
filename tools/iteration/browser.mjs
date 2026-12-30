@@ -1,6 +1,7 @@
 // §14.5 browser edit probes. Each lane has its own Vite process, source
 // tree, cache, loopback port, browser context and output. Only immutable npm
 // dependencies and a single prestarted Chromium process are shared.
+import { webGPUArgs } from '../../apps/web/scripts/gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, fork } from 'node:child_process'
 import { cpus, freemem, loadavg, release, tmpdir, totalmem } from 'node:os'
@@ -25,6 +26,7 @@ import {
   fixtureDir,
   fromWeb,
   clients,
+  gpuModules,
   modules,
   pins,
   budgets,
@@ -126,6 +128,9 @@ const active = new Set()
 function prepare(tree, factor) {
   const t = performance.now()
   mkdirSync(join(tree, 'src/presentation'), { recursive: true })
+  mkdirSync(join(tree, 'src/gpu'), { recursive: true })
+  for (const name of gpuModules)
+    copyFileSync(join(web, 'src/gpu', name), join(tree, 'src/gpu', name))
   for (const name of clients) copyFileSync(join(fixtureDir, name), join(tree, name))
   for (const name of modules)
     copyFileSync(join(web, 'src/presentation', name), join(tree, 'src/presentation', name))
@@ -133,7 +138,7 @@ function prepare(tree, factor) {
     copyFileSync(join(web, file), join(tree, file))
   symlinkSync(join(web, 'node_modules'), join(tree, 'node_modules'), 'dir')
   const ts = JSON.parse(readFileSync(join(web, 'tsconfig.json')))
-  ts.include = ['*.ts', 'src/presentation']
+  ts.include = ['*.ts', 'src/presentation', 'src/gpu']
   writeFileSync(join(tree, 'tsconfig.json'), JSON.stringify(ts))
   cpSync(join(scratch, 'catalog/public'), join(tree, 'public/models'), { recursive: true })
   writeFileSync(
@@ -327,7 +332,8 @@ async function boot() {
     host: '127.0.0.1',
     port: 0,
     channel: process.env.GRAVITY_BROWSER ?? 'chrome',
-    headless: true,
+    headless: !process.env.GRAVITY_HEADED,
+    args: webGPUArgs(),
   })
   return performance.now() - start
 }

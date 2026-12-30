@@ -1,23 +1,35 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { coverMaterial, coverPipeline, coverSamples } from '../scripts/flight-cover.mjs'
+import { coverImages, coverMaterial, coverPipeline, coverSamples, coverTemporal } from '../scripts/flight-cover.mjs'
 import { compareDepth, depthFault } from '../scripts/flight-depth.mjs'
 
-test('the cover probe observes the existing front tap and issues just one resolve draw', () => {
+test('the cover probe observes the existing front tap and issues just one resolve dispatch', () => {
   const actual = name => readFileSync(new URL('../src/sandbox/light/'+name+'.ts', import.meta.url), 'utf8')
-  const passes = actual('passes')
+  const passes = actual('temporal.wgsl')
   const marked = coverMaterial(passes)
   assert(!passes.includes('auditSurface'))
-  assert.equal(marked.split('out vec4 auditSurface').length, 2)
-  assert(marked.indexOf('auditSurface.a=sky') < marked.indexOf('if(veil>.5){P=there;sky=true;}'))
-  assert(marked.includes('outColor=vec4(clamp(result,vec3(0.),vec3(64.)),tag)'))
+  assert.equal(marked.split('var<private> auditSurface').length, 2)
+  const capture = marked.indexOf('auditSurface = vec4f(f32(code & 7)')
+  assert(capture > 0 && capture < marked.indexOf('position = there; sky = true;'))
+  assert(marked.includes('textureStore(outputImage, id, result);'))
+  assert.equal(marked.split('textureStore(surfaceImage, id, auditSurface);').length, 2)
+  const compute = actual('temporal')
+  const instrumented = coverTemporal(compute)
+  assert.equal(instrumented.split('binding: 11').length, 2)
+  assert.equal(instrumented.split('pass.dispatchWorkgroups(').length, 2)
+  assert(!compute.includes('auditSurface'))
   const pipeline = actual('pipeline')
   const paired = coverPipeline(pipeline)
   assert.equal(paired.split('this.draw()').length, pipeline.split('this.draw()').length)
   assert(!pipeline.includes('auditSurface'))
+  assert(paired.includes('frame: this.count'))
+  const images = coverImages(actual('images'))
+  assert(images.includes("audit: bank.single('Surface before clouds', size, true)"))
+  assert.throws(() => coverImages(images))
   assert.throws(() => coverPipeline(paired))
-  assert.throws(() => coverMaterial(passes.replace('bool distant=sky;', '')))
+  assert.throws(() => coverMaterial(marked))
+  assert.throws(() => coverMaterial(passes.replace('var distant = sky;', '')))
 })
 
 test('cloud cover hides only positive land, never the craft or a nearer surface', () => {

@@ -50,10 +50,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  // The first tiles are the same for every camera, so they are asked for early.
  const early=new Map<string,Extract<SurveyResult,{kind:'tile'}>|'asked'>()
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
- // A moving survey overlaps the one still on screen. The flight's tile
- // address is independent of the survey centre. Share the pending worker
- // packet too, just as surface.ts shares packets that have already arrived.
- type TileJob=Extract<SurveyRequest,{kind:'tile'}>
+ // The moving surveys overlap. Ground and rock packets both use fixed
+ // chart coordinates, so each pending address only needs one worker.
+ type TileJob=Extract<SurveyRequest,{kind:'tile'|'rubble'}>
  const pending=new Map<TileJob,Set<number|undefined>>()
  const current=(q:TileJob)=>(q.to??0)===newest||pending.get(q)?.has(newest)
  const sameTile=(a:TileKey,b:TileKey)=>a.level===b.level&&a.x===b.x&&a.z===b.z
@@ -260,14 +259,23 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      unseated-=reply.heights.length
      if(unseated)return
      receive({kind:'seat',from:0,heights:seat.heights,cover:seat.cover})
-   }else if(reply.kind==='tile'){
+   }else if(reply.kind==='tile'||reply.kind==='rubble'){
      for(const [job,targets] of pending){
-       if(job.to!==reply.to||!sameTile(job.tile,reply.tile))continue
+       if(job.kind!==reply.kind||job.to!==reply.to||!sameTile(job.tile,reply.tile))continue
        pending.delete(job)
-       for(const to of targets)receive(to===reply.to?reply:{...reply,to})
+       // A window writes its own cover coordinates into stone rows.
+       // Keep the mesh shared and give the last reader the original rows.
+       let left=targets.size
+       for(const to of targets){
+         left--
+         if(left&&reply.kind==='rubble'){
+           const data=reply.data
+           receive({...reply,to,data:{...data,stones:data.stones.slice()}})
+         }else receive(to===reply.to?reply:{...reply,to})
+       }
        return
      }
-     if(early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
+     if(reply.kind==='tile'&&early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
      else receive(reply)
    }else receive(reply)
  }
@@ -483,11 +491,11 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
         return
       }
     }
-    if(q.kind==='tile'){
+    if(q.kind==='tile'||q.kind==='rubble'){
       for(const [job,targets] of pending){
         // Only share on the same world instance. Adjacent charts can use
         // identical tile numbers for entirely different terrain.
-        if(job.world!==q.world||!sameTile(job.tile,q.tile))continue
+        if(job.kind!==q.kind||job.world!==q.world||!sameTile(job.tile,q.tile))continue
         targets.add(q.to)
         return
       }

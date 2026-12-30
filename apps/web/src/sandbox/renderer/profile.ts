@@ -20,59 +20,34 @@ export function verticalPanes(
   return true
 }
 
-export const paneInputs = `
-  #ifdef PANES
-    #ifdef PROFILE_PANES
-      attribute vec4 profilePane;
-      flat varying vec3 paneFace;
-      flat varying vec2 paneDirection;
-    #else
-      attribute vec4 pane;
-      attribute vec3 paneRise;
-      flat varying vec3 paneFace,paneAcross,paneUp;
-    #endif
-  #endif`
+export const paneAddress = /* wgsl */ `
+  // The room uses the same address as the CPU lights, including negative
+  // coordinates. In WGSL % is signed remainder, so wrap before hashing.
+  let address = floor(vec2f(parcel[3].x,parcel[3].y+parcel[3].z)+.5);
+  let period = vec2f(211.,199.);
+  let key = dot(address-period*floor(address/period),vec2f(13.,29.))%401.;
+`
 
-const instanceRoom = `
-  #ifdef THIN_INSTANCES
-    paneFace.x+=mod(mod(floor(world3.x+.5),211.)*13.+mod(floor(world3.y+world3.z+.5),199.)*29.,401.);
-  #endif`
+export const compactPane = /* wgsl */ `
+  let pane = input.profilePane;
+  var direction = vec2f(0.);
+  if (pane.w>0.) {
+    direction = normalize(mat2x2f(frame[0].xz,frame[2].xz)*pane.xz);
+  }
+  vertexOutputs.paneDirection = direction;
+  vertexOutputs.paneFace = vec3f(pane.w+key,length(mat2x2f(basis[0].xz,basis[2].xz)*pane.xz),pane.y);
+`
 
-export const paneVertex = `
-  #ifdef PANES
-    #ifdef PROFILE_PANES
-      paneFace=vec3(0.);
-      paneDirection=vec2(0.);
-      // Most vertices belong to walls, ledges, masts or roofs.
-      if(profilePane.w>0.){
-        paneDirection=normalize(mat2(finalWorld[0].xz,finalWorld[2].xz)*profilePane.xz);
-        vec2 edge=profilePane.xz;
-        #ifdef THIN_INSTANCES
-          edge=mat2(world0.xz,world2.xz)*edge;
-        #endif
-        paneFace=vec3(profilePane.w,length(edge),profilePane.y);
-        ${instanceRoom}
-      }
-    #else
-      paneFace=vec3(pane.w,length(pane.xyz),length(paneRise));
-      // A helper lane beside a wall can sample the neighbouring atlas
-      // sheet. Never feed normalize(0) into the roughness derivatives.
-      paneAcross=pane.w>0.?normalize(mat3(finalWorld)*pane.xyz):vec3(0.);
-      paneUp=pane.w>0.?normalize(mat3(finalWorld)*paneRise):vec3(0.,1.,0.);
-      #ifdef THIN_INSTANCES
-        paneFace.yz=vec2(length(mat3(world0.xyz,world1.xyz,world2.xyz)*pane.xyz),length(mat3(world0.xyz,world1.xyz,world2.xyz)*paneRise));
-      #endif
-      ${instanceRoom}
-    #endif
-  #endif`
-
-export const paneFragment = `
-  #ifdef PROFILE_PANES
-    flat varying vec3 paneFace;
-    flat varying vec2 paneDirection;
-    #define paneAcross vec3(paneDirection.x,0.,paneDirection.y)
-    #define paneUp vec3(0.,1.,0.)
-  #else
-    flat varying vec3 paneFace,paneAcross,paneUp;
-  #endif
+export const completePane = /* wgsl */ `
+  let pane = input.pane;
+  let rise = input.paneRise;
+  var across = vec3f(0.);
+  var up = vec3f(0.,1.,0.);
+  if (pane.w>0.) {
+    across = normalize(frame*pane.xyz);
+    up = normalize(frame*rise);
+  }
+  vertexOutputs.paneAcross = across;
+  vertexOutputs.paneUp = up;
+  vertexOutputs.paneFace = vec3f(pane.w+key,length(basis*pane.xyz),length(basis*rise));
 `

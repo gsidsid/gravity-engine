@@ -1,5 +1,5 @@
 import { finish, type Built } from '../view/slices'
-import { shellBuffers } from './buffers'
+import { shellBuffers, type ShellDetail } from './buffers'
 export { bakeShell, shellBaked, shellBuffers } from './buffers'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
@@ -21,9 +21,9 @@ export function* shellMesh(
   parent: TransformNode,
   scene: Scene,
   mat: Material,
-  hardware = false,
+  detail: ShellDetail = 'plain',
 ) {
-  return installShell(yield* shellBuffers(shell, hardware), name, parent, scene, mat)
+  return installShell(yield* shellBuffers(shell, detail), name, parent, scene, mat)
 }
 
 export function installShell(
@@ -33,8 +33,9 @@ export function installShell(
   scene: Scene,
   mat: Material,
   secondary = true,
+  MeshType = Mesh,
 ) {
-  const mesh = new Mesh(name, scene)
+  const mesh = new MeshType(name, scene)
   mesh.parent = parent
   for (const kind of ['position', 'normal', 'color', 'uv'] as const)
     mesh.setVerticesData(kind, data[kind])

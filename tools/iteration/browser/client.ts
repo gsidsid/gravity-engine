@@ -1,7 +1,7 @@
 // Loaded only from a private Vite worktree. The browser owns one cached
 // model. Each rule gets a new source, view, observation and subscription.
-// Each render gets a new camera, depth clear and synchronous GPU readback.
-import { Engine } from '@babylonjs/core/Engines/engine'
+// Each render gets a new camera, depth clear and awaited GPU readback.
+import { startGPU } from './src/gpu/device.ts'
 import { Scene } from '@babylonjs/core/scene'
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera'
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight'
@@ -24,17 +24,18 @@ const generation = crypto.randomUUID()
 const instant = BigInt(config.at_us)
 const out = document.querySelector('output')!
 const canvas = document.querySelector('canvas')!
-const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: false })
-if (engine.webGLVersion !== 2) throw Error('Need WebGL 2')
+const engine = await startGPU(canvas, { flight: true })
+const gpu = engine._device
+const info = gpu.adapterInfo
+const device = ['WebGPU', info.vendor, info.architecture, info.description, info.isFallbackAdapter ? 'software' : 'hardware'].filter(Boolean).join(' ')
+const bgra = navigator.gpu.getPreferredCanvasFormat() === 'bgra8unorm'
+const failures: string[] = []
+gpu.addEventListener('uncapturederror', e => failures.push(e.error.message))
+void gpu.lost.then(loss => { if (loss.reason !== 'destroyed') failures.push(loss.message || 'GPU device lost') })
 const scene = new Scene(engine)
 scene.useRightHandedSystem = true
 scene.clearColor = new Color4(0, 0, 0, 0)
 new HemisphericLight('sun', new Vector3(0.4, 1, 0.55), scene).intensity = 2
-const gl = canvas.getContext('webgl2')!
-const renderer = gl.getExtension('WEBGL_debug_renderer_info')
-const device = renderer
-  ? gl.getParameter(renderer.UNMASKED_RENDERER_WEBGL)
-  : gl.getParameter(gl.RENDERER)
 const lib = await AssetLibrary.open(scene, new URL(config.manifest, location.href))
 const model = await lib.acquire(config.asset, config.entity)
 const socket = model.sockets.get(config.socket)
@@ -110,15 +111,21 @@ async function render(apply: (c: ArcRotateCamera) => void) {
   const view = makeCamera()
   try {
     apply(view)
+    const w = engine.getRenderWidth(true), h = engine.getRenderHeight(true)
     engine.beginFrame()
     scene.render()
+    // Encode the read before releasing the canvas image at endFrame.
+    const pending = engine.readPixels(0, 0, w, h)
     engine.endFrame()
+    const bytes = new Uint8Array(await pending as Uint8Array)
+    if (failures.length) throw Error(failures.join('\n'))
     if (!scene.isReady()) throw Error('Unready shader or model')
-    const w = gl.drawingBufferWidth,
-      h = gl.drawingBufferHeight
-    const bytes = new Uint8Array(w * h * 4)
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
-    if (gl.getError() !== gl.NO_ERROR) throw Error('Failed GL readback')
+    if (bytes.length !== w * h * 4) throw Error('Incomplete WebGPU readback')
+    if (bgra) for (let i = 0; i < bytes.length; i += 4) {
+      const b = bytes[i]
+      bytes[i] = bytes[i + 2]
+      bytes[i + 2] = b
+    }
     const picked = scene.pick(w / 2, h / 2).pickedMesh?.metadata?.stableId
     const screen = Vector3.Project(
       socket!.absolutePosition,
@@ -182,8 +189,8 @@ import.meta.hot.accept('./camera.ts', (m) => {
 const hello = {
   generation,
   device,
-  width: gl.drawingBufferWidth,
-  height: gl.drawingBufferHeight,
+  width: engine.getRenderWidth(true),
+  height: engine.getRenderHeight(true),
   meshes: scene.meshes.length,
   residency: lib.residency,
   projection: { revision: projection.sourceRevision, ...gauge(projection) },

@@ -118,23 +118,10 @@ export function articulated(
     rigid(normals, shell.norm, part, axes)
   }
   const mesh = upload(shell, coarse, closed)
-  const bent = Float32Array.from(mesh.getVerticesData('bent') ?? normals)
   const p = new Float32Array(shell.pos),
-    n = new Float32Array(shell.norm),
-    b = bent.slice()
-  // Baked indirect light arrives in vehicle space. Convert the bent
-  // normals back to the local component before turning them in flight.
-  for (const part of pieces) {
-    const [, [[xx, xy, xz], [yx, yy, yz], [zx, zy, zz]]] = place(part, extended)
-    rigid(bent, bent, part, [
-      [xx, yx, zx],
-      [xy, yy, zy],
-      [xz, yz, zz],
-    ])
-  }
+    n = new Float32Array(shell.norm)
   mesh.setVerticesData('position', p, true)
   mesh.setVerticesData('normal', n, true)
-  mesh.setVerticesData('bent', b, true, 3)
   let last = 1
   return (stroke: number) => {
     if (stroke === last) return
@@ -148,10 +135,8 @@ export function articulated(
       const [offset, axes] = place(part, k)
       rigid(local, p, part, axes, offset)
       rigid(normals, n, part, axes)
-      rigid(bent, b, part, axes)
     }
     mesh.updateVerticesData('position', p, true)
     mesh.updateVerticesData('normal', n)
-    mesh.updateVerticesData('bent', b)
   }
 }

@@ -1,6 +1,5 @@
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
+import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
-import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -12,8 +11,9 @@ import { coverage } from '../visibility/tiles.ts'
 import { compact, sectionBits } from '../visibility/shallows.ts'
 import { submerged } from '../visibility/seabed.ts'
 import { GroundBounds } from '../land/bounds.ts'
+import { GridTile, type TileStream } from '../land/tileStream.ts'
 import { fall } from '../land/curve.ts'
-import { probeGrid, reflectedStride } from './probeGrid.ts'
+import { cameraStride, probeGrid, reflectedStride, type Relief, type Stride } from './probeGrid.ts'
 import { translated } from './bounds.ts'
 
 const full = 6 * (quads * quads + 4 * quads)
@@ -22,7 +22,7 @@ const band = (center: number) => Math.round(center / 6)
 // Group six diagonals at a time, so adjacent rows reuse their shared edges
 // even with a 16-vertex cache. A single prefix or suffix covers
 // either side of a cut. Keep skirts with the adjacent cell and winding intact.
-function diagonals(engine: ThinEngine) {
+function diagonals(engine: AbstractEngine) {
   const source = tileIndices()
   const double = probeGrid(2), quarter = probeGrid(4), eighth = probeGrid(8)
   const ordered = new Uint16Array(2 * full + double.length + quarter.length + eighth.length)
@@ -61,20 +61,14 @@ function diagonals(engine: ThinEngine) {
 
 // Off-screen and camera draws can reuse a tile's diagonal index order.
 // Preserve the original bindings for full draws and shadow passes.
-function slot(engine: ThinEngine, mesh: Mesh, indices: DataBuffer) {
+function slot(engine: AbstractEngine, mesh: Mesh, indices: DataBuffer) {
   const sub = mesh.subMeshes[0],
     geometry = mesh.geometry!
-  let vao: WebGLVertexArrayObject | undefined, program: Effect | undefined
   const binding = mesh.onBeforeDrawObservable.add(() => {
     if (!draw.count) return
     const effect = sub.effect ?? mesh.material?.getEffect()
     if (!effect) return
-    if (!vao || program !== effect) {
-      if (vao) engine.releaseVertexArrayObject(vao)
-      program = effect
-      vao = engine.recordVertexArrayObject(geometry.getVertexBuffers()!, indices, effect)
-    }
-    engine.bindVertexArrayObject(vao, indices)
+    engine.bindBuffers(geometry.getVertexBuffers()!, indices, effect)
     sub.indexStart = draw.start
     sub.indexCount = draw.count
   })
@@ -89,20 +83,27 @@ function slot(engine: ThinEngine, mesh: Mesh, indices: DataBuffer) {
       sub.indexStart = 0
       sub.indexCount = full
     },
-    dispose(lost = false) {
+    dispose() {
       if (draw.count) draw.restore()
       binding.remove()
-      if (vao && !lost) engine.releaseVertexArrayObject(vao)
     },
   }
   return draw
 }
 
+// A morph, an edge restitch or the forty-metre contact depression can
+// change the grid underneath a bound computed on the original survey.
+function stableRelief(mesh: Mesh, box: GroundBounds['boundingBox']): Relief | undefined {
+  const loss = mesh.metadata?.relief
+  if (!loss || loss.drawn.spring || loss.drawn.heights !== loss.heights) return
+  const opening = mesh.material?.metadata?.aperture
+  if (opening && (opening.x >= opening.z || box.minimum.x >= opening.z ||
+      box.maximum.x <= opening.x || box.minimum.z >= opening.w || box.maximum.z <= opening.y))
+    return loss
+}
+
 export function tiles(scene: Scene, camera: Camera) {
-  const driver = scene.getEngine()
-  if (!(driver instanceof ThinEngine) || driver.version !== 2 || !driver.getCaps().vertexArrayObject)
-    return
-  const engine = driver
+  const engine = scene.getEngine()
   let grid: ReturnType<typeof diagonals> | undefined
   // One bounded staging area for all partially submerged primary draws.
   // The ordinary diagonal cuts stay available even if this fills.
@@ -110,11 +111,15 @@ export function tiles(scene: Scene, camera: Camera) {
     buffer: DataBuffer; packed: Uint16Array; count: number
     regular: Uint16Array; diagonal: Uint16Array
   } | undefined
+  const density = new WeakMap<Relief, Stride>()
   const slots = new Map<AbstractMesh, ReturnType<typeof slot>>()
+  const streams = new Set<TileStream>()
   const active: (ReturnType<typeof slot> | SubMesh | undefined)[] = []
   let used = 0
 
   function restore() {
+    for (const stream of streams) stream.end()
+    streams.clear()
     while (used) {
       const draw = active[--used]!
       if ('indexCount' in draw) draw.indexCount = draw.getMesh().getTotalIndices()
@@ -124,7 +129,7 @@ export function tiles(scene: Scene, camera: Camera) {
   }
   function reset(lost: boolean) {
     restore()
-    for (const draw of slots.values()) draw.dispose(lost)
+    for (const draw of slots.values()) draw.dispose()
     slots.clear()
     if (grid && !lost) engine._releaseBuffer(grid.buffer)
     if (coast && !lost) engine._releaseBuffer(coast.buffer)
@@ -152,14 +157,14 @@ export function tiles(scene: Scene, camera: Camera) {
       mesh.isVertexBufferUpdatable('position') === contact
     )
   }
-  function select(mesh: Mesh, positiveX: boolean, positiveZ: boolean, reach: number, hidden = 0) {
+  function select(mesh: Mesh, positiveX: boolean, positiveZ: boolean, reach: number, hidden = 0, stride: Stride = 1) {
     const sub = mesh.subMeshes[0]
     // Cell centers span [1, 2 * quads - 1]. Each cell reaches one
     // further on its diagonal, including the corners of its skirt.
     const edge = Math.ceil((2 - reach) * quads) - 1
     // Excavated foundations have their own CPU indices and topology.
     if (
-      (!hidden && !(edge > 1)) ||
+      (stride === 1 && !hidden && !(edge > 1)) ||
       sub.indexCount !== full ||
       mesh.getTotalVertices() !== corners ||
       mesh.getIndices()?.length !== 0
@@ -170,11 +175,19 @@ export function tiles(scene: Scene, camera: Camera) {
     const first = edge > 1 && positiveX ? grid.cuts[d][band(edge)] : 0
     const end = edge > 1 && !positiveX ? grid.cuts[d][band(2 * quads - edge) + 1] : full
     const count = end - first
+    if (stride !== 1 && !hidden) {
+      const coarse = grid.ranges[stride]
+      if (coarse.count < count) {
+        submit(mesh, sub, grid.buffer, coarse.start, coarse.count)
+        return
+      }
+    }
     if (hidden) {
       if (!coast) {
+        const packed = new Uint16Array(16 * full)
         coast = {
-          packed: new Uint16Array(16 * full), count: 0,
-          buffer: engine.createIndexBuffer(new Uint16Array(3), true),
+          packed, count: 0,
+          buffer: engine.createIndexBuffer(packed, true, 'Coastline tile indices'),
           regular: sectionBits(grid.source), diagonal: sectionBits(grid.ordered.subarray(0, 2 * full)),
         }
       }
@@ -229,6 +242,16 @@ export function tiles(scene: Scene, camera: Camera) {
     const list = scene.getActiveMeshes(),
       planes = scene.frustumPlanes
     if (!planes) return
+    // Use physical display pixels throughout dynamic internal resolution.
+    // The lower bound on clip W and the largest vertical derivative over
+    // the viewport account for pitch, roll and off-axis projection.
+    const canvas = engine.getRenderingCanvas()
+    const width = (canvas?.width ?? engine.getRenderWidth(true)) * camera.viewport.width
+    const height = (canvas?.height ?? engine.getRenderHeight(true)) * camera.viewport.height
+    const m = scene.getTransformMatrix().m, lens = scene.getProjectionMatrix().m
+    const focal = .5 * Math.max(width * Math.abs(lens[0]), height * Math.abs(lens[5]))
+    const rise = .5 * Math.max(width * (Math.abs(m[4]) + Math.abs(m[7])),
+      height * (Math.abs(m[5]) + Math.abs(m[7])))
     if (coast) coast.count = 0
     for (let i = 0; i < list.length; i++) {
       const mesh = list.data[i] as Mesh
@@ -240,8 +263,31 @@ export function tiles(scene: Scene, camera: Camera) {
         const sub = mesh.subMeshes[0]
         active[used++] = sub
         sub.indexCount = 0
-      } else if (reach < 2 || corner.hidden) select(mesh, corner.x, corner.z, reach, corner.hidden)
+        continue
+      }
+      let stride: Stride = 1
+      const bounds = mesh.getBoundingInfo()
+      if (!corner.hidden && bounds instanceof GroundBounds) {
+        const box = bounds.boundingBox, loss = stableRelief(mesh, box)
+        if (loss) {
+          const a = box.minimumWorld, b = box.maximumWorld
+          const depth = m[15] + m[3] * (m[3] < 0 ? b.x : a.x) +
+            m[7] * (m[7] < 0 ? b.y : bounds.terrainFloor) + m[11] * (m[11] < 0 ? b.z : a.z)
+          if (depth > 0) {
+            stride = cameraStride((b.x - a.x) / quads, focal / depth, rise / depth, loss,
+              fall(1), density.get(loss) ?? 1)
+          }
+          density.set(loss, stride)
+        }
+      }
+      if (stride > 1 || reach < 2 || corner.hidden)
+        select(mesh, corner.x, corner.z, reach, corner.hidden, stride)
+      if (mesh instanceof GridTile && mesh.subMeshes[0].indexCount) {
+        mesh.stream.stage(mesh, slots.get(mesh))
+        streams.add(mesh.stream)
+      }
     }
+    for (const stream of streams) stream.publish()
     if (coast?.count) engine.updateDynamicIndexBuffer(coast.buffer, coast.packed.subarray(0, coast.count))
   }, 1)
   const after = scene.onAfterDrawPhaseObservable.add(restore)
@@ -262,17 +308,7 @@ export function tiles(scene: Scene, camera: Camera) {
         const floor=info.terrainFloor
         const nearest=Math.max(a.x-origin.x, origin.x-b.x, a.z-origin.z, origin.z-b.z,
           floor-origin.y, origin.y-b.y)
-        const loss=mesh.metadata?.relief
-        let stable
-        if (loss && loss.drawn.heights===loss.heights) {
-          // The contact patch lowers its base by up to forty metres in
-          // the vertex shader. Keep that special geometry on its old path.
-          const opening=mesh.material?.metadata?.aperture
-          const box=info.boundingBox
-          if (opening && (opening.x>=opening.z || box.minimum.x>=opening.z ||
-              box.maximum.x<=opening.x || box.minimum.z>=opening.w || box.maximum.z<=opening.y))
-            stable=loss
-        }
+        const stable = stableRelief(mesh, info.boundingBox)
         const stride=reflectedStride(pixels,width,nearest,b.y-floor,stable,fall(1))
         if (stride!==1) {
           grid ??= diagonals(engine)

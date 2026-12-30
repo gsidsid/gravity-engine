@@ -16,6 +16,8 @@ import type { Streets } from '../batches'
 import { fleet, rolling } from '../fleet'
 import { campFleet, campRolling } from './bodyworkCamp'
 import { railStock } from './serviceStock'
+import { roadDetail, useSilhouette } from './roadDetail'
+import { silhouette } from './silhouette'
 import { serviceLight } from './serviceLight'
 import { liftSchedule } from './rampSeats'
 import {
@@ -26,7 +28,7 @@ type Level = 0 | 1 | 2
 const tau = Math.PI*2
 
 function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
-  hardware: Facilities, model: number, level: Level, contact: ReturnType<typeof rollingContact>) {
+  hardware: Facilities, model: number, level: Level, contact: ReturnType<typeof rollingContact>, profile=false) {
   const g = new Works()
   const road = model<saloon
   const coach = model===cab || model===saloon
@@ -35,10 +37,11 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   const name = lift ? 'lift tray' : road ? 'road' : model===truck ? 'bogie' : 'metro'
   if (lift) bayPlaten(g,theme,level,model-platen+1)
   else if (!road) railStock(g,theme,level,model)
+  else if (profile) silhouette(g,theme,model,true)
   else if (model>=pickup) campFleet(g,theme,model-pickup,level)
   else fleet(g,theme,model,level)
   yield
-  const mesh=yield* worksMesh(g,hardware.material,garage,'Regional • '+name+' '+model+'/'+level)
+  const mesh=yield* worksMesh(g,hardware.material,garage,'Regional • '+name+' '+model+'/'+(profile ? 'profile' : level))
   mesh.metadata={gravityMobile:true,skipRadiance:true,city:true}
   mesh.alwaysSelectAsActiveMesh=true
   mesh.doNotSyncBoundingInfo=true
@@ -54,7 +57,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   // Follow only nearby movers in the ray scene. Use the same distant
   // silhouette for every visual detail so an approaching cab does not
   // rebuild the shadow tree at each change of detail.
-  const web=level===0 ? webOf(root.getScene()) : undefined
+  const web=level===0 && !profile ? webOf(root.getScene()) : undefined
   const shadows=web ? new Float32Array((model===truck ? 24 : 12)*16) : undefined
   let live=0, casts=0
   if (web && shadows)
@@ -157,7 +160,16 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
     choices[batch.level]=batch
     batches.push(batch)
   }
-  for (const model of needed) accept(yield* build(model,0))
+  const profiles:Batch[]=[]
+  for (const model of needed) {
+    accept(yield* build(model,0))
+    if (model<saloon) {
+      const profile=yield* prepare(garage,root,theme,hardware,model,0,contact,true)
+      profiles[model]=profile
+      batches.push(profile)
+    }
+  }
+  let road=roadDetail(root.getScene())
   const lighting = routes.length ? serviceLight(root) : undefined
   function* commission(model:number,detail:Level){
     accept(yield* build(model,detail))
@@ -175,8 +187,8 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
     const d=(view.x-x)**2+(view.y-y)**2+(view.z-z)**2
     const range=lift || p.x<0 || p.x>active.length ? stationSight : roadSight
     if (!rail && (d>range*range || (d>108**2 && !streets.visible(x,y,z,lift ? 8 : 6)))) return
-    const near=rail ? 101 : lift ? 90 : 53
-    const middle=rail ? 543 : lift ? 395 : 227
+    const near=rail ? 101 : lift ? 90 : 53*road.shown
+    const middle=rail ? 543 : lift ? 395 : 227*road.shown
     const detail=d<near*near ? 2 : d<middle*middle ? 1 : 0
     const choices=fleetByType[model]
     if (d<188**2) choices[0].cast(active,p)
@@ -185,8 +197,10 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
     // Allow 26 slices per prototype at 24 Hz even on the fallback path.
     if(!pending) {
       const lead=rail?164:lift?27:43
-      const request:Level=d<(near+lead)**2&&!choices[2]?2:
-        detail!==2&&d<(middle+lead)**2&&!choices[1]?1:0
+      const fineRequest=model<saloon ? (53+lead)*road.warm : near+lead
+      const midRequest=model<saloon ? (227+lead)*road.warm : middle+lead
+      const request:Level=d<fineRequest**2&&!choices[2]?2:
+        detail!==2&&d<midRequest**2&&!choices[1]?1:0
       const rank=request?d/(near*near):Infinity
       if(rank<priority) {
         priority=rank
@@ -194,7 +208,8 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
         next=request
       }
     }
-    const batch=choices[detail] ?? choices[1] ?? choices[0]
+    const batch=model<saloon && useSilhouette(d,model,road.far,true)
+      ? profiles[model] : choices[detail] ?? choices[1] ?? choices[0]
     batch.submit(active,p,d,opening)
     if (d<186**2) lighting?.submit(active,p,d)
   }
@@ -206,6 +221,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
       wanted=-1
       priority=Infinity
       view=eye
+      road=roadDetail(root.getScene())
       for(const plan of routes) {
         const line=active=plan.line
         const dx=eye.x-line.x, dz=eye.z-line.z

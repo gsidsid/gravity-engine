@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
@@ -37,8 +38,25 @@ test('moving plant shadows clear once over the sea and return intact across a sh
   }
   const data = { axis, vertices, biomes, seed: 444, theme: 'meadow', sea: 180 }
   const relief = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
-  const common = { defines: [], uniforms: [], samplers: [] }
+  const common = { defines: ['#define WOODLAND', '#define MEADOW', '#define SHORE 180.00'], uniforms: [], samplers: [] }
   const plants = finish(stands(root, data, grid(data).climate, relief, common))
+  // Only pigment and illumination flags affect the shader. All species share
+  // one material, and the three grass meshes have the same uniform layer.
+  function shared(names) {
+    const meshes = names.map(name => scene.getMeshByName(name))
+    const material = meshes[0].material
+    assert.equal(material.options.shaderLanguage, ShaderLanguage.WGSL)
+    assert.deepEqual(material.options.defines, ['#define WOODLAND', '#define MEADOW'])
+    for (const mesh of meshes) {
+      assert.equal(mesh.material, material)
+      assert.equal(mesh.getVertexBuffer('profile').getSize(), 4)
+    }
+    return material
+  }
+  const trees = shared(['Spruce', 'Fir', 'Larch', 'Aspen', 'Juniper', 'Sagebrush'])
+  const grass = shared(['Sward', 'Close tussocks', 'Grass blades'])
+  assert.notEqual(trees, grass)
+  assert.equal(new Set(plants.materials).size, plants.materials.length)
   const update = t.mock.method(plants.shadows, 'update')
   function move(x, uploads) {
     root.position.x = -x

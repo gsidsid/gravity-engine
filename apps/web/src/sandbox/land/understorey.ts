@@ -3,6 +3,7 @@ import type { Company } from './company.ts'
 import { reading } from './reading.ts'
 import { plotBounds } from './shorePlants.ts'
 import type { Ahead } from './seedAhead.ts'
+import type { PlotPriority } from './motionDetail.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
 import type { Built, Slices } from '../view/slices.ts'
 
@@ -11,6 +12,7 @@ import type { Built, Slices } from '../view/slices.ts'
 // The data layout is shared with the tall grass and detailed tree pass.
 type Woodland = readonly { x: number; z: number; trees: Float32Array }[]
 const heathReach = 54
+export const floorReach = 43
 export function woodlandFloor(data: LandData, company?: Company) {
   const { axis, south: down = axis, biomes } = data
   const n = axis.length,
@@ -125,7 +127,7 @@ export function thickets(
 ) {
   const { biomes } = data, tile = woodlandFloor(data, company)
   let cache = new Map<number, ReturnType<typeof tile>>()
-  return function* (x: number, y: number, z: number, angle: number | null, close = true) {
+  return function* (x: number, y: number, z: number, angle: number | null, close = true, priority?: PlotPriority) {
     const near: number[] = [],
       far: number[] = [],
       bracken: number[] = [],
@@ -170,6 +172,9 @@ export function thickets(
             continue
           }
           if (!saved) {
+            // In a grown wood this band contributes only its contact
+            // marks. Even at grazing sun a mark reaches less than 6 m.
+            if (mask && priority && !priority(i, j, 8, 8, 12)) continue
             const bounds = plotBounds(data, i * 8, j * 8, 8)
             if (bounds) {
               if (biomes && bounds.submerged) continue
@@ -178,7 +183,7 @@ export function thickets(
               const dy = Math.max(0, Math.fround(bounds.low) - y, y - Math.fround(bounds.high))
               const dx = Math.max(0, Math.fround(i * 8) - x, x - Math.fround(i * 8 + 8))
               const dz = Math.max(0, Math.fround(j * 8) - z, z - Math.fround(j * 8 + 8))
-              const range = shrubs ? 91 : 43
+              const range = shrubs ? 91 : floorReach
               if (dx * dx + dy * dy + dz * dz > range * range + 0.01) continue
             }
           }
@@ -189,7 +194,7 @@ export function thickets(
           else {
             fill(bed.grass, near, 32, far, 11.6)
             fill(bed.ferns, bracken, 38)
-            fill(bed.fallen, debris, 43)
+            fill(bed.fallen, debris, floorReach)
           }
         }
     }

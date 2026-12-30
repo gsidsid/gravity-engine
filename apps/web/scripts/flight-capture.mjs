@@ -1,160 +1,180 @@
-// Diagnostic build only. This function is serialized into the flight page.
-// Capture colour and signed depth together, issue one fence, and read into
-// JavaScript only after both copies finish. Never replay or skip a picture.
-export function flightCapture(gl, width, height, accept, fail) {
-  // Bound the number of blocking GPU-process copies without batching
-  // observations. Every submitted frame still gets its own fence and
-  // timestamp, even across the change from local depth to orbit.
-  const batchSize = 4
-  const free = [], pending = [], batches = []
-  const area = width * height
-  let image, distance, filling, final, timer, closed = false, sequence = 0
-  function make(type) {
-    const framebuffer = gl.createFramebuffer(), buffer = gl.createRenderbuffer()
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer)
-    gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
-    gl.renderbufferStorage(gl.RENDERBUFFER, type, width, height)
-    gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, buffer)
-    if (gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
-      throw Error('Incomplete flight capture framebuffer')
-    return {framebuffer, buffer}
+// Diagnostic fixture only. Read the displayed swapchain and the temporal
+// signed depth from the same frame, before the next camera can replace either.
+// One dispatch converts them to compact top-to-bottom colour and depth planes.
+// The recorder serializes this function into the flight page.
+export function flightCapture(engine, width, height, accept, fail, batchSize = 4, depthOnly = false, cover = false) {
+  const device = engine._device, area = width * height, plane = area * 4
+  // A --cover recording adds the original surface depth and material to
+  // the displayed colour/depth pair. A one-shot read of that attachment
+  // needs only its own depth and material. Ordinary flights pay for neither.
+  const paired = cover && !depthOnly
+  const depthPlane = depthOnly ? 0 : 1, surfacePlane = paired ? 2 : depthPlane
+  const kindPlane = surfacePlane + 1
+  const stride = (cover ? kindPlane + 1 : depthPlane + 1) * plane
+  const programs = new Map(), free = [], batches = [], textures = []
+  const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
+  const output = device.createBuffer({ size: stride, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC })
+  let image, filling, final, closed = false, sequence = 0, pending = 0
+  function program(deep) {
+    if (programs.has(deep)) return programs.get(deep)
+    const label = 'Flight • motion probe'
+    // Swapchain row zero is the top. The offscreen projection has Babylon's
+    // render-to-texture Y flip, so signed depth is read from the opposite row.
+    const code = `
+      @group(0) @binding(0) var<storage,read_write> result: array<u32>;
+      ${depthOnly ? '' : `
+        @group(0) @binding(1) var image: texture_2d<f32>;
+        @group(0) @binding(2) var linearClamp: sampler;`}
+      ${deep ? '@group(0) @binding(3) var distanceMap: texture_2d<f32>;' : ''}
+      ${deep && paired ? '@group(0) @binding(4) var surfaceMap: texture_2d<f32>;' : ''}
+      @compute @workgroup_size(16,8)
+      fn capture(@builtin(global_invocation_id) id: vec3u) {
+        let extent = vec2u(${width},${height});
+        if (any(id.xy >= extent)) { return; }
+        let i = id.y * extent.x + id.x;
+        ${depthOnly ? '' : `
+          let uv = (vec2f(id.xy) + .5) / vec2f(extent);
+          result[i] = pack4x8unorm(textureSampleLevel(image, linearClamp, uv, 0.));`}
+        ${deep ? `
+          let p = vec2u(id.x, extent.y-1u-id.y);
+          let q = ((p*2u+1u) * textureDimensions(distanceMap)) / (extent*2u);
+          let visible = textureLoad(distanceMap, q, 0);
+          result[i + ${depthPlane * area}u] = bitcast<u32>(visible.a);` : ''}
+        ${deep && paired ? `
+          let surface = textureLoad(surfaceMap, q, 0);
+          result[i + ${surfacePlane * area}u] = bitcast<u32>(surface.a);` : ''}
+        ${deep && cover ? `
+          result[i + ${kindPlane * area}u] = bitcast<u32>(${paired ? 'surface' : 'visible'}.r);` : ''}
+      }`
+    const module = device.createShaderModule({ label, code })
+    const pipeline = device.createComputePipeline({ label, layout: 'auto', compute: { module } })
+    programs.set(deep, pipeline)
+    return pipeline
   }
   function release() {
     closed = true
-    clearTimeout(timer)
-    for (const {ticket} of pending) gl.deleteSync(ticket)
-    for (const slot of [...free, ...batches]) gl.deleteBuffer(slot.buffer)
-    batches.length = 0
-    filling = undefined
-    for (const side of [image, distance]) if (side) {
-      gl.deleteFramebuffer(side.framebuffer)
-      gl.deleteRenderbuffer(side.buffer)
+    for (const slot of [...free, ...batches]) {
+      clearTimeout(slot.timeout)
+      slot.buffer.destroy()
     }
-    free.length = pending.length = 0
+    for (const t of textures) t.destroy()
+    output.destroy()
+    free.length = batches.length = 0
+    filling = undefined
   }
   function error(reason) {
     if (closed) return
     release()
     fail(String(reason))
   }
-  function poll() {
-    timer = undefined
-    if (closed) return
-    try {
-      while (pending.length) {
-        const {slot, ticket, item, start} = pending[0]
-        const state = gl.clientWaitSync(ticket, 0, 0)
-        const now = performance.now()
-        if (state === gl.WAIT_FAILED || now - start > 10000 || gl.isContextLost())
-          throw Error('Flight capture fence failed for frame ' + item.r.frame)
-        if (state === gl.TIMEOUT_EXPIRED) break
+  function drain() {
+    while (batches[0]?.mapped) {
+      const slot = batches[0], start = performance.now()
+      const data = slot.buffer.getMappedRange()
+      // Keep the signed depth planes for the next pair. Colour belongs to
+      // the callback until it returns. Copy no full-size image into JS.
+      for (const { item, deep, offset } of slot.items) {
         if (item.r.frame !== sequence++) throw Error('Out-of-order flight capture')
-        // A poll gives only an upper bound on completion. This is not a
-        // compositor presentation timestamp, in particular across stalls.
-        item.r.fenceByMs = now
-        gl.deleteSync(ticket)
-        pending.shift()
-        slot.ready++
-      }
-      while (batches.length) {
-        const slot = batches[0]
-        if (slot.ready !== slot.items.length || (slot === filling && !final)) break
-        const previous = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING)
-        const read = performance.now()
-        try {
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.buffer)
-          gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, slot.data, 0, slot.bytes)
-        } finally {
-          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previous)
+        const rgba = depthOnly ? undefined : new Uint8ClampedArray(data, offset, plane)
+        const heights = deep ? new Float32Array(data, offset + depthPlane * plane, area).slice() : undefined
+        if (heights && !heights.every(Number.isFinite)) throw Error('Invalid depth at frame ' + item.r.frame)
+        if (deep && cover) {
+          const kinds = new Float32Array(data, offset + kindPlane * plane, area)
+          if (!kinds.every(n => Number.isInteger(n) && n >= 0 && n < 8)) throw Error('Invalid surface material at frame ' + item.r.frame)
+          item.material = new Uint8Array(kinds)
+          if (paired) item.surface = new Float32Array(data, offset + surfacePlane * plane, area).slice()
         }
-        if (gl.isContextLost()) throw Error('Context lost during capture')
-        slot.items.at(-1).item.r.readBatchMs = performance.now() - read
-        for (const {item, deep, offset} of slot.items) {
-          const image = new Uint8ClampedArray(slot.data.buffer, offset, area*4)
-          let heights
-          if (deep) {
-            const depth = new Float32Array(slot.data.buffer, offset+area*4, area*4)
-            heights = new Float32Array(area)
-            for (let i = 0; i < area; i++) {
-              const value = depth[i*4+3]
-              if (!Number.isFinite(value)) throw Error('Invalid depth at frame ' + item.r.frame)
-              heights[i] = value
-            }
-          }
-          accept(item, image, heights)
-        }
-        slot.items.length = slot.ready = slot.bytes = 0
-        free.push(batches.shift())
+        accept(item, rgba, heights)
+        pending--
       }
-      if (pending.length) timer = setTimeout(poll, 4)
-      else if (final) {
-        release()
-        final(sequence)
-      }
-    } catch (e) { error(e) }
-  }
-  function enqueue(item, target) {
-    if (closed || final) throw Error('Flight capture after the last picture')
-    // Always restore Babylon state. In particular, an attached pixel
-    // pack buffer would make subsequent synchronous reads invalid.
-    const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
-    const draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)
-    const storage = gl.getParameter(gl.RENDERBUFFER_BINDING)
-    const pixels = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING)
-    const scissor = gl.isEnabled(gl.SCISSOR_TEST)
-    const pack = [gl.PACK_ROW_LENGTH, gl.PACK_SKIP_ROWS, gl.PACK_SKIP_PIXELS]
-    const saved = pack.map(p => gl.getParameter(p))
-    const start = performance.now()
-    try {
-      if (pending.length >= 16) throw Error('Capture fell more than 16 frames behind')
-      if (target && !target._framebuffer) throw Error('Missing signed depth')
-      if (scissor) gl.disable(gl.SCISSOR_TEST)
-      for (let i=0; i<pack.length; i++) if (saved[i]) gl.pixelStorei(pack[i], 0)
-      if (!filling) {
-        filling = free.pop() ?? {buffer:gl.createBuffer(), items:[], bytes:0, ready:0}
-        batches.push(filling)
-      }
-      const slot = filling, offset = slot.bytes
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.buffer)
-      if (!slot.data) {
-        slot.data = new Uint8Array(area * batchSize * 20)
-        gl.bufferData(gl.PIXEL_PACK_BUFFER, slot.data.byteLength, gl.STREAM_READ)
-      }
-      function copy(source, w, h, to, filter, format, offset) {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source)
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.framebuffer)
-        gl.blitFramebuffer(0, 0, w, h, 0, height, width, 0, gl.COLOR_BUFFER_BIT, filter)
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, to.framebuffer)
-        gl.readPixels(0, 0, width, height, gl.RGBA, format, offset)
-      }
-      image ??= make(gl.RGBA8)
-      copy(null, gl.drawingBufferWidth, gl.drawingBufferHeight, image, gl.LINEAR, gl.UNSIGNED_BYTE, offset)
-      if (target) {
-        distance ??= make(gl.RGBA16F)
-        copy(target._framebuffer, target.width, target.height, distance, gl.NEAREST, gl.FLOAT, offset+area*4)
-      }
-      const ticket = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-      if (!ticket) throw Error('No flight capture fence')
-      slot.items.push({item, deep:!!target, offset})
-      slot.bytes += area * (target ? 20 : 4)
-      if (slot.items.length === batchSize) filling = undefined
-      pending.push({slot, ticket, item, start})
-      item.r.captureBacklog = pending.length
-      if (timer === undefined) timer = setTimeout(poll, 4)
-    } catch (e) { error(e) }
-    finally {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read)
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw)
-      gl.bindRenderbuffer(gl.RENDERBUFFER, storage)
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels)
-      for (let i=0; i<pack.length; i++) if (saved[i]) gl.pixelStorei(pack[i], saved[i])
-      if (scissor) gl.enable(gl.SCISSOR_TEST)
+      slot.buffer.unmap()
+      slot.items.at(-1).item.r.readBatchMs = performance.now() - start
+      slot.items.length = slot.ready = 0
+      slot.mapping = slot.mapped = false
+      clearTimeout(slot.timeout)
+      slot.timeout = undefined
+      free.push(batches.shift())
+    }
+    if (final && !pending) {
+      release()
+      final(sequence)
     }
   }
-  return {enqueue, finish(done) {
+  function map(slot) {
+    if (slot.mapping || slot === filling || slot.ready < slot.items.length) return
+    slot.mapping = true
+    void slot.buffer.mapAsync(GPUMapMode.READ).then(() => {
+      if (closed) return
+      slot.mapped = true
+      drain()
+    }).catch(error)
+  }
+  function enqueue(item, target, audit) {
+    if (closed || final) throw Error('Flight capture after the last picture')
+    try {
+      if (pending >= 16) throw Error('Capture fell more than 16 frames behind')
+      const depth = target?.texture?._hardwareTexture?.view
+      if ((depthOnly || target) && !depth) throw Error('Missing signed depth')
+      const surface = audit?.texture?._hardwareTexture?.view
+      if (audit && !(paired && depth)) throw Error('Unexpected surface diagnostic')
+      if (paired && depth && (!surface || audit.texture.width !== target.texture.width || audit.texture.height !== target.texture.height))
+        throw Error('Missing or mismatched surface diagnostic')
+      if (!filling) {
+        filling = free.pop() ?? {
+          buffer: device.createBuffer({ size: stride * batchSize, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
+          items: [], ready: 0,
+        }
+        batches.push(filling)
+      }
+      const slot = filling, offset = slot.items.length * stride
+      slot.items.push({ item, deep: !!depth, offset })
+      if (slot.items.length === batchSize) filling = undefined
+      const pipeline = program(!!depth)
+      engine._endCurrentRenderPass()
+      const encoder = engine._renderEncoder
+      const entries = [{ binding: 0, resource: { buffer: output } }]
+      if (!depthOnly) {
+        const frame = engine._context.getCurrentTexture()
+        if (!image || image.width !== frame.width || image.height !== frame.height || image.format !== frame.format) {
+          image = device.createTexture({ size: [frame.width, frame.height], format: frame.format,
+            usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING })
+          textures.push(image)
+        }
+        // Babylon configures its swapchain with COPY_SRC and RENDER_ATTACHMENT.
+        // Its canvas texture cannot be sampled directly.
+        encoder.copyTextureToTexture({ texture: frame }, { texture: image }, [frame.width, frame.height])
+        entries.push({ binding: 1, resource: image.createView() }, { binding: 2, resource: sampler })
+      }
+      if (depth) entries.push({ binding: 3, resource: depth })
+      if (surface) entries.push({ binding: 4, resource: surface })
+      const pass = encoder.beginComputePass({ label: 'Flight • motion probe' })
+      pass.setPipeline(pipeline)
+      pass.setBindGroup(0, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries }))
+      pass.dispatchWorkgroups(Math.ceil(width / 16), Math.ceil(height / 8))
+      pass.end()
+      encoder.copyBufferToBuffer(output, 0, slot.buffer, offset, depth ? stride : plane)
+      item.r.captureBacklog = ++pending
+      engine.onEndFrameObservable.addOnce(() => {
+        // Each frame gets its own upper bound on GPU completion even if
+        // several CPU readbacks share a mapping. This is not presentation.
+        if (closed) return
+        if (slot.ready === 0 && !slot.timeout)
+          slot.timeout = setTimeout(() => error('Flight capture stalled at frame ' + item.r.frame), 30000)
+        void device.queue.onSubmittedWorkDone().then(() => {
+          if (closed) return
+          item.r.fenceByMs = performance.now()
+          slot.ready++
+          map(slot)
+        }).catch(error)
+      })
+    } catch (e) { error(e) }
+  }
+  return { enqueue, finish(done) {
     if (closed) return
     final = done
-    gl.flush()
-    if (timer === undefined) timer = setTimeout(poll, 0)
-  }}
+    const tail = filling
+    filling = undefined
+    if (tail) map(tail)
+    drain()
+  } }
 }

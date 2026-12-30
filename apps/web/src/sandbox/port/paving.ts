@@ -3,20 +3,17 @@ import { transfer } from '../citykit/letterpress/transfer'
 import { thresholdPrint } from '../citykit/letterpress/threshold'
 import { webOf } from '../light/web'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
-import { pipelineOf } from '../light/pipeline'
 import type { Flux } from './irradiance'
-import { PortFinish } from './finish'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { Apron } from './apron/material.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { tau } from '../vessel/geometry'
 import { random } from '../land/field'
 import type { Slices } from '../view/slices'
-import { InkPaint, Marking } from '../light/marks'
+import { Marking } from '../light/marks'
 import { footprints, vehicles, pavementBounds } from './layout'
 import { wholeDeck } from './weathering'
 
@@ -444,25 +441,6 @@ function* paint() {
   return { list, marking, pixels: new Uint8Array(ctx.getImageData(0, 0, 2048, 2048).data.buffer) }
 }
 
-function concrete(scene: Scene) {
-  const n = 512,
-    pixels = new Uint8Array(n * n * 4),
-    rng = random(623)
-  for (let i = 0; i < n * n; i++) {
-    const stone = rng() - .5
-    pixels[4 * i] = 128 + stone * 58 + 3 * Math.sin(i * 0.0031)
-    pixels[4 * i + 1] = 128 + stone * 32
-    pixels[4 * i + 2] = 128
-    pixels[4 * i + 3] = 128 + (rng() - .5) * 34
-  }
-  const texture = RawTexture.CreateRGBATexture(pixels, n, n, scene, true, false)
-  texture.name = 'Apron • worn aggregate and drainage'
-  texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE
-  texture.coordinatesIndex = 1
-  texture.anisotropicFilteringLevel = 8
-  return texture
-}
-
 export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   const { list, pixels, marking } = yield* paint()
   yield
@@ -470,24 +448,13 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   diffuse.name = 'Apron • runway, threshold and cradle'
   diffuse.wrapU = diffuse.wrapV = Texture.CLAMP_ADDRESSMODE
   diffuse.anisotropicFilteringLevel = 8
-  const surface = new StandardMaterial('Apron • reinforced pavement', scene)
-  new PortFinish(surface, 'deck', flux)
-  surface.diffuseTexture = diffuse
-  new InkPaint(surface, scene, marking, 0.33, 'runway')
-  surface.specularColor = new Color3(0.059, 0.061, 0.067)
-  surface.specularPower = 37
+  const surface = new Apron('Apron • reinforced pavement',scene,flux,diffuse,{ kind:'RANGE', marking, shade:.33 })
   surface.zOffset = -0.68
   surface.zOffsetUnits = -1
   yield
-  const grit = concrete(scene)
-  surface.detailMap.texture = grit
-  surface.detailMap.isEnabled = !pipelineOf(scene)
-  surface.detailMap.diffuseBlendLevel = 0.694
-  surface.detailMap.bumpLevel = 0.43
   const positions: number[] = [],
     normals: number[] = [],
     uv: number[] = [],
-    uv2: number[] = [],
     indices: number[] = [],
     solid: number[] = []
   for (const {
@@ -503,7 +470,6 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
           (a + 1.4 + ((u - x) / w) * (l - 2.8)) / 2048,
           (b + 1.4 + ((v - z) / h) * (m - 2.8)) / 2048,
         )
-        uv2.push(u / 28, v / 23)
       }
     }
     const quad = [id, id + 1, id + 3, id, id + 3, id + 2]
@@ -520,11 +486,10 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
       out.rough = 0.8
     })
   }
-  const faces = apronGrid(positions, indices, [normals,3], [uv,2], [uv2,2])
+  const faces = apronGrid(positions, indices, [normals,3], [uv,2])
   mesh.setVerticesData('position', new Float32Array(positions))
   mesh.setVerticesData('normal', new Float32Array(normals))
   mesh.setVerticesData('uv', new Float32Array(uv))
-  mesh.setVerticesData('uv2', new Float32Array(uv2))
   mesh.setIndices(faces)
   mesh.material = surface
   mesh.parent = root
@@ -532,6 +497,5 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   return () => {
     surface.dispose()
     diffuse.dispose()
-    grit.dispose()
   }
 }

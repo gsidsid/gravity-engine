@@ -64,7 +64,10 @@ pub(in crate::planet::settlement) fn footprint(
         }
         let [east, south] = Rect { x, z, u, v, c, s }.point(a, b);
         rows.push([
-            east, south, u * c.abs() + v * s.abs(), v * c.abs() + u * s.abs(),
+            east,
+            south,
+            u * c.abs() + v * s.abs(),
+            v * c.abs() + u * s.abs(),
         ]);
     }
     Ok(rows)

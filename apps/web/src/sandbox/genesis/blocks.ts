@@ -1,10 +1,8 @@
-import { spliced } from '../light/splice.ts'
 import type { P } from './exact.ts'
 
-// The stones of a landscape, written twice from one rule: once for the
-// graphics card and once for the host, so a landing leg meets the stone that is
-// drawn. A stone is a block between bedding and two sets of cracks, broken a
-// few times and then worn. Its key is the exact bits of its record.
+// Reference geometry for the fractured-stone study. A block between
+// bedding planes and two sets of cracks is broken, then worn. Its key is
+// the exact bits of the seed and position.
 
 const bits = new DataView(new ArrayBuffer(4))
 const bitsOf = (x: number) => {
@@ -66,69 +64,3 @@ export function hull(planes: Block['planes'], d: P, worn: number) {
   const s = Math.sqrt(Math.sqrt(Math.sqrt(Math.sqrt(sharp))))
   return 1 / (s + (Math.sqrt(round) - s) * worn)
 }
-
-/** For the vertex shader. `rockHull` also returns the exact normal. */
-export const blockGlsl = String.raw`
-vec4 rockFate(uint a,uint b){
-  uint h=a*0x9E3779B1u^(b+0x7F4A7C15u)*0x85EBCA77u;
-  h^=h>>15;h*=0x2C1B3C6Du;h^=h>>12;h*=0x297A2D39u;h^=h>>15;
-  uint k=h*0x9E3779B1u;k^=k>>14;
-  return vec4(h&0xFFFFu,h>>16,k&0xFFFFu,k>>16)/65535.;
-}
-vec4 cuts[12];
-vec4 rockHull(vec3 d,int count,float worn){
-  float sharp=0.,round_=0.;vec3 a=vec3(0.),b=vec3(0.);
-  for(int i=0;i<count;i++){
-    float q=max(0.,dot(cuts[i].xyz,d))/cuts[i].w,q2=q*q,q4=q2*q2,q8=q4*q4;
-    round_+=q2;sharp+=q8*q8;
-    b+=cuts[i].xyz*(q/cuts[i].w);a+=cuts[i].xyz*(q8*q4*q2*q/cuts[i].w);
-  }
-  float s=sqrt(sqrt(sqrt(sqrt(sharp)))),t=sqrt(round_);
-  // Gradient of each root, so a flat face has one normal up to its edge.
-  vec3 n=mix(a*s/max(1e-20,sharp),b/max(1e-9,t),worn);
-  return vec4(normalize(n),1./mix(s,t,worn));
-}
-float rockCut(uint key,float bedded,float travel){
-  vec4 a=rockFate(key,1u),b=rockFate(key,2u);
-  vec3 half_=vec3(.98-.62*bedded*(.55+.45*a.x)-.2*a.w,.74+.42*a.y,.98-.34*a.z);
-  float lean=.5*(b.x-.5);
-  for(int i=0;i<3;i++)for(int j=0;j<2;j++){
-    float side=j==0?1.:-1.;
-    vec4 r=rockFate(key,uint(8+i*2+1-j));
-    vec3 n=i==0?vec3(0.,1.,0.):i==1?vec3(1.,0.,0.):vec3(lean,0.,1.);
-    cuts[i*2+j]=vec4(normalize(side*n+(i>0?.34:.16)*(r.xyz-.5)),half_[i]*(.8+.36*r.w));
-  }
-  for(int i=0;i<6;i++){
-    vec4 r=rockFate(key,uint(20+i));
-    vec3 n=normalize(r.xyz*2.-1.+vec3(1e-4,0.,0.));
-    cuts[6+i]=vec4(n,rockHull(n,6+i,0.).w*(.66+.4*r.w));
-  }
-  return 1.-1./(1.+travel*(.4+1.2*b.y));
-}
-`
-export type Source = { vertexSource: string; fragmentSource: string }
-/** Gives the shared stone shader its own block for every stone. */
-export const blocks = spliced(({ vertexSource, fragmentSource }) => {
-  const from = vertexSource.indexOf('vec3 box=q*q;'),
-    last = 'norm.xz=turn*norm.xz;',
-    to = vertexSource.indexOf(last)
-  if (from < 0 || to < from) throw Error('Stone shader changed')
-  const body = `vec3 way=normalize(q);
-    uint own=floatBitsToUint(seed)^floatBitsToUint(origin.x)*0x9E3779B1u;
-    // Stones of one hillside come from the same beds, so they share a habit.
-    float beds=.5+.32*sin(origin.x*.0031+1.7)+.18*sin(origin.z*.0047+origin.x*.0019);
-    float worn=rockCut(own,clamp(beds,0.,1.),kind< -2.5?.03:.12+.9*fract(seed*61.7)*fract(seed*61.7));
-    vec4 face=rockHull(way,12,worn);
-    vec3 stone=way*face.w*.92;
-    if(kind< -2.5)stone.xz*=1.35;
-    float grain_=.5*sin(dot(way,vec3(5.1,7.3,4.2))+seed*40.)+.5*sin(dot(way,vec3(-8.7,5.9,9.4))+seed*71.);
-    stone*=1.+.022*grain_;
-    stone.xz=turn*stone.xz;
-    vec3 norm=face.xyz;
-    `
-  const at = vertexSource.indexOf('void main(){')
-  return {
-    vertexSource: vertexSource.slice(0, at) + blockGlsl + vertexSource.slice(at, from) + body + vertexSource.slice(to),
-    fragmentSource: fragmentSource.replace('facet*sign(dot(facet,radial)),.24)', 'facet*sign(dot(facet,radial)),.4)'),
-  }
-})

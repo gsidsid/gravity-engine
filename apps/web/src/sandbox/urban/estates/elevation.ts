@@ -142,10 +142,10 @@ function distant(f: Face, o: Opening, leased: boolean, fitted?: ReturnType<typeo
   const { left, right, sill, high, id, floors } = o
   const shoulder = casting || span > 29 || top - lo > 32 || facing
   const framed = span >= 11 && top - lo >= 7.5
-  // On paired elevations the flare belongs to the end wall. Keep the
-  // same service shaft and clear widths through the flat drawing.
-  const a = fitted ? left : framed ? left - o.flare : shoulder && facing ? left : 0
-  const b = fitted ? right : framed ? right + o.flare : shoulder && !facing ? right : span
+  // On the skyline merge the thin side strips into the window sheet.
+  // Keep the measured service shafts, sill heights and transfer floors.
+  const a = !casting && left < span / 8 ? 0 : fitted ? left : framed ? left - o.flare : shoulder && facing ? left : 0
+  const b = !casting && span - right < span / 8 ? span : fitted ? right : framed ? right + o.flare : shoulder && !facing ? right : span
   if (a > 0 && !(casting && relayWall(f, 0, a, lo, top, frame, 'jamb'))) wall(frame, 0, a, lo, top)
   if (b < span && !(casting && relayWall(f, b, span, lo, top, frame, 'jamb'))) wall(frame, b, span, lo, top)
   const base = framed || rack ? sill : lo
@@ -196,16 +196,8 @@ function distant(f: Face, o: Opening, leased: boolean, fitted?: ReturnType<typeo
 // one skin. A broad diagonal or free-standing shaft carries its own
 // recessed service riser and expansion joints.
 function pier(f: Face) {
-  const { site, lo, top, span, solid, corner, skin, wall } = f
-  if (!site.lod) {
-    const wide = span > (corner ? 3.9 : 5.1) && top - lo > 8
-    if (!wide) return wall(solid, 0, span, lo, top)
-    const edge = span * (skin === 'pier' ? 0.32 : 0.37)
-    wall(solid, 0, edge, lo, top)
-    wall(site.back, edge, span - edge, lo, top)
-    wall(solid, span - edge, span, lo, top)
-    return
-  }
+  const { site, lo, top, span, solid, corner, wall } = f
+  if (!site.lod) return wall(solid, 0, span, lo, top)
   chase(f, 0, span, lo, top, solid, 0, corner ? 'corner' : 'shaft')
 }
 

@@ -1,19 +1,21 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
+import { overlay } from '../renderer/overlay'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { pipelineOf } from '../light/pipeline'
-import { airflowGLSL, airUniforms, type Airflow, type Triple } from './airflow'
+import { airUniforms, type Airflow, type Triple } from './airflow'
 import { water, type Ground } from './ground'
 import { prepareIgnition, requestIgnition } from './ignition'
-import { blend, inkGLSL } from './ink'
+import { cells, span, dustCover, stepShader, seeShader } from './layer.wgsl'
 import { turbulenceOf } from './noise'
+import { Plots, plotDefines } from './plots.ts'
 import type { Flame } from './puffs'
 
 // Dust and snow that exhaust tears off the ground, as one continuous layer over
@@ -23,269 +25,25 @@ import type { Flame } from './puffs'
 // close to the ship and the wind takes over as the exhaust lets go. The map
 // wraps around: a place on the site always falls in the same cell.
 
-const cells = 160, cell = 2, span = cells * cell
 const plots = 80, plot = span / plots
 /** Seconds a cloud may outlast the last push. */
 const lingers = 45
 /** Stands for ground that is not there. */
 const heightless = -1e4
 
-const place = String.raw`
-const float SPAN=${span.toFixed(1)},CELL=${cell.toFixed(1)},CELLS=${cells.toFixed(1)};
-uniform vec4 middle; // middle of the map on the site, and from the scene origin
-`
-
-const stepShader =
-  String.raw`
-precision highp float;
-precision highp sampler3D;
-layout(location=0) out vec4 outBody; // amount as optical depth seen from above, thickness, velocity
-layout(location=1) out vec4 outWay;  // how far the air here has come, twice
-layout(location=2) out vec4 outBed;  // colour in the air, share of the bed that is gone
-uniform sampler2D bodyMap,wayMap,bedMap,landMap,toneMap;
-uniform sampler3D eddies;
-uniform vec4 before; // the middle one step ago, seconds, height of the scene origin
-uniform vec4 turn;   // which of the two ways starts again, clock, share of steam
-uniform vec4 ride;   // progress of the two ways, seeds of their patterns
-` +
-  place +
-  airflowGLSL +
-  String.raw`
-void main(){
-  vec2 ij=floor(gl_FragCoord.xy);
-  vec2 off=(mod(ij-floor(middle.xy/CELL+.5)+CELLS*.5,CELLS)-CELLS*.5+.5)*CELL;
-  vec2 site=middle.xy+off,here=middle.zw+off;
-  float dt=before.z;
-  ivec2 at=ivec2(ij);
-  vec2 known=abs(site-before.xy);
-  bool fresh=max(known.x,known.y)>SPAN*.5;
-  vec4 mine=fresh?vec4(0.):texelFetch(bodyMap,at,0);
-  float gone=fresh?0.:texelFetch(bedMap,at,0).a;
-  vec4 land=textureLod(landMap,site/SPAN,0.),cover=textureLod(toneMap,site/SPAN,0.);
-
-  // What hangs here now came from upwind.
-  vec2 from=site-mine.zw*dt;
-  vec2 far=abs(from-before.xy);
-  bool outside=max(far.x,far.y)>SPAN*.5-CELL;
-  vec4 body=outside?vec4(0.):textureLod(bodyMap,from/SPAN,0.);
-  vec4 way=outside?vec4(0.):textureLod(wayMap,from/SPAN,0.);
-  vec3 tone=outside?cover.rgb:textureLod(bedMap,from/SPAN,0.).rgb;
-  float amount=body.x,thick=max(.3,body.y);
-
-  // The air it hangs in, averaged over its thickness.
-  float ground=land.x-before.w;
-  vec4 low=airAt(vec3(here.x,ground+.2+.2*thick,here.y));
-  vec4 high=airAt(vec3(here.x,ground+.4+.8*thick,here.y));
-  // Wind is slower near the ground, so what rises runs ahead.
-  vec2 push=.5*(low.xz*mix(.5+.5*smoothstep(0.,7.,thick),1.,low.w)+high.xz*mix(.6+.4*smoothstep(0.,9.,thick),1.,high.w));
-  float ruled=max(low.w,high.w);
-  // Exhaust is never even. It comes in surges, tens of metres across, that run
-  // outward with it and swing to the side, so nothing stands still under it.
-  // The wind does the same more gently, so the front between them wanders.
-  vec2 fade=1.-abs(2.*ride.xy-1.);
-  vec3 surge=(textureLod(eddies,vec3((site-way.xy+ride.z*37.)*.019,turn.z*.09),0.).rgb*fade.x
-    +textureLod(eddies,vec3((site-way.zw+ride.w*53.)*.019,turn.z*.09+.37),0.).rgb*fade.y)/(fade.x+fade.y);
-  float beat=smoothstep(.3,.7,surge.g);
-  push=mix(push,push*(.5+beat)+vec2(-push.y,push.x)*(surge.r-.5)*1.3,mix(.4,1.,ruled));
-  vec2 v=mix(body.zw,push,1.-exp(-dt*mix(.9,3.,ruled)));
-  if(amount<1e-4)v=push;
-
-  // Where the flow spreads the layer thins, and where it slows it piles up
-  // and rolls over itself.
-  vec2 e=vec2(CELL,0.);
-  float spread=0.;
-  vec2 near=abs(site-before.xy);
-  if(max(near.x,near.y)<SPAN*.5-2.*CELL){
-    vec4 E=textureLod(bodyMap,(site+e)/SPAN,0.),W=textureLod(bodyMap,(site-e)/SPAN,0.);
-    vec4 S=textureLod(bodyMap,(site+e.yx)/SPAN,0.),N=textureLod(bodyMap,(site-e.yx)/SPAN,0.);
-    spread=(E.z-W.z+S.w-N.w)/(2.*CELL);
-    // Eddies as large as the layer is thick mix it sideways, most of all where
-    // two winds meet, so nothing stands there like a wall.
-    float mixing=min(.6,dt*(.5+.12*length(v)+1.5*max(0.,-spread)*CELL)*clamp(thick,2.5,8.)*4./(CELL*CELL));
-    vec4 around=.25*(E+W+S+N);
-    amount=mix(amount,around.x,mixing);
-    thick=mix(thick,max(.3,around.y),mixing*step(1e-3,around.x));
-    v=mix(v,around.zw,mixing*.5);
-    // Where fast air runs into slow air the pattern would be squeezed into
-    // upright rows. It gives way sideways instead.
-    vec4 beside=.25*(textureLod(wayMap,(from+e)/SPAN,0.)+textureLod(wayMap,(from-e)/SPAN,0.)
-      +textureLod(wayMap,(from+e.yx)/SPAN,0.)+textureLod(wayMap,(from-e.yx)/SPAN,0.));
-    way=mix(way,beside,min(.6,dt*9.));
-  }
-  // A tall pile rolls over and falls back instead of growing on.
-  float squeeze=exp(-dt*clamp(spread,-1.1,2.5)*(spread<0.?1.-smoothstep(4.,13.,thick):1.));
-  amount*=squeeze;
-  float speed=length(v);
-  thick=thick*squeeze+dt*(.075*speed+.25+1.6*ruled*(1.-ruled))*(1.-smoothstep(8.,18.,thick));
-
-  // It settles, faster from a thin slow layer, and mixes into the clear air.
-  amount*=exp(-dt*(.035+.16/max(1.,thick)*(1.-smoothstep(3.,12.,speed))+.06*smoothstep(7.,18.,thick)));
-
-  // What the exhaust tears off here, as long as something lies here.
-  vec4 foot=airAt(vec3(here.x,ground+.3,here.y));
-  vec3 slip=foot.xyz-airWind.xyz;
-  float rush=length(slip.xz);
-  float over=clamp((rush*rush)/(land.z*land.z)-1.,0.,7.)*step(.2,foot.w);
-  // Where it tears hardest runs along with the air as well. Fixed to the
-  // ground, the sheet would show the same blobs in the same places.
-  float patches=dot(vec2(textureLod(eddies,vec3((site-way.xy+ride.z*37.)*.047,turn.z*.13),0.).r,
-    textureLod(eddies,vec3((site-way.zw+ride.w*53.)*.047,turn.z*.13+.5),0.).r),fade)/(fade.x+fade.y)*1.25;
-  float torn=dt*.022*over*land.y*max(0.,1.-gone)*(.25+1.4*patches*patches)*(.15+1.7*beat*beat);
-  if(land.w>0.)gone=min(1.,gone+torn/land.w);
-  torn*=cover.a;
-  // Exhaust is water vapour. Over cold ground it turns white.
-  float mist=dt*turn.w*foot.w*foot.w*.05*smoothstep(2.,9.,rush);
-  float more=torn+mist;
-  if(more>0.){
-    vec3 raised=(cover.rgb*torn+vec3(.86,.88,.9)*mist)/more;
-    float share=more/(amount+more);
-    tone=mix(tone,raised,share);
-    thick=mix(thick,.45,share);
-    amount+=more;
-  }
-  if(amount<2e-4){amount=0.;thick=.45;tone=cover.rgb;}
-
-  // The pattern goes with the air. Only the fastest is held back a little, or
-  // it would be drawn out into rows.
-  way+=vec4(v,v)*dt/(1.+pow(length(v)/60.,2.));
-  way*=1.-turn.xxyy;
-  outBody=vec4(min(amount,30.),clamp(thick,.3,18.),v);
-  outWay=clamp(way,-400.,400.);
-  outBed=vec4(tone,gone);
-}`
-
-const seeShader =
-  String.raw`
-precision highp float;
-precision highp sampler3D;
-layout(location=0) out vec4 outColor;
-uniform sampler2D bodyMap,wayMap,bedMap,landMap;
-uniform highp sampler2D surfaceGuide;
-uniform sampler3D eddies;
-uniform mat4 observer;
-uniform vec4 lens,bounds; // projection | height of the scene origin, lowest and highest ground, frame
-uniform vec4 turn;        // progress of the two ways, seeds of their patterns
-uniform vec3 sunward,sunLight,skyLight,flameAt,flameLight,airTint;
-uniform float fog,churn;  // churn: how far the billows have rolled upward, m
-` +
-  place +
-  String.raw`
-vec2 mapAt(vec2 p){return (p-middle.zw+middle.xy)/SPAN;}
-// Billows that ride with the air. Each pattern is stretched only for a while,
-// and the two take turns.
-float billow(vec3 p,vec2 q,float up,vec4 way,bool fine){
-  vec2 w=1.-abs(2.*turn.xy-1.);
-  vec2 a=q-way.xy+turn.z*37.,b=q-way.zw+turn.w*53.;
-  float rise=up*1.5-churn;
-  vec4 A=textureLod(eddies,vec3(a.x,rise,a.y)*.034,0.),B=textureLod(eddies,vec3(b.x,rise,b.y)*.034,0.);
-  float n=(A.g*w.x+B.g*w.y);
-  if(!fine)return smoothstep(.2,.8,n);
-  vec4 C=textureLod(eddies,vec3(a.x,rise*1.3,a.y)*.121+A.r*.16,0.),D=textureLod(eddies,vec3(b.x,rise*1.3,b.y)*.121+B.r*.16,0.);
-  // Squeezed together, fine detail would turn into rows of specks. There it
-  // gives way to its own mean.
-  vec2 m=mapAt(p.xz);
-  vec4 s=way-textureLod(wayMap,m-vec2(CELL/SPAN,0.),0.),t=way-textureLod(wayMap,m-vec2(0.,CELL/SPAN),0.);
-  vec2 tight=sqrt(vec2(dot(s.xy,s.xy)+dot(t.xy,t.xy),dot(s.zw,s.zw)+dot(t.zw,t.zw)))/CELL;
-  vec2 k=w*(1.-smoothstep(.35,1.2,tight));
-  float rest=.5*(1.-k.x-k.y);
-  return smoothstep(.22,.78,n*.62+(C.g*k.x+D.g*k.y+rest)*.26+(C.b*k.x+D.b*k.y+rest)*.12);
-}
-// Share of the layer at a height, and the share above it.
-float profile(float h){return exp(-h*h*1.1)*1.18;}
-void main(){
-  vec2 size=vec2(textureSize(surfaceGuide,0));
-  vec2 ndc=gl_FragCoord.xy/size*2.-1.;
-  vec3 eye=observer[3].xyz,d=mat3(observer)*vec3((ndc+lens.zw)/lens.xy,-1.);
-  float unit=length(d);
-  float behind=abs(texelFetch(surfaceGuide,ivec2(gl_FragCoord.xy),0).z);
-  float t0=.5,t1=behind>0.?behind:1e4;
-  // Inside the map, and between the lowest ground and the highest dust.
-  vec3 low=vec3(middle.z-SPAN*.5+4.,bounds.y,middle.w-SPAN*.5+4.),high=vec3(middle.z+SPAN*.5-4.,bounds.z+50.,middle.w+SPAN*.5-4.);
-  vec3 inv=1./(d+vec3(lessThan(abs(d),vec3(1e-6)))*1e-6),n=min((low-eye)*inv,(high-eye)*inv),m=max((low-eye)*inv,(high-eye)*inv);
-  t0=max(t0,max(n.x,max(n.y,n.z)));t1=min(t1,min(m.x,min(m.y,m.z)));
-  outColor=vec4(0.);
-  if(t1<=t0)return;
-  float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(bounds.w,64.),vec2(.06711056,.00583715))));
-  vec3 sum=vec3(0.);float clear=1.,t=t0,span=0.;
-  float g=dot(normalize(d),sunward);
-  // Fine dust sends most light onward, so it glows against the sun.
-  float forward=.8+1.5*pow(max(0.,g),6.);
-  t+=jitter*(1.2+.03*t0)/unit;
-  for(int i=0;i<52;i++){
-    if(t>=t1||clear<.02)break;
-    vec3 p=eye+d*t;
-    vec2 uv=mapAt(p.xz);
-    float up=p.y+bounds.x-textureLod(landMap,uv,0.).x;
-    // Eddies fold the edge of a cloud in and out. On the map it is a smooth
-    // line, which would look cut off where the eye looks along it.
-    if(up<30.){
-      vec2 q=uv*SPAN;
-      vec3 fold=textureLod(eddies,vec3(q.x,up-churn,q.y)*.045,0.).rgb-.5;
-      uv+=fold.xz*(4.+7.*smoothstep(0.,6.,up))/SPAN;
-    }
-    vec4 body=textureLod(bodyMap,uv,0.);
-    float thick=max(.45,body.y),top=thick*2.8,stride=1.4+.035*t*unit;
-    if(body.x<.0015||up>top){
-      // Nothing here. Go on, faster the further the layer is below.
-      t+=max(stride,(up-top)*.6)/unit;
-      continue;
-    }
-    stride=min(stride,max(.3+.006*t*unit,.38*thick));
-    vec4 way=textureLod(wayMap,uv,0.);
-    float h=max(0.,up)/thick;
-    float puff=billow(p,uv*SPAN,up,way,true);
-    // Lumps push the top up and down, and holes open in what is thin.
-    float lump=.45+1.15*puff;
-    float dense=profile(h/lump);
-    float eaten=smoothstep(0.,.5,dense-(1.-puff)*(.3+.6*min(1.,h)));
-    float rho=body.x/thick*eaten*2.6;
-    if(rho>1e-4){
-      float gap=min(stride/unit,t1-t)*unit;
-      float hold=1.-exp(-rho*gap);
-      // Light that gets here has crossed what lies above it toward the sun.
-      float above=body.x*exp(-1.6*h*h)*(1.-.55*min(1.,h));
-      float relief=billow(p+sunward*thick*.5,uv*SPAN+sunward.xz*thick*.5,up+sunward.y*thick*.5,way,false);
-      float tau=(above/max(.16,sunward.y)*.55+rho*thick*.5)*(.35+1.3*relief);
-      float direct=.62*exp(-tau)+.38/(1.+.4*tau);
-      vec3 tone=textureLod(bedMap,uv,0.).rgb;
-      vec3 light=sunLight*.3183*direct*forward+skyLight*(.55+.45*exp(-above*.6))*(.75+.4*puff);
-      // Snow absorbs next to nothing, so light bounces on inside the cloud.
-      light+=skyLight*.35*tone*tone*tone*tone;
-      vec3 f=flameAt-p;
-      light+=flameLight/(dot(f,f)+4.)*.3183*exp(-rho*2.);
-      vec3 seen=mix(airTint,tone*light,exp(-pow(fog*t,2.)));
-      sum+=clear*hold*seen;
-      clear*=1.-hold;
-    }
-    t+=stride/unit;
-  }
-  outColor=vec4(sum,1.-clear);
-}`
-
-const overShader = String.raw`
-precision highp float;
-uniform sampler2D cloud;
-` + inkGLSL + String.raw`
-void main(){
-  vec2 uv=gl_FragCoord.xy*.5/vec2(textureSize(cloud,0));
-  vec4 c=textureLod(cloud,uv,0.);
-  if(c.a<.003)discard;
-  gl_FragColor=body(c.rgb/c.a,c.a);
-}`
-
-export const layerShaders = { stepShader, seeShader, overShader }
 export type Lighting = { sky: Vector3; tint: Vector3 }
 
 export function createLayer(scene: Scene) {
-  const pipeline = pipelineOf(scene), engine = scene.getEngine() as Engine
-  // Exhaust still has its ordinary particles on engines without the
-  // three simultaneous half-float maps (including the headless engine).
+  const pipeline = pipelineOf(scene), engine = scene.getEngine()
+  // The live pipeline requires WebGPU. CPU-only simulations still run
+  // individual particles without a renderable half-float dust field.
   if (!pipeline || typeof engine.createMultipleRenderTarget !== 'function' ||
       !engine.getCaps().textureHalfFloatRender || !engine.getCaps().textureHalfFloatLinearFiltering) return
   const half = Constants.TEXTURETYPE_HALF_FLOAT
   const quad = new EffectRenderer(engine)
   const wrap = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
-    new EffectWrapper({ engine, name, fragmentShader, uniformNames, samplerNames })
+    new EffectWrapper({ engine, name, shaderLanguage: ShaderLanguage.WGSL,
+      fragmentShader, uniformNames, samplerNames, defines: plotDefines(engine) })
   const stepping = wrap('Dust layer • step', stepShader, ['middle', 'before', 'turn', 'ride', ...airUniforms],
     ['bodyMap', 'wayMap', 'bedMap', 'landMap', 'toneMap', 'eddies'])
   const seeing = wrap('Dust layer • view', seeShader,
@@ -293,11 +51,12 @@ export function createLayer(scene: Scene) {
     ['bodyMap', 'wayMap', 'bedMap', 'landMap', 'surfaceGuide', 'eddies'])
 
   let maps: RenderTargetWrapper[] | undefined, cloud: RenderTargetWrapper | undefined, now = 0
-  const land = new Float32Array(plots * plots * 4), tone = new Float32Array(plots * plots * 4)
+  const land = new Plots(plots * plots), tone = new Plots(plots * plots)
   /** Which place on the site each plot was last read for. */
   const known = new Int32Array(plots * plots * 2).fill(1 << 30)
-  const sheet = (data: Float32Array) => {
-    const t = new RawTexture(data, plots, plots, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+  const sheet = ({ data }: Plots) => {
+    const t = new RawTexture(engine.doNotHandleContextLost ? null : data, plots, plots, Constants.TEXTUREFORMAT_RGBA,
+      scene, false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
     t.wrapU = t.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
     return t
   }
@@ -309,10 +68,6 @@ export function createLayer(scene: Scene) {
 
   function run(effect: EffectWrapper, target: RenderTargetWrapper, bind: (e: Effect) => void, screen = quad) {
     engine.bindFramebuffer(target)
-    if (target.isMulti) {
-      const gl = engine._gl as WebGL2RenderingContext
-      gl.drawBuffers(target.textures!.map((_, i) => gl.COLOR_ATTACHMENT0 + i))
-    }
     screen.setViewport()
     engine.setAlphaMode(Constants.ALPHA_DISABLE)
     engine.depthCullingState.depthTest = false
@@ -335,7 +90,6 @@ export function createLayer(scene: Scene) {
   function survey(heightAt: (e: number, s: number) => number, groundAt: (e: number, s: number) => Ground) {
     const ci = Math.round(middle[0] / plot), cj = Math.round(middle[1] / plot), n = plots / 2
     row = (row + 5) % plots
-    let changed = false
     for (let b = -n; b < n; b++)
       for (let a = -n; a < n; a++) {
         const i = ci + a, j = cj + b
@@ -344,37 +98,28 @@ export function createLayer(scene: Scene) {
         if (known[k * 2] === i && known[k * 2 + 1] === j && !turnOf) continue
         known[k * 2] = i
         known[k * 2 + 1] = j
-        changed = true
-        const e = (i + 0.5) * plot, s = (j + 0.5) * plot, y = heightAt(e, s), g = groundAt(e, s), o = k * 4
+        const e = (i + 0.5) * plot, s = (j + 0.5) * plot, y = heightAt(e, s), g = groundAt(e, s)
         const solid = Number.isFinite(y)
-        land[o] = solid ? y : heightless
         // The sea throws up its own spray.
-        land[o + 1] = solid && g !== water ? g.dust : 0
-        land[o + 2] = g.lifts_m_s
-        land[o + 3] = g.stock === undefined ? 0 : g.stock * 2.8
-        tone[o] = g.tone[0]
-        tone[o + 1] = g.tone[1]
-        tone[o + 2] = g.tone[2]
+        land.set(k, solid ? y : heightless, solid && g !== water ? g.dust : 0,
+          g.lifts_m_s, g.stock === undefined ? 0 : g.stock * 2.8)
         // Snow is so light that all of a drift goes up at once.
-        tone[o + 3] = g.thick * (g.stock === undefined ? 3 : 1)
+        tone.set(k, g.tone[0], g.tone[1], g.tone[2], g.thick * (g.stock === undefined ? 3 : 1))
       }
-    if (!changed) return
-    landMap.update(land)
-    toneMap.update(tone)
+    tone.flush(toneMap)
+    if (!land.flush(landMap)) return
     low = Infinity
     high = -Infinity
-    for (let o = 0; o < land.length; o += 4) {
-      if (land[o] === heightless) continue
-      low = Math.min(low, land[o])
-      high = Math.max(high, land[o])
+    for (let o = 0; o < land.data.length; o += 4) {
+      if (land.data[o] === heightless) continue
+      low = Math.min(low, land.data[o])
+      high = Math.max(high, land.data[o])
     }
   }
 
-  const material = new ShaderMaterial('Dust layer', scene, {
-    vertexSource: 'precision highp float;attribute vec3 position;void main(){gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentSource: overShader,
-  }, { attributes: ['position'], uniforms: [], samplers: ['cloud'], needAlphaBlending: true })
-  blend(material)
+  const material = overlay('Dust layer', scene, dustCover, {
+    attributes: ['position'], uniforms: [], samplers: ['cloud'],
+  }, Constants.ALPHA_PREMULTIPLIED)
   material.depthFunction = Constants.ALWAYS
   const mesh = new Mesh('Dust layer', scene)
   mesh.setVerticesData('position', new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]))
@@ -410,7 +155,7 @@ export function createLayer(scene: Scene) {
     return engine.createMultipleRenderTarget({ width: size, height: size }, {
       label, textureCount: 3, types: [half, half, half], samplingModes: [2, 2, 2],
       formats: [5, 5, 5], generateDepthBuffer: false, generateDepthTexture: false, generateMipMaps: false,
-    }, false)
+    }, true)
   }
 
   // Link alone does not create the Metal pipelines for these two formats.

@@ -1,12 +1,15 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
+import { groveStream } from '../renderer/groveLaunch.ts'
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
-import type { Engine } from '@babylonjs/core/Engines/engine'
-import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
+import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine.js'
+import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer.js'
+import { gpu } from '../../gpu/device.ts'
 import { corners, piece, wide } from './leafage'
 import { sprigmap } from './sprigmap'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -16,7 +19,6 @@ import { airflowOf } from '../particles/airflow'
 import { canopyOf } from '../light/canopy'
 import { bareness, falls } from './fall'
 import { stride, type Grown, type Order } from './pack'
-import { groveStream } from '../renderer/groveLaunch.ts'
 
 // The trees around the camera, each with a body of its own. All of them share
 // one vertex buffer cut into slots, so a whole grove is one draw. Another
@@ -33,12 +35,27 @@ export type Foliage = { mesh: Mesh; material: ShaderMaterial; room: number; most
  * and larger ones. */
 const least = 0.011
 
-export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots: number, room: number, fine: boolean, world: number, hire: Gardener, dry: Dryness = () => 0, foliage?: Foliage) {
-  const buffer = groveStream(mesh, new Float32Array(slots * room * stride))
+type Reserve = (engine: AbstractEngine, vertices: number, indices: number, name: string) =>
+  { vertex: DataBuffer; index: DataBuffer }
+
+// Reserve both buffers by byte capacity. Draws reference only
+// accepted slot writes, so no initialization upload or CPU shadow is needed.
+const reserveSlots: Reserve = (engine, vertices, indices, name) => {
+  const manager = gpu(engine)._bufferManager
+  return {
+    vertex: engine.createVertexBuffer(vertices, true, name + ' branches'),
+    index: manager.createBuffer(indices, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST, name + ' order'),
+  }
+}
+
+export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots: number, room: number, fine: boolean, world: number, hire: Gardener, dry: Dryness = () => 0, foliage?: Foliage, reserve: Reserve = reserveSlots) {
+  const engine = scene.getEngine()
+  const vertices = slots * room * 4, capacity = slots * room * 6
+  const storage = reserve(engine, vertices * stride, capacity * 4, mesh.name)
+  const buffer = groveStream(mesh, storage.vertex, vertices)
   // Only quads of trees that are shown, nearest tree first, so what is behind
   // is hidden before its needles are worked out.
-  const indices = new Uint32Array(slots * room * 6),
-    order = new Uint32Array(slots * room * 6)
+  const indices = new Uint32Array(capacity), order = new Uint32Array(capacity)
   for (let q = 0, k = 0; q < slots * room; q++) {
     const v = q * 4
     order[k++] = v
@@ -48,7 +65,10 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
     order[k++] = v + 2
     order[k++] = v + 3
   }
-  mesh.setIndices(indices, slots * room * 4, true)
+  // Growth is posed in the shader. Preserve the zero bounds used by the
+  // always-active, unpickable mesh without scanning a vacant vertex array.
+  mesh.buildBoundingInfo(Vector3.Zero(), Vector3.Zero())
+  mesh.setIndexBuffer(storage.index, vertices, capacity, true)
   const table = new Float32Array(slots * 3 * 4)
   const roots = new RawTexture(table, slots, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   roots.name = 'Grove • roots'
@@ -78,7 +98,8 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
     }
     mesh.setEnabled(n > 0)
     if (!n) return
-    mesh.updateIndices(indices.subarray(0, n), 0)
+    engine.updateDynamicIndexBuffer(storage.index, indices.subarray(0, n), 0)
+    if (n !== mesh.getTotalIndices()) mesh.setIndexBuffer(storage.index, vertices, n, true)
     mesh.subMeshes[0].indexCount = n
   }
   mesh.setEnabled(false)
@@ -101,6 +122,9 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
           asked.delete(g.id)
           const next = wanted.get(g.id)
           if (!next) continue
+          if (g.slot < 0 || g.slot >= slots || !Number.isInteger(g.slot) ||
+              g.quads < 0 || g.quads > room || !Number.isInteger(g.quads) || g.data.byteLength < g.quads * 4 * stride)
+            throw Error('Invalid grove slot response')
           const { record: r, at: k } = next
           const old = held[g.slot]
           if (old.id >= 0) where.delete(old.id)
@@ -111,7 +135,10 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
           table[(slots + g.slot) * 4 + 3] += dry(r[k + 7], r[k], r[k + 2])
           table[2 * slots * 4 + g.slot * 4] = g.reach / spread[r[k + 7]]
           tip(g.slot, g.id)
-          buffer.updateDirectly(new Uint8Array(g.data) as unknown as Float32Array, g.slot * room * 4 * stride, undefined, true)
+          // A worker owns a full slot's capacity. Never upload the unused
+          // suffix or let an oversized reply touch its neighbour.
+          if (g.quads) engine.updateDynamicVertexBuffer(storage.vertex,
+            new Uint8Array(g.data, 0, g.quads * 4 * stride), g.slot * room * 4 * stride)
           changed = true
         }
         arrivals.length = 0
@@ -182,7 +209,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
 
 /** The lists of leaves of a grove, in one table and one draw. */
 function crowns(scene: Scene, { mesh, material, room, most }: Foliage, slots: number, roots: RawTexture) {
-  const engine = scene.getEngine() as Engine
+  const engine = scene.getEngine() as WebGPUEngine
   const rows = Math.ceil(room / wide)
   // A slot becomes drawable only after its leaves have been uploaded.
   const table = new RawTexture(null, wide, rows * slots, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)

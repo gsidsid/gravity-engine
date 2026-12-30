@@ -38,29 +38,29 @@ export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNod
   const guidance = lighting(scene, root, works, vents, yard.movingLights)
   yield
   const lights = yield* bakingSite(scene, works.lamps)
-  const nearby=practicals(flux,root,works.lamps,yard.movingLights.lamps)
+  const nearby = facilities.forward ? practicals(flux, root, works.lamps, yard.movingLights.lamps) : undefined
   flux.texture = lights
   yield
   const range = yield* worksMesh(works, facilities.material, root, 'Range')
   webOf(scene)?.fix(range, new Float32Array(Matrix.Identity().m), portPaint(range))
-  guidance.update(0, 0, 0)
+  guidance.update(0)
   let time = 0
   return {
     root,
     hardware: facilities,
     receiving,
     routes,
-    update(...args: Parameters<typeof guidance.update>) {
-      if (time !== args[0]) {
-        time = args[0]
+    update(t: number) {
+      if (time !== t) {
+        time = t
         // All task light frequencies are integer milliradians per second.
         flux.time = time % (2 * Math.PI * 1000)
         fleet.update(time)
       }
       // Camera proximity still changes during a paused replay.
       standing.update(time, true)
-      nearby()
-      guidance.update(...args)
+      nearby?.()
+      guidance.update(t)
     },
     dispose() {
       root.dispose()

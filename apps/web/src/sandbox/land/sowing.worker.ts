@@ -2,12 +2,11 @@ import { goTo } from '../simulation/body.ts'
 import { finish } from '../view/slices.ts'
 import { combine, prepare, type Crop, type Job, type Reply } from './sowing.ts'
 import { forecast, type Course } from './seedAhead.ts'
-import { crownGaps, floodedWoods } from './clearPool.ts'
 
 function buffers(crop: Crop) {
   const transfer = [crop.shade.buffer, ...crop.patches.map((p) => p.trees.buffer)]
   for (const p of crop.patches) if (p.bank) transfer.push(p.bank.buffer)
-  for (const sheet of [crop.atlas, crop.alpha, crop.shoots, crop.gaps]) if (sheet) transfer.push(sheet.buffer)
+  for (const sheet of [crop.atlas, crop.alpha, crop.shoots]) if (sheet) transfer.push(sheet.buffer)
   return transfer
 }
 
@@ -36,9 +35,7 @@ self.onmessage = ({ data }: MessageEvent<Job>) => {
     return
   }
   afterPlanting(data.data)
-  const pools = data.pools && floodedWoods(data.data.seat?.cover)
   if (!inputs) {
-    if (pools && crop.patches.length) crop.gaps = crownGaps(crop.shade, crop.size)
     self.postMessage(crop, { transfer: buffers(crop) })
     return
   }
@@ -52,7 +49,6 @@ self.onmessage = ({ data }: MessageEvent<Job>) => {
       crops[index + 1] = data
       if (--remaining) return
       const joined = finish(combine(crops))
-      if (pools && joined.patches.length) joined.gaps = crownGaps(joined.shade, joined.size)
       self.postMessage({ joined } satisfies Reply, { transfer: buffers(joined) })
     }
   })

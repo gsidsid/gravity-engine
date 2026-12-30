@@ -10,6 +10,7 @@
 // ground (land) or the ship, always level. With `above`, heights are metres over the
 // drawn ground. Needs apps/web/src/pkg in the tree. The times are only useful on a
 // quiet machine. Versions older than the camera hook get it while they are served.
+import { observeGPU, webGPUArgs } from './gpu-observer.mjs'
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
 import { resolve } from 'node:path'
@@ -58,7 +59,7 @@ const server = await createServer({
   server: { port: Number(o.port), strictPort: true, hmr: false, watch: null, fs: { strict: false } },
 })
 await server.listen()
-const launch = () => chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', args: ['--mute-audio'] })
+const launch = () => chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', headless: !process.env.GRAVITY_HEADED, args: ['--mute-audio', ...webGPUArgs()] })
 
 /** Lets old versions take a fixed camera and rain, and every version another sun. */
 async function hooks(route) {
@@ -252,22 +253,16 @@ function hover(goal) {
 
 /** Runs in the page: median and best time of a frame, with the graphics card drained. */
 async function pace() {
-  const gl = document.querySelector('#space').getContext('webgl2')
-  const pixel = new Uint8Array(4),
-    times = [],
-    start = performance.now()
+  const times = []
+  const start = performance.now()
   let last = start
-  await new Promise((done) => {
-    const f = () => {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
-      const now = performance.now()
-      times.push(now - last)
-      last = now
-      now - start > 1500 && times.length > 4 ? done() : requestAnimationFrame(f)
-    }
-    requestAnimationFrame(f)
-  })
+  do {
+    await new Promise(requestAnimationFrame)
+    await window.gpuProbe.complete()
+    const now = performance.now()
+    times.push(now - last)
+    last = now
+  } while (last - start < 1500 || times.length < 5)
   times.sort((a, b) => a - b)
   return [times[times.length >> 1], times[0]]
 }
@@ -280,15 +275,12 @@ async function take(flight) {
   const browser = await launch()
   let lost = false
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
-  await page.addInitScript(() => {
-    for (const kind of ['webglcontextlost', 'webglcontextrestored'])
-      addEventListener(kind, () => console.error(`${kind} after ${(performance.now() / 1000).toFixed(1)} s`), true)
-  })
+  await page.addInitScript(observeGPU)
   const seen = new Set()
   page.on('pageerror', (e) => (failed++, say(flight, 'PAGE ERROR', e.message.slice(0, 600))))
   page.on('console', (m) => {
     const text = m.text().slice(0, 900)
-    if (text.startsWith('webglcontextlost')) {
+    if (text.startsWith('WebGPU device lost')) {
       lost = true
       say(flight, text)
       // Closing ends every wait at once. What is drawn after a loss lacks its light.

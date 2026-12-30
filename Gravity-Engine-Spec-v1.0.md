@@ -728,7 +728,7 @@ Use TypeScript and Vite for the browser build. Let Babylon.js own the 3D scene, 
 | Asset lifecycle | Supported loaders, AssetsManager, AssetContainer and engine context restoration | Version resolution, authorized manifests, byte budgets and fallback choices |
 | Tools | Babylon Inspector, Sandbox, Playground, Vite hot reload and browser profiling | Views into simulation data that a graphics inspector cannot infer |
 
-Pin compatible versions of the Babylon packages. Import only the modules used by each build. Load Inspector and heavy authoring tools on demand in development. Start with WebGL 2. Offer [WebGPU](https://doc.babylonjs.com/setup/support/webGPU/) behind a capability check and successful asynchronous initialization. If initialization fails, recreate the canvas as needed and use the same Babylon scene factory with WebGL 2.
+Pin compatible versions of the Babylon packages. Import only the modules used by each build. Load Inspector and heavy authoring tools on demand in development. Require [WebGPU](https://doc.babylonjs.com/setup/support/webGPU/) over HTTPS or loopback. Initialize the device asynchronously and supply native WGSL. On startup failure expose an actionable error and keep telemetry available in the orbital lab. See the [rendering guide](docs/webgpu.md) for device recovery.
 
 **Keep the seam at the data boundary.** Rust publishes observations and consumes intents. Code inside a view may use ordinary Babylon classes, React and browser APIs directly. Do not build a portable rendering API, second scene graph, component framework, shader compiler, asset decoder, animation timeline or custom GUI toolkit. The simulation must still run headlessly with no browser dependency.
 

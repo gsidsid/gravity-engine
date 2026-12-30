@@ -34,7 +34,7 @@ const touches = ([x,z,w,h]: Bounds, u: number, v: number, reach: number) =>
 // the same footprint as the first-person view.
 export class BankGround {
   readonly sections = new Array<number>(capacity * 4).fill(0)
-  readonly shaft = [0,0,0,0]
+  readonly shaft: [number,number,number,number] = [0,0,0,0]
   count = 0
 
   place(theme: PortTheme, x: number, z: number, radius: number) {
@@ -58,18 +58,20 @@ export class BankGround {
   }
 }
 
-export const bankFootprint = `
-uniform int gradeCount;
-uniform vec4 grades[${capacity}];
-uniform vec4 shaft;
-float margin(vec4 rect, vec2 p) {
-  vec2 d = rect.zw - abs(p - rect.xy);
+export const bankFootprint = /* wgsl */ `
+uniform gradeCount: i32;
+uniform grades: array<vec4f,${capacity}>;
+uniform shaft: vec4f;
+fn gradeMargin(rect: vec4f, p: vec2f) -> f32 {
+  let d = rect.zw - abs(p - rect.xy);
   return min(d.x, d.y);
 }
-float bankSupport(vec2 p) {
-  float h = gradeCount < 0 ? 10. : 0.;
-  for (int i=0; i<gradeCount; ++i) h=max(h,margin(grades[i],p));
-  if (shaft.z>0.) h=min(h,-margin(shaft,p));
+fn bankSupport(p: vec2f) -> f32 {
+  var h = select(0.,10.,uniforms.gradeCount<0);
+  for (var i=0; i<uniforms.gradeCount; i++) {
+    h = max(h,gradeMargin(uniforms.grades[i],p));
+  }
+  if (uniforms.shaft.z>0.) { h = min(h,-gradeMargin(uniforms.shaft,p)); }
   return smoothstep(0.,3.,h);
 }
 `

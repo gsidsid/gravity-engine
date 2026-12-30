@@ -1,6 +1,7 @@
 // Pictures of a recorded fight between ships, drawn from what one pilot was told.
 //   cargo run --release -p gravity-universe --features physical --example skirmish -- DIRECTORY
 //   node apps/web/scripts/fleet.mjs DIRECTORY
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,6 +9,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build, preview } from 'vite'
 import { chromium } from 'playwright'
+import sharp from 'sharp'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const record = resolve(process.argv[2] ?? 'record')
@@ -25,9 +27,7 @@ try {
   server = await preview({ ...config, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } })
   browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER || 'chrome',
-    args: process.env.GRAVITY_SOFTWARE
-      ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-      : [],
+    args: webGPUArgs(),
   })
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
   page.setDefaultTimeout(120_000)
@@ -41,6 +41,12 @@ try {
   await page.waitForSelector('canvas[data-status=ready]').catch((e) => {
     throw Error(`${e.message}\n${errors.join('\n')}`)
   })
+  async function picture(name) {
+    const shot = await page.screenshot({ path: join(artifacts, name + '.png') })
+    assert.deepEqual(errors, [], name)
+    const { channels } = await sharp(shot).stats()
+    assert(channels.slice(0, 3).some(c => c.min < c.max), name + ': empty WebGPU presentation')
+  }
   const seen = {}
   for (const t of [0, 4, 8, 12, 16, 20, 24])
     seen[t] = (await page.evaluate((t) => window.fleet.places(t), t)).map(
@@ -65,15 +71,14 @@ try {
       },
       [t, from, at, near, fov],
     )
-    await page.screenshot({ path: join(artifacts, `${name}.png`) })
-    assert.deepEqual(errors, [], name)
+    await picture(name)
   }
   for (const [name, char] of [
     ['grades-damage', false],
     ['grades-char', true],
   ]) {
     await page.evaluate((c) => window.fleet.grades(1, c, [34, 62, 0], [0, 0, 0], 14.5), char)
-    await page.screenshot({ path: join(artifacts, `${name}.png`) })
+    await picture(name)
   }
   console.log('told anew in', await page.evaluate(() => window.fleet.cost(16)), 'ms')
 } finally {

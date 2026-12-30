@@ -1,6 +1,6 @@
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
+import { maneuver } from './display.wgsl.ts'
 import { wire, unplug } from './spill'
-import { displayGlass } from './optics'
-import { hideRehearsal } from './travel'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -10,112 +10,8 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix, Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { centerFace, plot } from './face'
-import { pipelineOf } from '../light/pipeline'
-import { response } from '../light/glsl'
-import { before, splice, spliced } from '../light/splice'
 
 export { centerFace }
-
-// Both viewing modes use one perspective-correct surface. During expansion
-// interpolate the homogeneous basis, so the UV inverse used by the pointer
-// remains exact, including across the diagonal between the triangles.
-const vertexSource = `
-precision highp float;
-attribute vec3 position;
-attribute vec2 uv;
-uniform vec4 anchor,across,down;
-uniform mat4 eyeTransform,projection;
-uniform vec2 steady;
-varying vec2 coords;
-varying vec3 surface;
-void main(){
-  coords=uv;
-  surface=(eyeTransform*vec4(position,1.)).xyz;
-  gl_Position=anchor+uv.x*across+uv.y*down;
-  // The geometry was projected for input before the light stage shifted
-  // the lens. Shift the image by that same fraction of a pixel, or the
-  // angled backplate intermittently covers the bonded map at its far edge.
-  gl_Position.xy+=(steady-projection[2].xy)*gl_Position.w;
-}`
-
-const fragmentSource = `
-precision highp float;
-uniform sampler2D chart;
-${displayGlass}
-uniform vec3 normal;
-uniform float expansion,reveal,atDisplay;
-varying vec2 coords;
-varying vec3 surface;
-float luminance(vec3 c){return dot(c,vec3(.213,.715,.072));}
-vec3 samplePlot(vec2 t){
-  vec4 v=texture2D(chart,t,.13*(1.-expansion)-.56*atDisplay);
-  return mix(vec3(.012,.028,.044),v.rgb,v.a);
-}
-void main(){
-  float seated=1.-expansion;
-  vec2 offset=coords-.5;
-  float radial=dot(offset,offset);
-  // Weak refraction from the curved outer cover. Keep the retaining
-  // mask in physical coordinates and remove the warp at full focus.
-  vec2 uv=coords+.012*seated*offset*(radial-.10);
-  vec2 dx=dFdx(uv),dy=dFdy(uv);
-  vec2 dispersion=(offset.x*dx+offset.y*dy)*(.25+.74*seated);
-  vec3 rgb=samplePlot(uv);
-  vec3 edges=vec3(samplePlot(uv+dispersion).r,rgb.g,samplePlot(uv-dispersion).b);
-  rgb=mix(rgb,edges,.24+.28*seated);
-  // Optical scattering follows only the illuminated traces in the live
-  // source. Sample along screen-space differentials to stay in focus as
-  // the observer approaches. Preserve the planner's warning colours.
-  float blur=1.32+.68*seated;
-  vec3 scattered=.25*(samplePlot(uv+blur*dx)+samplePlot(uv-blur*dx)+samplePlot(uv+blur*dy)+samplePlot(uv-blur*dy));
-  float beam=luminance(rgb);
-  vec3 outputLight=rgb+scattered*vec3(.052,.095,.103)*(1.-.57*beam);
-  outputLight+=vec3(.001,.018,.022)*beam*(1.-rgb);
-  // The bonded emitter grid resolves only above two samples per period.
-  vec2 cell=uv*vec2(554.,326.);
-  vec2 visible=1.-smoothstep(vec2(.27),vec2(.52),fwidth(cell));
-  vec2 grid=cos(6.2831853*cell)*visible;
-  outputLight*=1.+.011*grid.x+.016*grid.y;
-  // The far lens remains a sharp addressable plot. At the seat the
-  // optical cover diffuses a fraction of the incoming traces.
-  vec3 bloom=texture2D(chart,uv,2.4).rgb;
-  outputLight=laminate(uv,outputLight,scattered+.70*bloom,surface,normal,seated);
-  vec3 sheen=vec3(0.);
-  ${hideRehearsal}
-  float cut=max(.038-.79*coords.y,.075-.99*(1.-coords.y));
-  if(min(coords.x,1.-coords.x)+expansion<cut)discard;
-  // As the projection leaves its physical retaining mask, feather its
-  // aperture and the scattered edge light together. Both terms vanish at
-  // the endpoints: no vignette or translucent UI at the full-view lens.
-  float transition=4.*expansion*(1.-expansion);
-  float radius=.06*transition;
-  vec2 delta=abs(coords-.5)*vec2(1.625,1.)-vec2(.8125,.5)+radius;
-  float inside=radius-length(max(delta,vec2(0.)))-min(max(delta.x,delta.y),0.);
-  float softness=max(.0001,.056*transition);
-  float coverage=mix(1.,smoothstep(0.,softness,inside),smoothstep(.012,.24,transition));
-  float fringe=max(0.,inside)/softness;
-  float shoulder=exp(-3.5*(fringe-.38)*(fringe-.38));
-  sheen+=vec3(.015,.05,.062)*transition*shoulder;
-  if(coverage<.002)discard;
-  gl_FragColor=vec4(outputLight+sheen,coverage);
-}`
-
-// Blended over the finished light, the plot must undo the film to keep its
-// own colours.
-const adopted = spliced(({ vertexSource, fragmentSource }) => ({
-  vertexSource,
-  fragmentSource: splice(fragmentSource, [
-    before('float luminance(vec3 c)', response.replace(/float luminance.*\n/, '')),
-    [
-      'gl_FragColor=vec4(outputLight+sheen,coverage);',
-      // Between the traces the cover stays black, so that they stand out. The
-      // full view keeps the colours of the plot.
-      `float trace=max(outputLight.r,max(outputLight.g,outputLight.b));
-  outputLight*=mix(1.,.3+.7*smoothstep(.06,.2,trace),seated);
-  gl_FragColor=vec4(atDisplay>.5?outputLight+sheen:adopt(outputLight+sheen),coverage);`,
-    ],
-  ]),
-}))
 
 const clamp = (x: number) => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0))
 
@@ -134,8 +30,9 @@ export function createManeuverScreen(
   const material = new ShaderMaterial(
     'Maneuver · bonded display',
     scene,
-    pipelineOf(scene) ? adopted({ vertexSource, fragmentSource }) : { vertexSource, fragmentSource },
+    maneuver,
     {
+      shaderLanguage: ShaderLanguage.WGSL,
       attributes: ['position', 'uv'],
       samplers: ['chart'],
       needAlphaBlending: true,
@@ -196,16 +93,12 @@ export function createManeuverScreen(
       width = canvas.width
       heightPx = canvas.height
       // Never resize the caller's backing canvas to power-of-two dimensions.
-      const mipmaps = !engine.needPOTTextures
-      const mode = mipmaps
-        ? Constants.TEXTURE_TRILINEAR_SAMPLINGMODE
-        : Constants.TEXTURE_BILINEAR_SAMPLINGMODE
       const replacement = new DynamicTexture(
         'Maneuver · live plot',
         canvas,
         scene,
-        mipmaps,
-        mode,
+        true,
+        Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
         Constants.TEXTUREFORMAT_RGBA,
         false,
       )
@@ -264,7 +157,7 @@ export function createManeuverScreen(
       .setVector4('across', across)
       .setVector4('down', down)
       .setVector3('light', light)
-      .setFloat('ambientLight',daylight * (pipelineOf(scene) ? .35 : 1)).setVector3('sky', sky)
+      .setFloat('ambientLight',daylight * .35).setVector3('sky', sky)
       .setVector3('normal', facing)
       .setFloat('expansion', amount)
       .setFloat('reveal', coverage)

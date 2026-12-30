@@ -46,7 +46,7 @@ function rig(t, Worker, complete = false) {
     const shape = resolveHull(), body = new Shell(true)
     const side = () => ({ elevon: new Shell(true), rudder: new Shell(true) })
     chassis(body, shape, [side(), side()])
-    mesh = uploadShell(body, 'chassis', root, scene, null, true)
+    mesh = uploadShell(body, 'chassis', root, scene, null, 'plates')
     parts = partsOf(shape)
   } else {
     mesh = new Mesh('test hull', scene)

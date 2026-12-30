@@ -1,18 +1,24 @@
 // This diagnostic runs in the recording page. Keep the drawn lattice from
 // the submission, not the worker's next goal. The depth fence may arrive
 // after the tile has moved or a whole survey has retired.
-export function visibleGrids(patches, aperture, radius, grain) {
+export function visibleGrids(patches, aperture, radius, grain, audit) {
   if (!patches || !(radius > 0) || !(grain > 0)) return
   const levels = new Map()
   const key = (x,z) => x*8192+z // largest chart has at most 2,048 cells across
   for (const [tile, patch] of patches) {
     const step = 8 * 2 ** tile.level
     if (!levels.has(step)) levels.set(step,new Map())
-    // Only the in-progress arrays change in place. Completed patches
-    // share immutable worker heights or their stitched edge copy.
-    levels.get(step).set(key(tile.x,tile.z),{
-      y:patch.start ? patch.heights.slice() : patch.heights, preview:!!tile.provisional,
-    })
+    // GPU springs update the coefficients, leaving the CPU height array
+    // stale until a contact reads it. Snapshot the clock and sample just
+    // the needed knots from its immutable endpoints. CPU morphs write in place.
+    const spring=patch.spring && {...patch.spring}
+    const h=patch.start && !spring ? patch.heights.slice() : patch.heights
+    const grid={
+      y:spring ? i=>spring.at(i) : i=>h[i], preview:!!tile.provisional,
+      split:patches.splitState?.(tile),
+    }
+    levels.get(step).set(key(tile.x,tile.z),grid)
+    audit?.tile(tile.mesh,grid)
   }
   const sizes = [...levels.keys()].sort((a,b)=>a-b)
   const four = Math.min(512,8/(6*grain))
@@ -21,7 +27,7 @@ export function visibleGrids(patches, aperture, radius, grain) {
     const v=f.view, p=f.projection, [east,up,south]=f.depthEye
     const counts={tested:0,short:0,preview:0,hidden:0,contacts:0,offChart:0}
     const rows={}
-    let worst,shortGroups
+    let worst,shortGroups,splits
     for(let j=4;j<height;j+=8) for(let i=4;i<width;i+=8){
       const z=depth[j*width+i]
       if(!(z>0 && z<64992))continue // ship, sky, saturated or unknown
@@ -41,8 +47,8 @@ export function visibleGrids(patches, aperture, radius, grain) {
       if(!grid){counts.offChart++;continue}
       const a=x/step,b=t/step, sx=Math.floor(a),sz=Math.floor(b)
       const A=a-sx,B=b-sz,k=(sx&63)+65*(sz&63),h=grid.y
-      const H=A+B<=1 ? h[k]*(1-A-B)+h[k+1]*A+h[k+65]*B :
-        h[k+66]*(A+B-1)+h[k+1]*(1-B)+h[k+65]*(1-A)
+      const H=A+B<=1 ? h(k)*(1-A-B)+h(k+1)*A+h(k+65)*B :
+        h(k+66)*(A+B-1)+h(k+1)*(1-B)+h(k+65)*(1-A)
       // Match the curved rendered triangle, not the flat physics chart.
       // A roof or canopy in front of it cannot prove a ground miss. Allow
       // one depth texel of projection error and half-float quantization.
@@ -59,15 +65,17 @@ export function visibleGrids(patches, aperture, radius, grain) {
       if(step<=required && !grid.preview)continue
       counts.short++
       row.short++
+      audit?.sample(f,grid,x,t,step,required)
       // A split requires all four siblings. Keep every failing parent
       // from this submission, even when another gap is more severe.
       const span=128*required
       const family=required+':'+Math.floor(x/span)+':'+Math.floor(t/span)
       shortGroups??={}
       shortGroups[family]=(shortGroups[family]??0)+1
+      if(grid.split)(splits??={})[family]=grid.split
       if(!worst || step/required>worst.step/worst.required)
         worst={step,required,cell:[i-4,j-4],range:Math.round(r),position:[Math.round(x),Math.round(t)]}
     }
-    return {...counts,rows,worst,shortGroups}
+    return {...counts,rows,worst,shortGroups,splits}
   }
 }

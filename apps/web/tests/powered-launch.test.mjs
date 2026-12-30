@@ -7,9 +7,8 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { vehicles } from '../src/sandbox/avionics/vehicle.ts'
-import { portOpening } from '../src/sandbox/light/portOpening.ts'
+import { prepareSurfaces, transparencyPending } from '../src/gpu/surfaces.ts'
 import { airColumn } from '../src/sandbox/particles/airflow.ts'
-import { warmingIgnition } from '../src/sandbox/particles/ignition.ts'
 import { lay } from '../src/sandbox/particles/ground.ts'
 
 // As in particle-clock, replace the unavailable light attachments and noise
@@ -28,6 +27,8 @@ const hooks = registerHooks({
   },
 })
 const { createEffects } = await import('../src/sandbox/particles/index.ts')
+const { createExhaust } = await import('../src/sandbox/particles/exhaust.ts')
+const { mainEngine } = await import('../src/sandbox/particles/nozzle.ts')
 hooks.deregister()
 
 function rig(t) {
@@ -51,7 +52,9 @@ function rig(t) {
   engine.bindFramebuffer = engine.restoreDefaultFramebuffer = () => {}
   engine.enableScissor = engine.disableScissor = () => {}
   t.mock.method(engine, 'drawElementsType', (mode, start, count) => draws.push(count))
-  const effects = createEffects(scene, new TransformNode('Kestrel', scene))
+  const root = new TransformNode('Kestrel', scene)
+  const effects = createEffects(scene, root)
+  const jet = createExhaust(scene, root, 'Lift', mainEngine, [{ at: [0, 0, 0], direction: [0, -1, 0], radius: .4 }])
   const state = {
     ...airColumn(84), engines: vehicles.kestrel.engines, time_s: 0, near: true, ended: false,
     failed: false, temperature_k: 298, weight_n: 180000, throttle: 0, thrust_n: 0, origin_m: [0, 84, 0],
@@ -66,12 +69,8 @@ function rig(t) {
   scene.onBeforeRenderObservable.notifyObservers(scene)
   engine.currentRenderPassId = camera.renderPassId
   scene.updateTransformMatrix(true)
-  const open = portOpening(scene, engine)
-  const tryOne = () => open((blended, render) => {
-    assert.equal(blended, true)
-    render()
-  })
-  t.after(() => { effects.dispose(); scene.dispose(); engine.dispose() })
+  const tryOne = () => prepareSurfaces(scene, engine, true)
+  t.after(() => { jet.dispose(); effects.dispose(); scene.dispose(); engine.dispose() })
   return { dataset, engine, scene, draw, draws, targets, freed, tryOne, effects }
 }
 
@@ -79,7 +78,7 @@ test('near powered launch primes actual dust formats once without advancing the 
   const { engine, scene, draw, draws, targets, freed, tryOne, effects } = rig(t)
   const mesh = scene.getMeshByName('Dust layer')
   draw()
-  assert.ok(warmingIgnition(mesh))
+  assert.ok(transparencyPending(scene))
   assert.deepEqual(draws, [3, 3])
   assert.equal(targets.length, 2)
   assert.deepEqual(targets[0].size, { width: 1, height: 1 })
@@ -88,15 +87,14 @@ test('near powered launch primes actual dust formats once without advancing the 
   assert.ok(targets.every(t => freed.includes(t)))
   const n = mesh.subMeshes[0].indexCount
   tryOne()
-  assert.deepEqual(draws, [3, 3, 3])
+  assert.equal(draws.length, 5, 'dust, swept ground and plume variants')
+  assert.ok(draws.every(n => n === 3))
   engine.endFrame()
-  assert.ok(!warmingIgnition(mesh))
+  assert.ok(!transparencyPending(scene))
   tryOne()
-  assert.equal(draws.length, 3)
   draw()
   tryOne()
-  tryOne()
-  assert.deepEqual(draws, [3, 3, 3, 3])
+  assert.equal(draws.length, 5)
   assert.equal(mesh.subMeshes[0].indexCount, n)
   assert.equal(mesh.isEnabled(), false)
   assert.equal(scene.getMeshByName('Swept ground').isEnabled(), false)
@@ -128,8 +126,9 @@ test('a rehearsal changes neither the first live wash maps nor the spray and gri
     delete dataset.launch
     const textures = []
     engine.updateTextureWrappingMode = () => {}
-    engine.updateRawTexture = (_, data) => {
-      if (data?.length === 80 * 80 * 4) textures.push(data.slice())
+    engine.updateTextureData = (_, data, x, y, width, height) => {
+      assert.deepEqual([x, y, width, height], [0, 0, 80, 80])
+      textures.push(data.slice())
     }
     const engines = vehicles.kestrel.engines
     const flight = {
@@ -140,9 +139,25 @@ test('a rehearsal changes neither the first live wash maps nor the spray and gri
     draw(flight)
     for (let i = 1; i <= 5; i++) draw({ ...flight, time_s: i / 20 })
     assert.equal(targets.filter(q => q.size.width === 160).length, 2)
-    assert.equal(textures.length, 10)
+    // Each field is populated once. Later ground rows contain the same
+    // float32 values, so no update is needed after the first lift.
+    assert.equal(textures.length, 2)
     assert.ok(effects.loose.puffs.length && effects.loose.grains.length)
     return { textures, puffs: effects.loose.puffs, grains: effects.loose.grains }
   }
   assert.deepEqual(launch(true), launch(false))
+})
+
+if (process.argv.includes('--gpu')) test('first lift draws the real dust, swept ground and exhaust without a late WebGPU pipeline', async () => {
+  const { withGPU } = await import('./gpu-fixture.mjs')
+  const result = await withGPU(async () => {
+    const { depart } = await import('/tests/powered-launch-browser.mjs')
+    return depart(window.fixture)
+  }, undefined, { width: 96, height: 96 })
+  const diagnostic = JSON.stringify(result)
+  assert.deepEqual(result.hidden, ['Dust layer', 'Lift', 'Swept ground'], diagnostic)
+  assert.deepEqual(result.active, result.hidden, diagnostic)
+  assert.equal(result.ready, 3, diagnostic)
+  assert.equal(result.shown, true, diagnostic)
+  assert.deepEqual(result.late, [], diagnostic)
 })

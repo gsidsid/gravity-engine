@@ -53,7 +53,7 @@ test('atlas recycling keeps both wrapped edges and never consumes a newly protec
       return next(name, context)
     },
   })
-  const { woods } = await import('../src/sandbox/genesis/woods.ts')
+  const { woods } = await import('./canopy-fixture.mjs')
   hooks.deregister()
   const engine = new NullEngine(), scene = new Scene(engine)
   engine.createRawTexture2DArray = (data, w, h, layers, ...options) => engine.createRawTexture(data, w, h, ...options)
@@ -93,7 +93,6 @@ test('atlas recycling keeps both wrapped edges and never consumes a newly protec
       const { trees } = grow.queue.shift()
       grow.onmessage({ data: { ids: trees.map(o => o.id), grown: trees.map(() => tree), ms: 0 } })
     }
-    order.onmessage({ data: new Float32Array() })
   }
   const run = (start, length) => Array.from({ length }, (_, i) => start + i)
   survey(run(0, 4096))

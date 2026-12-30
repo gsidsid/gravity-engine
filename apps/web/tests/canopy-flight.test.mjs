@@ -7,31 +7,28 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { firstHabits, habits, levels, most, pack } from '../src/sandbox/genesis/far.ts'
-import { across, burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts'
+import { crowns } from '../src/sandbox/genesis/crowns.wgsl.ts'
+import { limbs } from '../src/sandbox/genesis/limbs.wgsl.ts'
+import { across } from '../src/sandbox/genesis/farview.ts'
 import { natives } from '../src/sandbox/genesis/natives.ts'
 import { plantFrames, shrubReach } from '../src/sandbox/genesis/kinds.ts'
 import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
-import { order } from '../src/sandbox/genesis/order.ts'
 import { depth, side } from '../src/sandbox/genesis/sprigs.ts'
-import { sprays } from '../src/sandbox/genesis/spray.ts'
-import { vertexSource, fragmentSource } from '../src/sandbox/land/foliage.ts'
-import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+      if (/^\.\.?\//.test(name) && !/\.(ts|js|json)$/.test(name)) name += '.ts'
     }
     return next(name, context)
   },
 })
-const { woods } = await import('../src/sandbox/genesis/woods.ts')
+const { woods } = await import('./canopy-fixture.mjs')
 const { grove } = await import('../src/sandbox/genesis/grove.ts')
 // A separate visit for the shared sheet. The other tests deliberately
 // keep their drawing worker pending to exercise asynchronous arrivals.
 const { draw, sprigmap, sprigCover } = await import('../src/sandbox/genesis/sprigmap.ts?visit')
-const growth = await import('../src/sandbox/light/growth.ts')
 hooks.deregister()
 
 const world = 4101
@@ -59,21 +56,29 @@ test('standing trees have crowns before the worker measures the site', () => {
 })
 
 test('each shader yields pixels only to a live replacement and keeps the outer forest fade', () => {
-  const cards = crowns(growth.cards({ vertexSource, fragmentSource }))
-  const trees = limbs(burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment }))))
-  assert.match(cards.vertexSource, /height\*=1\.-smoothstep\(2900\.,3860\.,range\)/)
-  assert.match(cards.vertexSource, /float H=.*plot\.y<\.5\?0\.:plot\.y>1\.5.*\?height:0\.;/)
-  assert.match(cards.fragmentSource, /crownOwn\.y<\.5\?1\.:crownOwn\.y>1\.5\?smoothstep/)
-  assert.match(trees.vertexSource, /int slot=int\(plot\+\.5\)&32767;/)
-  assert.match(trees.vertexSource, /turns=vec2\(plot>32767\.\?1\.-smoothstep\(38\.0,47\.0,d\):0\./)
-  assert.match(trees.vertexSource, /turns\*=1\.-sprigCover/)
-  assert.match(cards.vertexSource, /sprigCover>0\.\)H=height/)
-  assert.match(cards.fragmentSource, /\(1\.-visible_\).*1\.-sprigCover/)
+  const branches = limbs.vertexSource.replace(/\s/g, '')
+  const vertex = crowns.vertexSource.replace(/\s/g, ''), fragment = crowns.fragmentSource.replace(/\s/g, '')
+  assert.ok(vertex.includes('height=origin.w*(1.-smoothstep(2900.,3860.,d))'))
+  for (const shader of [vertex, branches]) {
+    assert.ok(shader.includes('branchShare(tall,open,d)'))
+    assert.ok(shader.includes('select(92./118.,250./330.,open)'))
+    assert.ok(shader.includes('individual(d)'))
+  }
+  assert.ok(vertex.includes('if(passed>=1.){return;}'))
+  assert.ok(vertex.includes('vec4f(full,f32(i),passed,'))
+  assert.ok(fragment.includes('branchGrain(grain,form.z,form.w,select(plane.z,0.,own.y>1.5))<form.z'))
+  assert.ok(branches.includes('letslot=plot&32767;'))
+  assert.ok(branches.includes('select(0.,individual(d),plot>=32768)'))
+  assert.ok(branches.includes('turns*=1.-uniforms.sprigCover;'))
+  assert.ok(branches.includes('turns.y*=branchArrival(form.z,d);'))
+  assert.ok(vertex.includes('arrival=branchArrival(first,d);'))
+  assert.ok(branches.includes('if(blade.profile.y==0.){return;}'))
+  assert.ok(vertex.includes('individual(d),plot.y>1.5)*select(1.-uniforms.sprigCover,1.,open)*arrival'))
 })
 
 function chart(t) {
   const engine = new NullEngine(), scene = new Scene(engine)
-  // NullEngine has ordinary textures but its array constructor calls WebGL.
+  // NullEngine has ordinary textures but lacks array storage.
   // Keep the real map, dimensions and worker while emulating array storage.
   engine.createRawTexture2DArray = (data, w, h, layers, ...options) => {
     const texture = engine.createRawTexture(data, w, h, ...options)
@@ -145,7 +150,7 @@ test('moving crowns stay complete until their sheet uploads, then share ten fram
   assert.equal(uploads, 1)
 })
 
-test('cuts reject late lists and never load the whole forest while waiting for sorted trees', (t) => {
+test('camera cuts update crowns immediately and branch residency exchanges only live records', (t) => {
   const { engine, scene, mesh, material, texture } = chart(t)
   const workers = new Map()
   const original = globalThis.Worker
@@ -163,7 +168,10 @@ test('cuts reject late lists and never load the whole forest while waiting for s
     else globalThis.Worker = original
   })
   const cards = [], streams = []
-  engine.updateDynamicVertexBuffer = (_, data) => (data instanceof Float32Array ? cards : streams).push([...data])
+  // Both lists now have four-byte instance strides. Identify the card stream
+  // by its actual binding so branch plot IDs remain independently checked.
+  const picks = mesh.getVertexBuffer('pick').getBuffer()
+  engine.updateDynamicVertexBuffer = (buffer, data) => (buffer === picks ? cards : streams).push([...data])
   let roots = 0, plots = 0
   const flags = new Uint16Array(across * 2)
   engine.updateTextureData = (tex, data, x, y) => {
@@ -173,27 +181,20 @@ test('cuts reject late lists and never load the whole forest while waiting for s
     }
     if (tex === texture.get('roots').getInternalTexture()) roots += data.byteLength
   }
-  const sorter = workers.get('order.worker.ts')
+  assert.ok(!workers.has('order.worker.ts'))
   const prepare = workers.get('far.worker.ts')
   const sprigs = texture.get('sprigs').getInternalTexture()
   assert.ok(sprigs.is2DArray)
   assert.deepEqual([sprigs.width, sprigs.height, sprigs.depth], [side, side, depth])
   assert.deepEqual(workers.get('sprigs.worker.ts').sent, [0])
-  const { trees: places, far } = sorter.sent.shift()
-  const sort = () => sorter.onmessage({ data: order(places, sorter.sent.shift().eye, far) })
   const face = (x) => trees.update(0, 6, 0, { x, y: 0, z: 0 }, 0.8)
 
   assert.equal(mesh.forcedInstanceCount, 1)
   face(1)
   face(-1)
   assert.deepEqual(cards, [[0, 1], [0, 2, 3]])
-  sort()
-  assert.equal(cards.length, 2, 'the late forward reply must not replace the westward preview')
-  assert.equal(sorter.sent.length, 1, 'the current view goes straight to the worker')
-  sort()
-  assert.deepEqual(cards.at(-1), [0, 2, 3])
   face(1)
-  sort()
+  assert.deepEqual(cards.at(-1), [0, 1])
   assert.equal(flags[1], 0, 'the nearby palm uses its card until another form is actually shown')
   trees.close([0])
   face(1)
@@ -258,9 +259,6 @@ test('a bank or zoom immediately replaces a stale forest list even with a statio
   t.after(() => forest.dispose())
   const eye = new FreeCamera('Eye', Vector3.Zero(), scene)
   scene.activeCamera = eye
-  const sorter = workers.get('order.worker.ts')
-  const { trees, spans, far } = sorter.sent.shift()
-  const reply = () => sorter.onmessage({ data: order(trees, sorter.sent.shift().eye, far, spans) })
   const cards = []
   engine.updateDynamicVertexBuffer = (_, data) => { if (data instanceof Float32Array) cards.push([...data]) }
   const face = (roll, fov) => {
@@ -273,33 +271,36 @@ test('a bank or zoom immediately replaces a stale forest list even with a statio
   face(0, 0.8)
   assert.ok(!cards.at(-1).includes(0))
   face(Math.PI / 2, 0.8)
-  const bank = cards.length
-  reply()
-  assert.equal(cards.length, bank, 'old roll must not replace the current preview')
-  assert.equal(sorter.sent.length, 1)
+  assert.ok(!cards.at(-1).includes(2), 'a roll removes the tree outside the narrower axis')
   face(Math.PI / 2, 0.05)
-  assert.ok(cards.at(-1).includes(0), 'zoom must bring back the distant shrub before sorting')
-  const close = cards.length
-  reply()
-  assert.equal(cards.length, close, 'the old pixel size is stale')
-  reply()
-  assert.deepEqual(cards.at(-1), [0, 1])
-  face(Math.PI / 2, 0.05)
-  assert.equal(sorter.sent.length, 0, 'a settled camera should need no more sorting')
+  assert.deepEqual(cards.at(-1), [0, 1], 'zoom immediately restores the distant shrub')
+  assert.ok(!workers.has('order.worker.ts'), 'no asynchronous sort can overwrite the new zoom')
 })
+
+// The CPU fixture supplies Babylon buffer handles. The native allocation,
+// exact index ordering and rendered quads are checked in grove-storage.
+function reserveSlots(engine, vertexBytes, indexBytes) {
+  return {
+    vertex: engine.createVertexBuffer(new Uint8Array(vertexBytes)),
+    index: engine.createIndexBuffer(new Uint32Array(indexBytes / 4), true),
+  }
+}
 
 test('near slots change with the draw list, skipping obsolete replies and sharing one root upload', (t) => {
   const { engine, scene, mesh, material, texture } = chart(t)
   const pending = []
   const plot = grove(scene, mesh, material, 2, 4, false, world, {
-    ask(o, done) { pending.push(() => done({ ...o, data: new ArrayBuffer(4 * 28), quads: 1, reach: 0.2 })) },
-  })
+    ask(o, done) { pending.push(() => done({ ...o, data: new ArrayBuffer(o.quads * 4 * 28), quads: 1, reach: 0.2 })) },
+  }, undefined, undefined, reserveSlots)
   t.after(() => plot.dispose())
   assert.equal(mesh.getTotalVertices(), 2 * 4 * 4)
   assert.equal(mesh.subMeshes[0].verticesCount, 2 * 4 * 4)
   let roots = 0, writes = 0
   texture.get('roots').update = () => roots++
-  engine.updateDynamicVertexBuffer = () => writes++
+  engine.updateDynamicVertexBuffer = (_buffer, data, offset) => {
+    assert.equal(data.byteLength, 4 * 28)
+    assert.equal(offset, writes++ * 4 * 4 * 28)
+  }
   const show = (...ids) => {
     plot.want(ids.map((id) => ({ id, record: record(id), at: 0, far: id })))
     plot.show(ids)
@@ -332,7 +333,7 @@ test('a small shrub keeps its full card until live branches share the same arriv
   let ready
   const plot = grove(scene, branches, material, 2, 4, false, world, {
     ask(o, done) { ready = () => done({ ...o, data: new ArrayBuffer(4 * 28), quads: 1, reach: 0.2 }) },
-  })
+  }, undefined, undefined, reserveSlots)
   t.after(() => {
     cards.dispose()
     plot.dispose()

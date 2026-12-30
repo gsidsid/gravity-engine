@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { footprint, districtPixels, districtMip } from '../scripts/cityFootprint.ts'
 
@@ -42,6 +43,27 @@ test('a corrupt or incomplete city must never produce a plausible survey',()=>{
   assert.throws(()=>footprint(empty,new Float64Array(8)),/survey/)
   assert.throws(()=>districtPixels(gzipSync(Buffer.alloc(4)),Buffer.alloc(0)),/header/)
   assert.throws(()=>footprint(empty,new Float64Array(),0,1,1),/survey/)
+})
+
+test('the orbital survey accepts the current flight package and rejects other formats',()=>{
+  // The small CI build skips the three production bakes. Exercise their
+  // wire contract here too, without generating a whole city in this test.
+  const writer=readFileSync(new URL('../../worker/src/planet/settlement/boroughs/package.rs',import.meta.url),'utf8')
+  const version=Number(writer.match(/const FORMAT:\s*u8\s*=\s*(\d+);/)?.[1])
+  const town={capital:{wards:[[0,0,60,28,50,0,1,0,0,1]],houses:[[0,0,12,12,90,2,0,0]]}}
+  const read=format=>{
+    const json=Buffer.from(JSON.stringify([format,{theme:'ice'},[],[],town]))
+    const start=4+json.length
+    const archive=Buffer.alloc(start+4+1+56)
+    archive.writeUInt32LE(start)
+    archive.writeUInt32LE(1,start) // One literal contact, tag 0.
+    archive.writeDoubleLE(1,start+5+24+16) // cos(rotation) = 1.
+    json.copy(archive,4)
+    return districtPixels(gzipSync(archive),gzipSync(new Uint8Array()))
+  }
+  assert.ok(read(version).some((v,i)=>i%2&&v>0))
+  assert.throws(()=>read(version-1),/Unsupported city survey/)
+  assert.throws(()=>read(version+1),/Unsupported city survey/)
 })
 
 test('overview uses the same coverage and roof height as the corresponding detailed mip',()=>{

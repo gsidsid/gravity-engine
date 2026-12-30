@@ -19,7 +19,7 @@ export function coverage(mesh: Mesh, planes: readonly Plane[], corner: { x: bool
   const high = max.y
   let reach = 2
   // Side planes of the final scene projection, including the sample offset.
-  // Keep one metre for floating point error. Leave near/far clipping to GL.
+  // Keep one metre for floating point error. Leave near/far clipping to the GPU.
   for (let i = 2; i < 6; i++) {
     const { normal: n, d } = planes[i]
     const limit =

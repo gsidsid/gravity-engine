@@ -45,20 +45,19 @@ export function* mountPort(
   const lights = lighting(scene, root, works, [], yard.movingLights, outlets)
   yield
   const irradiance = yield* bakingSite(scene, works.lamps, site)
-  const nearby=practicals(flux,root,works.lamps,yard.movingLights.lamps)
+  const nearby = hardware.forward ? practicals(flux, root, works.lamps, yard.movingLights.lamps) : undefined
   flux.texture = irradiance
   yield
   if (works.g.pos.length) yield* worksMesh(works, hardware.material, root, label + ' • utility equipment')
   feet.update(0)
-  lights.update(0, 0, 0)
+  lights.update(0)
   let last = 0
   return {
     root,
     hardware,
     receiving,
     routes,
-    update(...args: Parameters<typeof lights.update>) {
-      const [t] = args
+    update(t: number) {
       if (last !== t) {
         last = t
         flux.time = t % (Math.PI * 2000)
@@ -66,8 +65,8 @@ export function* mountPort(
       }
       flux.lock=receiving?.signal
       standing.update(t, true)
-      nearby()
-      lights.update(...args)
+      nearby?.()
+      lights.update(t)
     },
     dispose() {
       root.dispose()

@@ -43,12 +43,13 @@ export class Wash {
   south = 0
   active = false
 
-  // Each particle keeps its own birth centre and impulse. Four vertices of
-  // a quad share them. Only upload the buffers while new water is launched.
-  readonly launch = new Float32Array(particles * 16)
-  readonly impulse = new Float32Array(particles * 16)
+  // The four corners share one instance record. A fresh wake draws
+  // only the initialized prefix of the circular particle buffer.
+  count = 0
+  readonly launch = new Float32Array(particles * 4)
+  readonly impulse = new Float32Array(particles * 4)
   // Air displacement at birth. Later gusts can turn already detached mist.
-  readonly carried = new Float32Array(particles * 8)
+  readonly carried = new Float32Array(particles * 2)
   airX = 0
   airZ = 0
   // Keep the small-scale surface pattern attached to its water parcel
@@ -90,7 +91,7 @@ export class Wash {
     this.originX = this.east = this.x = x
     this.originZ = this.south = this.z = z
     this.lastJet = this.lastBirth = -Infinity
-    this.next = this.owed = this.airX = this.airZ = this.slideX = this.slideZ = 0
+    this.count = this.next = this.owed = this.airX = this.airZ = this.slideX = this.slideZ = 0
     this.seed = 43063
     this.active = this.mist = false
     this.field.fill(0)
@@ -252,18 +253,18 @@ export class Wash {
     const airX = this.airX - (state.time - born) * state.wind[0]
     const airZ = this.airZ - (state.time - born) * state.wind[2]
     const seed = this.random()
-    for (let i = this.next * 16; i < this.next * 16 + 16; i += 4) {
-      this.launch[i] = east - this.originX
-      this.launch[i + 1] = height
-      this.launch[i + 2] = south - this.originZ
-      this.launch[i + 3] = born - this.start
-      this.impulse[i] = u
-      this.impulse[i + 1] = speed
-      this.impulse[i + 2] = w
-      this.impulse[i + 3] = seed
-      this.carried[i / 2] = airX
-      this.carried[i / 2 + 1] = airZ
-    }
+    const i = this.next * 4
+    this.launch[i] = east - this.originX
+    this.launch[i + 1] = height
+    this.launch[i + 2] = south - this.originZ
+    this.launch[i + 3] = born - this.start
+    this.impulse[i] = u
+    this.impulse[i + 1] = speed
+    this.impulse[i + 2] = w
+    this.impulse[i + 3] = seed
+    this.carried[i / 2] = airX
+    this.carried[i / 2 + 1] = airZ
+    this.count = Math.min(particles, this.count + 1)
     this.lastBirth = born
     this.emitted = true
     this.next = (this.next + 1) % particles

@@ -18,7 +18,7 @@ export function probeStride(pixels:number,width:number,nearest:number,relief:num
 // deviation for stationary interiors only. A boundary fan can lie on the
 // opposite side of the coarse patch from a fine knot, hence twice the
 // loss. Curvature adds at most the sag over half a cell diagonal.
-type Relief = { two: number; four: number; eight: number }
+export type Relief = { two: number; four: number; eight: number }
 export function reflectedStride(pixels:number, width:number, nearest:number, relief:number,
   loss:Relief | undefined, bend:number) {
   const base = probeStride(pixels,width,nearest,relief)
@@ -33,6 +33,28 @@ export function reflectedStride(pixels:number, width:number, nearest:number, rel
   if (span < .5 && (2*loss.four + 16*sag)*scale < .45) return 4
   if (span < 1 && (2*loss.two + 4*sag)*scale < .45 && base < 2) return 2
   return base
+}
+
+export type Stride = 1 | 2 | 4 | 8
+
+/** Choose an interior density from measured height loss on this survey.
+ * A narrow or grazing lens can reveal material changes even on a flat
+ * plain, so cap the distance between retained samples separately. Heights
+ * stay on the original triangles around every tile boundary. */
+export function cameraStride(step: number, pixelsPerMetre: number, risePixels: number,
+  loss: Relief, bend: number, previous: Stride): Stride {
+  const span = step * pixelsPerMetre
+  if (!(span > 0 && risePixels > 0)) return 1
+  const sag = bend * step * step * .5
+  // Enter each coarser grid slightly inside its limit. Zooming back in
+  // always restores the finer grid by a pixel of vertical displacement.
+  const span8 = previous >= 8 ? 1 : .8
+  if (8 * span <= 24 * span8 && (2 * loss.eight + 64 * sag) * risePixels <= span8) return 8
+  const span4 = previous >= 4 ? 1 : .8
+  if (4 * span <= 24 * span4 && (2 * loss.four + 16 * sag) * risePixels <= span4) return 4
+  const span2 = previous >= 2 ? 1 : .8
+  if (2 * span <= 24 * span2 && (2 * loss.two + 4 * sag) * risePixels <= span2) return 2
+  return 1
 }
 
 export function probeGrid(step:2|4|8) {

@@ -30,11 +30,28 @@ export type Profile = [across: number, height: number, tint: number, sheet?: num
 export type Section = (station: number, x: number, y: number) => V
 export function skin(g: Works, map: Section, shape: Profile, spans = 1, endCaps = true) {
   const row = (t: number) => shape.map(([x, y]) => map(t, x, y))
+  // The segment count follows the tightest bend. Straight runs need no
+  // extra topology. Keep all panel seams and bound the distance between
+  // baked sky samples even on a kilometre-long track.
+  const merge = spans >= 16 && shape.every(([, , , sheet]) => sheet === undefined)
   let previous = row(0)
-  for (let j = 1; j <= spans; j++) {
-    const t = j / spans,
-      next = row(t),
-      mid = (j - 0.5) / spans
+  for (let start = 0; start < spans;) {
+    let end = start + 1, next = row(end / spans)
+    if (merge && end < spans) {
+      const step = sub(next[0], previous[0])
+      const limit = Math.min(spans, start + Math.min(8, Math.floor(96 / Math.hypot(...step))))
+      const straight = (points: V[], count: number) => points.every((point, i) =>
+        point.every((value, axis) => Math.abs(value - previous[i][axis] - step[axis] * count) < 1e-7))
+      if (end < limit && straight(next, 1)) {
+        while (end < limit) {
+          const candidate = row((end + 1) / spans)
+          if (!straight(candidate, end + 1 - start)) break
+          end++
+          next = candidate
+        }
+      }
+    }
+    const mid = (start + end) / (2 * spans)
     for (let i = 0; i < shape.length; i++) {
       const k = (i + 1) % shape.length
       const [x, y, tint, tex] = shape[i]
@@ -45,6 +62,7 @@ export function skin(g: Works, map: Section, shape: Profile, spans = 1, endCaps 
       else g.sheet(tex, tint, quad, hint)
     }
     previous = next
+    start = end
   }
   if (!endCaps) return
   const cx = shape.reduce((a, p) => a + p[0], 0) / shape.length

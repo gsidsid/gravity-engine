@@ -11,6 +11,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Placements, residency } from '../src/sandbox/urban/placements.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
 import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
+import { pavementLens, skylineLens, street } from '../src/sandbox/urban/pavement/level.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -37,6 +38,25 @@ function survey(t) {
   t.after(() => { scene.dispose(); engine.dispose() })
   return { engine, root, streets }
 }
+
+test('pavement follows the lens but keeps the open sides of a street and every walking court', t => {
+  const prior = seen()
+  t.after(() => adopt(prior))
+  adopt({ pixel: 1 / 800, sharpness: 1 })
+  const place = pavementLens()
+  assert.equal(place(0, 0, 2000), street.quarter)
+  assert.equal(place(0, 0, 6200), street.quarter)
+  assert.equal(place(0, street.quarter, 1630), street.quarter)
+  assert.equal(place(0, street.pieces, 1630), street.pieces)
+  const band = new Set(Array.from({ length: 32 }, (_, i) => place(i, 0, 1800)))
+  assert.equal(band.size, 2)
+  look(.32, 1080)
+  assert.equal(pavementLens()(0, street.quarter, 2000), street.pieces)
+  assert.equal(pavementLens()(0, street.skyline, 6200), street.quarter)
+  look(1.3, 480)
+  assert.equal(pavementLens()(0, street.skyline, 965), street.pieces)
+  assert.equal(pavementLens()(0, street.skyline, 7300), street.quarter)
+})
 
 test('only wards which actually leave the view relinquish their slots', () => {
   const { previous, seen, finish } = residency(12)
@@ -134,6 +154,44 @@ test('retained houses survive unordered eviction, growth, resize and context res
   assert.equal(created, before + 2)
 })
 
+test('changing a nearby row uploads only the suffix after retained instances, including after growth', t => {
+  const { root, streets } = survey(t)
+  const model = streets.part('composite', g => g.box(0x476a51, [0, 0, 0], [1, 2, 1]))
+  finish(streets.load(model))
+  const writes = []
+  let device
+  const mesh = model.mesh
+  const install = mesh.thinInstanceSetBuffer.bind(mesh)
+  t.mock.method(mesh, 'thinInstanceSetBuffer', (kind, data, ...args) => {
+    device = data.slice()
+    install(kind, data, ...args)
+    t.mock.method(mesh._thinInstanceDataStorage.matrixBuffer, 'updateDirectly', (part, offset) => {
+      device.set(part, offset)
+      writes.push([offset / 16, part.length / 16])
+    })
+  })
+  function frame(x, ...current) {
+    root.position.x = -x
+    assert(streets.begin({ x, y: 0, z: 0 }))
+    if (streets.beginDistant()) {
+      for (let i = 0; i < 3; i++) streets.stand(model, 80 * i, 0, 8200, 1, 0)
+      streets.endDistant()
+    } else assert(streets.reusing)
+    for (const p of current) streets.stand(model, p, 0, 100, 1, 0)
+    streets.end()
+    assert.equal(mesh.thinInstanceCount, 3 + current.length)
+    assert.deepEqual(device.subarray(0, model.count), model.data.subarray(0, model.count))
+  }
+  frame(0, 7)
+  frame(12, 8)
+  frame(24, 8)
+  frame(36, 8, 12, 13)
+  frame(48, 8, 18)
+  frame(60)
+  frame(72, 9, 10, 11)
+  assert.deepEqual(writes, [[3, 1], [4, 1], [3, 3]])
+})
+
 test('a collector stays under both passages and returns at the correct seam', t => {
   const { streets, root } = survey(t)
   const city = {
@@ -162,4 +220,25 @@ test('a collector stays under both passages and returns at the correct seam', t 
   frame(-9000, 3)
   frame(-18000, 0)
   frame(-100, 7.8)
+})
+
+test('distant blocks retain the surveyed model through a brake, with a stable margin on a return zoom', t => {
+  const prior = seen()
+  t.after(() => adopt(prior))
+  adopt({ pixel: 2*Math.tan(.73/2)/720, sharpness: 2/3 })
+  const lens = skylineLens()
+  assert.ok(lens.far < 3100, 'keep the full distant Dustport view in the skyline')
+  const limits = new Set()
+  for (let i=0; i<96; i++) {
+    const arrive = lens.range(i,street.skyline), leave = lens.range(i,street.quarter)
+    assert.equal(arrive,lens.range(i,0))
+    assert.ok(1640 <= arrive && arrive < leave && leave <= lens.far)
+    limits.add(arrive)
+  }
+  assert.equal(limits.size,96)
+  look(1.3,480)
+  assert.equal(skylineLens().range(0,0),1640)
+  look(.12,2160)
+  assert.equal(skylineLens().far,7300)
+  assert.equal(skylineLens().range(51,street.pieces),7300)
 })

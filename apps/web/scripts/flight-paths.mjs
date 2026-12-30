@@ -1,8 +1,27 @@
 import { depthFault } from './flight-depth.mjs'
 
+// A fixed-pose diagnostic can take longer than the simulated route. It
+// must never ask the streaming workers to outrun the prescribed timeline.
+export function visualTiming(frames, path) {
+  const moving = frames.filter(f => f.at >= 0)
+  if (moving.length !== path.length || moving.length < 2) throw Error('Incomplete paced route')
+  const start = moving[0].frameBeganMs
+  let elapsedMs = -1, lateMs = 0
+  for (const [i, f] of moving.entries()) {
+    const elapsed = f.frameBeganMs - start
+    const lag = elapsed - 1000 * f.sim
+    if (f.at !== i || f.sim !== path[i].seconds || !Number.isFinite(lag) ||
+        !(elapsed > elapsedMs) || lag < -.01) throw Error('Invalid visual pace at waypoint ' + i)
+    elapsedMs = elapsed
+    lateMs = Math.max(lateMs, lag)
+  }
+  return { elapsedMs, lateMs }
+}
+
 // The input is a deterministic camera course, independent of how fast a
 // particular GPU renders it. Distances are metres and velocities are m/s.
-export function course({seed,steps,speed,profile,rate=30}){
+export function course({seed,steps,speed,profile,rate=30,brake=false}){
+  if(brake && profile!=='contour')throw Error('Use a low contour flight for braking')
   let x=seed>>>0
   const random=()=>((x=(Math.imul(x,1664525)+1013904223)>>>0)/4294967296)
   const heading=random()*2*Math.PI, turn=(random()<.5?-1:1)*Math.PI
@@ -16,7 +35,10 @@ export function course({seed,steps,speed,profile,rate=30}){
     // traverse. Long orbital sweeps use a coarser simulated step than
     // flights near the ground. Record both intervals with the evidence.
     let climb=.38*Math.sin(u*2*Math.PI)+.08*Math.sin(u*6*Math.PI)
-    let distance=speed/rate
+    // Sustained fast pass, constant deceleration, then a full stop. Make
+    // the hold part of both timed and visual runs so a deferred burst counts.
+    const targetMps=brake ? speed*Math.min(1,Math.max(0,(.84-u)/.54)) : speed
+    let distance=targetMps/rate
     if(['orbit','entry','cloud','return'].includes(profile)){
       const extent=profile==='orbit'?155000:profile==='return'?19000:profile==='entry'?11000:4600
       const next=extent*(1-Math.cos(Math.PI*2*i/steps))*.5
@@ -25,6 +47,8 @@ export function course({seed,steps,speed,profile,rate=30}){
       climb=change/distance
     }else if(profile==='sweep'){
       climb=.32*Math.sin(u*Math.PI*4)+.05*Math.sin(u*8*Math.PI)
+    }else if(profile==='contour'){
+      climb=0
     }else if(profile==='hold'){
       distance=climb=0
     }
@@ -39,7 +63,8 @@ export function course({seed,steps,speed,profile,rate=30}){
     const prev=points[i-1]
     points.push({
       east:prev.east+Math.cos(yaw)*across,south:prev.south+Math.sin(yaw)*across,
-      up:prev.up+distance*climb,seconds:prev.seconds+(distance?distance/speed:1/rate)
+      up:prev.up+distance*climb,seconds:prev.seconds+(distance?distance/targetMps:1/rate),
+      ...(brake?{targetMps}:{})
     })
   }
   return points
@@ -81,6 +106,7 @@ export function analyse(previous,current,width,height,before,now){
   }
   const result={mean:sum/total,detail:energy/(total*128),blacks,hard:hard/total,
     changed:high/total,worst,peak,jumps:jumps.sort((a,b)=>b.best-a.best).slice(0,5)}
+  if(blacks)result.blackTiles=jumps.filter(j=>j.gone).map(({x,y})=>[x,y])
   // Keep the original score. On a possible jump, test a second hypothesis
   // using the measured camera and a plane through the surveyed ground.
   // No correspondence can excuse a black block or a whole-frame flash.
@@ -253,14 +279,20 @@ export function routeObstacles(path, offset, site, readers, radius = 64) {
  * errors we want to find. Keep the path and real clearance in the evidence.
  * A course can still intersect a sub-grid peak. Report those separately.
  */
-export function followSurvey(path,ground,height,speed,margin,roofs){
+export function followSurvey(path,ground,height,speed,margin,roofs,contour=false){
   if(!margin)return path
-  let distance=0
+  let distance=0, climb=.72
   const metric=path.map((p,i)=>{
     const a=path[i-1]??p
     distance+=Math.hypot(p.east-a.east,p.south-a.south)
     const surface=ground(p.east,p.south)
-    const top=Math.max(Number.isFinite(surface)?surface:-Infinity,roofs?.[i]??-Infinity)
+    const roof=roofs?.[i]??-Infinity
+    // A departure beside a tower can require a steeper initial climb.
+    // Fit the least slope that clears both ends of each swept segment.
+    // A blocked first pose stays blocked for the recorder's safety audit.
+    if(contour&&distance>0&&roof-height+margin>.72*distance+1e-5)
+      climb=Math.max(climb,(roof-height+margin)/distance)
+    const top=Math.max(Number.isFinite(surface)?surface:-Infinity,roof)
     const floor=top-height+margin
     return {distance,floor}
   })
@@ -277,9 +309,13 @@ export function followSurvey(path,ground,height,speed,margin,roofs){
   for(let i=0;i<path.length;i++){
     const p=path[i],a=plan[i-1],m=metric[i]
     // No teleport at the beginning of a recording, even at low altitude.
-    const up=Math.max(p.up,Math.min(.72*m.distance,m.floor))
+    // On a low pass approach the measured corridor from above as well
+    // as below. A high arrival or the vertical arcs of a sweep otherwise
+    // put the entire course hundreds of metres above the requested floor.
+    const low=contour&&Number.isFinite(m.floor)?-.58*m.distance:p.up
+    const up=Math.max(low,Math.min(climb*m.distance,m.floor))
     const length=i?Math.hypot(up-a.up,p.east-a.east,p.south-a.south):0
-    plan.push({...p,up,seconds:i?a.seconds+(length?length/speed:p.seconds-path[i-1].seconds):0})
+    plan.push({...p,up,seconds:i?a.seconds+(length?length/(p.targetMps??speed):p.seconds-path[i-1].seconds):0})
   }
   return plan
 }
@@ -683,58 +719,70 @@ export function lensGrid(observer, below, viewHeight, shipGround, grain, metres)
   return {height, required}
 }
 
-// Optional timing for the real GL commands between a flight update and
-// its capture. The callback and readings run in the recording page. The
-// GPU may return the result several frames later, or invalidate an entire
-// batch on a clock change. Do not wait, or count missing samples as zero.
-export function flightTimer(gl, report, limit = 12) {
-  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2')
-  Object.assign(report, {supported: !!ext, measured: 0, skipped: 0, invalid: 0, outstanding: 0})
-  if (!ext) return
-  const queued = [], pool = []
+// Optional WebGPU timestamps for one frame or section. Empty compute
+// passes mark boundaries without submitting the engine's encoder early.
+// Queue completion and CPU wall time are not substitutes for GPU time.
+export function flightTimer(engine, report, limit = 12) {
+  const device = engine._device
+  const supported = device.features.has('timestamp-query')
+  Object.assign(report, { supported, measured: 0, skipped: 0, invalid: 0, outstanding: 0 })
+  if (!supported) return
+  const available = [], jobs = new Set()
   let running
-  function recycle() {
-    // WebGL only makes a query available after returning to the browser.
-    // Test before reading the result so the flight never waits on the GPU.
-    let ready = 0
-    while (ready < queued.length && gl.getQueryParameter(queued[ready].query, gl.QUERY_RESULT_AVAILABLE))
-      ready++
-    if (gl.getParameter(ext.GPU_DISJOINT_EXT)) {
-      report.invalid += queued.length
-      for (const {query} of queued) gl.deleteQuery(query)
-      queued.length = 0
+  function allocate() {
+    return {
+      query: device.createQuerySet({ type: 'timestamp', count: 2 }),
+      result: device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
+      copy: device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
     }
-    for (let i = 0; i < ready && queued.length; i++) {
-      const {query, frame} = queued.shift()
-      const ns = gl.getQueryParameter(query, gl.QUERY_RESULT)
-      if (Number.isFinite(ns) && ns >= 0) {
-        frame.gpuMs = ns / 1e6
-        report.measured++
-      } else report.invalid++
-      pool.push(query)
-    }
+  }
+  function boundary(slot, first) {
+    engine._endCurrentRenderPass()
+    const timestampWrites = first
+      ? { querySet: slot.query, beginningOfPassWriteIndex: 0 }
+      : { querySet: slot.query, endOfPassWriteIndex: 1 }
+    engine._renderEncoder.beginComputePass({ label: 'Flight • timer', timestampWrites }).end()
   }
   return {
     begin() {
-      recycle()
-      if (queued.length < limit) running = pool.pop() ?? gl.createQuery()
-      if (!running) { report.skipped++; return }
-      gl.beginQuery(ext.TIME_ELAPSED_EXT, running)
+      if (running || jobs.size >= limit) { report.skipped++; return }
+      running = available.pop() ?? allocate()
+      boundary(running, true)
     },
     end(frame) {
       if (!running) return
-      gl.endQuery(ext.TIME_ELAPSED_EXT)
-      if (frame) queued.push({query: running, frame})
-      else { gl.deleteQuery(running); report.invalid++ }
+      const slot = running
       running = undefined
+      boundary(slot, false)
+      const encoder = engine._renderEncoder
+      encoder.resolveQuerySet(slot.query, 0, 2, slot.result, 0)
+      encoder.copyBufferToBuffer(slot.result, 0, slot.copy, 0, 16)
+      const job = new Promise(done => engine.onEndFrameObservable.addOnce(done))
+        .then(() => slot.copy.mapAsync(GPUMapMode.READ))
+        .then(() => {
+          const [start, end] = new BigUint64Array(slot.copy.getMappedRange())
+          slot.copy.unmap()
+          if (!frame || start === 0n || end < start) { report.invalid++; return }
+          frame.gpuMs = Number(end - start) / 1e6
+          report.measured++
+        }, () => { report.invalid++ })
+        .finally(() => {
+          available.push(slot)
+          jobs.delete(job)
+          report.outstanding = jobs.size
+        })
+      jobs.add(job)
+      report.outstanding = jobs.size
     },
-    close() {
+    async close() {
       this.end()
-      recycle()
-      report.outstanding = queued.length
-      for (const {query} of queued) gl.deleteQuery(query)
-      for (const query of pool) gl.deleteQuery(query)
-      queued.length = pool.length = 0
+      await Promise.all(jobs)
+      for (const {query, result, copy} of available) {
+        query.destroy()
+        result.destroy()
+        copy.destroy()
+      }
+      available.length = 0
     },
   }
 }

@@ -661,7 +661,8 @@ impl Rubble {
         }
     }
     /// How much of the ground stones cover here, as a factor on `share`.
-    fn crowd(&self, g: &Ground, x: f64, z: f64, class: usize, width: f64) -> f64 {
+    /// The same fall feeds every size in the gravel at this point.
+    fn crowd(&self, g: &Ground, x: f64, z: f64) -> impl Fn(usize, f64) -> f64 {
         // Stones come down in streaks: smear the noise along the slope.
         let (dx, dz) = (g.normal[0], g.normal[2]);
         let l = (dx * dx + dz * dz).sqrt();
@@ -672,54 +673,60 @@ impl Rubble {
             (0., 0.)
         };
         let k = child(self.key, 2);
-        let q0 = [x, z];
         let mut streak = 0.;
         for i in -2..=2 {
             let q = [x + ux * 4.5 * i as f64, 0., z + uz * 4.5 * i as f64];
             streak += noise(k, [q[0] / 11., 0., q[2] / 11.])
                 + 0.7 * noise(child(k, 1), [q[0] / 3.7, 0., q[2] / 3.7]);
         }
-        let knot = noise(child(k, 2), [x / 1.3, class as f64 * 0.31, z / 1.3]);
-        // One fall leaves a heap and long gaps, so the crowd grows by factors.
-        let belt = noise(child(k, 3), [q0[0] / 37., 0., q0[1] / 37.]);
-        let heap = 0.55 * streak + 0.9 * belt + 0.3 * knot;
-        let crowd = 0.55 * (1.5 * heap).exp().min(5.) - 0.45 * g.crest + 0.3 * g.face;
-        // Some falls brought down blocks and others only chips.
-        let blocks = noise(child(k, 4), [q0[0] / 29., 0., q0[1] / 29.]);
-        let crowd = crowd * (1.6 * blocks * rise(width, 0.2, 1.2)).exp();
-        // Small pieces stay high on the pile and large ones roll to its foot.
-        let sort = if width > 0.8 {
-            1.25 - 0.75 * g.face
-        } else if width > 0.12 {
-            0.8 + 0.35 * g.face
-        } else {
-            1.5
-        };
-        // A deep pile is stones on stones. Thin cover is a few here and there.
-        // Small pieces travel farther than the pile itself.
-        let spread = lerp(
-            g.loose * (0.45 + 0.55 * g.loose),
-            0.75 * g.loose.sqrt(),
-            rise(width, 0.25, 0.04),
-        );
-        spread
-            * sort
-            * lerp(
-                crowd.max(0.) * 0.9,
-                0.45 + 0.75 * crowd.max(0.),
-                rise(g.loose, 0.45, 1.),
-            )
+        // One fall leaves a heap and long gaps. Some bring down blocks and others only chips.
+        let belt = noise(child(k, 3), [x / 37., 0., z / 37.]);
+        let blocks = noise(child(k, 4), [x / 29., 0., z / 29.]);
+        let pile = 0.55 * streak + 0.9 * belt;
+        let knots = child(k, 2);
+        move |class, width| {
+            let knot = noise(knots, [x / 1.3, class as f64 * 0.31, z / 1.3]);
+            let heap = pile + 0.3 * knot;
+            let crowd = 0.55 * (1.5 * heap).exp().min(5.) - 0.45 * g.crest + 0.3 * g.face;
+            let crowd = crowd * (1.6 * blocks * rise(width, 0.2, 1.2)).exp();
+            // Small pieces stay high on the pile and large ones roll to its foot.
+            let sort = if width > 0.8 {
+                1.25 - 0.75 * g.face
+            } else if width > 0.12 {
+                0.8 + 0.35 * g.face
+            } else {
+                1.5
+            };
+            // A deep pile is stones on stones. Thin cover is a few here and there.
+            // Small pieces travel farther than the pile itself.
+            let spread = lerp(
+                g.loose * (0.45 + 0.55 * g.loose),
+                0.75 * g.loose.sqrt(),
+                rise(width, 0.25, 0.04),
+            );
+            spread
+                * sort
+                * lerp(
+                    crowd.max(0.) * 0.9,
+                    0.45 + 0.75 * crowd.max(0.),
+                    rise(g.loose, 0.45, 1.),
+                )
+        }
     }
     /// Stones too small for `near` at this `fine`: the share of the ground they
     /// cover, and a brightness about 1 for the light and dark sides that a
     /// pixel blurs together. For the colour of the ground.
     pub fn hidden(&self, lie: &impl Lie, x: f64, z: f64, fine: f64) -> (f64, f64) {
         let g = lie.ground(x, z);
+        if g.loose == 0. {
+            return (0., 1.);
+        }
+        let crowd = self.crowd(&g, x, z);
         let (mut open, mut tone, mut width) = (1., 1., self.largest_m);
         for class in 0..CLASSES {
             let gone = 1. - (width / (fine * 3.) - 1.).clamp(0., 1.);
             if gone > 0. {
-                let c = (self.share[class] * self.crowd(&g, x, z, class, width * 0.6)).min(1.);
+                let c = (self.share[class] * crowd(class, width * 0.6)).min(1.);
                 open *= 1. - 0.3 * gone * c;
                 let show = rise(width, fine * 0.7, fine * 1.8) * gone;
                 if show > 0. {
@@ -843,7 +850,8 @@ impl Rubble {
         if g.loose <= 0. {
             return out;
         }
-        let share = self.share[class] * self.crowd(&g, x, z, class, 2. * half);
+        let crowd = self.crowd(&g, x, z);
+        let share = self.share[class] * crowd(class, 2. * half);
         if lot > (share * NEAR).min(self.share[class] * 3.) {
             return out;
         }

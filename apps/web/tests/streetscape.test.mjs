@@ -1,13 +1,16 @@
-// node --test apps/web/tests/streetscape.test.mjs
+// node apps/web/tests/streetscape.test.mjs [--gpu] [--stock]
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { gzipSync, gunzipSync } from 'node:zlib'
 import { registerHooks } from 'node:module'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { pack } from '../scripts/venue-buffer.mjs'
 
-const hooks = registerHooks({
+const install = () => registerHooks({
   resolve(name, ctx, next) {
     if (ctx.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
@@ -16,6 +19,8 @@ const hooks = registerHooks({
     return next(name, ctx)
   },
 })
+const hooks = install()
+const { seen, adopt, sharpen } = await import('../src/sandbox/view/detail.ts')
 const { venues, rosterFor, mount, exhausts } = await import('../src/sandbox/streetscape/placement.ts')
 const { emitters, column, obstructionLights } = await import('../src/sandbox/streetscape/emissions.ts')
 const { model } = await import('../src/sandbox/streetscape/projection.ts')
@@ -24,9 +29,11 @@ const { survey, busiest, buildingClearance, local } =
   await import('../src/sandbox/streetscape/promenade/survey.ts')
 const { lay } = await import('../src/sandbox/streetscape/promenade/paving.ts')
 const { lightMap } = await import('../src/sandbox/streetscape/promenade/shadow.ts')
+const { rooms } = await import('../src/sandbox/streetscape/promenade/rooms.ts')
 const { project } = await import('../src/sandbox/streetscape/promenade/raster.ts')
+const { unpack, stockKey } = await import('../src/sandbox/streetscape/promenade/stock.ts')
 const { fabricate } = await import('../src/sandbox/streetscape/promenade/workshop.ts')
-const { furniture, reduce, tall } = await import('../src/sandbox/streetscape/promenade/forms.ts')
+const { furniture, reduce, selection, tall } = await import('../src/sandbox/streetscape/promenade/forms.ts')
 hooks.deregister()
 
 const stage = (tile, x, z, turn = 0) => ({
@@ -242,7 +249,101 @@ test('the staffed counter, seated customer and tablet fit their measured clearan
   assert.ok(menu === 4 && readers > 0 && staff > 0)
 })
 
-test('far forms of a porch are cheap, stand in its place and keep its paint', () => {
+test('one venue order per visible form across sites, reversals and lens changes', () => {
+  const before = globalThis.Worker, lens = seen(), jobs = []
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const street = rooms(new TransformNode('Street', scene), 'badlands', undefined, [])
+  try {
+    globalThis.Worker = class {
+      postMessage(job) { jobs.push([job.piece, job.weather, job.form]) }
+      terminate() {}
+    }
+    const terrace = { position: [0,0,0], s: 0, c: 1, turn: 0, use: 'garden' }
+    const far = furniture.span(2, tall.garden)[1]
+    street.hit(terrace, [0,0,far * .9])
+    street.hit({ ...terrace }, [0,0,far * .9])
+    const visit = (distance) => street.update([0,0,distance], new Vector3(0,1,0), [0,0,0], 0)
+    visit(far * .9)
+    visit(far * .6)
+    assert.deepEqual(jobs, [['garden', 'badlands', 2]])
+    sharpen(lens.sharpness * 3)
+    visit(far * .6)
+    adopt(lens)
+    visit(4)
+    visit(far * .9)
+    visit(4)
+    assert.deepEqual(jobs, [2, 1, 0].map(form => ['garden', 'badlands', form]))
+  } finally {
+    adopt(lens)
+    if (before) globalThis.Worker = before
+    else delete globalThis.Worker
+    street.dispose()
+    scene.dispose()
+    engine.dispose()
+  }
+})
+
+const widths = { pos: 3, norm: 3, color: 4, uv: 2, uv2: 2 }
+function sameCorners(actual, flat) {
+  assert.equal(actual.venue, flat.venue)
+  assert.equal(actual.idx.length, flat.idx.length)
+  for (const [key, width] of Object.entries(widths)) {
+    const bits = a => new Uint32Array(a.buffer, a.byteOffset, a.length)
+    const src = bits(flat[key]), out = bits(actual[key])
+    assert.equal(out.length, actual.pos.length / 3 * width)
+    for (let i = 0; i < flat.idx.length; i++)
+      for (let k = 0; k < width; k++)
+        assert.equal(out[actual.idx[i] * width + k], src[flat.idx[i] * width + k], key + ' at corner ' + i)
+  }
+}
+
+test('every attribute and signed zero distinguish otherwise identical venue vertices', () => {
+  for (const [key, width] of Object.entries(widths)) {
+    const parts = { venue: 'bar', idx: new Uint32Array([0, 1, 2, 3, 2, 1]) }
+    for (const [name, size] of Object.entries(widths)) parts[name] = new Float32Array(4 * size)
+    parts[key][2 * width - 1] = -0
+    parts[key][3 * width - 1] = .5
+    const restored = unpack(parts.venue, Uint8Array.from(pack(parts)).buffer)
+    assert.deepEqual([...restored.idx], [0, 1, 2, 0, 2, 1], key)
+    sameCorners(restored, parts)
+  }
+})
+
+if (process.argv.includes('--stock')) {
+  test('each published venue restores every indexed corner of its source bit for bit', () => {
+    const stock = JSON.parse(execFileSync(process.execPath, ['scripts/venue-stock.mjs', '--release'], {
+      cwd: new URL('../', import.meta.url), maxBuffer: 16 * 1024 * 1024,
+    }))
+    for (const weather of ['badlands', 'alpine', 'ice']) {
+      for (const piece of weather === 'alpine' ? ['garden', 'porch', 'bar'] : ['garden', 'porch']) {
+        const body = fabricate(piece, weather)
+        for (let form = 1; form < furniture.forms.length; form++) {
+          const key = stockKey(piece, weather, form)
+          const data = gunzipSync(Buffer.from(stock[key], 'base64'))
+          sameCorners(unpack(piece, Uint8Array.from(data).buffer, form === 1 ? body : undefined), reduce(body, form))
+          delete stock[key]
+        }
+      }
+    }
+    assert.deepEqual(Object.keys(stock), [])
+  })
+}
+
+test('far forms of a porch are cheap, stand in its place and keep its paint', async (t) => {
+  const previous = globalThis.self
+  let reply
+  globalThis.self = { postMessage(message, options) { reply = structuredClone(message, options) } }
+  t.after(() => {
+    if (previous) globalThis.self = previous
+    else delete globalThis.self
+  })
+  const loader = install()
+  try { await import('../src/sandbox/streetscape/promenade/workshop.worker.ts') }
+  finally { loader.deregister() }
+  assert.equal(stockKey('bar', 'ice', 1), stockKey('bar', 'alpine', 1))
+  assert.notEqual(stockKey('porch', 'ice', 1), stockKey('porch', 'alpine', 1))
+  assert.throws(() => unpack('bar', new ArrayBuffer(12)))
+  assert.throws(() => unpack('porch', new ArrayBuffer(180)))
   const porch = fabricate('porch', 'alpine')
   const box = ({ pos }) =>
     [0, 1, 2].flatMap((k) => {
@@ -263,6 +364,27 @@ test('far forms of a porch are cheap, stand in its place and keep its paint', ()
       count = far.idx.length / 3
     assert.ok(count > 100 && count < before / share, `${count} triangles after ${before}`)
     before = count
+    const streams = [...Object.keys(widths), 'idx']
+    const raw = pack(far, form === 1 ? selection(porch, form) : undefined)
+    const url = 'data:application/octet-stream;base64,' + gzipSync(raw).toString('base64')
+    await self.onmessage({ data: { piece: 'porch', weather: 'alpine', form, url } })
+    assert.equal(reply.form, form)
+    sameCorners(reply.parts, far)
+    assert.ok(reply.parts.pos.length < far.pos.length)
+    const broken = Uint8Array.from(raw)
+    broken.fill(255, broken.length - 5)
+    assert.throws(() => unpack("porch", broken.buffer, form === 1 ? porch : undefined), /Invalid venue index/)
+    assert.throws(() => unpack("porch", raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length - 4), form === 1 ? porch : undefined), /Incomplete venue/)
+    assert.equal(new Set(streams.map(k => reply.parts[k].buffer)).size, 1, 'release decoded by worker')
+    if (form === 2) {
+      // Even the failure path must return the requested representation.
+      await self.onmessage({ data: { piece: 'porch', weather: 'alpine', form, url: 'data:,broken' } })
+      assert.deepEqual(reply.parts, far)
+      await self.onmessage({ data: { piece: 'porch', weather: 'alpine', form: 0 } })
+      assert.deepEqual(reply.parts, porch)
+      await self.onmessage({ data: { venue: 'porch', dx: .4, dz: .1, staffed: false } })
+      assert.deepEqual(reply.pixels, project([porch], .4, .1, true))
+    }
     const cell = (2 * tall.porch) / (3 * furniture.forms[form - 1].until)
     box(far).forEach((edge, i) => assert.ok(Math.abs(edge - box(porch)[i]) < cell))
     for (let v = 0; v < far.uv2.length / 2; v++)
@@ -390,14 +512,21 @@ test('a late worker page cannot stamp the wrong lights on the next courtyard', (
   assert.ok(pixels.some((v, i) => v !== 0 && i % 4 === 0))
   const values = {}
   const material = {
-    setTexture() {},
+    setInternalTexture(name, texture) { values[name] = texture },
     setVector3(k, v) {
       values[k] = v.asArray()
       return this
     },
   }
   try {
+    const street = rooms(new TransformNode('Street', scene), 'alpine', undefined, [])
+    street.update([0, 0, 0], sun, [], 0, material)
+    assert.equal(values.castPage, engine.emptyTexture, 'footways with no seating still have a complete material')
+    assert.deepEqual(values.axes, [0, 0, 0])
+    street.dispose()
     cast.set(garden, [layer, layer], sun, worker)
+    cast.tune(material)
+    assert.equal(values.castPage, engine.emptyTexture, 'the worker has no page yet')
     cast.set(porch, [layer], sun, worker)
     assert.equal(jobs.length, 1)
     assert.ok(jobs[0].staffed)
@@ -409,6 +538,7 @@ test('a late worker page cannot stamp the wrong lights on the next courtyard', (
     cast.set(porch, [layer], sun, worker)
     cast.tune(material)
     assert.equal(scene.textures.length, before + 1)
+    assert.equal(values.castPage, scene.textures.at(-1).getInternalTexture())
     assert.deepEqual(values.centre, porch.position)
     assert.deepEqual(values.axes, [0, 1, 1])
     cast.set({ ...porch, position: [-3, 171, 866] }, [layer], sun, worker)
@@ -426,3 +556,22 @@ test('a late worker page cannot stamp the wrong lights on the next courtyard', (
     engine.dispose()
   }
 })
+
+if (process.argv.includes('--gpu')) {
+  test('summit pavement and pavilion draw before and after the cast page arrives', async t => {
+    const { withGPU } = await import('./gpu-fixture.mjs')
+    const report = await withGPU(async () => {
+      const { exercise } = await import('/tests/gpu-streets-browser.mjs')
+      return exercise(window.fixture)
+    }, undefined, { width: 32, height: 32 })
+    t.diagnostic(JSON.stringify(report))
+    const { before, pending, shaded, bindings } = report
+    for (const name of ['guideways', 'castPage', 'timber', 'mineral', 'board', 'probe', 'instruments'])
+      assert.ok(bindings.includes(name), 'Expected pavilion sampler ' + name)
+    assert.deepEqual(before, pending[0], 'an empty venue has no shadow on the pavement')
+    for (let i = 0; i < 2; i++) {
+      assert.ok(shaded[i].every(v => v > 0), 'a shaded receiver remains visible')
+      assert.ok(pending[i].every((v, k) => v > shaded[i][k] + 5), 'both receivers must sample the worker page')
+    }
+  })
+}

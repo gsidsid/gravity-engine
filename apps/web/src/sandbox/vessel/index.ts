@@ -11,7 +11,7 @@ import { signal } from './navigation'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { Shell, tau } from './geometry'
+import { Shell } from './geometry'
 import { uploadShell } from './upload'
 import { finish } from './finish'
 import { chassis } from './hull'
@@ -57,12 +57,12 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     const lines = hingeLines(shape)
     surfaces = [left.elevon, right.elevon, left.rudder, right.rudder].map((shell, i) => {
       const name = (i % 2 ? 'right ' : 'left ') + (i < 2 ? 'elevon' : 'rudder')
-      const mesh = uploadShell(shell, 'Kestrel • ' + name, root, scene, coat.material, true)
+      const mesh = uploadShell(shell, 'Kestrel • ' + name, root, scene, coat.material, 'plates')
       const [from, to] = lines[i].map((p) => Vector3.FromArray(p))
       expose(mesh)
       return { mesh, pivot: from, axis: to.subtract(from).normalize(), angle: 0 }
     })
-    const mesh = uploadShell(body, 'Kestrel • flight chassis', root, scene, coat.material, true)
+    const mesh = uploadShell(body, 'Kestrel • flight chassis', root, scene, coat.material, 'plates')
     expose(mesh)
     return mesh
   }
@@ -215,7 +215,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     if (!modules.has(pod)) {
       const shell = new Shell(true)
       moduleShell(shell, pod, shape)
-      const mesh = uploadShell(shell, 'Kestrel • ' + pod, root, scene, coat.material, true)
+      const mesh = uploadShell(shell, 'Kestrel • ' + pod, root, scene, coat.material, 'plates')
       modules.set(pod, mesh)
       expose(mesh)
     }
@@ -269,12 +269,8 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
         : Number.isFinite(heat)
           ? Math.min(1, Math.max(0, heat))
           : 0
-    // The classic shaders use integer multiples of this phase. Wrap in double
-    // precision before the GPU loses sub-frame steps at large time values.
-    const t = Number.isFinite(seconds) ? seconds % tau : 0
-    const flash = signal(seconds)
-    coat.update(t, power, flash, retained)
-    plume.update(t, power, flash, seconds)
+    coat.update(seconds, power, signal(seconds), retained)
+    plume.update(seconds, power)
   }
 
   registerDrive(root, (seconds, power, heat) => {
@@ -288,7 +284,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     if (power === thrust && (!power || seconds === elapsed)) return
     thrust = power
     coat.material.setFloat('power', power)
-    plume.update(seconds % tau, power, signal(elapsed), seconds)
+    plume.update(seconds, power, elapsed)
   })
 
   fit('freight')

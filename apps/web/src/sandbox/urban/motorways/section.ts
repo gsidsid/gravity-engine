@@ -9,6 +9,36 @@ import { exchange } from '../../citykit/orbits/alignment.ts'
 export type Station = [x: number, y: number, z: number, support: number, role: number]
 export type Road = readonly Station[]
 
+/** A long route can pass beneath the eye even with both ends far away.
+ * Enclose every bend, including the middle of the weave. Orbital mouths
+ * are cut by whichever orbital deck is currently visible, so those two
+ * drawings must always stay together. */
+export function routeRegions<T extends { road: Road }>(paths: T[], joined: ReadonlyMap<Road, unknown>) {
+  const near: T[] = [], far: T[] = []
+  const bounds = paths.map(({ road }) => {
+    let west = Infinity, east = -Infinity, north = Infinity, south = -Infinity
+    for (const [x, , z] of road) {
+      west = Math.min(west, x)
+      east = Math.max(east, x)
+      north = Math.min(north, z)
+      south = Math.max(south, z)
+    }
+    return { west, east, north, south, opening: joined.has(road) }
+  })
+  function distant(x: number, z: number) {
+    near.length = far.length = 0
+    for (let i = 0; i < paths.length; i++) {
+      const b = bounds[i]
+      const dx = Math.max(0, b.west - x, x - b.east), dz = Math.max(0, b.north - z, z - b.south)
+      // The 2170 m lamp cutoff plus deck shoulders and camera travel.
+      const target = b.opening || dx * dx + dz * dz <= 2400 ** 2 ? near : far
+      target.push(paths[i])
+    }
+    return far
+  }
+  return { near, distant }
+}
+
 type Panel = { start: number; step: number; drop: number }
 const measured = new WeakMap<Road, { intervals: Float64Array; panels: Panel[] }>()
 
@@ -43,6 +73,28 @@ export function trusses(road: Road) {
 export function fall(panel: Panel, t: number) {
   const f = panel.start + t * panel.step
   return 4 * f * (1 - f) * panel.drop
+}
+
+/** Keep both ends of every bend. Once the 71 cm diagonal braces are
+ * thinner than a quarter of a detail pixel, only the continuous deck
+ * and sagging lower chords define the outline. A linear chord on this
+ * parabola misses the midpoint by exactly drop × (step / count)².
+ * Zero selects the full truss, including all joints and steelwork. */
+export function distantChords() {
+  const counts = new WeakMap<Panel, number>()
+  return (panel: Panel, metresPerPixel: number) => {
+    const last = counts.get(panel) ?? 0
+    if (!(metresPerPixel > (last ? 4 : 4.6))) {
+      if (last) counts.delete(panel)
+      return 0
+    }
+    const sag = panel.drop * panel.step ** 2 / metresPerPixel
+    // Target half a pixel, with hysteresis on both sides of each change.
+    if (last && sag <= .6 * last ** 2 && sag > .4 * (last - 1) ** 2) return last
+    const count = Math.max(1, Math.ceil(Math.sqrt(2 * sag)))
+    counts.set(panel, count)
+    return count
+  }
 }
 
 // Above an ordinary road the double column forms an open lancet.

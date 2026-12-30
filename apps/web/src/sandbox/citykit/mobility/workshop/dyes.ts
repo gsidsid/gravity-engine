@@ -1,28 +1,8 @@
 import type { Works } from '../../../port/kit'
 import { chassis, coachSlot, expressPlates } from './identity.ts'
-import { h82Ink } from './h82Plan.ts'
-import { coupeInk } from './coupePlan.ts'
-import { d2Ink } from './d2Plan.ts'
-import { micaInk } from './micaPlan.ts'
-import { consulInk, consulLine } from './consulPlan.ts'
-
-// The first pigment is the launch car. The other four are catalogue
-// colours. Roof ceramic, trim, wheel caps and safety panels keep their
-// own paint code, including the D7's rail yellow and the Nami's chalk.
-export const pigments: Readonly<Record<number, readonly number[]>> = {
-  10: [0x752631, 0x172d44, 0x344841, 0x905635, 0xa6a09f], // ROTHE
-  11: [0x1b3941, 0x858e90, 0x652b20, 0x26374b, 0xaa9776], // SEN
-  12: [0x485050, 0x515833, 0x843d26, 0x213744, 0xb09574], // HARROW
-  13: [consulInk, 0x582031, 0xa49885, 0x123c39, 0x243470], // ROTHE Consul
-  14: [micaInk, 0x485e67, 0x7d5345, 0x51635a, 0x414850], // SEN Mica
-  15: [d2Ink, 0x864a37, 0x556556, 0x626d74, 0xb88b45], // HARROW D2
-  16: [h82Ink, 0xa86842, 0x485661, 0x9a9383, 0x5e5954], // HARROW H82
-  17: [coupeInk, 0x8b3525, 0x126b8f, 0xb0b4a9, 0x43243e], // SEN Sumi
-}
-
-// Secondary coach line is satin nickel for private hire and tinted
-// enamel for licensed orbital transfers. Both use the same registration.
-const transfer=[consulLine,0xb09073,0x48423e,0xdeb570,0xc1ced7]
+import { pigments } from './palette.ts'
+import { consulLine } from './consulPlan.ts'
+export { pigments } from './palette.ts'
 
 // Only fourteen numbers can draw the coupe on an express route. A
 // second random choice on that small set can starve a colour, even if
@@ -122,59 +102,3 @@ export function registerDye(g:Works,id:number){
     }
   }
 }
-
-// Multiply in the original pigment space. The baked occlusion survives
-// exactly, including the oblique rain channel and the underside. No
-// extra interpolator, per-pixel branch or dynamic texture is required.
-function factory(id:number,run:readonly number[]){
-  const gain=(rgb:number)=>[16,8,0].map(k=>(((rgb>>>k)&255)/((run[0]>>>k)&255)).toFixed(8)).join(',')
-  return 'if(portFace.x=='+id+'.){\n'+run.slice(1).map((v,k)=>
-    'if(motorPhase.z=='+(k+1)+'.)vColor.rgb*=vec3('+gain(v)+');').join('\n')+'\n}'
-}
-
-// The Z phase drives the crawler belt on tracked port machines only.
-// The public road bank uses negative demand and four independent tyres.
-export const coachDye=String.raw`
-#if defined(THIN_INSTANCES) && defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(VERTEXCOLOR) && defined(UV1)
-  #if defined(LUMEN) && defined(DIFFUSE) && !defined(PROFILE_PANES) && !defined(CITY_SHAPES)
-    // Phase W is spare on the wheeled passenger bodies. Its paired
-    // draw contains only the two leaves of glass over an open sightline.
-    if(motorDemand.w<0.&&motorPhase.w==1.&&uv.y< -9.95&&uv.y> -11.03&&abs(uv.x)>.25&&abs(uv.x)<.5)
-      fitted.x=319.;
-    if(motorDemand.w<0.&&motorDemand.z>3.5){
-      // The tyre maker stamps a rubbed land and dirty shoulders with
-      // grit (74). A cleaned demonstrator has the same tread relief,
-      // but moulded rubber under the dirt. Never change unsteered stock.
-      if(uv.y< -23.5&&uv.y> -43.&&portFace.z==74.){
-        fitted.zw=vec2(67.,.821);
-        // Divide out only the local salt pigment stamped in axleTyre.
-        // The actual vertex occlusion and root shadow beneath the
-        // mudguard must match the next mould land on the same wheel.
-        float yard=mod(-floor(motorDemand.w*.5+.25)-1.,64.);
-        vec3 powder=yard<21.?vec3(65.,67.,63.):yard<42.?vec3(100.,106.,103.):vec3(90.,81.,70.);
-        vColor.rgb*=vec3(24.,26.,25.)/powder;
-      }
-      // The showroom interlock cuts power at the relays. The parked
-      // LEDs already report zero emission to Lumen, but their daytime
-      // chip colours would still read as lit under inspection lights.
-      // Multiplying in pigment space models the outward and return
-      // trips through the smoked lens. Preserve carrier, UV and clock.
-      if(uv.x>.017&&uv.x<.211&&uv.y< -13.99&&uv.y> -23.01){
-        int displayLens=int(floor((-4.-uv.y)*.5+.025));
-        if(displayLens==5)vColor.rgb*=vec3(.313,.342,.371);
-        else if(displayLens==6)vColor.rgb*=vec3(.431,.371,.347);
-        else if(displayLens==9)vColor.rgb*=vec3(.443,.378,.307);
-      }
-      // Show stands are horizontal, with a known angle to the ceiling
-      // rails. Carry the yaw in the spare component coordinate on the
-      // charted enamel alone. Glass uses this varying for its own rays.
-      if(uv.y<0.&&uv.y> -1.5&&portFace.z==69.&&portFace.x>9.5&&portFace.x<17.5)
-        componentP=finalWorld[2].xyz;
-    }
-  #endif
-  if(motorDemand.w<0.&&motorPhase.z>.5&&portFace.z==69.&&uv.y> -1.5){
-    ${factory(213,transfer)}
-    ${Object.entries(pigments).map(([key,run])=>factory(+key,run)).join('\n')}
-  }
-#endif
-`

@@ -164,10 +164,13 @@ test('an invalid preparation response cannot authorize even a syntactically comp
 test('a local approach prepares its own exact orbital layer and preserves earlier visits', async t => {
   const { root, calls, plans, request, logs } = fixture(t)
   const pkg = join(root, 'src/pkg/gravity.js')
+  const writer = readFileSync(new URL('../../worker/src/planet/settlement/boroughs/package.rs', import.meta.url), 'utf8')
+  const format = Number(writer.match(/const FORMAT:\s*u8\s*=\s*(\d+);/)?.[1])
+  assert.ok(Number.isInteger(format))
   const script = readFileSync(pkg, 'utf8').replace('return new TextEncoder().encode(key)', `
     const town = { capital: { wards: [[0,0,250,220,0,0,1,0,0,0]], houses: [] },
       urban: [[-30,0,13,23,0,102,1,0]] }
-    const body = Buffer.from(JSON.stringify([1,0,0,0,town]))
+    const body = Buffer.from(JSON.stringify([${format},0,0,0,town]))
     const header = Buffer.alloc(4)
     header.writeUInt32LE(4+body.length)
     return Buffer.concat([header,body])

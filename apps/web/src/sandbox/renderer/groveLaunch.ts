@@ -1,4 +1,5 @@
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
+import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer.js'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
@@ -9,15 +10,15 @@ import type { Patch } from '../land/scatter.ts'
 import { prepareSeedHeads, type LaunchPlant } from './landing.ts'
 
 /** The live and launch meshes must have the same interleaving and formats.
- * One position suffices for the initial bounds of an empty grove. The index
- * buffer sets the vertex count before any tree is drawn. */
-export function groveStream(mesh: Mesh, data: Float32Array) {
+ * A live WebGPU allocation has no CPU copy. Give both streams explicit
+ * vertex counts so Babylon never reads uninitialized branches for bounds. */
+export function groveStream(mesh: Mesh, data: Float32Array | DataBuffer, capacity: number) {
   const engine = mesh.getScene().getEngine()
   const buffer = new Buffer(engine, data, true, stride / 4)
   const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
-    mesh.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, true, false, stride, false, offset, count, type, normal, true), false, 1)
+    mesh.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, true, false, stride, false, offset, count, type, normal, true), false, capacity)
   part('position', 0, 3, VertexBuffer.FLOAT, false)
-  part('trait', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
+  part('profile', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
   part('treeNormal', 16, 3, VertexBuffer.BYTE, true)
   part('own', 20, 4, VertexBuffer.UNSIGNED_SHORT, true)
   return buffer
@@ -26,16 +27,16 @@ export function groveStream(mesh: Mesh, data: Float32Array) {
 function grownTriangle(mesh: Mesh) {
   const data = new Float32Array(256 * stride / 4)
   new Int8Array(data.buffer)[17] = 127
-  const buffer = groveStream(mesh, data)
+  const buffer = groveStream(mesh, data, 3)
   mesh.setIndices(new Uint32Array(3), 3, true)
   mesh.onDisposeObservable.addOnce(() => buffer.dispose())
 }
 
-// The fallback trees are drawn as copies. Their normals and traits sit
+// The near species meshes use instancing. Their normals and profiles sit
 // in separate float streams and their index buffer is 16-bit.
 function timberTriangle(mesh: Mesh) {
   mesh.setVerticesData('position', new Float32Array(9))
-  mesh.setVerticesData('trait', new Float32Array(12), false, 4)
+  mesh.setVerticesData('profile', new Float32Array(12), false, 4)
   mesh.setVerticesData('treeNormal', new Float32Array([0,1,0, 0,1,0, 0,1,0]), false, 3)
   mesh.setIndices(new Uint16Array(3))
   const data = new Float32Array(256 * 8)

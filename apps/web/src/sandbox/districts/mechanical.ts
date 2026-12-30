@@ -1,5 +1,6 @@
 import { grain, reach, stays } from '../view/detail'
 import { coverage, stampCoverage } from './coverage'
+import { wallStreams } from './distant'
 import { markReturns } from './materials/index.ts'
 // Close pass construction. A structural face contributes its real cut
 // plane, outward normal and exposed interval at each floor. All pieces
@@ -409,6 +410,7 @@ function layer(
   const g = new Shell(true)
   draw(g, region)
   const mesh = uploadShell(g, 'District • ' + name, root, root.getScene(), mat)
+  wallStreams(mesh)
   markReturns(mesh)
   mesh.isPickable = false
   mesh.alwaysSelectAsActiveMesh = true

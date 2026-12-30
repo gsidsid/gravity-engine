@@ -16,10 +16,11 @@ import {
   type LandData,
 } from './field.ts'
 import { locate } from './detail.ts'
-import { frost } from './frost.ts'
+import { frostTest } from './frost.ts'
 import { reading } from './reading.ts'
-import { plotBounds } from './shorePlants.ts'
+import { plantingRim, plotBounds } from './shorePlants.ts'
 import type { HerbBeds } from './herbBeds.ts'
+import type { PlotPriority } from './motionDetail.ts'
 import type { Ahead } from './seedAhead.ts'
 import type { Slices } from '../view/slices.ts'
 
@@ -33,7 +34,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
   const soil = lattice(seed + 11041),
     ground = reading(data),
     footing = reading(data),
-    frosted = frost(data),
+    frosted = frostTest(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const sea = data.sea ?? -Infinity
   const ice = theme === 'ice' && !data.globe,
@@ -48,7 +49,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
       reeds: number[] = []
     // Grass roots shift by at most (0.91 + 2.42 + 1.12) / 2 m.
     const x0 = col * span, z0 = row * span
-    const bounds = plotBounds(data, x0, z0, span, 3)
+    const bounds = plotBounds(data, x0, z0, span, plantingRim)
     const skipGrass = (!withGrass || distant) && !data.town && !data.port &&
       x0 - 3 >= axis[0] && x0 + span + 3 < limit && z0 - 3 >= down[0] && z0 + span + 3 < end &&
       (sea === -Infinity || (bounds && bounds.low > sea - 0.5))
@@ -113,7 +114,9 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
           if (y + height < sea - 0.52) return
           if (company && items !== grasses) {
             footing.go(east, south)
-            if (rand() < Math.max(barren(data, east, south), frosted(footing, land, east, south))) return
+            const roll = rand()
+            if ((!bounds?.gentle && roll < barren(data, east, south)) ||
+              frosted(footing, land, east, south, roll)) return
           }
           items.push(east, y, south, height, (col + s + 0.5) / n, (row + t + 0.5) / n, rand(), kind)
         }
@@ -218,13 +221,18 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
   // Cache small world-anchored blocks. A flight updates only the entering
   // strip, never reseeding the entire disk as it crosses a cell boundary.
   let cache = new Map<string, ReturnType<typeof sow>>()
-  function* nearby(x: number, z: number, east = 0, south = 0): Slices<Groundcover> {
+  function* nearby(x: number, z: number, east = 0, south = 0, radius = Infinity,
+    priority?: PlotPriority,
+  ): Slices<Groundcover> {
     const grasses: Float32Array[] = [],
       flowers: Float32Array[] = [],
       reeds: Float32Array[] = []
     const next = new Map<string, ReturnType<typeof sow>>()
     const centerX = Math.floor(x / span),
       centerZ = Math.floor(z / span)
+    // Pad the eye's horizontal stock radius by the 8 m camera snap,
+    // a whole bed's half diagonal and the furthest jittered stem.
+    const limit = radius + (8 + span) * Math.SQRT1_2 + 3
     for (let row = centerZ - 7; row <= centerZ + 7; row++)
       for (let col = centerX - 7; col <= centerX + 7; col++) {
         const dx = (col + 0.5) * span - x,
@@ -235,10 +243,14 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
         const seen = cache.get(key)
         // Keep an extra block of margin behind and to each side. At steep
         // camera pitches or wide fields of view the caller passes zeroes.
-        if (east * dx + south * dz < 0.34 * d - 13 && (east || south)) {
+        if (d > limit || (east * dx + south * dz < 0.34 * d - 13 && (east || south))) {
           if (seen) next.set(key, seen)
           continue
         }
+        // Keep resident roots during a turn. A missing bed may also cast
+        // into view from outside the lens at low sun. Only the contact
+        // receiver needs that extra reach.
+        if (!seen && priority && !priority(col, row, span, radius === Infinity ? 24 : 12, 12)) continue
         const plants = seen ?? ready?.nursery(col, row) ?? sow(col, row)
         next.set(key, plants)
         if (!seen) yield
@@ -256,6 +268,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
   let outer = new Map<string, ReturnType<typeof sow>>()
   function* horizon(x: number, z: number, reach: number,
     send?: (i: number, j: number, flowers: Float32Array, reeds: Float32Array) => void,
+    priority?: PlotPriority,
   ): Slices<Groundcover> {
     const next = new Map<string, ReturnType<typeof sow>>()
     const flowers: Float32Array[] = [], reeds: Float32Array[] = []
@@ -268,6 +281,9 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
         for (let col = a - d; col <= a + d; col += step) {
           if (((col + 0.5) * span - x) ** 2 + ((row + 0.5) * span - z) ** 2 > r * r) continue
           const key = col + ' ' + row, known = outer.get(key)
+          // The far seed heads have no contact map. Retain complete
+          // beds, including their first-frame identity, through a turn.
+          if (!known && priority && !priority(col, row, span, 12, 12)) continue
           const bed = known ?? sow(col, row, true)
           next.set(key, bed)
           send?.(col, row, bed.flowers, bed.reeds)

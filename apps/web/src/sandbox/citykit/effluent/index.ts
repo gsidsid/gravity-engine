@@ -1,5 +1,6 @@
+import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector4, type Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -7,6 +8,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../../berths/reserve'
 import { fall } from '../../land/curve'
+import { overlay } from '../../renderer/overlay.ts'
 import { column } from '../../streetscape/emissions'
 import type { Streets } from '../../urban/batches'
 import { uploadShell } from '../../vessel/upload'
@@ -31,16 +33,14 @@ export function discharges(root:TransformNode,streets:Streets,theme:PortTheme,en
     if(!mesh){
       texture=RawTexture.CreateRGBATexture(rollingField(),64,64,scene,false,false,Texture.BILINEAR_SAMPLINGMODE)
       texture.wrapU=texture.wrapV=Texture.WRAP_ADDRESSMODE
+      texture.anisotropicFilteringLevel=1
       texture.name='City • condensate mixing'
-      mat=new ShaderMaterial('City • return air',scene,{vertexSource,fragmentSource},{
+      mat=overlay('City • return air',scene,{vertexSource,fragmentSource},{
         attributes:['position','duty'],
-        uniforms:['world','viewProjection','projection','cameraPosition','draft','airDose','sun','mist','clock','share'],
-        samplers:['field'],needAlphaBlending:true,
-      })
+        uniforms:['world','viewProjection','projection','cameraPosition','draft','airDose','sun','mist','clock','share','outputHeight'],
+        samplers:['field'],
+      },Constants.ALPHA_COMBINE)
       mat.setTexture('field',texture)
-      mat.backFaceCulling=false
-      mat.alphaMode=Constants.ALPHA_COMBINE
-      mat.disableDepthWrite=true
       mesh=uploadShell(column(),'City • roof exhaust',root,scene,mat)
       mesh.isPickable=false
       mesh.metadata={skipRadiance:true}
@@ -62,7 +62,10 @@ export function discharges(root:TransformNode,streets:Streets,theme:PortTheme,en
       if(!mat||!count)return
       draft.copyFromFloats(wind[0]||0,wind[2]||0,theme==='ice'?1:theme==='badlands'?-1:0,fall(1))
       dose.copyFromFloats(...climate(theme,air))
-      mat.setVector4('draft',draft)
+      const engine=scene.getEngine()
+      const height=(engine.getRenderingCanvas()?.height??engine.getRenderHeight(true))*(scene.activeCamera?.viewport.height??1)
+      mat.setFloat('outputHeight',height)
+        .setVector4('draft',draft)
         .setVector4('airDose',dose)
         .setVector3('sun',sun)
         .setColor3('mist',scene.fogColor)

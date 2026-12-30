@@ -1,23 +1,20 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import type { Engine } from '@babylonjs/core/Engines/engine'
-import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
-import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
-import { splice, spliced } from '../light/splice'
 import type { Dryness, Gardener } from './grove'
 import { stride } from './quads'
-import { plantFrames } from './kinds'
+import { plantFrames, stockLimits } from './kinds'
 import { natives } from './natives'
 import { profiles, sproutQuads, tuft, tuftQuads } from './tuft'
 import { inFrame, misses, turn } from './order'
 import { cameraEdges } from './sight'
 import { forms } from '../view/forms'
-import { fading, grain, reach } from '../view/detail'
+import { grain, reach } from '../view/detail'
 import type { Groundcover } from '../land/groundcover'
 
 // Flowers, ferns and reeds stand by the hundred, too many to grow each one. A
@@ -30,9 +27,10 @@ import type { Groundcover } from '../land/groundcover'
 export const each = 7
 /** Plants held, and the quads of one close up and further off. */
 const held = 84
+const { close, fineLimit, distant, bedLimit, reedLimit, leavesUntil } = stockLimits
 export const sizes = [
-  { quads: 220, fine: true, to: 12, most: 90 },
-  { quads: 60, fine: false, to: 34, most: 420 },
+  { quads: 220, fine: true, to: close, most: 90 },
+  { quads: 60, fine: false, to: distant, most: 420 },
 ] as const
 /** Texels of four numbers for each corner. */
 const texels = 2
@@ -47,7 +45,7 @@ function instances(mesh: Mesh, list: Float32Array) {
   return stream
 }
 
-/** The plant reads its actual corners from stock using gl_VertexID. Equal
+/** The plant reads its actual corners from stock using the vertex index. Equal
  * dummy positions alone would still draw a real leaf. Repeat index zero so
  * the three invocations read precisely the same corner in the same row. */
 export function seedHeadTriangle(mesh: Mesh) {
@@ -63,78 +61,34 @@ export function seedHeadTriangle(mesh: Mesh) {
 
 // The next gather can be 1.5 m away. Ask ahead and don't release a
 // layer until all pixels in that interval belong to its replacement.
-const margin = 1.5, fineLimit = 17, bedLimit = 38, reedLimit = 53
-const close = sizes[0].to, distant = sizes[1].to
-const leavesUntil = forms.herb.forms[0].until
+const margin = 1.5
+export const stockReach = Math.max(reedLimit, bedLimit) + margin
 // Include the whole fade of a 30 cm herb. Quantize the prefetch range
 // alone so a small lens movement doesn't invalidate a survey.
 export const herbRange = () => Math.min(200, Math.max(72, Math.ceil(reach(0.4, forms.herb.forms[1].until) / 8) * 8))
 const spanOf = profiles.map(([up, radius]) => Math.max(up, 2 * radius))
-
-/** Turns the shader of a grown plant into one that draws from the stock. */
-export const stocked = spliced(({ vertexSource, fragmentSource }) => ({
-  vertexSource: splice(vertexSource, [
-    [
-      'attribute vec3 position,treeNormal;',
-      'uniform highp usampler2D stock;attribute vec4 origin,detail,plot;uniform float meadowLayer,meadowLimit;varying float herbStart;vec3 position,treeNormal;vec4 trait;',
-    ],
-    ['attribute vec4 trait;', ''],
-    ['attribute vec4 own;uniform sampler2D roots;vec4 origin,detail,form;', 'vec4 own,form;'],
-    [
-      'int slot=int(own.y*65535.+.5);',
-      `ivec2 corner_=ivec2(gl_VertexID*${texels},int(plot.x+.5));
-  uvec4 first_=texelFetch(stock,corner_,0),second_=texelFetch(stock,corner_+ivec2(1,0),0);
-  position=uintBitsToFloat(first_.xyz);
-  trait=vec4(uvec4(first_.w)>>uvec4(0u,8u,16u,24u)&255u)/255.;
-  treeNormal=vec3(ivec3(uvec3(second_.x)<<uvec3(24u,16u,8u))>>24)/127.;
-  own=vec4(unpackUnorm2x16(second_.y),unpackUnorm2x16(second_.z));
-  // The same plant at another place has leaves of its own.
-  own.x=floor(mod(own.x*65535.+.5+floor(detail.z*65535.),65536.))/65535.;
-  int slot=int(own.y*65535.+.5);`,
-    ],
-    [
-      'origin=texelFetch(roots,ivec2(slot,0),0);detail=texelFetch(roots,ivec2(slot,1),0);form=texelFetch(roots,ivec2(slot,2),0);',
-      'form=vec4(1.,0.,0.,0.);',
-    ],
-    ['float angle=0.;', 'float angle=6.283185*fract(61.7*seed);'],
-    ['vec3 q=position;', `vec3 q=position;
-  if(meadowLayer>2.5)q.xz*=1.4+.5*smoothstep(35.,95.,length(eye));
-  else if(meadowLayer>1.5)q.xz+=unpackSnorm2x16(second_.w)*32.*(1.-smoothstep(9.,18.,length(eye)));`],
-    ['float near_=kindSeen(species,origin.w);', `float near_=clamp(abs(plot.w)/max(.000001,detailGrain*${leavesUntil}.),${fineLimit}.,${distant}.);`],
-    [
-      'if(form.w>0.)grow=shown=1.;',
-      `// Pixel intervals [0,fine), [fine,coarse), [coarse,cover).
-  float span_=abs(plot.w),pixels=span_/max(.000001,d*detailGrain);
-  float outer=plot.w<0.?${reedLimit}.:${bedLimit}.;
-  float remains_=smoothstep(${forms.herb.forms[1].until}.,${fading.from}.,pixels);
-  float ready_=1.-smoothstep(.86*meadowLimit,meadowLimit,d);
-  float cover_=max(shown,(1.-smoothstep(.77*outer,outer,d))*remains_)*ready_;
-  float full_=clamp(span_/max(.000001,detailGrain*${forms.herb.forms[0].until}.),${close}.,${fineLimit}.);
-  float fine_=plot.y>0.?plantArrival(plot.y-1.)*(1.-smoothstep(.75*full_,full_,d))*ready_:0.;
-  float coarse_=max(fine_,plot.z>0.?plantArrival(plot.z-1.)*shown*ready_:0.);
-  herbStart=meadowLayer<.5?0.:meadowLayer<1.5?fine_:coarse_;
-  shown=meadowLayer<.5?fine_:meadowLayer<1.5?coarse_:cover_;
-  if(meadowLayer>2.5){
-    herbStart=cover_;
-    shown=remains_*plantArrival(plot.y)*(1.-smoothstep(.82*plot.z,plot.z,d));
-  }
-  if(shown<=herbStart){gl_Position=vec4(2.,2.,2.,1.);return;}
-  grow=1.;`,
-    ],
-  ]),
-  fragmentSource: splice(fragmentSource, [
-    ['varying float shown;', 'varying float shown,herbStart;'],
-    ['if(grainAt(gl_FragCoord.xy)>=shown)discard;', 'float mask_=grainAt(gl_FragCoord.xy);if(mask_<herbStart||mask_>=shown)discard;'],
-  ]),
-}))
+const plantPad = (far: number, span: number) => margin + 2 + turn * far + 1.7 * span
+// heightOf in settle.ts scales a mature root by at most 1.1 × 1.12.
+// Bound the same swaying tips as show(), including broad, low fronds.
+export const stockPad = plantPad(stockReach, 1.24 * Math.max(...natives.map(({ tree, genome }, i) =>
+  tree ? 0 : genome.height_m * spanOf[i])))
 
 type Slot = { kind: number; used: number; ready: boolean; quads?: number; first?: number }
 
 /** Seven packed words per corner, eight in a pair of texture samples. */
-function unpack(data: ArrayBuffer, quads: number, to: Uint32Array) {
-  const from = new Uint32Array(data)
-  for (let v = 0; v < quads * 4; v++)
-    to.set(from.subarray((v * stride) / 4, ((v + 1) * stride) / 4), v * texels * 4)
+export function stockRow(data: ArrayBuffer, quads: number, row: Uint32Array, wider?: ArrayBuffer) {
+  const words = new Uint32Array(data)
+  const far = new Float32Array(data), near = wider && new Float32Array(wider)
+  const step = stride / 4
+  for (let v = 0; v < quads * 4; v++) {
+    const k = v * step, at = v * texels * 4
+    for (let j = 0; j < step; j++) row[at + j] = words[k + j]
+    // The spare word holds the wider tuft's offsets in 1/1024 root heights.
+    if (near) {
+      const x = Math.round((near[k] - far[k]) * 1024), z = Math.round((near[k + 2] - far[k + 2]) * 1024)
+      row[at + 7] = (x & 65535) | (z << 16)
+    }
+  }
 }
 
 export function stock(
@@ -144,7 +98,7 @@ export function stock(
   hire: Gardener,
   dry: Dryness = () => 0,
 ) {
-  const engine = scene.getEngine() as Engine
+  const engine = scene.getEngine() as WebGPUEngine
   const layers = [...sizes, tufts, tips].map(({ quads, fine, most }, layer) => {
     const width = quads * 4 * texels
     const fixed = layer >= sizes.length
@@ -163,16 +117,7 @@ export function stock(
       if (tree) return
       const base = tuft(i, false, quads)
       const row = data.subarray(i * width * 4)
-      unpack(base, quads, row)
-      if (layer === 3) return
-      const far = new Float32Array(base), near = new Float32Array(tuft(i, true))
-      // The unused word of a corner carries how much its edges widen
-      // close up. Only x and z vary, both in units of 1/1024 root heights.
-      for (let v = 0; v < quads * 4; v++) {
-        const k = v * stride / 4
-        const x = Math.round((near[k] - far[k]) * 1024), z = Math.round((near[k + 2] - far[k + 2]) * 1024)
-        row[v * 8 + 7] = (x & 65535) | (z << 16)
-      }
+      stockRow(base, quads, row, layer === 2 ? tuft(i, true) : undefined)
     })
     const texture = new RawTexture(
       data,
@@ -244,7 +189,7 @@ export function stock(
         },
         (g) => {
           const to = new Uint32Array(l.width * 4)
-          unpack(g.data, g.quads, to)
+          stockRow(g.data, g.quads, to)
           const texture = l.texture.getInternalTexture()
           if (texture) engine.updateTextureData(texture, to, 0, slot, l.width, 1)
           l.slots[slot].quads = g.quads
@@ -278,7 +223,7 @@ export function stock(
       // displacement between survey and terrain, and the swaying leaf tips.
       const off = (list: ArrayLike<number>, k: number, far: number) =>
         edges && misses(edges, list[k] - x, list[k + 1] - y, list[k + 2] - z,
-          margin + 2 + turn * far + 1.7 * list[k + 3] * spanOf[list[k + 7]])
+          plantPad(far, list[k + 3] * spanOf[list[k + 7]]))
       const near: { list: ArrayLike<number>; k: number; far: number; wet: boolean }[] = []
       for (const list of plants) {
         const wet = !!reeds?.has(list), reach = (wet ? reedLimit : bedLimit) + margin

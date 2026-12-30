@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bays, facesOf, gatherLights, glassGLSL, litShare, paneHash, roomLights } from './rooms.ts'
+import { bays, facesOf, gatherLights, litShare, paneHash, roomLights } from './rooms.ts'
+import { windows } from '../port/exterior/glass.wgsl.ts'
 
 // A wall 24 m wide and 18 m high that looks along -z, as the port's kit lays it.
 const wall = (id) => {
@@ -52,7 +53,7 @@ test('joined sources keep the area and the light', () => {
 })
 
 test('the shader holds finished numbers and the hash stays in range', () => {
-  assert.ok(!/undefined|NaN|\$\{/.test(glassGLSL))
+  assert.ok(!/undefined|NaN|\$\{/.test(windows))
   assert.ok(Object.values(bays).every(([w, h]) => w > 1 && h > 2))
   for (let i = 0; i < 500; i++) {
     const h = paneHash(i, i * 7)

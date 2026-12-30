@@ -24,15 +24,3 @@ export function bareness(stage: number, seed: number) {
   const own = seed * 29.3
   return 0.97 * smooth((Math.min(1, Math.max(0, 1.3 * stage - 0.3 * (own - Math.floor(own)))) - 0.35) / 0.6)
 }
-
-export const coldSeasonGLSL = `
-float coldSeason(float kelvin,float yearly_,float summer){
-  float now=mix(yearly_,kelvin,summer);
-  return smoothstep(0.,9.,282.-now)*smoothstep(0.,6.,kelvin-now);
-}
-`
-/** `stage` is 2.5 times the fraction of the species. */
-export const fallGLSL = `
-float fallAt(float stage,float seed){return clamp(1.3*stage-.3*fract(seed*29.3),0.,1.);}
-float fallBare(float turn){return .97*smoothstep(.35,.95,turn);}
-`

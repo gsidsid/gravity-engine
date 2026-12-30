@@ -76,16 +76,9 @@ function markings() {
     }
     c.restore()
   }
-  const data = c.getImageData(0, 0, canvas.width, canvas.height).data
-  return { marking, pixels: new Uint8Array(data.buffer) }
+  return marking
 }
 
 export function finish(scene: Scene) {
-  const { marking, pixels } = markings()
-  const coat = hardware(scene, 'Kestrel • alloy and ceramic', pixels, false, marking)
-  return {
-    material: coat.material,
-    update: coat.update,
-    dispose: coat.dispose,
-  }
+  return hardware(scene, 'Kestrel • alloy and ceramic', markings())
 }

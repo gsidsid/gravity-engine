@@ -5,8 +5,8 @@
 mod galleries;
 mod gate;
 mod gateway;
-pub(super) use gate::{approaches, low_ground};
 pub(in crate::planet::settlement) use gate::footprint;
+pub(super) use gate::{approaches, low_ground};
 mod inner;
 mod leases;
 mod motorways;
@@ -14,6 +14,8 @@ mod province;
 use super::{Grid, Land, Point, Rect, Site, Stream, Theme, Town, WorldKey, centre};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
+
+type Trunk = (usize, usize, usize, usize, Vec<[i32; 3]>);
 
 // The contact query keeps metric boxes. To send a neighbourhood to the
 // renderer once, store the local addresses as integers around each street.
@@ -38,7 +40,7 @@ pub(super) struct Capital {
     // From and to ward, service, purpose and equidistant samples along
     // the guideway [ASL running face, ground, free for a support].
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    trunks: Vec<(usize, usize, usize, usize, Vec<[i32; 3]>)>,
+    trunks: Vec<Trunk>,
     // A1 survey every 32 m beyond P1 [obstruction ASL, ground, free].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     arterial: Vec<[i32; 3]>,
@@ -93,6 +95,29 @@ impl Capital {
     }
     pub(super) fn empty(&self) -> bool {
         self.wards.is_empty() && self.quays.is_empty() && self.basins.is_empty()
+    }
+
+    // Every building is seated relative to its own ward. Its contact keeps
+    // the ward axes even when the doorway turns and the half-sizes swap.
+    pub(super) fn lease_frames(&self) -> impl Iterator<Item = [f64; 4]> {
+        let total = self.houses.len() + self.frontage.len();
+        self.wards
+            .iter()
+            .flat_map(move |&[x, z, u, v, _, _, c, s, first, count, ..]| {
+                let ward = Rect { x, z, u, v, c, s };
+                let start = first as usize;
+                let end = start.saturating_add(count as usize).min(total);
+                (start..end).map(move |i| {
+                    let (a, b) = if let Some(&[a, b, ..]) = self.houses.get(i) {
+                        (a, b)
+                    } else {
+                        let word = self.frontage[i - self.houses.len()];
+                        (((word >> 9) & 1023) as i32 - 512, (word & 511) as i32 - 256)
+                    };
+                    let [x, z] = ward.point(f64::from(a), f64::from(b));
+                    [x, z, c, s]
+                })
+            })
     }
 }
 

@@ -1,4 +1,3 @@
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -35,8 +34,6 @@ export function groundBatch(mesh: Mesh) {
   const scene = mesh.getScene(),
     engine = scene.getEngine()
   if (
-    !(engine instanceof ThinEngine) ||
-    !engine.getCaps().vertexArrayObject ||
     !mesh.metadata?.skipRadiance ||
     mesh.isPickable ||
     mesh.subMeshes.length !== 1

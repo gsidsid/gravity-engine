@@ -55,6 +55,11 @@ jobs:
         run: |
           apps/web/node_modules/.bin/playwright install --with-deps chromium
           cargo install wasm-bindgen-cli --locked --version 0.2.105
+      - name: Compile WGSL and check WebGPU layouts, allocations and streams on SwiftShader
+        if: matrix.suite == 'client'
+        env:
+          GRAVITY_SOFTWARE: '1'
+        run: npm run test:webgpu --prefix apps/web
       # The world server stops when commits fall 500 ms behind, and shared runners
       # have slow disks. Disposable databases live in /tmp and test worlds in .local,
       # so keep both in memory.

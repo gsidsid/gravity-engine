@@ -1,8 +1,7 @@
 import { falls } from '../../../apps/web/src/sandbox/genesis/fall'
-import { Engine } from '@babylonjs/core/Engines/engine'
+import { startGPU } from '../../../apps/web/src/gpu/device.ts'
 import { Scene } from '@babylonjs/core/scene'
 import { TargetCamera } from '@babylonjs/core/Cameras/targetCamera'
-import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { Color4 } from '@babylonjs/core/Maths/math.color'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
@@ -10,29 +9,29 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import '@babylonjs/core/Materials/Textures/Loaders'
-import { Airflow, airUniforms } from '../../../apps/web/src/sandbox/particles/airflow'
+import { Airflow } from '../../../apps/web/src/sandbox/particles/airflow'
 import { child, draw, fractal, root } from '../../../apps/web/src/sandbox/genesis/exact'
-import { burden, crowns, limbs, type Source } from '../../../apps/web/src/sandbox/genesis/farview'
 import { gardener, grove, type Near } from '../../../apps/web/src/sandbox/genesis/grove'
-import { leaves } from '../../../apps/web/src/sandbox/genesis/leafview'
 import { natives } from '../../../apps/web/src/sandbox/genesis/natives'
-import { barkless, sprays } from '../../../apps/web/src/sandbox/genesis/spray'
 import { draw as drawn } from '../../../apps/web/src/sandbox/genesis/sprigmap'
 import { woods } from '../../../apps/web/src/sandbox/genesis/woods'
-import { bend } from '../../../apps/web/src/sandbox/land/curve'
-import { fragmentSource, vertexSource } from '../../../apps/web/src/sandbox/land/foliage'
-import { leafGLSL } from '../../../apps/web/src/sandbox/light/leaf'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
+import { crownMaterial } from '../../../apps/web/src/sandbox/genesis/crownMaterial'
+import { canopyGPU, canopyReady } from '../../../apps/web/src/sandbox/genesis/canopyGPU'
+import { encodeNormal } from '../../../apps/web/src/sandbox/light/normal.wgsl'
+import { studio } from './studio'
+import { fall } from '../../../apps/web/src/sandbox/land/curve'
 import { castCrowns, coverExtent } from '../../../apps/web/src/sandbox/land/scatter'
-import { treeFragment, treeVertex } from '../../../apps/web/src/sandbox/land/tree'
-import { boughs, cards } from '../../../apps/web/src/sandbox/light/growth'
-import { surfaceOutputs } from '../../../apps/web/src/sandbox/light/glsl'
-
-// The shaders of the game with a plain sun, sky and haze in place of the light
-// stage, so that a picture takes seconds without a graphics card.
+import { scarLimit } from '../../../apps/web/src/sandbox/light/wash'
+import { grain, look, seen } from '../../../apps/web/src/sandbox/view/detail'
+import { plantFrames } from '../../../apps/web/src/sandbox/genesis/kinds'
+import { settling } from '../../../apps/web/src/sandbox/land/standing'
 
 const query = new URLSearchParams(location.search)
 const canvas = document.querySelector('canvas')!
-const engine = new Engine(canvas, false, { preserveDrawingBuffer: true })
+const engine = await startGPU(canvas, { flight: true })
+const device = engine._device
+device.pushErrorScope('validation')
 const scene = new Scene(engine)
 scene.useRightHandedSystem = true
 scene.clearColor = new Color4(0, 0, 0, 0)
@@ -71,7 +70,6 @@ function ground() {
   mesh.setVerticesData('position', position)
   mesh.setIndices(index)
   const normal: number[] = []
-  Mesh.prototype.getIndices.call(mesh)
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const x = at(i),
@@ -145,126 +143,173 @@ const size = 2048,
 castCrowns(patches as never, shade, size, sun.x, sun.y, sun.z)
 if (plain) shade.fill(0)
 const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RGBA, scene, true, false, 3)
-const defines = [bend(), '#define WOODLAND']
-const uniforms = ['lens', 'lensAt', 'frame_', 'world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'tick', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
-const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'leafage', 'sprigs', 'limbs', 'bodies', 'habits', 'records', 'plots']
-
-const lit = String.raw`
-uniform highp mat4 lens;uniform highp vec3 lensAt;uniform highp vec2 frame_;
-vec3 shown_;
-const vec3 SUN=vec3(3.1,2.8,2.35),SKY=vec3(.30,.40,.56);
-vec3 airy(vec3 c,float d){float k=1.-exp(-d*.00016);return mix(c,vec3(.50,.62,.78),k);}
-${leafGLSL}
-void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float ao,float kind,float frame){
-  float l=dot(n,sun);
-  // Leaves as in light/passes.ts, on the scale of this plain light.
-  vec4 at_=inverse(lens)*vec4(gl_FragCoord.xy/frame_*2.-1.,gl_FragCoord.z*2.-1.,1.);
-  vec3 V=normalize(lensAt-at_.xyz/at_.w),direct=albedo*max(0.,l),sky=albedo*SKY*ao*(.62+.38*n.y);
-  if(kind>2.5){direct=leafSun(n,V,sun,albedo,rough)*3.14159;sky+=albedo*leafThin(albedo)*.6*SKY*ao*(.62-.38*n.y)+leafDeep(albedo)*3.1416*(SUN*(1.-sunlit)*max(.15,sun.y+.2)+SKY*(1.-ao));}
-  shown_=airy(SUN*direct*sunlit+sky+.05*ao*albedo,1./gl_FragCoord.w);
-}
-`
-const only = 'precision highp float;uniform vec3 only;'
-/** Lights the surface here, and lets a form be shown alone at any distance. */
-function studio(s: Source, form: 0 | 1 | 2): Source {
-  const swap = (text: string, from: string, to: string) => {
-    if (!text.includes(from)) throw Error('Not found: ' + from)
-    return text.replace(from, to)
-  }
-  let { vertexSource: v, fragmentSource: f } = s
-  f = swap(f, surfaceOutputs, lit).replaceAll('grow();gl_FragColor=vec4(0.);', 'grow();gl_FragColor=vec4(sqrt(shown_*.25),1.);')
-  f = swap(f, 'precision highp float;', only)
-  v = swap(v, 'precision highp float;', only)
-  if (form === 0) v = v.replace('1.-smoothstep(38.,47.,d)', '(only.x>0.?only.y:1.-smoothstep(38.,47.,d))').replace('1.-smoothstep(.75*near_,near_,d)', '(only.x>0.?only.y:1.-smoothstep(.75*near_,near_,d))')
-  if (form === 1) v = v.replace('grow=shown=turns.x<1.', 'if(only.x>0.)turns=vec2(1.-only.z,1.);grow=shown=turns.x<1.')
-  if (form === 2) {
-    v = v.replace('range>(plot.y>.5?', 'only.x<.5&&range>(plot.y>.5?').replace('?origin.w:0.;', '||only.x>1.5?origin.w:0.;')
-    f = f.replace('if(grain<1.-(', 'if(only.x<.5&&grain<1.-(')
-  }
-  return { vertexSource: v, fragmentSource: f }
-}
 const materials: ShaderMaterial[] = []
-const wind = new Vector4(0, 0, 0, 0),
-  direction = new Vector2(1, 0.3).normalize(),
-  climate = new Vector3(0, 0, 60),
-  alone = new Vector3()
+const wind = new Vector4(), direction = new Vector2(1,.3).normalize()
+const climate = new Vector3(0,0,60)
 const air = new Airflow()
-function material(name: string, source: Source, attributes: string[]) {
-  const m = new ShaderMaterial(name, scene, source, { attributes, uniforms, samplers, defines })
-  m.backFaceCulling = false
-  const white = pixel([255, 255, 255, 255]),
-    black = pixel([0, 0, 0, 0])
-  m.setTexture('heightfield', heights)
-  for (const s of ['exposure', 'relief']) m.setTexture(s, white)
-  for (const s of ['crownLight', 'atlas', 'shoots', 'shadows']) m.setTexture(s, black)
-  m.setTexture('cover', cover).setVector3('extent', new Vector3(0, 0, coverExtent)).setVector4('bounds', slope ? new Vector4(-32, -32, 32, 32) : new Vector4()).setFloat('nested', 0)
-  m.setVector4('crownFrame', new Vector4()).setVector3('mist', new Vector3(0.6, 0.7, 0.75)).setFloat('viewDistance', 20000)
+const white = pixel([255,255,255,255]), black = pixel([0,0,0,0])
+const plates = await studio(scene, engine, sun)
+if (!await drawn()) throw Error('Missing leaf and needle sheets')
+
+// The ordinary run uses the unmodified flight programs. For a study of one
+// form, hold just the transition. Keep the camera, grain, light and geometry.
+function hold(material: ShaderMaterial, kind: string) {
+  const source = material.shaderPath
+  if (typeof source === 'string' || !source.vertexSource) throw Error('Missing native ' + kind)
+  let code = source.vertexSource
+  function insert(before: string, instruction: string) {
+    if (code.split(before).length !== 2) throw Error('Missing transition in ' + kind)
+    code = code.replace(before, instruction + '\n  ' + before)
+  }
+  if (kind === 'crowns') insert('let start = select(select(branchStart,', 'if (uniforms.isolate > .5) { plot.y = 0.; }')
+  else if (kind === 'limbs') insert('if (turns.x >= 1.', 'if (uniforms.isolate > .5) { turns = vec2f(0.,1.); }')
+  else insert('if (root.form.w > 0.) { return 1.; }', 'if (uniforms.isolate > .5) { return 1.; }')
+  material.shaderPath = { ...source, vertexSource: 'uniform isolate: f32;\n' + code }
+}
+
+function material(kind: 'crowns' | 'limbs' | 'timber' | 'herbs' | 'leaves') {
+  const m = crownMaterial(scene, ['#define WOODLAND'], kind, kind)
+  if (query.has('study')) hold(m,kind)
+  m.setTexture('heightfield', heights).setTexture('terrain', heights)
+  m.setTexture('exposure', white).setTexture('crownLight', black)
+  if (kind === 'crowns') m.setTexture('atlas', black)
+  m.setTexture('cover', cover).setVector3('extent', new Vector3(0, 0, coverExtent))
+  m.setVector4('bounds', slope ? new Vector4(-32, -32, 32, 32) : new Vector4())
+  m.setFloat('curvature',fall(1)).setVector2('planting', new Vector2(1, settling))
+  m.setFloat('treeDensity', 1.2).setFloat('sprigCover', 0)
+  m.setVector4('crownFrame', new Vector4()).setVector4('moisture', new Vector4())
   materials.push(m)
   return m
 }
-const growing = burden(sprays(boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
+
 const canopy = new Mesh('Canopy', scene)
-canopy.setVerticesData('position', [-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0])
-canopy.setIndices([0, 1, 2, 0, 2, 3])
+canopy.setVerticesData('position', [-.5,0,0, .5,0,0, .5,1,0, -.5,1,0])
+canopy.setIndices([0,1,2,0,2,3])
 canopy.alwaysSelectAsActiveMesh = true
 const total = patches.reduce((n, p) => n + p.trees.length / 8, 0)
-const painted = material('Canopy', studio(crowns(cards({ vertexSource, fragmentSource })), 2), ['position', 'pick'])
-painted.setFloat('layer', 0)
+const painted = material('crowns')
 canopy.material = painted
 const world = 4101
-/** `dry=1` shows small plants as they stand among straw. */
-// `dry`: how far small plants are straw. `fall`: how far trees are into the cold season.
-const dry = (species: number) => 0.4 * +(query.get(natives[species].tree || species < 4 ? 'fall' : species < 8 ? '' : 'dry') ?? 0) * (natives[species].tree || species < 4 ? +falls[species] : 1)
-const far = woods(scene, patches, canopy, painted, () => material('Woods', studio(limbs(growing), 1), ['corner', 'plot']).setFloat('layer', 6), world, dry)
+const dry = (species: number) => {
+  const tree = species < 4 || natives[species].tree
+  const stage = Number(query.get(tree ? 'fall' : 'dry'))
+  return .4 * stage * (tree ? +falls[species] : 1)
+}
+let picker: ReturnType<typeof canopyGPU>
+const far = woods(scene, patches, canopy, painted, () => material('limbs'), world, dry, undefined, undefined,
+  (...args) => picker = canopyGPU(...args))
+
+// The candidate count is deliberately an upper bound. Read the actual
+// indirect command after measurement, just once, for the reported work.
+async function triangles() {
+  const direct = (mesh: Mesh) => mesh.isVisible && mesh.isEnabled()
+    ? mesh.subMeshes.reduce((total, part) => total + part.indexCount,0) * (mesh.forcedInstanceCount || 1) / 3 : 0
+  let bodies = 0
+  if (canopy.isVisible && canopy.isEnabled()) {
+    const args = device.createBuffer({ size:20, usage:GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+    const encoder = device.createCommandEncoder()
+    encoder.copyBufferToBuffer(picker.args.underlyingResource,0,args,0,20)
+    device.queue.submit([encoder.finish()])
+    await args.mapAsync(GPUMapMode.READ)
+    const [count, instances] = new Uint32Array(args.getMappedRange())
+    bodies = instances * count / 3
+    args.unmap()
+    args.destroy()
+  }
+  const branches = far.meshes.reduce((total,m) => total + direct(m),0)
+  const wood = direct(nearMesh), leaves = direct(leafMesh)
+  return { bodies, branches, wood, leaves, trees: bodies + branches + wood + leaves, ground: direct(floor) }
+}
 const hire = gardener()
 const nearMesh = new Mesh('Near', scene)
 nearMesh.alwaysSelectAsActiveMesh = true
-const nearMaterial = material('Near', studio(query.has('small') ? barkless(growing) : growing, 0), ['position', 'own', 'trait', 'treeNormal']).setFloat('layer', 6)
+const small = query.has('small')
+const nearMaterial = material(small ? 'herbs' : 'timber')
 const fine = query.has('fine')
-const slots = +(query.get('slots') ?? (query.has('fine') ? 14 : 110))
+const slots = Number(query.get('slots') ?? (fine ? 14 : 110))
 const leafRoom = fine ? 32768 : 8192
 const leafMesh = new Mesh('Leaves', scene)
 leafMesh.alwaysSelectAsActiveMesh = true
-const leafMaterial = material('Leaves', studio(leaves(leafRoom)(growing), 0), ['sheaf']).setFloat('layer', 6)
-const close = grove(scene, nearMesh, nearMaterial, slots, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire, dry, { mesh: leafMesh, material: leafMaterial, room: leafRoom, most: +(query.get('most') ?? 200000) })
-leafMesh.material = leafMaterial
+const leafMaterial = small ? undefined : material('leaves')
+const leaves = leafMaterial && { mesh: leafMesh, material: leafMaterial, room: leafRoom, most: Number(query.get('most') ?? 200000) }
+const close = grove(scene, nearMesh, nearMaterial, slots, Number(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire, dry, leaves)
+if (leafMaterial) leafMesh.material = leafMaterial
+else leafMesh.setEnabled(false)
 nearMesh.material = nearMaterial
 
 const floor = ground()
 const earth = new ShaderMaterial('Earth', scene, {
-  vertexSource: `precision highp float;attribute vec3 position,normal;uniform mat4 worldViewProjection;varying vec3 p,n;void main(){p=position;n=normal;gl_Position=worldViewProjection*vec4(position,1.);}`,
-  fragmentSource: `precision highp float;varying vec3 p,n;uniform sampler2D cover;uniform vec3 sun;uniform float extent;
-  ${lit.replace('vec3 shown_;', 'vec3 shown_;')}
-  float h(vec2 q){return fract(sin(dot(floor(q),vec2(12.99,78.23)))*43758.55);}
-  void main(){vec2 s=texture2D(cover,p.xz/extent+.5).rg;float v=.5*h(p.xz*1.7)+.5*h(p.xz*.37);
-  lumenSurface(normalize(n),mix(vec3(.05,.062,.022),vec3(.095,.088,.04),v),.9,0.,1.-.86*min(1.,s.r+.37*s.g),1.-.42*s.g,1.,0.);gl_FragColor=vec4(sqrt(shown_*.25),1.);}`,
-}, { attributes: ['position', 'normal'], uniforms: ['worldViewProjection', 'sun', 'extent'], samplers: ['cover'] })
-earth.setTexture('cover', cover).setFloat('extent', coverExtent).setVector3('sun', sun)
+  vertexSource: `
+attribute position: vec3f;
+attribute normal: vec3f;
+uniform worldViewProjection: mat4x4f;
+varying site: vec3f;
+varying axis: vec3f;
+@vertex fn main(input: VertexInputs) -> FragmentInputs {
+  vertexOutputs.site = vertexInputs.position;
+  vertexOutputs.axis = vertexInputs.normal;
+  vertexOutputs.position = uniforms.worldViewProjection*vec4f(vertexInputs.position,1.);
+}`,
+  fragmentSource: `
+varying site: vec3f;
+varying axis: vec3f;
+var cover: texture_2d<f32>;
+var coverSampler: sampler;
+${encodeNormal}
+fn noise(p: vec2f) -> f32 { return fract(sin(dot(floor(p),vec2f(12.99,78.23)))*43758.55); }
+@fragment fn main(input: FragmentInputs) -> FragmentOutputs {
+  let q = fragmentInputs.site.xz;
+  let shade = textureSample(cover,coverSampler,q/${coverExtent}. + .5).rg;
+  let weight = .5*noise(q*1.7) + .5*noise(q*.37);
+  let tone = mix(vec3f(.05,.062,.022),vec3f(.095,.088,.04),weight);
+  fragmentOutputs.fragData0 = vec4f(0.);
+  fragmentOutputs.fragData1 = encodeNormal(normalize(fragmentInputs.axis));
+  fragmentOutputs.fragData2 = vec4f(sqrt(tone),.9);
+  fragmentOutputs.fragData3 = vec4f(0.,1. - .86*saturate(shade.r + .37*shade.g),1. - .42*shade.g,1./255.);
+}`,
+}, { shaderLanguage: ShaderLanguage.WGSL, attributes: ['position', 'normal'], uniforms: ['worldViewProjection'], samplers: ['cover'] })
+earth.setTexture('cover', cover)
 earth.backFaceCulling = false
 floor.material = earth
-materials.push(earth)
-
 far.last()
 
 export type Shot = { eye: [number, number, number]; at: [number, number, number]; fov?: number; frames?: number; only?: number; wind?: number; time?: number; bare?: boolean; jet?: [number, number, number]; laden?: number; cost?: boolean }
-let count = 0
+const startupError = await device.popErrorScope()
+if (startupError) throw Error(startupError.message)
+
 async function shoot(s: Shot) {
-  await drawn()
+  device.pushErrorScope('validation')
+  try {
+    return await render(s)
+  } finally {
+    const error = await device.popErrorScope()
+    if (error) throw Error(error.message)
+  }
+}
+
+async function render(s: Shot) {
+  camera.unfreezeProjectionMatrix()
   const eye = Vector3.FromArray(s.eye),
     at = Vector3.FromArray(s.at)
   camera.position.copyFrom(eye)
   camera.setTarget(at)
   camera.fov = s.fov ?? 0.8
-  camera.computeWorldMatrix(true)
+  // Keep CPU selection and GPU handovers on the same output lens as flight.
+  look(camera.fov, canvas.height)
+  camera.computeWorldMatrix()
+  scene.updateTransformMatrix(true)
   floor.setEnabled(!s.bare)
   const gaze = at.subtract(eye).normalize()
   const ratio = engine.getAspectRatio(camera)
   const cone = Math.atan(Math.tan(camera.fov / 2) * Math.hypot(1, ratio))
   // -1: as in the game. 0, 1, 2: near trees, branches or bodies alone.
   const form = s.only ?? -1
-  alone.set(form < 0 ? 0 : form === 2 ? 2 : 1, form === 0 ? 1 : 0, form === 1 ? 1 : 0)
+  if (form >= 0 && !query.has('study')) throw Error('Request the study variant to isolate a tree form')
+  canopy.isVisible = form === -1 || form === 2
+  for (const mesh of far.meshes) mesh.isVisible = form === -1 || form === 1
+  nearMesh.isVisible = leafMesh.isVisible = form === -1 || form === 0
   const near: Near[] = []
-  patches.forEach((p, i) => {
+  if (nearMesh.isVisible) patches.forEach((p, i) => {
     if (Math.abs(p.x - eye.x) > 260 || Math.abs(p.z - eye.z) > 260) return
     for (let k = 0; k < p.trees.length; k += 8) {
       const d = (p.trees[k] - eye.x) ** 2 + (p.trees[k + 1] - eye.y) ** 2 + (p.trees[k + 2] - eye.z) ** 2
@@ -273,77 +318,80 @@ async function shoot(s: Shot) {
     }
   })
   near.sort((a, b) => a.far - b.far)
-  const ready = () => near.slice(0, slots).every((n) => close.has(n.id)) && !far.stats.waiting && !far.stats.sorting
+  const ready = () => canopyReady(engine) && near.slice(0, slots).every((n) => close.has(n.id)) && !far.stats.waiting && !far.stats.sorting
   const t = performance.now()
-  far.update(eye.x, eye.y, eye.z, gaze, cone)
   while (true) {
+    far.update(eye.x, eye.y, eye.z, gaze, cone)
     close.want(near)
-    if (ready() || performance.now() - t > 40000) break
+    if (ready()) break
+    if (performance.now() - t > 40000) throw Error('Incomplete forest selection: ' + JSON.stringify(far.stats))
     await new Promise((r) => setTimeout(r, 15))
   }
-  close.show(near.map((n) => n.id))
+  const live = near.filter(n => close.has(n.id)).map(n => n.id)
+  close.show(live)
+  far.close(live)
   far.update(eye.x, eye.y, eye.z, gaze, cone)
   const w = engine.getRenderWidth(),
     h = engine.getRenderHeight()
-  const sum = new Float32Array(w * h * 4),
-    frames = s.frames ?? 12
+  const frames = s.frames ?? 12
   const waited = performance.now() - t
-  for (const m of materials) if (!m.isReady(undefined, true)) await new Promise<void>((r) => m.forceCompilationAsync(m === painted ? canopy : m === earth ? floor : m === nearMaterial ? nearMesh : m === leafMaterial ? leafMesh : far.meshes[0], { useInstances: true }).then(() => r(), (e) => { console.error(String(e)); r() }))
-  camera.unfreezeProjectionMatrix()
+  // These shots compare settled forms. Let newly loaded branches finish
+  // their transition before integrating the first visibility sample.
+  const settled = scene.getFrameId() + plantFrames
+  for (const m of [...materials,earth]) {
+    if (query.has('study') && m !== earth) m.setFloat('isolate', form >= 0 ? 1 : 0)
+    if (m !== earth) m.setFloat('detailGrain', grain()).setFloat('plantFrame', settled)
+    const mesh = m === painted ? canopy : m === earth ? floor : m === nearMaterial ? nearMesh : m === leafMaterial ? leafMesh : far.meshes[0]
+    if (mesh.isEnabled() && mesh.isVisible && !m.isReady(mesh, mesh.hasThinInstances)) await m.forceCompilationAsync(mesh, { useInstances: mesh.hasThinInstances })
+  }
   const project = camera.getProjectionMatrix(true).clone()
-  const gl = (engine as unknown as { _gl: WebGL2RenderingContext })._gl,
-    bytes = new Uint8Array(w * h * 4)
   for (let f = 0; f < frames; f++) {
-    count++
     const m = project.clone()
     m.addAtIndex(8, ((((f + 0.5) * 0.7548776662) % 1) - 0.5) * (2 / w))
     m.addAtIndex(9, ((((f + 0.5) * 0.569840291) % 1) - 0.5) * (2 / h))
     camera.freezeProjectionMatrix(m)
+    scene.updateTransformMatrix(true)
     wind.set(0, 0, s.time ?? 0, s.wind ?? 0)
     air.update({ time_s: s.time ?? 0, origin_m: [0, 0, 0], wind_m_s: [s.wind ?? 0, 0, 0.3 * (s.wind ?? 0)], gust_m_s: 0, density_kg_m3: 1.2, movers: [], jets: s.jet ? [{ at: s.jet, along: [0, -1, 0], thrust_n: 900000, speed_m_s: 2800, radius_m: 0.8, ground_m: land(s.jet[0], s.jet[2]) }] : [] })
     for (const m of materials) {
-      m.setMatrix('lens', scene.getTransformMatrix()).setVector3('lensAt', camera.globalPosition).setVector2('frame_', new Vector2(engine.getRenderWidth(), engine.getRenderHeight()))
-      m.setVector3('sun', sun).setVector4('prevailing', wind).setFloat('tick', f % 64).setVector2('direction', direction).setVector3('climateAir', climate).setVector3('only', alone)
+      m.setVector3('sun', sun).setVector4('prevailing', wind).setFloat('tick', f % 64).setVector2('direction', direction).setVector3('climateAir', climate)
       air.bind(m as never)
-      m.setVector4('laden', new Vector4(s.laden ?? 0, 0, 0.2, 0)).setVector4('ladenPlace', new Vector4()).setVector4('ladenTone', new Vector4(0.86, 0.885, 0.92, 0.82)).setArray4('ladenScars', new Array(16).fill(0))
+      m.setVector4('laden', new Vector4(s.laden ?? 0, 0, 0.2, 0)).setVector4('ladenPlace', new Vector4()).setVector4('ladenTone', new Vector4(0.86, 0.885, 0.92, 0.82)).setArray4('ladenScars', new Array(4 * scarLimit).fill(0))
     }
+    engine.beginFrame()
     scene.render()
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
-    for (let i = 0; i < bytes.length; i += 4) {
-      const y = Math.floor(i / 4 / w) / h
-      const a = bytes[i + 3] ? 1 : 0
-      for (let c = 0; c < 3; c++) {
-        const v = bytes[i + c] / 255
-        const sky = s.bare ? 0 : [0.5, 0.62, 0.78][c] * (1.1 - 0.55 * Math.max(0, y - 0.45) * [1.5, 1, 0.45][c])
-        sum[i + c] += a ? v * v * 4 : sky
-      }
-      sum[i + 3] += a
-    }
+    engine.endFrame()
+    plates.sample(f === 0, !!s.bare)
   }
+  const sum = await plates.read()
+  if (!sum.every(Number.isFinite)) throw Error('Non-finite forest sample')
   // Milliseconds that each form adds to the ground on this processor. Only the
   // ratio between two versions of a shader means anything.
   const cost: Record<string, number> = {}
   if (s.cost) {
     const parts: [string, Mesh[]][] = [['wood', [nearMesh]], ['leaves', [leafMesh]], ['branches', far.meshes], ['bodies', [canopy]]]
     const on = new Map(parts.flatMap(([, m]) => m).map((m) => [m, m.isVisible]))
-    const time = () => {
-      const all = [0, 1, 2, 3].map(() => {
+    const time = async () => {
+      const all: number[] = []
+      for (let k = 0; k < 4; k++) {
         const t0 = performance.now()
+        engine.beginFrame()
         scene.render()
-        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
-        return performance.now() - t0
-      })
+        engine.endFrame()
+        await device.queue.onSubmittedWorkDone()
+        all.push(performance.now() - t0)
+      }
       return all.sort((a, b) => a - b)[1]
     }
     for (const m of on.keys()) m.isVisible = false
-    const bare = time()
+    const bare = await time()
     for (const [label, meshes] of parts) {
       for (const m of meshes) m.isVisible = on.get(m)!
-      cost[label] = Math.round(time() - bare)
+      cost[label] = Math.round((await time()) - bare)
       for (const m of meshes) m.isVisible = false
     }
     for (const [m, was] of on) m.isVisible = was
-    cost.all = Math.round(time() - bare)
+    cost.all = Math.round((await time()) - bare)
   }
   const image = new ImageData(w, h)
   const film = (x: number) => {
@@ -356,7 +404,7 @@ async function shoot(s: Shot) {
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4,
-        o = ((h - 1 - y) * w + x) * 4
+        o = i
       area += sum[i + 3] / frames
       for (let c = 0; c < 3; c++) {
         image.data[o + c] = film(sum[i + c] / frames)
@@ -364,10 +412,12 @@ async function shoot(s: Shot) {
       }
       image.data[o + 3] = 255
     }
+  if (!area && form >= 0) throw Error('No pixels from form ' + form + ' in this view')
+  const submitted = await triangles()
   const flat = document.createElement('canvas')
   flat.width = w
   flat.height = h
   flat.getContext('2d')!.putImageData(image, 0, 0)
-  return { png: flat.toDataURL('image/png'), info: { area: Math.round(area), tone: tone.map((v) => +(v / Math.max(1, area)).toFixed(4)), trees: total, waited: Math.round(waited), total: Math.round(performance.now() - t), cost, ...far.stats, near: near.length, leaves: close.leaves() } }
+  return { png: flat.toDataURL('image/png'), info: { lens: seen(), output: [w, h], frames, area: Math.round(area), tone: tone.map((v) => +(v / Math.max(1, area)).toFixed(4)), trees: total, waited: Math.round(waited), total: Math.round(performance.now() - t), cost, ...far.stats, near: live.length, leaves: close.leaves(), triangles: submitted.trees, submitted } }
 }
 Object.assign(window, { shoot, far })

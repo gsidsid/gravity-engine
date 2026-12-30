@@ -11,6 +11,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { finish } from '../src/sandbox/view/slices.ts'
 import { address, building, dimensions } from '../src/sandbox/urban/chart.ts'
 import { addressBook, bases } from '../src/sandbox/urban/addressBook.ts'
+import { sharedWall, wallApproach, wallDistance, wallReach } from '../src/sandbox/urban/wallDemand.ts'
 import { Placements, place } from '../src/sandbox/urban/placements.ts'
 
 const hooks = registerHooks({
@@ -68,6 +69,28 @@ test('quarter turns, raised sites and encoded frontages reproduce the full place
     far.set(i, true)
     assert.deepEqual(model.data.subarray(16*i,16*i+16), projected)
   }
+})
+
+test('an approaching camera reserves a shared wall without moving its presentation boundary', () => {
+  const book = addressBook(1), approach = wallApproach()
+  book.record(0, [100, 20, 35, 15, 10, 80, 0, 1])
+  const distance = eye => wallDistance(book.rows, 0, eye, 35, 15, 80)
+  const at = x => ({ x, y: 50, z: 20 })
+  assert.equal(distance(at(115)), 0)
+  assert.equal(distance({ x: 118, y: 94, z: 55 }), 5)
+  assert.equal(distance({ x: 100, y: -2, z: 60 }), 13)
+  assert(sharedWall(16, 0))
+  for (const [family, variant] of [[15, 0], [16, 1], [46, 0], [51, 0], [76, 0]]) assert(!sharedWall(family, variant))
+  const eye = at(900)
+  assert.equal(approach(at(953.5), 1), undefined)
+  const future = approach(eye, 1.1)
+  assert(distance(future) < wallReach(80))
+  assert(distance(eye) > wallReach(80), 'requested ahead, still drawing its profile')
+  assert.equal(approach(eye, 1.2), undefined, 'stopped')
+  assert(distance(approach(at(930), 1.3)) > distance(eye), 'turned away')
+  assert.equal(approach(at(920), 1.4, true), undefined, 'camera cut')
+  assert.equal(approach(at(2), 1.5), undefined, 'teleport')
+  assert.equal(approach(at(4), 1), undefined, 'rewind')
 })
 
 test('a fresh skyline slot and a nearer street retain the same pose, even for lamps behind the camera', t => {

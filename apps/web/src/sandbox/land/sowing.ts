@@ -12,7 +12,7 @@ import { fill, join, portion, type Standing } from './standing.ts'
 
 export type Sun = { x: number; y: number; z: number }
 type Survey = LandData & { site?: SitePlan }
-export type Crop = Built<typeof scattering> & { atlas?: Uint8Array; alpha?: Uint8Array; shoots?: Uint8Array; gaps?: Uint8Array }
+export type Crop = Built<typeof scattering> & { atlas?: Uint8Array; alpha?: Uint8Array; shoots?: Uint8Array }
 export type Request = {
   data: Survey
   atlas?: number
@@ -25,7 +25,7 @@ export type Request = {
 }
 /** Lane zero receives one port per other lane, in survey order. The frame
  * thread sees only the finished crop and early notices for the sheets. */
-export type Job = Request & { inputs?: MessagePort[]; output?: MessagePort; pools?: boolean }
+export type Job = Request & { inputs?: MessagePort[]; output?: MessagePort }
 export type Reply = Crop | { planted: boolean } | { joined: Crop }
 
 /** Plants only consult capitalBoxes(..., true). Keep its local perimeter,
@@ -200,7 +200,6 @@ export function* sow(
   onForest?: () => void,
   previous?: Standing,
   keep?: (lane: Worker) => void,
-  pools = false,
 ): Slices<Crop> {
   if (!previous?.patches.length && openWater(data, plotSide)) {
     const crop: Crop = { patches: [], bands: [], size: shadeSide, shade: new Uint8Array(shadeSide * shadeSide * 4) }
@@ -270,7 +269,6 @@ export function* sow(
         if (failed) break
         const job: Job = { data: copy.data, climate: copy.climate, sun, lane, lanes, inherited,
           atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots }
-        if (pools && lane === 0 && (lanes === 1 || channels.length)) job.pools = true
         const transfer: Transferable[] = copy.transfer
         if (channels.length) {
           if (lane) {

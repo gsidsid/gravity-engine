@@ -1,3 +1,47 @@
+// A block can span a kilometre. Its builder already knows which solid
+// fittings are separate, so there is no coordinate welding or vertex
+// scan. Keep the structural run in original order. Round area UP and
+// stagger identical posts across a short band to avoid a whole row
+// changing at once. Prefix sizes are in indices, never fractions of a part.
+const density = 32
+export function orderFittings(
+  vertices: number,
+  indices: ArrayLike<number>,
+  fittings: { first: number; end: number; area: number }[],
+) {
+  const lengths: number[] = []
+  const group = new Uint16Array(fittings.length)
+  for (let i = 0; i < fittings.length; i++) {
+    const f = fittings[i]
+    const k = Math.ceil(f.area * density * (1 + ((i * 13) % 31) / 124))
+    group[i] = k
+    lengths[k] = (lengths[k] ?? 0) + f.end - f.first
+  }
+  let retained = indices.length
+  const bands: number[] = []
+  for (let i = 0; i < lengths.length; i++) {
+    retained -= lengths[i] ?? 0
+    bands[i] = retained
+  }
+  if (!retained) return
+  const at = bands.slice()
+  const ordered = vertices > 65535 ? new Uint32Array(indices.length) : new Uint16Array(indices.length)
+  let from = 0, to = 0
+  for (let i = 0; i < fittings.length; i++) {
+    const { first, end } = fittings[i]
+    while (from < first) ordered[to++] = indices[from++]
+    let offset = at[group[i]]
+    while (from < end) ordered[offset++] = indices[from++]
+    at[group[i]] = offset
+  }
+  while (from < indices.length) ordered[to++] = indices[from++]
+  return { ordered, bands }
+}
+
+export function fittingCount(bands: number[], minimum: number) {
+  return bands[Math.max(0, Math.min(bands.length, Math.ceil(minimum * density)) - 1)]
+}
+
 // The port factory uploads many disconnected parts as one indexed prototype.
 // Its flat shading splits vertices even on adjacent faces. Weld *only for
 // connectivity* so an entire fitting drops out at once, never a triangle on

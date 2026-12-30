@@ -6,7 +6,7 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { ahead, frameEdges, groups, inFrame, order, passage, shrubSpan } from '../src/sandbox/genesis/order.ts'
+import { ahead, frameEdges, groups, inFrame, order, passage, shrubSpan } from './canopy-reference.ts'
 import { canopy, shootMap } from '../src/sandbox/land/canopy.ts'
 import { opacity } from '../src/sandbox/land/crownLight.ts'
 import { grid } from '../src/sandbox/land/field.ts'
@@ -22,7 +22,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { woods, studyWoods } = await import('../src/sandbox/genesis/woods.ts')
+const { woods, studyWoods } = await import('./canopy-fixture.mjs')
 hooks.deregister()
 
 const pixel = 2 * Math.tan(0.4) / (1080 * (2 / 3))
@@ -69,7 +69,7 @@ test('a camera cut, bank or missing lens cannot steer the next forest order', ()
   assert.deepEqual([now.x, now.y, now.z], [25, 0, 0])
 })
 
-test('a worker result covers the following frame without a second upload or a stationary retry loop', (t) => {
+test('a sparse canopy needs no sorting worker across continuous travel, a stop or a cut', (t) => {
   const engine = new NullEngine(), scene = new Scene(engine)
   engine.createRawTexture2DArray = (data, w, h, layers, ...options) =>
     engine.createRawTexture(data, w, h, ...options)
@@ -91,26 +91,12 @@ test('a worker result covers the following frame without a second upload or a st
     else globalThis.Worker = original
   })
   scene.activeCamera = new FreeCamera('Eye', Vector3.Zero(), scene)
-  const worker = workers.get('order.worker.ts')
-  const { trees, spans, far } = worker.sent.shift()
-  const reply = () => worker.onmessage({ data: order(trees, worker.sent.shift().eye, far, spans) })
-  const draw = x => forest.update(x, 0, 0, { x: 0, y: 0, z: 1 }, 0.8)
-  let writes = 0
-  engine.updateDynamicVertexBuffer = () => writes++
-  draw(0)
-  reply()
-  draw(56)
-  reply()
-  assert.equal(worker.sent.length, 0)
-  const before = writes
-  draw(112)
-  assert.equal(writes, before)
-  assert.equal(worker.sent.length, 1)
-  reply()
-  draw(112)
-  assert.equal(worker.sent.length, 0)
-  draw(-230)
-  assert.ok(writes > before + 1, 'the cut triggers a fresh synchronous cover')
+  for (const x of [0,56,112,112,-230]) {
+    forest.update(x,0,0,{ x:0,y:0,z:1 },.8)
+    assert.equal(forest.stats.candidates,1)
+    assert.equal(forest.stats.sorting,false)
+  }
+  assert.ok(!workers.has('order.worker.ts'))
 })
 
 test('a measured silhouette survives survey changes in the same world, never a cancelled or different world', (t) => {

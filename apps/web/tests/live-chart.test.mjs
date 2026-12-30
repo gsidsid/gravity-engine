@@ -23,7 +23,7 @@ import { worldFor } from '../src/sandbox/simulation/worlds.ts'
 // controller and surface lifetime. Replace workers and large GPU builders at
 // their module boundaries so a test frame can hold a survey or a terminal.
 const standIns = new Set([
-  './weather', './fallout', './terminal', './city', '../port/distant',
+  './weather', './fallout', './terminal', './cityEntry', './city', '../port/distant',
   '../land', '../land/reading', '../ocean', '../ocean/liquids', '../ocean/inView',
   '../light/substance', '../light/pipeline', '../light/creep', '../light/dust',
 ])
@@ -53,7 +53,7 @@ const noop = () => {}
 export const substances = noop, substancesReady = () => true, pipelineOf = noop,
   reading = noop, highest_m = 0, liftsSand = 0, liftsSnow = noop, stir = noop,
   toneOf = () => [.5, .5, .5], seas = {}, inClimate = noop, shoreline = () => () => true,
-  primeElevations = noop, portHalfExtents = () => [2000, 2000], valleyAir = noop, createFallout = noop
+  prepareCity = noop, portHalfExtents = () => [2000, 2000], valleyAir = noop, createFallout = noop
 
 let nextLand, terminalHeld, web, water
 export function createOcean(scene) {
@@ -76,12 +76,14 @@ function track(name) {
   equipment.set(name, device)
   return device
 }
-export function createLand(scene, data, ask, rubble, digs, gravel, work, settlement) {
+export function createLand(scene, data, ask, rubble, digs, gravel, work, settlement, previous) {
   assert.deepEqual(work.paint.veins, [data.seed])
   assert.deepEqual(work.paint.soil?.surface, wooded(data.theme) ? [data.seed] : undefined)
   const root = new TransformNode('Ground', scene)
   if (data.site) settlement.guide ??= track('guide')
   nextLand = {
+    terrain: previous ?? { gravel }, takeTerrain: noop,
+    receiveGravel(x,z,pixels) { this.gravel = {x,z,pixels} },
     data, root, paint: work.paint, tiles: { shown: 20, focused: false, settled: true, covered: true },
     plants: [], *plant(seat) { this.grid = seat }, unveil: noop, follow: noop, update: noop, fell: noop, receiveRocks: noop,
     setDetail(d) { this.patch = d },
@@ -328,7 +330,7 @@ test('re-entry warms the landing chart while the globe still hides the old, dist
 test('weather and a nearby pad reuse Copper, a remote berth and a return seat the new contact', async t => {
   const { renderer, scene, fly } = await flight(t)
   const centres = [], detail = []
-  let hires = 0, planted = 0
+  let hires = 0, planted = 0, answer
   // Sample a known continuous world at the actual worker strip addresses.
   // Reusing the right bytes one row too far would put plants in a berth.
   const height = ([x, z], row, col) => x + (col - seating.half) * seating.step +
@@ -337,6 +339,10 @@ test('weather and a nearby pad reuse Copper, a remote berth and a return seat th
     constructor() { super(); hires++; this.waves = [[0, 1]] }
     postMessage(q) {
       if (q.kind === 'roads') return
+      if (q.kind === 'gravel') {
+        answer = pixels => this.onmessage({ data:{kind:q.kind, to:q.to, x:q.x, z:q.z, pixels} })
+        return
+      }
       if (q.kind === 'terrain' && !q.part) centres.push(q.at)
       if (q.kind === 'seat') {
         const { kind, at, from, end, strip } = q
@@ -418,6 +424,8 @@ test('weather and a nearby pad reuse Copper, a remote berth and a return seat th
   assert.equal(centres.length, 1)
   assert.equal(hires, opened)
 
+  // A slow texture request outlives the current stand on this chart.
+  first.terrain.gravel(32,-16)
   planted = 0
   // A skipped hidden render must still spend its assembly turns on the
   // new stand. Drive it solely through the launch panel's prepare hook.
@@ -440,6 +448,11 @@ test('weather and a nearby pad reuse Copper, a remote berth and a return seat th
   assert.equal(hires, opened)
   assert.equal(equipment.get('terminal'), terminal)
   assert.ok(first.root.isDisposed())
+  assert.equal(nextLand.terrain,first.terrain)
+  const pixels = Uint8Array.of(1,2,3,4)
+  answer(pixels)
+  assert.equal(first.gravel, undefined)
+  assert.deepEqual(nextLand.gravel,{x:32,z:-16,pixels})
   const nearShip = () => sample.air.environment.offset_m.every((v, i) => Math.abs(centres.at(-1)[i] - v) <= 64)
   assert.ok(nearShip())
 

@@ -2,8 +2,8 @@ import { chartPalette, type TerrainPalette } from './terrainPalette.ts'
 import { clamp } from '../simulation/frames.ts'
 import { elevation, soundingAt, type Elevations, type Sounding } from '../simulation/relief.ts'
 import type { Triple } from '../simulation/schema.ts'
-import { obstacleAt, structures, type SitePlan } from '../simulation/sites.ts'
-import { capitalBoxes } from '../urban/chart.ts'
+import { obstacleAt, structures, type SitePlan, type UrbanLot } from '../simulation/sites.ts'
+import { address, building, capitalBoxes, type Address, type Capital, type Ward } from '../urban/chart.ts'
 import { divisions, maxRange, type Metric } from '../maneuver/lens.ts'
 
 export type Survey = Metric & {
@@ -65,6 +65,27 @@ function echoes(plan: SitePlan) {
   return result
 }
 
+// Retain just the ordinary wards visited by the previous scan. A turn or
+// a crossing of the 5 km skyline band can replace that set immediately.
+const streets = new WeakMap<Capital, Map<Ward, Float64Array>>()
+function houses(city: Capital, ward: Ward) {
+  const first = ward[8], count = ward[9]
+  const data = new Float64Array(6 * count)
+  const row: Address = [0, 0, 0, 0, 0, 0, 0, 0]
+  const lot: UrbanLot = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  for (let i = 0; i < count; i++) {
+    const box = building(ward, address(city, first + i, row), lot)
+    const c = Math.abs(box[6]), s = Math.abs(box[7]), k = i * 6
+    data[k] = box[0]
+    data[k + 1] = box[1]
+    data[k + 2] = box[4]
+    data[k + 3] = box[4] + box[5]
+    data[k + 4] = c * box[2] + s * box[3]
+    data[k + 5] = s * box[2] + c * box[3]
+  }
+  return data
+}
+
 // Reject complete tiles in world space before projecting vertices. The
 // incoming survey buffers are immutable, so compute height bounds once.
 const block = 16
@@ -113,7 +134,7 @@ function tiles(axis: Float64Array, pitch: number) {
  * Rasterize the survey's actual, nonuniform triangles. One depth value per
  * pixel serves all three consumers: hidden contours, the predicted path and
  * the landing picker. A cached plate in view/contours.ts absorbs translation.
- * This uses the existing 2D canvas, requiring no additional WebGL context.
+ * This uses the existing 2D canvas, requiring no additional GPU surface.
  */
 export function renderSurvey(
   view: Survey,
@@ -367,7 +388,10 @@ export function renderSurvey(
     const pitch = (width < 640 ? 3 : 2.25) * metres
     const columns = tiles(east, pitch)
     const rows = tiles(south, pitch)
-    const extents = bounds(source)
+    // A new landing patch can arrive on every scan. Its 257² samples
+    // collapse to a handful of knots on a flight display. Project those
+    // directly instead of reading the whole patch just to reject rows.
+    const extents = source === map.detail ? undefined : bounds(source)
     function soil(a: Vertex, b: Vertex, q: Vertex, dx: number, dz: number) {
       if (
         (a.x < 0 && b.x < 0 && q.x < 0) ||
@@ -399,15 +423,14 @@ export function renderSurvey(
     // Keep the preceding strip only until both triangles of the next
     // strip have read its corners.
     const lines = [Array.from({ length: block + 1 }, vertex), Array.from({ length: block + 1 }, vertex)]
-    let k = 0
+    let k = -2
     for (const group of rows) {
       const z0 = south[group[0]],
         z1 = south[group[group.length - 1]]
       const v = (z1 - z0) * 0.5,
         z = z0 + v - cz
       for (const cols of columns) {
-        const low = extents[k++],
-          high = extents[k++]
+        k += 2
         const x0 = east[cols[0]],
           x1 = east[cols[cols.length - 1]]
         const u = (x1 - x0) * 0.5,
@@ -420,9 +443,13 @@ export function renderSurvey(
         const left = view.x + factor * (c * x - s * z)
         const half = factor * (absC * u + absS * v)
         if (left < -half || left > width + half) continue
-        const top = view.y + factor * (rise * (s * x + c * z) - down * ((low + high) * 0.5 - cy))
-        const pad = factor * (rise * (absS * u + absC * v) + down * (high - low) * 0.5)
-        if (top < -pad - 2 || top > height + pad + 2) continue
+        if (half < .5 && Math.ceil(left - half - .500001) + .5 > left + half + .000001) continue
+        if (extents) {
+          const low = extents[k], high = extents[k + 1]
+          const top = view.y + factor * (rise * (s * x + c * z) - down * ((low + high) * 0.5 - cy))
+          const pad = factor * (rise * (absS * u + absC * v) + down * (high - low) * 0.5)
+          if (top < -pad - 2 || top > height + pad + 2) continue
+        }
         cut = undefined
         if (finer) {
           const maxX = finer.east[finer.east.length - 1],
@@ -469,6 +496,49 @@ export function renderSurvey(
 
   const roof = Array.from({ length: 8 }, vertex),
     feet = Array.from({ length: 8 }, vertex)
+  // A tiny upright return still has a roof and two visible walls. At
+  // each sample column, intersect the east and south intervals with
+  // the bearing. Elevation splits that chord into a roof and a wall.
+  // Keep the general scan converter for clipped, grazing and edge ties.
+  const chords = new Float64Array(4 * 8)
+  const highlight = 0.42 / extent
+  function prism(first: number, end: number, middle: number, along: number,
+    base: number, top: number, u: number, v: number) {
+    const y = view.y + factor * (rise * along - down * (top - cy)) - .5
+    const tall = factor * down * (top - base)
+    const pitch = rise * factor
+    const east = u / absS, south = v / absC
+    for (let x = first, k = 0; x < end; x++, k += 4) {
+      const lateral = (x + .5 - middle) * metres
+      const a = -c * lateral / s, b = s * lateral / c
+      const near = Math.max(a - east, b - south), far = Math.min(a + east, b + south)
+      if (far - near < .00001) return false
+      const back = y + pitch * near, seam = y + pitch * far, front = seam + tall
+      if (Math.abs(back - Math.round(back)) < 1e-6 ||
+        Math.abs(seam - Math.round(seam)) < 1e-6 || Math.abs(front - Math.round(front)) < 1e-6) return false
+      chords[k] = Math.max(0, Math.ceil(back))
+      chords[k + 1] = Math.ceil(seam)
+      chords[k + 2] = Math.min(height, Math.ceil(front))
+      chords[k + 3] = along + far
+    }
+    for (let x = first, k = 0; x < end; x++, k += 4) {
+      const seam = chords[k + 1], limit = chords[k + 2]
+      for (let row = chords[k], i = row * width + x; row < limit; row++, i += width) {
+        const y = (row + .5 - view.y) * metres, roof = row < seam
+        const d = roof ? (top - cy + down * y) / rise : (chords[k + 3] - rise * y) / down
+        if (d <= depth[i]) continue
+        depth[i] = d
+        const color = roof ? colors.rooftop : colors.wall
+        const light = .55 + .45 * clamp(.8 + d * highlight)
+        image[i * 4] = color[0] * light
+        image[i * 4 + 1] = color[1] * light
+        image[i * 4 + 2] = color[2] * light
+        image[i * 4 + 3] = 202
+      }
+    }
+    return true
+  }
+
   function slab(
     x: number,
     z: number,
@@ -498,6 +568,12 @@ export function renderSurvey(
         factor * (Math.abs(rise) * (absS * u + absC * v) + Math.abs(down * (top - base)) * 0.5) + 1e-6
       const first = Math.max(0, Math.ceil(vertical - pad - 0.5))
       if (first >= height || first + 0.5 > vertical + pad) return
+      const stop = Math.min(width, Math.ceil(middle + half - .5))
+      if (stop - start <= 8 && down > .01 && rise > .01 && Math.min(absS, absC) > .01 &&
+        4 * u * v * rise * factor ** 2 > .00002 &&
+        2 * Math.min(u * absC, v * absS) * (top - base) * down * factor ** 2 > .00002 &&
+        (Math.abs(x - sx) + u) ** 2 + (Math.abs(z - sz) + v) ** 2 < .88 * radiusSquared &&
+        prism(start, stop, middle, s * (x - cx) + c * (z - cz), base, top, u, v)) return
     }
     // Reuse the same corners for the thousands of rectangular returns
     // a fast approach brings into view. A bevel adds a vertex on each side.
@@ -539,33 +615,45 @@ export function renderSurvey(
       else triangle(roof[0], roof[i], roof[i + 1], face)
     }
     if (top === base) return
+    // In an intact convex return, the roof and nearer walls hide every
+    // rear wall. Keep the back when the scanner cuts the prism open or a
+    // very thin face might be rejected by the triangle area guard.
+    const closed = face === 'roof' && !bevel && top > base &&
+      roof[0].inside && roof[1].inside && roof[2].inside && roof[3].inside &&
+      4 * u * v * rise * factor * factor > .00002 &&
+      Math.min(Math.abs(roof[1].x - roof[0].x), Math.abs(roof[2].x - roof[1].x)) *
+        (top - base) * down * factor > .00002
     for (let i = 0; i < count; i++) {
       const j = (i + 1) % count
       // A vertical edge projects to a single x. Both triangles of this
       // wall therefore span the very same columns.
       const left = roof[i].x,
         right = roof[j].x
+      if (closed && left < right) continue
       if (Math.ceil(Math.min(left, right) - 0.500001) + 0.5 > Math.max(left, right) + 1e-6) continue
       structure(feet[i], feet[j], roof[i], colors.wall)
       structure(roof[i], feet[j], roof[j], colors.wall)
     }
   }
   if (map.sea !== undefined) slab(sx, sz, sea, sea, radius, radius, 0, 'sea')
-  if (map.site) {
-    for (const [x, z, u, v, bevel, rise] of map.site.terraces ?? [])
-      slab(x, z, map.site.base, map.site.base + rise, u, v, bevel, 'deck')
+  if (map.site) chart(map.site)
+  function chart(site: SitePlan) {
+    for (const [x, z, u, v, bevel, rise] of site.terraces ?? [])
+      slab(x, z, site.base, site.base + rise, u, v, bevel, 'deck')
     // Use oriented equipment from the blueprint. Its axis-aligned
     // envelope would incorrectly block a landing beside a diagonal cart.
-    for (const [x, z, u, v, y, h, cos, sin] of map.site.services ?? [])
-      slab(x, z, map.site.base + y, map.site.base + y + h, u, v, 0, 'roof', cos, sin)
+    for (const [x, z, u, v, y, h, cos, sin] of site.services ?? [])
+      slab(x, z, site.base + y, site.base + y + h, u, v, 0, 'roof', cos, sin)
     function fixed(rows: Float64Array) {
       for (let k = 0; k < rows.length; k += 6)
         slab(rows[k], rows[k + 1], rows[k + 2], rows[k + 3], rows[k + 4], rows[k + 5], 0, 'roof')
     }
-    const { before, after } = echoes(map.site)
+    const { before, after } = echoes(site)
     fixed(before)
-    if (map.site.capital) {
-      for (const { box } of capitalBoxes(map.site.capital, false, { x: sx, z: sz, radius })) {
+    if (site.capital) {
+      const city = site.capital, prior = streets.get(city)
+      const current = new Map<Ward, Float64Array>()
+      for (const { box, ward } of capitalBoxes(city, false, { x: sx, z: sz, radius }, 'radar')) {
         // Identical axis-aligned envelope to structures(), kept between
         // the district halls and the outlying station lots.
         const c = Math.abs(box[6]),
@@ -573,7 +661,13 @@ export function renderSurvey(
         const u = c * box[2] + s * box[3],
           v = s * box[2] + c * box[3]
         slab(box[0], box[1], box[4], box[4] + box[5], u, v, 0, 'roof')
+        if (ward && ward[9]) {
+          const rows = prior?.get(ward) ?? houses(city, ward)
+          current.set(ward, rows)
+          fixed(rows)
+        }
       }
+      streets.set(city, current)
     }
     fixed(after)
   }

@@ -1,17 +1,23 @@
-// Manual replay only. Rotate one nonblocking WebGL query across frames.
+// Manual replay only. Rotate one nonblocking WebGPU query across frames.
 // Nested or per-mesh queries can force tile stores and distort the result.
 // "whole" is an independent measurement, never a sum of pass medians.
 export const sections = [
-  'whole', 'update', 'prepare', 'opaque', 'maps', 'trace', 'gather',
+  'whole', 'update', 'prepare', 'opaque', 'maps', 'paths',
   'shade', 'blend', 'air', 'resolve', 'glare', 'film',
 ]
 
 export function markSections(source) {
+  // Both the probe and the laboratory integrator share one visibility
+  // boundary. Mark it once, outside of any compute pass.
   const markers = [
     ['      order.begin()', 'prepare'],
     ['      this.drawing = true', 'opaque'],
     ['    this.drawing = false', 'maps'],
+    ['    const view = {\n      observer: camera.getWorldMatrix()', 'paths'],
+    ['    const pooled = this.haze.active', 'shade'],
     ['    this.depthTest(true)\n    engine.depthCullingState.depthTest = true', 'blend'],
+    ['    this.temporal.run({', 'resolve'],
+    ['    const source = this.bloom.run(', 'glare'],
   ]
   const mark = value => 'globalThis.__flightPass?.(' + value + ')'
   for (const [where, label] of markers) {
@@ -22,8 +28,8 @@ export function markSections(source) {
   if (source.split(finish).length !== 2 || source.split(bind).length !== 2)
     throw Error('Missing lighting fixture boundary')
   return source.replace(finish, finish + '\n    ' + mark('"air"'))
-    .replace(bind, `    if (['trace','gather','shade','resolve','shrink','film'].includes(name))
-      ${mark("name === 'shrink' ? 'glare' : name")}
+    .replace(bind, `    if (name === 'film')
+      ${mark('name')}
 ${bind}`)
 }
 
@@ -66,7 +72,7 @@ export function passTimer(timer, labels, host, report) {
     close() {
       this.end()
       delete host.__flightPass
-      timer.close()
+      return timer.close()
     },
   }
 }

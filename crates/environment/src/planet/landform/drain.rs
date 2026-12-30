@@ -10,7 +10,10 @@
 //! A valley hangs on a point in one cell of a lattice that the ground passes
 //! through. It looks only at larger valleys and only at a bounded piece of
 //! land, so every place can be worked out alone and in any order.
-use super::{Grad, Land, V, add, dot, hash, mix, mul, noise, ramp, recent::Recent, spread};
+use super::{
+    CellKey, Grad, Land, LayerKey, V, add, dot, hash, layer_key, mix, mul, noise, ramp,
+    recent::Recent, spread,
+};
 use std::sync::Arc;
 
 type Cell = [i64; 3];
@@ -160,12 +163,12 @@ impl Valley {
 
 #[derive(Debug, Default)]
 pub(super) struct Network {
-    blocks: Recent<[u64; 2], Arc<[Valley]>, BLOCKS>,
+    blocks: Recent<LayerKey, Arc<[Valley]>, BLOCKS>,
     /// The block of the last place, by size. Samples come in rows.
-    last: [Option<(Cell, Arc<[Valley]>)>; LEVELS],
+    last: [Option<(CellKey, Arc<[Valley]>)>; LEVELS],
     /// Heads of the largest valleys, and all valleys by size and cell.
-    heads: Recent<Cell, Option<(V, f64)>, HEADS>,
-    side: Recent<[u64; 2], Option<Valley>, VALLEYS>,
+    heads: Recent<CellKey, Option<(V, f64)>, HEADS>,
+    side: Recent<LayerKey, Option<Valley>, VALLEYS>,
     views: Vec<View>,
     /// Distance in metres between the places that are asked for. Rivers, glaciers
     /// and dunes on the way there read the land at wider spacings of their own.
@@ -201,12 +204,6 @@ fn size(land: &Land, level: usize) -> f64 {
 /// Distance between the smallest valleys, in metres.
 pub(super) fn least(land: &Land) -> f64 {
     size(land, LEVELS - 1)
-}
-fn key(level: usize, c: Cell) -> [u64; 2] {
-    [
-        ((c[0] as u64) << 32) | u64::from(c[1] as u32),
-        ((c[2] as u64) << 32) | level as u64,
-    ]
 }
 /// The place in a cell, or none if the ground does not pass through its middle.
 fn place(land: &Land, level: usize, size: f64, c: Cell) -> Option<(V, V)> {
@@ -310,17 +307,17 @@ fn cap(land: &Land, lie: &Lie) -> Grad {
 
 /// The head of one of the largest valleys, with the height of its bed.
 fn head(land: &Land, net: &mut Network, c: Cell) -> Option<(V, f64)> {
-    if let Some(known) = net.heads.get(&c) {
+    if let Some(known) = net.heads.get(&c.into()) {
         return known;
     }
     let out = place(land, 0, size(land, 0), c)
         .map(|(at, luck)| (at, base(swell(land, at)).v + 0.02 * (1. + luck[0])));
-    net.heads.insert(c, out);
+    net.heads.insert(c.into(), out);
     out
 }
 
 fn valley(land: &Land, net: &mut Network, level: usize, c: Cell) -> Option<Valley> {
-    let key = key(level, c);
+    let key = layer_key(level, c);
     if let Some(known) = net.side.get(&key) {
         return known;
     }
@@ -336,10 +333,8 @@ fn valley(land: &Land, net: &mut Network, level: usize, c: Cell) -> Option<Valle
 fn main(land: &Land, net: &mut Network, c: Cell) -> Option<Valley> {
     let size = size(land, 0);
     let (at, high) = head(land, net, c)?;
-    let mut near = Vec::new();
-    cells(land, size, c, 1, |o| near.push(o));
     let mut best: Option<(f64, V, f64)> = None;
-    for o in near {
+    cells(land, size, c, 1, |o| {
         if let Some((to, low)) = head(land, net, o).filter(|h| h.1 < high) {
             let way = add(at, mul(to, -1.));
             let steep = (high - low) / dot(way, way).max(1.);
@@ -347,7 +342,7 @@ fn main(land: &Land, net: &mut Network, c: Cell) -> Option<Valley> {
                 best = Some((steep, to, low));
             }
         }
-    }
+    });
     // The lowest point around keeps its water in a basin.
     let (_, mouth, low) = best.unwrap_or((0., add(at, [1., 0., 0.]), high));
     let along = add(at, mul(mouth, -1.));
@@ -416,9 +411,9 @@ fn lowest(
 fn block<'a>(land: &Land, net: &'a mut Network, level: usize, at: V) -> &'a [Valley] {
     let size = size(land, level);
     let c = at.map(|x| (x / size).floor() as i64);
-    if net.last[level].as_ref().is_none_or(|l| l.0 != c) {
+    if net.last[level].as_ref().is_none_or(|l| l.0 != c.into()) {
         let found = whole(land, net, level, size, c);
-        net.last[level] = Some((c, found));
+        net.last[level] = Some((c.into(), found));
     }
     net.last[level].as_ref().map_or(&[], |l| &l.1)
 }
@@ -426,15 +421,13 @@ fn block<'a>(land: &Land, net: &'a mut Network, level: usize, at: V) -> &'a [Val
 fn whole(land: &Land, net: &mut Network, level: usize, size: f64, c: Cell) -> Arc<[Valley]> {
     // A head lies no farther from its block than this.
     const REACH: i64 = 5;
-    let key = key(level, c);
+    let key = layer_key(level, c);
     if let Some(known) = net.blocks.get(&key) {
         return known;
     }
-    let mut near = Vec::new();
-    cells(land, size, c, REACH, |o| near.push(o));
     let mid = c.map(|x| (x as f64 + 0.5) * size);
     let mut all = Vec::new();
-    for o in near {
+    cells(land, size, c, REACH, |o| {
         if let Some(v) = valley(land, net, level, o) {
             let from = add(mid, mul(v.mouth, -1.));
             let part = (dot(from, v.along) * v.inverse).clamp(0., 1.);
@@ -444,7 +437,7 @@ fn whole(land: &Land, net: &mut Network, level: usize, size: f64, c: Cell) -> Ar
                 all.push(v);
             }
         }
-    }
+    });
     let all: Arc<[Valley]> = all.into();
     net.blocks.insert(key, all.clone());
     all

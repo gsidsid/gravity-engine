@@ -1,6 +1,4 @@
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
-import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -15,9 +13,6 @@ export function submitWater(mesh: Mesh, water: ShaderMaterial, indices: Uint16Ar
   const part = mesh.subMeshes[0],
     geometry = mesh.geometry
   if (
-    !(engine instanceof ThinEngine) ||
-    engine.version !== 2 ||
-    !engine.getCaps().vertexArrayObject ||
     !geometry ||
     !part ||
     !(radius >= 1e6)
@@ -29,7 +24,6 @@ export function submitWater(mesh: Mesh, water: ShaderMaterial, indices: Uint16Ar
   let swell = Infinity,
     roller = 0
   let buffer: DataBuffer | undefined, uploaded: Uint16Array | undefined
-  let vao: WebGLVertexArrayObject | undefined, program: Effect | undefined
   let short = false
   function restore() {
     if (short) part.indexCount = indices.length
@@ -37,9 +31,9 @@ export function submitWater(mesh: Mesh, water: ShaderMaterial, indices: Uint16Ar
   }
   const after = mesh.onAfterRenderObservable.add(restore)
   const reset = engine.onContextRestoredObservable.add(() => {
-    // The lost context owns all three of these handles.
+    // A restored device needs its own index buffer.
     restore()
-    vao = program = buffer = uploaded = undefined
+    buffer = uploaded = undefined
   })
   const before = mesh.onBeforeDrawObservable.add(() => {
     restore()
@@ -75,15 +69,12 @@ export function submitWater(mesh: Mesh, water: ShaderMaterial, indices: Uint16Ar
     const range = select(projection.m, swell, roller)
     if (range === indices) return
     if (range.length) {
-      if (!buffer) buffer = engine.createIndexBuffer(range, true)
-      else if (range !== uploaded) engine.updateDynamicIndexBuffer(buffer, range)
+      // GPUBuffer capacity is fixed. Reserve the whole sheet once, since
+      // the first camera cut may be far narrower than the next one.
+      buffer ??= engine.createIndexBuffer(indices, true, 'Ocean view indices')
+      if (range !== uploaded) engine.updateDynamicIndexBuffer(buffer, range)
       uploaded = range
-      if (!vao || program !== effect) {
-        if (vao) engine.releaseVertexArrayObject(vao)
-        vao = engine.recordVertexArrayObject(vertices, buffer, effect)
-        program = effect
-      }
-      engine.bindVertexArrayObject(vao, buffer)
+      engine.bindBuffers(vertices, buffer, effect)
     }
     part.indexCount = range.length
     short = true
@@ -98,7 +89,6 @@ export function submitWater(mesh: Mesh, water: ShaderMaterial, indices: Uint16Ar
       before.remove()
       after.remove()
       reset.remove()
-      if (vao) engine.releaseVertexArrayObject(vao)
       if (buffer) engine._releaseBuffer(buffer)
     },
   }

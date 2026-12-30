@@ -3,9 +3,10 @@
 // takes too long without a graphics card: tests/port-operations.test.mjs does.
 // Run it before you merge a branch that joins several parts:
 //   npm run smoke
-// It fails on any page, shader or console error, a lost graphics context, and
-// a clock or height that stands still. The view is tiny, so that it also runs
-// without a graphics card. It says nothing about looks or speed.
+// It fails on page, shader or console errors, unexpected WebGPU device loss,
+// and a clock or height that stands still. GRAVITY_SOFTWARE=1 selects
+// SwiftShader for this small functional check. Do not time it for performance.
+import { observeGPU, webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -39,19 +40,14 @@ try {
   const { GRAVITY_BROWSER: channel, GRAVITY_CHROME: executablePath } = process.env
   browser = await chromium.launch({
     ...(executablePath ? { executablePath } : { channel: channel ?? 'chrome' }),
-    args: ['--mute-audio', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
+    headless: !process.env.GRAVITY_HEADED,
+    args: ['--mute-audio', ...webGPUArgs()],
   })
   const page = await browser.newPage({ viewport: { width: 160, height: 90 } })
   page.on('crash', () => errors.push('The page crashed'))
   page.on('pageerror', (e) => errors.push(e.stack ?? e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-  await page.addInitScript(() =>
-    addEventListener(
-      'webglcontextlost',
-      () => window.interrupted || console.error('Graphics context lost'),
-      true,
-    ),
-  )
+  await page.addInitScript(observeGPU)
 
   // Waits for a condition on the flight's own numbers, and stops at the first error.
   const until = async (what, met, seconds = 90) => {
@@ -110,10 +106,8 @@ try {
   // and then goes on without a key press.
   const interrupt = () =>
     page.evaluate(() => {
-      const lens = document.querySelector('#space').getContext('webgl2').getExtension('WEBGL_lose_context')
-      window.interrupted = true
-      addEventListener('webglcontextlost', () => setTimeout(() => lens.restoreContext(), 300), { capture: true, once: true })
-      lens.loseContext()
+      window.gpuProbe.interrupt()
+      setTimeout(() => window.gpuProbe.resume(), 300)
     })
   // The engine runs at a few percent, so that the ship stays above its pad.
   await page.keyboard.press('x')

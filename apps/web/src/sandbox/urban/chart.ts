@@ -134,6 +134,14 @@ type RadarWindow = Pick<Capital,'wards'|'galleries'|'walks'> & {
   orbit?:boolean
 }
 const windows=new WeakMap<Capital,RadarWindow>()
+type Survey=(area:Range)=>{wards:Uint32Array,galleries:Uint32Array,walks:Uint32Array}
+const surveys=new WeakMap<Capital,Survey>()
+/** The city can share its completed spatial index with the instrument.
+ * A schematic chart before construction still has the full survey. */
+export function radarSectors(city:Capital,survey:Survey){
+  surveys.set(city,survey)
+  return ()=>{if(surveys.get(city)===survey)surveys.delete(city)}
+}
 function outsideWalk(range:Range,row:Capital['walks'][number]){
   return row[7]===4?beyond(range,(row[0]+row[3])*.5,(row[2]+row[5])*.5,812):beyond(range,row[0],row[2],340)
 }
@@ -146,14 +154,21 @@ function nearby(city:Capital,range:Range){
   // Three 512 m terrain tiles of headroom. Only the current window
   // is retained and a metre of slack guards the floating point bounds.
   const area={x:range.x,z:range.z,radius:range.radius+1536}
+  const sector=surveys.get(city)?.(area)
+  function within<T>(rows:T[],query:Uint32Array|undefined,keep:(row:T)=>boolean){
+    if(!query)return rows.filter(keep)
+    const result:T[]=[]
+    for(const i of query)if(keep(rows[i]))result.push(rows[i])
+    return result
+  }
   const rows:RadarWindow={
     area,
-    wards:city.wards.filter(w=>!beyond(area,w[0],w[1],w[2]+w[3])),
-    galleries:city.galleries?.filter(pair=>{
+    wards:within(city.wards,sector?.wards,w=>!beyond(area,w[0],w[1],w[2]+w[3])),
+    galleries:city.galleries&&within(city.galleries,sector?.galleries,pair=>{
       const w=city.wards[pair[0]]
       return !beyond(area,w[0],w[1],450)
     }),
-    walks:city.walks.filter(row=>!outsideWalk(area,row)),
+    walks:within(city.walks,sector?.walks,row=>!outsideWalk(area,row)),
   }
   windows.set(city,rows)
   return rows
@@ -161,7 +176,7 @@ function nearby(city:Capital,range:Range){
 
 /** The aircraft survey consumes full obstruction boxes. Plants only need
  * the perimeter. The radar can request a smaller chart around the pilot. */
-export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=false):Generator<{box:StationBox|UrbanLot,ward?:Ward,polygon?:number[][]}>{
+export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped:boolean|'radar'=false):Generator<{box:StationBox|UrbanLot,ward?:Ward,polygon?:number[][]}>{
   for(const [x,z,y,embed,c,s,id,a,b,d] of city.basins){
     const {site:[u,v],wings}=basins[id]
     if(range&&beyond(range,x,z,u+v))continue
@@ -181,20 +196,23 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
   const plazas=perimeter?undefined:plazaPlan(city)
   // Large overview charts, full obstruction tests and grouped surveys
   // already visit most rows. Do not retain a copy of their address list.
-  const window=range&&!perimeter&&!grouped&&!range.exact&&range.radius<=16000?nearby(city,range):undefined
+  const window=range&&!perimeter&&grouped!==true&&!range.exact&&range.radius<=16000?nearby(city,range):undefined
   const rows=window??city
+  const offices=window&&grouped==='radar'?new Set(Array.from(postalPlan(city).values(),site=>city.wards[site.ward])):undefined
   for(const w of rows.wards){
     const [x,z,u,v,y,embed,c,s,first,count]=w
     if(range&&beyond(range,x,z,u+v))continue
     // The grouped sampler expands the original addresses itself. Expand
     // these three streets here so a superseded corner cannot reappear.
     const plaza=plazas?.at.get(w)
-    yield {box:[x,z,u,v,y-embed,embed,c,s],ward:grouped&&!plaza?w:undefined}
-    if(perimeter||(grouped&&!plaza))continue
-    if(plaza)yield* plazaBoxes(plaza)
-    // Distant clusters stay legible on the radar without rasterizing every house.
     const far=!plaza&&range&&!range.exact&&Math.max(Math.abs(range.x-x),Math.abs(range.z-z))>5000
-    const garage=!far&&!plaza?garagePlot(city,w):undefined
+    // Only ordinary nearby wards have an immutable set of radar returns.
+    // Keep overview and distant skyline silhouettes on their original path.
+    const garage=!far&&!perimeter&&!plaza&&grouped!==true?garagePlot(city,w):undefined
+    const block=!plaza&&(grouped===true||offices&&!far&&!garage&&!offices.has(w))
+    yield {box:[x,z,u,v,y-embed,embed,c,s],ward:block?w:undefined}
+    if(perimeter||block)continue
+    if(plaza)yield* plazaBoxes(plaza)
     let peak=0
     for(let i=first;i<first+count;i++){
       if(plaza&&retired(plaza,i))continue

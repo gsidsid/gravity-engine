@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {registerHooks} from 'node:module'
 import {Vector3 as V, Quaternion as Q} from '@babylonjs/core/Maths/math.vector.js'
-import {createHandover,horizonWeight,reachOf} from '../src/sandbox/view/handover.ts'
+import {createHandover,horizonWeight,reachOf,trackingClarity} from '../src/sandbox/view/handover.ts'
 import {navigation,lenses,smooth} from '../src/sandbox/view/navigation.ts'
 import {local} from '../src/sandbox/simulation/frames.ts'
 import {globe,goTo} from '../src/sandbox/simulation/body.ts'
@@ -239,4 +239,23 @@ test('the same visible ground point never loses its full light when the lens cro
       }
     }
   }
+})
+
+test('only the lifted external camera can see through a low cloud deck',()=>{
+  for(const high of [0,120,7900]){
+    for(const level of [1,1.72,2,3]){
+      const {view}=picture(level,mapLens(),island,high)
+      const lift=view.eye.y
+      assert.equal(trackingClarity(lift,true),0)
+      if(level<=2) assert.equal(trackingClarity(lift,false),0)
+      if(level===3&&high===120) assert.ok(trackingClarity(lift,false)>.8)
+    }
+  }
+  let last=0
+  for(let h=-100;h<4000;h+=10){
+    const next=trackingClarity(h,false)
+    assert.ok(next>=last&&next-last<.01)
+    last=next
+  }
+  assert.equal(last,1)
 })

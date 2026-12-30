@@ -19,7 +19,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { stands } = await import('./stands.ts')
+const { floorLayers, stands } = await import('./stands.ts')
 const { createDeadwood } = await import('./deadwood.ts')
 hooks.deregister()
 
@@ -67,7 +67,18 @@ test('survey and repeated contact patches cut only their own grid before upload'
   }
 })
 
-test('empty woody patches skip tree cards but retain flowers, grasses, ground shade and logs', (t) => {
+test('dedicated lawn and nursery replace only their own floor geometry, preserving shader layer IDs', () => {
+  const layers = (lawn, grown) => [...floorLayers(lawn, grown)].map(([key, , id]) => [key, id])
+  const turf = [['near', 9], ['far', 10]]
+  const debris = ['debris', 13]
+  const litter = [['bracken', 11], ['roots', 12], debris, ['heath', 14], ['shoots', 15]]
+  assert.deepEqual(layers(false, false), [...turf, ...litter])
+  assert.deepEqual(layers(true, false), litter)
+  assert.deepEqual(layers(false, true), [...turf, debris])
+  assert.deepEqual(layers(true, true), [debris])
+})
+
+test('empty woody patches retain flowers, grasses and ground shade without dry-bed meshes', (t) => {
   const { scene, root, data, source } = fixture(t)
   const texture = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
   const common = { defines: [], uniforms: [], samplers: [] }
@@ -79,16 +90,9 @@ test('empty woody patches skip tree cards but retain flowers, grasses, ground sh
   for (const name of ['Sward', 'Grass blades', 'Wildflower colonies']) assert.ok(scene.getMeshByName(name))
   plants.cover.update = () => assert.fail('empty shade must not upload again')
   plants.shade(0, 1, 0)
-  const growing = createDeadwood(root, data, common, texture, [x => x, z => z], false)
-  let previous = scene.meshes.length, count = 0
-  for (;;) {
-    const r = growing.next()
-    const delta = scene.meshes.length - previous
-    assert.ok(delta <= 1)
-    count += delta
-    previous += delta
-    if (r.done) { r.value.dispose(); break }
-  }
-  assert.equal(count, 16)
+  const meshes = scene.meshes.length, materials = scene.materials.length
+  assert.equal(finish(createDeadwood(root, data, common.defines, texture, [x => x, z => z])), undefined)
+  assert.equal(scene.meshes.length, meshes)
+  assert.equal(scene.materials.length, materials)
   plants.dispose()
 })

@@ -2,6 +2,7 @@
 // node --test apps/web/tests/urban-roofs.test.mjs
 // ROOF_SURVEY=1 node --test apps/web/tests/urban-roofs.test.mjs
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import original from '../src/sandbox/urban/leases.json' with { type: 'json' }
@@ -18,17 +19,20 @@ const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.startsWith(root.href) && name.startsWith('.')) {
       if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
-      if (!name.endsWith('.ts')) name += '.ts'
+      if (!name.endsWith('.ts')) name += existsSync(new URL(name + '.ts', context.parentURL)) ? '.ts' : '/index.ts'
     }
     return next(name, context)
   },
 })
-const { Works } = await import('../src/sandbox/port/kit.ts')
+const { Works, tile } = await import('../src/sandbox/port/kit.ts')
 const { metal } = await import('../src/sandbox/port/metalwork.ts')
 const { estate } = await import('../src/sandbox/urban/estates/index.ts')
 const { drawing, roofline } = await import('../src/sandbox/urban/estates/drawing.ts')
 const { roof } = await import('../src/sandbox/urban/estates/terraces.ts')
 const { leaseOf, staffed } = await import('../src/sandbox/urban/estates/setbacks/allocations.ts')
+const { diningRoom } = await import('../src/sandbox/citykit/merchants/diningPlan.ts')
+const { tenancy } = await import('../src/sandbox/citykit/merchants/trades/plan.ts')
+const { executivePad, executiveDeck } = await import('../src/sandbox/citykit/transfers/executiveSurvey.ts')
 hooks.deregister()
 
 const clearGlass = metal.clear()[2]
@@ -152,4 +156,83 @@ test('estate geometry stays inside its lease across climate and detail changes',
   }
   assert.equal(count, 3 * (full ? themes.length * clients.length : examples.size))
   t.diagnostic(count + ' drawings, peak triangles by LOD ' + peaks.join(' / '))
+})
+
+test('banking halls keep their own entrances within the same estate budgets', () => {
+  for (const family of [35, 37]) for (const theme of themes) for (const lod of [1, 2]) {
+    const g = new Works(), index = estateIndex(family)
+    estate(g, theme, index, lod, family)
+    inspect({ g, lease: clients[index], lod, theme })
+  }
+})
+
+test('approach windows match both storefront surveys and give way to real sheltered rooms', () => {
+  const index = clients.findIndex(lease => lease.name === 'Dovecote')
+  for (const theme of themes) {
+    const g = new Works()
+    estate(g, theme, index, 1)
+    const { pos, uv } = g.g.content()
+    const opening = (x, width, bottom, top, z) => {
+      for (let i = 0; i < pos.length / 3; i++) {
+        const k = 3 * i
+        if (Math.abs(pos[k] - (x - width / 2)) > 1e-6 || pos[k + 1] !== top) continue
+        if (pos[k + 2] >= z || pos[k + 2] < z - .2) continue
+        if (Math.abs(pos[k + 3] - (x + width / 2)) > 1e-6 || pos[k + 7] !== bottom) continue
+        assert.equal(Math.floor(uv[2*i]*4) + 4 * Math.floor(uv[2*i+1]*8), tile.windows)
+        return
+      }
+      assert.fail(`missing ${theme} window at ${x}, ${bottom}, ${z}`)
+    }
+    const close = new Works()
+    estate(close, theme, index, 2)
+    const p = close.g.pos, stock = new Float32Array(4 * p.length / 3)
+    close.chartStock(p, stock)
+    const types = new Set()
+    for (const side of [-1, 1]) {
+      const cafe = diningRoom(theme, index, side), shop = tenancy(theme, index, side)
+      const room = cafe ?? shop
+      types.add(cafe ? 'dining' : 'retail')
+      const z = room.front + room.depth
+      if (cafe) for (const q of cafe.panes) opening(side * q.x, q.width, q.bottom, q.top, z)
+      else for (const q of shop.bays)
+        opening(side * (room.start + (q.l + q.r) / 2), q.r - q.l, q.sill, q.lintel, z)
+      const end = cafe ? cafe.end : room.start + shop.w
+      let furnishings = 0
+      for (let i = 0; i < p.length; i += 3) {
+        const x = side * p[i], y = p[i + 1], depth = z - p[i + 2]
+        if (x > room.start && x < end && y > .1 && y < 3 && depth > .2 && depth < room.depth
+          && stock[4*i/3] === -2) furnishings++
+      }
+      assert.ok(furnishings > 100, `${theme} ${room.word} interior lost its shelter or furniture`)
+    }
+    assert.deepEqual(types, new Set(['dining', 'retail']))
+  }
+})
+
+test('executive roofs retain deck altitude, inlays, signal lights and cabin headroom at all distances', () => {
+  for (const family of [36, 157]) {
+    const pad = executivePad(family), [x,y,z] = pad.centre
+    const { clearX, clearZ, inlay, headroom } = executiveDeck
+    let lights
+    for (const lod of [0, 1, 2]) {
+      const site = drawing(new Works(), 'alpine', estateIndex(family), lod)
+      roof(site, site.wings.find(w => roofline(site, w).crown))
+      const { pos } = site.g.g
+      let deck = 0, markings = 0, crest = 0
+      for (let i = 0; i < pos.length; i += 3) {
+        const h = pos[i + 1]
+        crest = Math.max(crest, h)
+        if (Math.abs(h - y) < 1e-6) deck++
+        if (Math.abs(pos[i] - x) > clearX || Math.abs(pos[i + 2] - z) > clearZ) continue
+        assert.ok(h <= y + inlay, 'boarding hardware obstructs the landing')
+        if (h > y) markings++
+      }
+      assert.ok(deck >= 8 && markings >= 12)
+      assert.equal(crest, site.height)
+      assert.ok(crest <= y + headroom)
+      lights ??= site.g.lamps
+      assert.equal(lights.length, 8)
+      assert.deepEqual(site.g.lamps, lights)
+    }
+  }
 })

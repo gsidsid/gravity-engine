@@ -28,30 +28,23 @@ function bringOne(mesh: Mesh) {
   }
 }
 
-/** Request the thin-instance program even if the scene's asynchronous
- * onNewMeshAdded observer has not yet attached the readiness wrapper. */
-export function readyAsCopies(mesh: Mesh, whole?: boolean, ask = mesh.isReady) {
+/** Preflight an instanced drawing before its first placement. Babylon's
+ * shader defines consult both the request and the live instance count. */
+export function readyAsCopies(mesh: Mesh) {
   const back = mesh.hasThinInstances ? undefined : bringOne(mesh)
   try {
-    return ask.call(mesh, whole, true)
+    return mesh.isReady(true, true)
   } finally {
     back?.()
   }
 }
 
-/** Babylon takes a mesh whose copies are all out of sight for a single one. Asked
- * whether that is ready, it prepares a second set of shaders, with which nothing
- * is ever drawn. For a port those were half of its largest shaders. */
-export function askForCopies(mesh: Mesh) {
-  const ask = mesh.isReady
-  mesh.isReady = (whole?: boolean, copies?: boolean) => {
-    // Streets allocate their matrix buffers only on first visibility.
-    // Ask for the instanced program even before the first address arrives.
-    // This exception is only for readiness. A rehearsal must still require
-    // a real matrix buffer before it can issue a draw.
-    if (mesh.hasThinInstances || !drawsCopies(mesh)) return ask.call(mesh, whole, copies)
-    return readyAsCopies(mesh, whole, ask)
-  }
+/** Only full material preflight needs to know about empty instance lists.
+ * Keep Babylon's inexpensive per-frame mesh readiness check untouched. */
+export function readyForDraw(mesh: AbstractMesh) {
+  return !mesh.hasThinInstances && drawsCopies(mesh)
+    ? readyAsCopies(mesh as Mesh)
+    : mesh.isReady(true)
 }
 
 /** What a mesh is drawn with. Known once the mesh is ready. */
@@ -79,9 +72,9 @@ function bringOut(mesh: Mesh, node: TransformNode) {
 export function warm(meshes: readonly AbstractMesh[], few = 3) {
   const open = new Set<string>()
   for (const mesh of meshes) {
-    if (!mesh.subMeshes?.length || mesh.isReady(true)) continue
+    if (!mesh.subMeshes?.length || readyForDraw(mesh)) continue
     // Copies have shaders of their own.
-    open.add(`${mesh.material?.uniqueId} ${mesh.hasThinInstances}`)
+    open.add(`${mesh.material?.uniqueId} ${drawsCopies(mesh)}`)
     if (open.size >= few) break
   }
   return !open.size

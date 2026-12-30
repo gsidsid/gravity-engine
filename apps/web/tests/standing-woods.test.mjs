@@ -21,7 +21,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { woods } = await import('../src/sandbox/genesis/woods.ts')
+const { woods } = await import('./canopy-fixture.mjs')
 hooks.deregister()
 
 function site(x, z, y) {

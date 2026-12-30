@@ -136,7 +136,10 @@ impl Rect {
     fn bounds(self) -> (Key, Key) {
         let [u, v] = self.extent();
         let bin = |d: f64| (d / 128.).floor() as i32;
-        ((bin(self.x - u), bin(self.z - v)), (bin(self.x + u), bin(self.z + v)))
+        (
+            (bin(self.x - u), bin(self.z - v)),
+            (bin(self.x + u), bin(self.z + v)),
+        )
     }
     fn cells(self) -> impl Iterator<Item = Key> {
         let ((a, b), (x, z)) = self.bounds();
@@ -483,7 +486,8 @@ fn arrivals(
             v: 63.,
             ..bearing.shift(0., -125.)
         };
-        if approaches.blocked(q) || grid.blocked(q.expanded(6.))
+        if approaches.blocked(q)
+            || grid.blocked(q.expanded(6.))
             || town
                 .landings
                 .iter()

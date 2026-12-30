@@ -1,46 +1,18 @@
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { bend, curve } from '../../../land/curve'
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { overlay } from '../../../renderer/overlay.ts'
+import { RADIUS } from '../../../simulation/body.ts'
 import { thicknessOf } from '../../../light/haze'
 import { steerLock } from '../../../motorpool/chassis'
 import { axles, rolling, spec } from '../../../urban/fleet/schedule'
 import { campAxles, campRolling, campSpec } from '../../../urban/fleet/bodyworkCampFrame'
-import { contactFragment } from './contactShader'
+import { contactFragment, contactVertex } from './contactShader'
 import { coupeHalf } from '../workshop/coupePlan'
 
 const chassis = [...spec, ...campSpec]
 const wheels = [...rolling, ...campRolling]
 const centers = [...axles, ...campAxles]
-const vertexSource = String.raw`
-  precision highp float;
-  #ifndef BEND
-  ${bend()}
-  #endif
-  ${curve}
-  attribute vec3 position;
-  attribute vec2 uv;
-  attribute vec4 car;
-  attribute vec4 stations;
-  attribute float contactBed;
-  varying float support;
-  uniform mat4 world, view, projection;
-  varying vec2 localPoint;
-  varying vec4 body;
-  varying vec4 steering;
-  varying float depth;
-  void main(){
-    vec4 point=world*vec4(position,1.);
-    point.y-=fall(point.xyz);
-    vec4 eye=view*point;
-    gl_Position=projection*eye;
-    depth=length(eye.xyz);
-    localPoint=uv*(car.xy+.68);
-    body=car;
-    steering=stations;
-    support=contactBed;
-  }
-`
 
 /** One dynamic draw per service, independent of the solar shadow range.
  * Use the actual submitted transform after pitch, bank and lift motion.
@@ -49,18 +21,17 @@ export function rollingContact(root: TransformNode, name: string) {
   const scene = root.getScene()
   const haze = thicknessOf(scene)
   const mesh = new Mesh(name + ' • tyre contact', scene)
-  const shade = new ShaderMaterial(
-    name + ' • underbody occlusion',
-    scene,
-    { vertexSource, fragmentSource: contactFragment(Math.tan(steerLock), true) },
-    {
-      attributes: ['position', 'uv', 'car', 'stations', 'contactBed'],
-      uniforms: ['world', 'view', 'projection', 'air'],
-      needAlphaBlending: true,
-    },
-  )
-  shade.onBindObservable.add(() => shade.getEffect()?.setFloat('air', haze.value))
-  shade.disableDepthWrite = true
+  const shade = overlay(name + ' • underbody occlusion', scene, {
+    vertexSource: contactVertex,
+    fragmentSource: contactFragment(Math.tan(steerLock)),
+  }, {
+    attributes: ['position', 'uv', 'car', 'stations', 'contactBed'],
+    uniforms: ['world', 'view', 'projection', 'air', 'curvature'],
+  }, Constants.ALPHA_COMBINE)
+  shade.backFaceCulling = true
+  shade.onBindObservable.add(() => {
+    shade.getEffect()?.setFloat('air', haze.value).setFloat('curvature', 0.5 / RADIUS)
+  })
   shade.zOffset = -1
   shade.zOffsetUnits = -2
   mesh.metadata = { gravityMobile: true, skipRadiance: true, city: true }

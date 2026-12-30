@@ -1,5 +1,6 @@
 // Run from the repository root with the trajectory/surface/contact WASM built.
 // Accepts an optional local directory for full-size interaction captures.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -18,7 +19,7 @@ const errors=[]
 try{
  await server.listen()
  const url=server.resolvedUrls.local[0]
- browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chrome',args:['--mute-audio']})
+ browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chrome',args:['--mute-audio', ...webGPUArgs()]})
  page=await browser.newPage({viewport:{width:1440,height:900}})
  page.on('pageerror',e=>errors.push(e.message))
  page.on('console',s=>{if(s.type()==='error')errors.push(s.text().slice(0,500))})

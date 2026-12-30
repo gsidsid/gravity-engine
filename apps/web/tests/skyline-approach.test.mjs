@@ -13,6 +13,7 @@ import { siteFor, worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { seating } from '../src/sandbox/simulation/survey.ts'
 import { crew } from '../src/sandbox/view/crew.ts'
 import { cityCells, cityOutline } from '../src/sandbox/view/cityOutline.ts'
+import { surveyDevice } from './district-fixture.mjs'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -24,7 +25,7 @@ const hooks = registerHooks({
   },
   load(url, context, next) {
     if (url.endsWith('/sandbox/light/pipeline.ts'))
-      return { format: 'module', shortCircuit: true, source: 'export const pipelineOf = scene => true' }
+      return { format: 'module', shortCircuit: true, source: 'export const pipelineOf = scene => scene' }
     return next(url, context)
   },
 })
@@ -51,19 +52,20 @@ test('all addresses in the port province belong to exactly one independently upl
   const locations = []
   for (const cell of cells) {
     const [houses, deck] = [...cityOutline(plan.capital, plan.base, world.theme, cell.wards)].filter(Boolean)
-    assert.equal(houses.matrix.length, deck.matrix.length)
-    assert.equal(houses.matrix[13], 10)
-    assert.equal(deck.matrix[13], -80)
-    assert(Math.hypot(houses.matrix[12]-cell.x, houses.matrix[14]-cell.z) <= cell.radius)
-    locations.push(houses.matrix[14])
+    assert.equal(houses.instances.length, deck.instances.length)
+    assert.equal(houses.instances[5], 10)
+    assert.equal(deck.instances[5], -80)
+    assert(Math.hypot(houses.instances[4]-cell.x, houses.instances[6]-cell.z) <= cell.radius)
+    locations.push(houses.instances[6])
   }
   assert.deepEqual(locations, [122, 11752, 35402, 92402])
 })
 
-function survey(t) {
+async function survey(t) {
   goTo(world)
   const engine = new NullEngine({ renderWidth: 1920, renderHeight: 1080 })
   const scene = new Scene(engine)
+  const { draw, buffers, whole } = await surveyDevice(t, scene)
   const camera = new FreeCamera('survey', new Vector3(0, 2000, 0), scene)
   camera.maxZ = 100000
   camera.fov = .9
@@ -77,23 +79,28 @@ function survey(t) {
     }
   }
   function roofs() {
-    return scene.meshes.filter(m => m.metadata?.appeared !== undefined &&
-      m.getTotalIndices() === 72 && m.isEnabled())
+    return draw().rows.filter(r => r.count === 72)
   }
   function positions() {
-    return roofs().map(m => m._thinInstanceDataStorage.matrixData[14]).sort((a,b) => a-b)
+    return roofs().map(r => r.record[6]).sort((a,b) => a-b)
   }
-  return { scene, camera, fly, roofs, positions }
+  return { scene, camera, fly, roofs, positions, draw, buffers, whole }
 }
 
-test('approach and adjacent charts expose the same roofs, bring the outskirts forward, and evict departed cells', t => {
-  const { scene, fly, positions } = survey(t)
+test('approach and adjacent charts expose the same roofs, bring the outskirts forward, and evict departed cells', async t => {
+  const { scene, fly, positions, draw, buffers, whole } = await survey(t)
   const worker = globalThis.Worker
   globalThis.Worker = class { postMessage() {} terminate() {} }
   t.after(() => { globalThis.Worker = worker })
   const arrival = distantPort(scene, world)
   arrival.survey(plan)
   fly()
+  assert.deepEqual(positions(), [122, 11752, 35402])
+  assert.deepEqual(draw().draws.map(d => [d.count, d.instances]), [[72, 3], [36, 3]])
+  assert.equal(buffers.filter(b => b.label === 'District placements').length, 2)
+  const near = whole.slice()
+  near[10] = .0001
+  assert.deepEqual(draw(near).rows.filter(r => r.count === 72).map(r => r.record[6]), [122])
   assert.deepEqual(positions(), [122, 11752, 35402])
   arrival.dispose()
   assert.deepEqual(positions(), [])
@@ -106,10 +113,11 @@ test('approach and adjacent charts expose the same roofs, bring the outskirts fo
   assert.deepEqual(positions(), [92402])
   ground.dispose()
   assert.deepEqual(positions(), [])
+  assert(buffers.every(b => b.destroyed))
 })
 
-test('overlapping chart replacements keep the city and its active pixel coverage on one set of buffers', t => {
-  const { scene, fly, roofs } = survey(t)
+test('overlapping chart replacements keep the city and its active pixel coverage on one set of buffers', async t => {
+  const { scene, fly, roofs } = await survey(t)
   const first = new TransformNode('first', scene)
   const next = new TransformNode('next', scene)
   next.setEnabled(false)
@@ -120,21 +128,17 @@ test('overlapping chart replacements keep the city and its active pixel coverage
   fly()
   const rows = roofs()
   assert.equal(rows.length, 3)
-  const anchor = rows[0].parent
-  const paint = rows[0].material
-  let coverage
-  t.mock.method(paint, 'getEffect', () => ({setFloat: (k,v) => { if (k==='upper') coverage=v }}))
+  const anchor = scene.getTransformNodeByName('Port • neighboring districts')
   const seen = []
   for (let i=0; i<20; i++) {
-    paint.onBindObservable.notifyObservers(rows[0])
-    seen.push(coverage)
+    seen.push(roofs()[0].upper)
     fly(1)
   }
   assert.equal(seen[0], 0)
   assert.equal(seen.at(-1), 1)
   assert(seen.every((n,i) => !i || (seen[i-1]<=n && n-seen[i-1]<.15)))
   nearbyPort(next, { ...site, x: -150, z: 555 }, structuredClone(plan))
-  const same = () => assert.deepEqual(roofs().map(m=>m.uniqueId), rows.map(m=>m.uniqueId))
+  const same = () => assert.deepEqual(roofs().map(r=>r.id), rows.map(r=>r.id))
   fly()
   same()
   next.setEnabled(true)
@@ -142,11 +146,11 @@ test('overlapping chart replacements keep the city and its active pixel coverage
   fly()
   same()
   assert.deepEqual(anchor.position.asArray(), [300, plan.base-7250, 200])
-  paint.onBindObservable.notifyObservers(rows[0])
-  assert.equal(coverage, 1)
+  assert.deepEqual(roofs()[0].world.slice(12,15), [300, plan.base-7250, 200])
+  assert.equal(roofs()[0].upper, 1)
   next.dispose()
   assert(anchor.isDisposed())
-  assert(rows.every(m => m.isDisposed()))
+  assert(rows.every(r => r.page.destroyed))
 })
 
 test('a paved neighbour reuses the decoded plan, while only the small perimeter travels to workers', async t => {

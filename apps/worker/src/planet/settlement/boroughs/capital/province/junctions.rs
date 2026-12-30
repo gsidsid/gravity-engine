@@ -550,7 +550,10 @@ pub(super) fn link(
         if mode == 4. {
             cable::contacts(town, entry.deck, entry.walk);
         } else {
-            town.add(entry.deck, low.max(high) + if mode == 0. { 1.4 } else { 6.4 });
+            town.add(
+                entry.deck,
+                low.max(high) + if mode == 0. { 1.4 } else { 6.4 },
+            );
         }
         town.capital.walks.push(entry.walk);
     }

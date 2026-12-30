@@ -5,16 +5,17 @@ import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { smooth } from '../src/sandbox/view/navigation.ts'
 import { pilotDepth } from '../src/sandbox/view/pilotDepth.ts'
 
-// Read the two actual GLSL cutoffs so a test of projected depths cannot
+// Read the two actual WGSL cutoffs so a test of projected depths cannot
 // keep passing after either shader reintroduces an epsilon.
-const passes = readFileSync(new URL('../src/sandbox/light/passes.ts', import.meta.url), 'utf8')
-const ground = readFileSync(new URL('../src/sandbox/light/ground.ts', import.meta.url), 'utf8')
+const paths = readFileSync(new URL('../src/sandbox/light/trace.wgsl.ts', import.meta.url), 'utf8')
+const history = readFileSync(new URL('../src/sandbox/light/temporal.wgsl.ts', import.meta.url), 'utf8')
+const ground = readFileSync(new URL('../src/sandbox/land/appearance.wgsl.ts', import.meta.url), 'utf8')
 const f = Math.fround
-const trace = f(passes.match(/if\(z>=([\d.]+)\|\|kind==0\)return;/)[1])
-const resolve = f(passes.match(/bool sky=nearest>=([\d.]+),ship=/)[1])
+const trace = f(paths.match(/if \(z >= ([\d.]+) \|\| kind == 0\)/)[1])
+const resolve = f(history.match(/var sky = s\.nearest >= ([\d.]+);/)[1])
 
 test('The clear depth stays sky even with stale metadata, down to a single written tap', () => {
-  assert.match(passes, /float mark=texelFetch\(emission,q,0\)\.a;\s*if\(mark>\.5\)return;/)
+  assert.match(paths, /let mark = textureLoad\(emission, q, 0\)\.a;\s*if \(mark > \.5\)/)
   const gap = 2 ** -24 // FP32 spacing immediately below 1
   const sky = Array(9).fill(1)
   const ray = (z, code, alpha) => z < trace && (code & 7) !== 0 && alpha <= .5
@@ -45,12 +46,12 @@ test('A pilot at 535 m/s retains distant land through a cabin exit and return', 
     const level = 1 + .42 * Math.sin(Math.PI * i / 192)
     const seat = 1 - smooth(1.04, 1.38, level)
     const near = seat ? pilotDepth(seat, 0) : .12
-    const { m } = Matrix.PerspectiveFovRH(1.08, 16 / 9, near, far)
+    const { m } = Matrix.PerspectiveFovRH(1.08, 16 / 9, near, far, true)
     for (const distance of [8, 2400, 16000, 29000, 31000, 35000, 40000, 44000]) {
       // Keep the cabin and near control fixed, fly toward the ridges.
       const w = f(distance < 10000 ? distance : distance - i * 535 / 60)
       const z = f(f(-w * m[10]) + m[14])
-      const depth = f(.5 + .5 * f(z / w))
+      const depth = f(z / w) // WebGPU clip depth is already zero to one.
       assert.ok(depth < 1)
       if (depth >= old) crossings[+(i > 96)]++
       assert.ok(depth < trace && depth < resolve)
@@ -61,10 +62,10 @@ test('A pilot at 535 m/s retains distant land through a cabin exit and return', 
 
 test('The emitter and the resolve agree across the range where adjacent slopes share a depth step', () => {
   const [, cutoff, encode, lower] = ground.match(
-    /if\(gl_FragCoord\.z>([\d.]+)\)\s*return vec4\(0\.,0\.,0\.,-([\d.]+)\/max\(gl_FragCoord\.w,([\de.-]+)\)\);/,
+    /if \(fragmentInputs\.position\.z > ([\d.]+)\) \{ mark\.a = -([\d.]+) \/ max\(fragmentInputs\.position\.w,([\de.-]+)\);/,
   )
-  const [, at] = passes.match(/float mark=nearest>([\d.]+)&&nearest<1\.\?texelFetch\(emission,front,0\)\.a:0\.;/)
-  const [, decode] = passes.match(/return mark<0\.\?-([\d.]+)\*mark:metres\(z\);/)
+  const [, at] = history.match(/let mark = s\.nearest > ([\d.]+) && s\.nearest < 1\.;/)
+  const [, decode] = history.match(/if \(terrain < 0\.\) \{ depth = -([\d.]+) \* terrain;/)
   assert.equal(f(+cutoff), f(+at))
   const half = value => {
     const unit = 2 ** (Math.floor(Math.log2(Math.abs(value))) - 10)
@@ -75,10 +76,10 @@ test('The emitter and the resolve agree across the range where adjacent slopes s
   let coarse = 0, marked = 0
   for (const near of [.035, .12, .28]) {
     const far = 52000
-    const { m } = Matrix.PerspectiveFovRH(1.08, 16 / 9, near, far)
+    const { m } = Matrix.PerspectiveFovRH(1.08, 16 / 9, near, far, true)
     for (let i = 0; i < 600; i++) {
       const distance = f(40000 - i * 535 / 60)
-      const z = f(.5 + .5 * f(f(f(-distance * m[10]) + m[14]) / distance))
+      const z = f(f(f(-distance * m[10]) + m[14]) / distance)
       const raw = f(near / f(1 - z + z * f(near / far)))
       if (Math.abs(raw / distance - 1) > .018) coarse++
       if (z <= f(+cutoff)) continue

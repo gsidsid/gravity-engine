@@ -1,6 +1,7 @@
 // Node 24. The skyline worker must use the same elevation and approach discs
 // as flight before the city's full building catalogue has finished uploading.
 import { test } from 'node:test'
+import { existsSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import assert from 'node:assert/strict'
 import { Scene } from '@babylonjs/core/scene.js'
@@ -16,7 +17,8 @@ const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name)) name += '.ts'
+      if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name))
+        name += existsSync(new URL(name + '.ts', context.parentURL)) ? '.ts' : '/index.ts'
     }
     return next(name, context)
   },

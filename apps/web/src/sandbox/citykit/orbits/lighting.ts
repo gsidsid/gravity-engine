@@ -1,4 +1,4 @@
-import { entrance, radialCut, sill, type Gate } from '../mobility/interlock'
+import { entrance, radialCut, sill, type Gate } from '../mobility/interlock.ts'
 import type { Notice } from './advance'
 import type { Lamp, Orbit } from './survey'
 

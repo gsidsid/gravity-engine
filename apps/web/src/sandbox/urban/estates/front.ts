@@ -20,6 +20,7 @@ import { galleryFit } from '../../citykit/fitout/gallery'
 import { galleryFrame } from '../../citykit/fitout/soffitGlazing.ts'
 import { streetWindows } from '../../citykit/fitout/windowRooms'
 import { estateSpan } from '../../citykit/fitout/windowPlan'
+import { approachDining, approachStore, approachWindows } from './approach'
 
 import { inscription } from '../../citykit/letterpress/cast'
 export { inscription }
@@ -90,9 +91,10 @@ export type Drawing = ReturnType<typeof drawings>
 // Same street datum at every residence level, including the skyline.
 export function housing(g: Works, theme: PortTheme, index: number, detail: number) {
   residence(drawings(g, theme, index), theme, detail, index, businesses[index])
-  if (detail) for (const side of limbs) {
+  if (detail === 1) for (const side of limbs) {
+    if (!approachDining(g, theme, index, side)) approachStore(g, theme, index, side)
+  } else if (detail) for (const side of limbs)
     if (!restaurant(g, theme, index, side, detail)) retail(g, theme, index, side, detail)
-  }
 }
 
 // A pair of 1.10 m glazed leaves. Both sit back inside the reveal, with
@@ -303,7 +305,7 @@ function gallery(b: Drawing, side: number, a: number, end: number) {
       member(zinc, centre, 2.164, 0.261, 0.074, 2.914, 0.144)
     }
   }
-  galleryFit(b, side, a, w, n, true, inscription)
+  galleryFit(b, side, a, w, n, !b.works, inscription)
   if (hot || lease.line === 'terrace') {
     web(g, hot ? frame : lining, x, w - 0.074, [
       [4.52, face + 0.429],
@@ -410,7 +412,7 @@ function shop(b: Drawing, side: number, index: number, branch?: BankingHouse) {
 // remain part of the main building at every distance.
 export function frontage(g: Works, theme: PortTheme, index: number, branch?: BankingHouse) {
   const b = drawings(g, theme, index)
-  streetWindows(b,index,true,branch)
+  streetWindows(b,index,b.lease.size[0]<36,branch)
   portal(b)
   for (const s of limbs) shop(b, s, index, branch)
 }
@@ -480,7 +482,7 @@ export function shopfront(g: Works, theme: PortTheme, index: number, branch?: Ba
     pane(stock, x, (lower + y) / 2, depth, w, y - lower)
     pane(lamp, x, lower + 0.073, depth + 0.022, w - 0.37, 0.084)
   }
-  streetWindows(b,index,false,branch)
+  approachWindows(b,index,branch)
   pane(dark, 0, 1.867, 0.117, (publicHall||lease.use===2)?5.62:2.71, 3.717)
   pane(frame, 0, 3.27, .136, 2*entry-.415, .637)
   cowl(0, 2 * entry + 0.179, 3.524, 4.763, 2.588, dark)
@@ -505,12 +507,11 @@ export function shopfront(g: Works, theme: PortTheme, index: number, branch?: Ba
       galleryFrame(b,s,far,span,estateSpan(index).bays)
       continue
     }
-    if (!service && restaurant(g,theme,index,s,1)) continue
+    if (!service && approachDining(g,theme,index,s)) continue
     const far = start + width + .166, span = end - far
     const bays = estateSpan(index).bays
     galleryFrame(b, s, far, span, bays)
-    if (works) galleryFit(b, s, far, span, bays, false, inscription)
-    if (!service && retail(g,theme,index,s,1)) continue
+    if (!service && approachStore(g,theme,index,s)) continue
     const depth = hot ? 2.465 : cold ? 1.585 : 1.992
     const m = index % 3 === 0 && !works ? shell : works ? frame : trim
     const maker = merchant(theme, word)

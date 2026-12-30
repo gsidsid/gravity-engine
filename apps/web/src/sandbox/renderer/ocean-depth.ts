@@ -1,4 +1,4 @@
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
+import { Constants } from '@babylonjs/core/Engines/constants.js'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Vector2 } from '@babylonjs/core/Maths/math.vector'
@@ -14,12 +14,13 @@ export function broadWater(
 ) {
   const m = fromScreen
   let wet = 0
+  // Unproject the near plane at NDC z=0, as in the sky and ocean shaders.
   for (let v = -2 / 3; v < 1; v += 2 / 3) for (let u = -.75; u < 1; u += .5) {
-    const y = u * m[1] + v * m[5] - m[9] + m[13]
+    const y = u * m[1] + v * m[5] + m[13]
     if (!(y < 0)) continue
     const t = -height / y
-    const east = x + t * (u * m[0] + v * m[4] - m[8] + m[12])
-    const south = z + t * (u * m[2] + v * m[6] - m[10] + m[14])
+    const east = x + t * (u * m[0] + v * m[4] + m[12])
+    const south = z + t * (u * m[2] + v * m[6] + m[14])
     if (elevation(surface, east, south) < mean - 2 && ++wet >= 4) return true
   }
   return false
@@ -40,12 +41,12 @@ export function seaDepth(
   drawn: () => boolean,
 ) {
   const scene = mesh.getScene(), engine = scene.getEngine()
-  if (!(engine instanceof ThinEngine) || engine.version !== 2) return
   const geometry = mesh.geometry, part = mesh.subMeshes[0], count = mesh.getTotalIndices()
   if (!geometry || !part || !count) return
   const view = Matrix.Identity()
   let surface: Elevations | undefined, level = 0
   let failed = false
+  const lost = engine.onContextLostObservable.add(() => { failed = true })
   const flags = engine.getRenderingCanvas()?.dataset
   let cold = flags?.launch === 'preparing'
   const restored = engine.onContextRestoredObservable.add(() => { failed = false })
@@ -56,7 +57,7 @@ export function seaDepth(
     if (!surface || failed || !drawn() || light.opaquePixels < 960 * 540 || info.renderingManager !== scene.renderingManager ||
         !camera || camera !== info.camera || camera.mode !== 0 || camera.cameraRigMode || scene.activeCameras?.length ||
         camera.renderPassId !== engine.currentRenderPassId || scene.forceWireframe || scene.forcePointsCloud ||
-        scene.metadata?.portCapture || engine.useReverseDepthBuffer || engine._gl.isContextLost() ||
+        scene.metadata?.portCapture || engine.useReverseDepthBuffer ||
         scene.clipPlane || scene.clipPlane2 || scene.clipPlane3 || scene.clipPlane4 || scene.clipPlane5 || scene.clipPlane6 ||
         water.clipPlane || water.clipPlane2 || water.clipPlane3 || water.clipPlane4 || water.clipPlane5 || water.clipPlane6 ||
         !(mesh.layerMask & camera.layerMask) || mesh.occlusionType || mesh.ignoreCameraMaxZ || mesh.isUnIndexed ||
@@ -94,9 +95,9 @@ export function seaDepth(
       if (live && (trial || terrain >= count)) break
     }
     if (!live || (!trial && terrain < count) || part.getMaterial() !== water || !part.effect?.isReady() ||
-        !part.effect.getUniform('interiorDepth') || !water.isReadyForSubMesh(mesh, part, false) ||
+        !part.effect.getUniformNames().includes('interiorDepth') || !water.isReadyForSubMesh(mesh, part, false) ||
         !engine.getColorWrite() || !engine.getDepthBuffer() || !engine.getDepthWrite() ||
-        engine.getDepthFunction() !== engine._gl.LEQUAL || engine.getZOffset() || engine.getZOffsetUnits()) return
+        engine.getDepthFunction() !== Constants.LEQUAL || engine.getZOffset() || engine.getZOffsetUnits()) return
     // Use the same onBeforeDraw ring selection as the full sheet. It may
     // shorten indexCount. Restore it immediately, even on interruption.
     scene.resetCachedMaterial()
@@ -139,6 +140,7 @@ export function seaDepth(
     },
     dispose() {
       before.remove()
+      lost.remove()
       restored.remove()
     },
   }

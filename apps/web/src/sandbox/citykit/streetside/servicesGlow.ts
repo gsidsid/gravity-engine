@@ -21,96 +21,82 @@ for(const strip of workStrips){
   sockets.push(strip.lamps.map(({u:x,h:y,d:z,width,reach,flux,end,floor})=>
     ({x,y,z,width,throw:reach,flux,end,floor,mount:0,recess:false})))
 }
-const marketTints=workStrips.map(({number,rgb})=>'if(id=='+number+')tint=vec3('+rgb+');').join('\n  ')
-const lamps=sockets.flat()
-const values=(a:number[])=>a.map(v=>v.toFixed(5)).join(',')
-const spans=sockets.map(row=>{
-  return 'ivec2('+lamps.indexOf(row[0])+','+row.length+')'
-})
-const emitters=lamps.map(({x,y,z,width})=>
-  'vec4('+values([x,y,z-.007,width*.5-.029])+')')
-const cones=lamps.map(q=>
-  'vec4('+values([1/q.throw,q.flux,q.floor,q.end?1:0])+')')
+// Immutable cabinet data. A pixel visits only the lights belonging
+// to its current switchboard, shelf or enclosure.
+const colours: string[] = rows.map((_,i) => i < 3 ? '1.,.852,.654' : i < 6 ? '.868,.945,1.' : '1.,.791,.563')
+colours.push(...workStrips.map(strip => strip.rgb))
+const lamps = sockets.flat()
+const spans = sockets.map(row => 'vec2i('+lamps.indexOf(row[0])+','+row.length+')')
+const line = (...a:number[]) => 'vec4f('+a.map(v=>v.toFixed(5)).join(',')+')'
+const emitters = lamps.map(({x,y,z,width}) => line(x,y,z-.007,width*.5-.029))
+const cones = lamps.map(q => line(1/q.throw,q.flux,q.floor,q.end?1:0))
 
-export const serviceTaskGLSL=String.raw`
-const ivec2 serviceSpan[${spans.length}]=ivec2[${spans.length}](${spans.join(',')});
-const vec4 serviceLamp[${lamps.length}]=vec4[${lamps.length}](${emitters.join(',')});
-const vec4 serviceCone[${lamps.length}]=vec4[${lamps.length}](${cones.join(',')});
+export const serviceTasks = /* wgsl */ `
+const serviceSpan = array(${spans.join(',')});
+const serviceLamp = array(${emitters.join(',')});
+const serviceCone = array(${cones.join(',')});
+const serviceTint = array(${colours.map(c=>'vec3f('+c+')').join(',')});
 
 // A linear diffuser seen from the object, with a cut-off at the front
 // of its hood. The reach is shortened at the next solid shelf. Use the
 // broad residual of the reflector on near-vertical faces and let the
 // machined lips catch the substantially narrower direct reflection.
-vec2 serviceFall(vec3 p,vec3 n,vec4 lamp,vec2 focus){
-  vec3 d=lamp.xyz-p;
+fn serviceFall(p: vec3f, n: vec3f, lamp: vec4f, focus: vec2f) -> vec2f {
+  var d = lamp.xyz-p;
   d.x-=clamp(d.x,-lamp.w,lamp.w);
-  float dy=d.y*focus.x;
-  if(dy<=0.||dy>=1.||d.z<-.018||d.z>.985)return vec2(0.);
-  float side=abs(d.x)/(.083+.436*d.y+.195*d.z);
-  float mask=(1.-smoothstep(.21,1.,side))*(1.-smoothstep(.426,1.,dy));
+  let dy = d.y*focus.x;
+  if (dy<=0.||dy>=1.||d.z < -.018||d.z>.985) { return vec2f(0.); }
+  let side = abs(d.x)/(.083+.436*d.y+.195*d.z);
+  var mask = (1.-smoothstep(.21,1.,side))*(1.-smoothstep(.426,1.,dy));
   mask*=smoothstep(-.018,.021,d.z)*smoothstep(0.,.033,d.y);
   mask*=1.-smoothstep(.299+.35*d.y,.476+.45*d.y,d.z);
-  if(mask<=.001)return vec2(0.);
-  float power=focus.y*mask/(1.+.33*d.y*d.y+.95*d.z*d.z);
-  vec3 ray=d*inversesqrt(dot(d,d)+.0018);
-  float incident=max(0.,dot(ray,n));
+  if (mask<=.001) { return vec2f(0.); }
+  let power = focus.y*mask/(1.+.33*d.y*d.y+.95*d.z*d.z);
+  let ray = d*inverseSqrt(dot(d,d)+.0018);
+  let incident = max(0.,dot(ray,n));
   // A low, broad return in the hood separates the dry edges of the
   // cast ribs from the shadow below. Keep downward faces sheltered.
-  float wash=.73*incident+.392*max(0.,n.z)*smoothstep(-.93,-.31,n.y);
-  float glint=max(0.,dot(n,normalize(ray+vec3(0.,0.,1.))));
+  let wash = .73*incident+.392*max(0.,n.z)*smoothstep(-.93,-.31,n.y);
+  var glint = max(0.,dot(n,normalize(ray+vec3f(0.,0.,1.))));
   glint*=glint;
   glint*=glint;
   glint*=glint;
-  return vec2(wash,incident*glint)*power;
+  return vec2f(wash,incident*glint)*power;
 }
 
-void serviceTask(vec2 uv,vec3 look,inout vec3 radiance){
-  float evening=1.-smoothstep(-.106,.176,citySun.y);
-  if(evening<=0.)return;
-  int id=int(floor(fract(-uv.y)*16.));
-  if(id>=${spans.length})return;
-  vec3 tint=id<3?vec3(1.,.852,.654):(id<6?vec3(.868,.945,1.):vec3(1.,.791,.563));
-  ${marketTints}
-  #ifdef CITY_COVER
-    // The deferred scene amplifies emissive surfaces at night. Meter
-    // the reflector and the diffuser in the same local units as the
-    // gallery lighting and undo that gain before writing the plate.
-    evening/=max(1.,citySun.w);
-  #endif
-  if(uv.y< -49.){
-    // The prism is brightest on its underside. Its front edge stays
-    // readable against the cage without masquerading as a road flare.
-    float beam=.756+.695*max(0.,-normalize(lumenN).y);
-    radiance=pack(unpack(radiance)+tint*(beam*evening));
-    return;
+fn serviceTask(s: Finish, uv: vec2f, face: f32) -> vec3f {
+  let evening = (1.-smoothstep(-.106,.176,uniforms.sun.y))*uniforms.cityGain;
+  let id = i32(fract(-uv.y)*16.);
+  if (evening<=0. || id>=${spans.length}) { return vec3f(0.); }
+  let tint = serviceTint[id];
+  let normal = normalize(fragmentInputs.body);
+  if (uv.y< -49.) {
+    // The prism is brightest on its underside.
+    return tint*((.756+.695*max(0.,-normal.y))*evening);
   }
-  vec3 normal=normalize(lumenN);
-  if(id<${rows.length}&&(lumenP.z<-.19||normal.z<0.))return;
-  ivec2 row=serviceSpan[id];
-  vec2 field=vec2(0.);
-  for(int i=0;i<${Math.max(...sockets.map(row=>row.length))};i++){
-    if(i>=row.y)break;
-    int j=row.x+i;
-    vec4 cone=serviceCone[j];
-    vec3 p=lumenP,n=normal;
-    if(id>=${rows.length}){
-      if(p.y<cone.z)continue;
-      if(cone.w>.5){
-        p=vec3(-p.z,p.y,p.x);
-        n=vec3(-n.z,n.y,n.x);
+  let local = fragmentInputs.local;
+  if (id<${rows.length} && (local.z < -.19 || normal.z<0.)) { return vec3f(0.); }
+  let row = serviceSpan[id];
+  var field = vec2f(0.);
+  for (var j=row.x; j<row.x+row.y; j++) {
+    let cone = serviceCone[j];
+    var p = local;
+    var n = normal;
+    if (id>=${rows.length}) {
+      if (p.y<cone.z) { continue; }
+      if (cone.w>.5) {
+        p = vec3f(-p.z,p.y,p.x);
+        n = vec3f(-n.z,n.y,n.x);
       }
-      if(n.z<0.)continue;
+      if (n.z<0.) { continue; }
     }
-    field+=serviceFall(p,n,serviceLamp[j],cone.xy);
+    field += serviceFall(p,n,serviceLamp[j],cone.xy);
   }
-  if(field.x<.001)return;
-  // Preserve the baked pigment, brushed stock and existing mechanical
-  // shadows. The thin glint picks out a bevel without washing out ink.
-  float rim=1.-clamp(abs(dot(look,normalize(vNormalW))),0.,1.);
-  float satin=(1.-lumenBase.a)*(.17+.83*lumenMeta.r);
-  float edge=satin*(.197*field.y+.061*rim*rim*field.x);
-  vec3 paint=lumenBase.rgb*lumenBase.rgb;
-  vec3 bounce=min(field.x,1.28)*paint*mix(.69,1.16,lumenMeta.b)+edge;
-  radiance=pack(unpack(radiance)+evening*tint*bounce);
+  if (field.x<.001) { return vec3f(0.); }
+  let rim = 1.-saturate(face);
+  let satin = (1.-s.rough)*(.17+.83*s.metal);
+  let edge = satin*(.197*field.y+.061*rim*rim*field.x);
+  let bounce = min(field.x,1.28)*s.base*mix(.69,1.16,s.sky)+edge;
+  return evening*tint*bounce;
 }
 `

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bindWalls, pairedWalls, wallIndices, wallMiddle } from '../src/sandbox/renderer/walls.ts'
+import { wallView, pairedWalls, wallIndices, wallMiddle } from '../src/sandbox/renderer/walls.ts'
 
 function terraces(count = 3) {
   const position = [], normal = [], indices = [], panel = [], uv2 = []
@@ -63,8 +63,7 @@ test('a rotating eye selects every visible wall of each offset tier across a cha
     m[0]=a;m[2]=-b;m[8]=b;m[10]=a;m[12]=5000;m[14]=-2000
     const view=[]
     view[2]=-x*a-z*b;view[10]=x*b-z*a
-    let eye
-    bindWalls({updateFloat4(key,...args){assert.equal(key,'cityEye');eye=args}},
+    const eye=wallView(
       {activeCamera:camera,getViewMatrix:()=>({m:view})},
       {metadata:{pairedWalls:true},getWorldMatrix:()=>({m})})
     const localX=(x-14*eye[2])*c-(z-38*eye[2])*s

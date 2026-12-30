@@ -99,11 +99,14 @@ test('actual articulated vertices keep level shoes, clear the RCS jets, reverse 
   const { hard, moving, update } = fixture(t)
   for (const m of hard) {
     const count = m.getTotalVertices()
-    for (const kind of ['position', 'normal', 'bent', 'transfer']) {
+    // The exterior uses panel seams and baked sky exposure in the colour
+    // alpha channel. Directional bounce streams belong to the cabin.
+    for (const [kind, width] of Object.entries({ position: 3, normal: 3, plate: 3, color: 4, uv: 2, uv2: 2 })) {
       const buffer = m.getVerticesData(kind)
-      assert.equal(buffer.length, count * 3)
+      assert.equal(buffer.length, count * width)
       assert.ok(buffer.every(Number.isFinite), m.name + ' ' + kind)
     }
+    for (const kind of ['bent', 'transfer']) assert.equal(m.isVerticesDataPresent(kind), false)
     assert.ok(m.getIndices().every((i) => i >= 0 && i < count))
   }
   const rays = layout().flatMap((port) => {

@@ -1,9 +1,11 @@
+import { flightDetail, type DetailTier } from '../renderer/motionDetail.ts'
 import { bakeWorks, installWorks } from '../port/upload'
 import { prepareWorks, type Prepared } from '../port/prepared'
 import type { StreetModel } from '../view/streetModels'
 import { StreetQueue } from '../view/streetQueue'
 import { takeWalls, type Drawing as StaticDrawing } from '../view/streetWarm'
 import { streetMotion } from '../view/citySight'
+import type { RoadModel } from './fleet'
 import type { Drawing } from './admiralty/drawing'
 import { Workshop, type Court } from './admiralty/workshop'
 import { shellBaked } from '../vessel/upload'
@@ -11,7 +13,9 @@ import { advance, patient } from '../view/slices'
 import type {Daylight} from './daylight'
 import { copyPlacement,place,type Placements,type Source } from './placements'
 import { grain } from '../view/detail'
+import { streetView } from './distantView'
 import { fall } from '../land/curve'
+import { rigidFootprint } from '../visibility/charts'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -43,10 +47,11 @@ export type Prototype = {
   outlets?:Prepared['outlets']
   data:Float32Array
   count:number
+  prefix?:number
   used:number
   distance:number
   built:boolean
-  dirty:boolean
+  firstDirty?:number
   transient:boolean
   bytes?:number
   placements?:Placements
@@ -59,15 +64,15 @@ const put=(p:Prototype,rows:Float32Array,i:number)=>{
     d.set(p.data)
     p.data=d
     p.built=false
-    p.dirty=false
+    p.firstDirty=undefined
   }
   p.count+=16
   const data=p.data
-  if(p.built&&!p.dirty){
+  if(p.built&&p.firstDirty===undefined){
     let k=0
     while(k<16&&data[j+k]===rows[i+k])k++
     if(k===16)return
-    p.dirty=true
+    p.firstDirty=j/16
   }
   copyPlacement(data,j,rows,i)
 }
@@ -98,19 +103,32 @@ export class Streets {
   private turn=new Float64Array(21)
   private lens=new Float64Array(21)
   private last={x:Infinity,y:Infinity,z:Infinity}
+  readonly vessel={x:0,y:0,z:0}
+  private sheltered=false
+  private camera?:number
   private tick=0
+  tier:DetailTier=0
+  preparing:DetailTier=0
   private crossing=false
   private singleView=false
-  private changed=false
+  private sample=NaN
+  private flyby?:ReturnType<typeof streetView>
+  private expires=0
+  private arrived=false
   private cut=false
   get newView(){return this.cut}
   private dockVisible=false
+  private aligned=false
+  private recording?:ReturnType<typeof streetView>
+  private retained?:ReturnType<typeof streetView>
+  get reusing(){return !!this.retained}
   private backlog:Prototype[]=[]
   private refresh=false
   private readonly lights: ReturnType<typeof streetLighting>
   private readonly utility=roadSwitch()
   private readonly workshop:TransformNode
   private readonly terminal=new Workshop()
+  private inspection=false
   private readonly root:TransformNode
   private readonly kit:Facilities
   private readonly placeOne=new Float32Array(16)
@@ -124,11 +142,14 @@ export class Streets {
       this.cancel()
       this.terminal.dispose()
     })
-    // A partial WebGL update does not keep a recoverable copy in Babylon's
+    // A partial buffer update does not keep a recoverable copy in Babylon's
     // vertex buffer. The complete matrix arrays still live on the survey.
     const restored=root.getScene().getEngine().onContextRestoredObservable
     const observer=restored.add(()=>{
-      for(const part of this.models.values())part.built=part.dirty=false
+      for(const part of this.models.values()){
+        part.built=false
+        part.firstDirty=undefined
+      }
       this.refresh=true
     })
     root.onDisposeObservable.addOnce(()=>restored.remove(observer))
@@ -143,7 +164,7 @@ export class Streets {
   part(key:string,make:Model,transient=false){
     let model=this.models.get(key)
     if(!model){
-      model={key,make,transient,data:empty,count:0,used:0,distance:Infinity,built:false,dirty:false}
+      model={key,make,transient,data:empty,count:0,used:0,distance:Infinity,built:false}
       this.models.set(key,model)
     }
     return model
@@ -178,15 +199,9 @@ export class Streets {
       // Measure the finished local drawings before thin instances can
       // enlarge their bounds. Leave swinging fittings and crew on the
       // complete draw. Their shader can put them outside the static box.
-      const uv=mesh.getVerticesData('uv')
-      let rigid=!mesh.isVerticesDataPresent('motorPhase')
-      if(uv)for(let i=1;i<uv.length;i+=2)if(uv[i]<-1.87&&uv[i]>-3.45){
-        rigid=false
-        break
-      }
-      const {center:c,extendSize:e}=mesh.getBoundingInfo().boundingBox
       // The road switch can turn these on again without another survey.
-      if(rigid)model.bounds={x:c.x,y:c.y,z:c.z,u:e.x,v:e.y,w:e.z,fixtures:!!model.sources}
+      if(part.rigid&&!mesh.isVerticesDataPresent('motorPhase'))
+        model.bounds={...rigidFootprint(mesh),fixtures:!!model.sources}
     }
     mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,streetInstances:true,daylight:this.daylight,cityEntry:this.entry}
     mesh.alwaysSelectAsActiveMesh=true
@@ -266,11 +281,13 @@ export class Streets {
     return false
   }
   add(part:Prototype,source:Float32Array,offset=0){
+    if(this.accepts(part,source,offset))put(part,source,offset)
+  }
+  accepts(part:Prototype,source:Float32Array,offset=0){
     // Unlike houses these draw lists double as the local survey of lights.
-    if(part.bounds&&this.singleView&&
-      !(part.bounds.fixtures&&nearLights(source[offset+12],source[offset+14],this.last,part.sources,source,offset))&&
-      !this.inFrame(part.bounds,source,offset))return
-    put(part,source,offset)
+    return !part.bounds||!this.singleView||
+      part.bounds.fixtures&&nearLights(source[offset+12],source[offset+14],this.last,part.sources,source,offset)||
+      this.inFrame(part.bounds,source,offset)
   }
   /** A visible ward may straddle the frustum or reach behind the camera.
    * Keep survey and level decisions independent of its individual draws. */
@@ -313,7 +330,7 @@ export class Streets {
     const bend=this.curve*radius*(2*Math.sqrt(a*a+c*c)+radius)
     // Keep the entire pan and motion allowance until the next survey,
     // including the far corner of an offset or very large piece.
-    const margin=12+(this.crossing ? .015 : .055)*(range+radius+ey)
+    const margin=(this.recording??this.flyby)?.margin(range+radius+ey)??(12+(this.crossing ? .015 : .055)*(range+radius+ey))
     for(const plane of this.planes!){
       const n=plane.normal
       const distance=n.x*a+n.y*b+n.z*c+plane.d
@@ -323,7 +340,7 @@ export class Streets {
     }
     return true
   }
-  begin(eye:Eye,dockVisible=false){
+  begin(eye:Eye,dockVisible=false,sheltered=false,flightTime=NaN,clearance=0){
     const scene=this.root.getScene()
     const camera=scene.activeCamera
     if(!camera)return false
@@ -331,6 +348,21 @@ export class Streets {
     this.ox=world[12]
     this.oy=world[13]
     this.oz=world[14]
+    // The world origin follows the ship. Transform it back through the
+    // chart's yaw for reservations independent of the current camera.
+    const {x,y,z}=this.vessel
+    this.vessel.x=-(world[0]*this.ox+world[2]*this.oz)
+    this.vessel.y=-this.oy
+    this.vessel.z=-(world[8]*this.ox+world[10]*this.oz)
+    // The visible band and the orders being prepared have independent
+    // lifetimes. A braking event can invalidate the queue even on a held view.
+    const {tier,preparing}=flightDetail(scene)
+    const changed=this.tier!==tier||this.preparing!==preparing
+    this.tier=tier
+    this.preparing=preparing
+    const dt=flightTime-this.sample
+    this.sample=flightTime
+    const flying=dt>0&&dt<.2&&Math.hypot(this.vessel.x-x,this.vessel.y-y,this.vessel.z-z)>150*dt
     // On an adjoining chart the port is yawed as well as translated.
     // Cache both horizontal world columns once for every culling test.
     const rotated=this.xx!==world[0]||this.xz!==world[2]||
@@ -342,7 +374,9 @@ export class Streets {
     const clip=camera.getTransformationMatrix()
     const motion=Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)
     const singleView=!camera.cameraRigMode&&!scene.activeCameras?.length
-    let change=rotated||singleView!==this.singleView||dockVisible!==this.dockVisible||Math.abs(grain()-this.pixel)>.05*this.pixel||motion>streetMotion
+    let change=changed||rotated||camera.uniqueId!==this.camera||singleView!==this.singleView||
+      dockVisible!==this.dockVisible||sheltered!==this.sheltered||
+      Math.abs(grain()-this.pixel)>.05*this.pixel
     // Moving traffic also queries the current lens between surveys.
     const halfZ=scene.getEngine().isNDCHalfZRange
     if(!this.planes)this.planes=Frustum.GetPlanes(clip,halfZ)
@@ -361,6 +395,29 @@ export class Streets {
     }
     a[16]=basis[2];a[17]=basis[6];a[18]=basis[10]
     a[19]=camera.minZ;a[20]=camera.maxZ
+    // Only retain placements in a single, upright perspective chart
+    // whose rendering camera coincides with the caller's local eye.
+    const p=camera.globalPosition
+    this.aligned=singleView&&!sheltered&&camera.mode===0&&world[5]===1&&
+      Math.abs(this.xx*this.xx+this.xz*this.xz-1)<1e-5&&this.xx===this.zz&&this.xz===-this.zx&&
+      Math.abs(this.xx*eye.x+this.zx*eye.z+this.ox-p.x)<1&&Math.abs(eye.y+this.oy-p.y)<1&&
+      Math.abs(this.xz*eye.x+this.zz*eye.z+this.oz-p.z)<1
+    if(this.retained&&(changed||!this.aligned||rotated||camera.uniqueId!==this.camera||dockVisible!==this.dockVisible||
+       this.flyby&&!flying||
+       !this.retained.holds(eye,this.vessel,a,grain(),fall(1)))){
+      this.retained=undefined
+      change=true
+    }
+    // Static blocks stay valid across several moving frames, including
+    // a bounded interval for coalescing newly finished facades. Keep
+    // immediate camera, bay, device and brake transitions. The parked or
+    // slow observer always returns to the six-metre survey.
+    if(this.flyby){
+      if(!change&&!this.refresh&&flying&&this.aligned&&flightTime<this.expires&&
+          this.flyby.holds(eye,this.vessel,a,grain(),fall(1)))return false
+      this.flyby=undefined
+      change=true
+    }
     // A camera cut replaces most of the list. Refill its existing storage
     // directly instead of moving those houses twice, out and back in.
     this.cut=motion>4096
@@ -370,20 +427,29 @@ export class Streets {
       if(turn>.65**2)this.cut=true
     }
     if(Math.abs(a[20]-b[20])>1)change=true
-    this.changed=this.refresh||change
-    if(!this.changed)return false
-    this.refresh=false
+    if(!change&&!this.refresh&&!this.arrived&&motion<=streetMotion)return false
+    this.refresh=this.arrived=false
     this.singleView=singleView
     this.crossing=singleView&&motion>streetMotion&&Number.isFinite(motion)
+    this.camera=camera.uniqueId
+    this.sheltered=sheltered
     this.dockVisible=dockVisible
     this.curve=fall(1)
     this.pixel=grain()
     this.last.x=eye.x;this.last.y=eye.y;this.last.z=eye.z
     b.set(a)
+    if(this.aligned&&flying&&!this.cut){
+      // Leave room for the longest wall approach (954 m) plus the
+      // entire 120 m sweep. At one metre per detail pixel beyond
+      // that allowance the full travel budget is available.
+      const spare=tier===2?1:Math.min(1,Math.max(0,clearance-1100)*this.pixel)
+      this.flyby=streetView(eye,this.vessel,a,this.pixel,this.curve,48+72*spare)
+      this.expires=flightTime+.09+.12*spare
+    }
     this.tick++
     this.backlog.length=0
     for(const part of this.models.values()){
-      if(!part.placements)part.count=0
+      if(!part.placements)part.count=this.retained?part.prefix??0:0
       if(part.lightPlacements)part.lightPlacements.offsets.length=0
       // A landing pilot may visit thousands of different platforms.
       // Only bodies resolved afresh by key can age out. Shared city
@@ -395,17 +461,36 @@ export class Streets {
     }
     return true
   }
+  // Distant static placements own the leading rows of each instance
+  // buffer. Near streets append to that prefix in ordinary survey order.
+  beginDistant(){
+    if(!this.aligned||this.retained)return false
+    // Trade spare pan for translation on fast flights. Even the first
+    // retained sector (1900 m) stays outside the live 1640 m survey.
+    this.recording=streetView(this.last,this.vessel,this.turn,this.pixel,this.curve,
+      this.flyby?224:144,this.flyby ? .012 : .022)
+    return true
+  }
+  endDistant(){
+    // Never pin a fallback drawing if a future asset class starts
+    // streaming finer geometry in these sectors.
+    if(!this.backlog.length){
+      for(const part of this.models.values())if(!part.placements)part.prefix=part.count
+      this.retained=this.recording
+    }
+    this.recording=undefined
+  }
   // Prove visible() for every centre in a sector. Bound the horizontal
   // columns after chart rotation and the additional drop of the furthest
   // corner. The smallest possible range gives the least generous margin.
-  contains(x:number,y:number,z:number,half:number,height:number,nearest:number){
+  contains(x:number,y:number,z:number,half:number,height:number,nearest:number,interior=false){
     if(!this.planes)return true
     const a=x*this.xx+z*this.zx+this.ox,c=x*this.xz+z*this.zz+this.oz
     const b=y+this.oy-this.curve*(a*a+c*c)
     const u=half*(Math.abs(this.xx)+Math.abs(this.zx))
     const v=half*(Math.abs(this.xz)+Math.abs(this.zz))
     const drop=Math.abs(this.curve)*(u*(2*Math.abs(a)+u)+v*(2*Math.abs(c)+v))
-    const margin=34+.055*nearest
+    const margin=interior?0:34+.055*nearest
     for(const plane of this.planes){
       const n=plane.normal
       const extent=Math.abs(n.x)*u+Math.abs(n.y)*(height+drop)+Math.abs(n.z)*v
@@ -419,7 +504,7 @@ export class Streets {
     const b=y+this.oy-this.curve*(a*a+c*c)
     const dx=x-this.last.x,dy=y-this.last.y,dz=z-this.last.z
     const range=Math.sqrt(dx*dx+dy*dy+dz*dz)
-    const margin=radius+35+.055*range
+    const margin=radius+((this.recording??this.flyby)?.margin(range+radius)??(35+.055*range))
     for(const plane of this.planes){
       const n=plane.normal
       if(n.x*a+n.y*b+n.z*c+plane.d < -margin)return false
@@ -432,7 +517,6 @@ export class Streets {
     this.lights?.update(sun)
   }
   end(){
-    this.daylight?.blocks(this.models)
     this.lights?.survey(this.models.values(),this.last)
     // A shared mesh may be ordered by a hundred windows. Its closest
     // instance wins, independent of which neighbourhood was surveyed last.
@@ -458,12 +542,24 @@ export class Streets {
       // updating it would expose stale placements from the previous view.
       mesh.thinInstanceCount=count/16
       part.placements?.publish(mesh)
-      if(part.dirty){
-        mesh.thinInstanceBufferUpdated('matrix')
-        part.dirty=false
+      if(part.firstDirty!==undefined){
+        // A new car, shop or approach must not upload thousands of
+        // unchanged background rows. Offsets are in instance matrices.
+        if(part.firstDirty)mesh.thinInstancePartialBufferUpdate('matrix',count/16-part.firstDirty,part.firstDirty)
+        else mesh.thinInstanceBufferUpdated('matrix')
+        part.firstDirty=undefined
       }
     }
     this.idle.release(this.models)
+  }
+  /** Defer to the current owner without keeping a stale draw request.
+   * If a fine vehicle is waiting, leave it one turn after a street job. */
+  requestVehicle(order:RoadModel) {
+    if(this.terminal.active){
+      this.inspection=order.level===2
+      return
+    }
+    return this.terminal.build(order)
   }
   private loading?:Prototype
   private pending?:Generator<void|'wait',void,void>
@@ -475,12 +571,14 @@ export class Streets {
   /** Generation itself yields between the same small steps used by port
    * fabrication. No high-resolution model for an unseen street is built. */
   stream(){
-    const start=performance.now()
+    const start=performance.now(),inspection=this.inspection
+    this.inspection=false
     // A new survey did not request the active drawing. Release its
     // worker and any unconsumed reply before starting the next one.
     if(this.terminal.active&&this.loading?.used!==this.tick)this.cancel()
     while(performance.now()-start<2.1){
       if(!this.pending){
+        if(inspection)break
         const p=this.backlog.pop()
         if(!p)break
         if(p.mesh)continue
@@ -492,7 +590,7 @@ export class Streets {
       if(!advance(this.pending,2.1-(performance.now()-start)))break
       this.loading=undefined
       this.pending=undefined
-      this.refresh=true
+      this.arrived=true
     }
   }
 }

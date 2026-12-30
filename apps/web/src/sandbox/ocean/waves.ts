@@ -51,7 +51,6 @@ export function packWaves(out: number[], frame: Pick<OceanFrame, 'time' | 'offse
 }
 
 export const tileSize = 128
-export const tileMetres = 43
 const n = tileSize
 const size = n * n
 
@@ -140,82 +139,6 @@ export function inverseTransform(rowLimit = n / 2) {
   }
 }
 
-/** A short, wind-aligned Phillips spectrum supplements the collision swells.
- * Pack derivatives, height and compression in a periodic RGBA texture.
- * The real part combines the two directions of each travelling wave. */
-export function createSpectrum() {
-  const re = new Float32Array(size),
-    im = new Float32Array(size)
-  const amplitude = new Float32Array(size),
-    phase = new Float32Array(size)
-  const frequency = new Float32Array(size)
-  const east = new Float32Array(size),
-    south = new Float32Array(size)
-  const transform = inverseTransform()
-  let seed = 15731
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-  for (let i = 1; i < size; i++) {
-    let x = i % n,
-      z = Math.floor(i / n)
-    if (x >= n / 2) x -= n
-    if (z >= n / 2) z -= n
-    const len = Math.hypot(x, z)
-    const k = (tau * len) / tileMetres
-    const k2 = k * k
-    frequency[i] = Math.sqrt(9.81 * k)
-    phase[i] = tau * random()
-    east[i] = x / len
-    south[i] = z / len
-    amplitude[i] = (Math.sqrt(-2 * Math.log(random())) * Math.exp(-1.12 / k2 - 0.003 * k2)) / k2
-  }
-  const dx = tileMetres / n
-  const clamp = (x: number) => Math.min(255, Math.max(0, 128 + Math.round(x)))
-  return (target: Uint8Array, time: number, u: number, v: number) => {
-    const speed = Math.hypot(u, v)
-    const x = speed > 0.01 ? u / speed : 0.8
-    const z = speed > 0.01 ? v / speed : 0.6
-    const rms = 0.018 + Math.min(speed, 22) * 0.0033
-    let energy = 0
-    for (let i = 0; i < size; i++) {
-      const angle = phase[i] - frequency[i] * time
-      const direction = east[i] * x + south[i] * z
-      const a = amplitude[i] * (0.22 + 0.78 * Math.max(0, direction))
-      re[i] = Math.cos(angle) * a
-      im[i] = Math.sin(angle) * a
-      energy += a * a
-    }
-    transform(re, im)
-    const scale = rms / Math.sqrt(0.5 * energy)
-    const slope = (348 * scale) / (2 * dx)
-    const curvature = 1330 * scale
-    for (let j = 0; j < size; j++) {
-      const row = j & ~(n - 1)
-      const left = re[row + ((j - 1) & (n - 1))],
-        right = re[row + ((j + 1) & (n - 1))]
-      const top = re[(j - n) & (size - 1)],
-        bottom = re[(j + n) & (size - 1)]
-      target[4 * j] = clamp((right - left) * slope)
-      target[4 * j + 1] = clamp((bottom - top) * slope)
-      target[4 * j + 2] = clamp(re[j] * scale * 416)
-      target[4 * j + 3] = clamp((4 * re[j] - left - right - top - bottom) * curvature)
-    }
-  }
-}
-
-// Reserve the wind spectrum for ripples at its native scale and finer.
-// Stretching this 43 m tile across a kilometre while running its clock
-// at full speed made the long patterns move almost five times too fast.
-export const bands = [
-  [1.07183, 0.0131],
-  [2.86491, 0.0253],
-] as const
-export const ripples = [
-  [7.63125, 0.0411],
-  [20.3821, 0.0643],
-] as const
-
-const scales = [...bands, ...ripples]
-
 type RippleFrame = Pick<OceanFrame, 'offset' | 'wind' | 'time' | 'tick'>
 
 // Old recordings lack the simulation's prevailing-wind integral. Accumulate
@@ -234,34 +157,5 @@ export function rippleCurrent() {
       local[2] += state.wind[2] * dt
     }
     return local
-  }
-}
-
-// Decompose each skew patch coordinate on the CPU, in doubles. The shader
-// only sees fractions and bounded cell identifiers, even at remote sites.
-export function packBands(
-  out: number[],
-  state: RippleFrame,
-  travel: readonly number[] = state.tick?.air?.environment?.transport_m ?? [0, 0, 0],
-) {
-  const { offset } = state
-  const [east, , south] = travel
-  for (let i = 0; i < scales.length; i++) {
-    const [scale, current] = scales[i]
-    const x = ((offset[0] - east * current) * scale) / tileMetres
-    const z = ((offset[1] - south * current) * scale) / tileMetres
-    // The last vec4 holds the direct periodic coordinates of both fine bands.
-    if (i >= bands.length) {
-      const base = 4 * bands.length + 2 * (i - bands.length)
-      out[base] = x - Math.floor(x)
-      out[base + 1] = z - Math.floor(z)
-      continue
-    }
-    const u = x - z / Math.sqrt(3),
-      v = (z * 2) / Math.sqrt(3)
-    out[4 * i] = u - Math.floor(u)
-    out[4 * i + 1] = v - Math.floor(v)
-    out[4 * i + 2] = Math.floor(u) % 4093
-    out[4 * i + 3] = Math.floor(v) % 4093
   }
 }

@@ -1,6 +1,6 @@
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
+import { telemetry } from './display.wgsl.ts'
 import { wire, unplug } from './spill'
-import { displayGlass } from './optics'
-import { hideRehearsal } from './travel'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -14,8 +14,6 @@ import { add, mul } from './fabrication'
 import { secondaryFace } from './face'
 import { contour } from './tooling'
 import { paintInstruments } from './instruments'
-import { pipelineOf } from '../light/pipeline'
-import { response } from '../light/glsl'
 import { glass, type PilotControls } from './regions'
 
 // One physical glass mesh for both computers. Precompensate for perspective
@@ -54,43 +52,6 @@ function faces(scene: Scene, root: TransformNode) {
   return mesh
 }
 
-const vertexSource = `
-precision highp float;
-attribute vec3 position,normal;
-attribute vec2 uv;
-uniform mat4 worldViewProjection,eyeTransform;
-uniform float stretch;
-varying vec3 field,point,n;
-void main(){
-  field=vec3(uv,1.)*(-position.z);
-  point=(eyeTransform*vec4(position,1.)).xyz;
-  n=mat3(eyeTransform)*vec3(normal.x/(stretch*stretch),normal.yz);
-  gl_Position=worldViewProjection*vec4(position,1.);
-}`
-
-const fragmentSource = (modern: boolean) => `
-precision highp float;
-uniform sampler2D dataGlass;
-${modern ? response : ''}
-${displayGlass}
-uniform float reveal,panel,atDisplay;
-varying vec3 field,point,n;
-vec3 sampleGlass(vec2 uv){return texture2D(dataGlass,uv,.055-.62*atDisplay).rgb;}
-void main(){
-  // The projected contour already includes the physical toe-in. Keep
-  // every scanline registered to its glazing instead of shearing twice.
-  vec2 uv=field.xy/field.z;
-  vec2 local=vec2(fract(uv.x*2.),uv.y);
-  vec2 dx=dFdx(uv),dy=dFdy(uv);
-  vec3 rgb=sampleGlass(uv);
-  vec3 fringe=.25*(sampleGlass(uv+1.37*dx)+sampleGlass(uv-1.37*dx)+sampleGlass(uv+1.37*dy)+sampleGlass(uv-1.37*dy));
-  vec3 emitted=rgb*(1.-.55*smoothstep(.23,.88,panel));
-  vec3 bloom=texture2D(dataGlass,uv,2.45).rgb;
-  vec3 glazed=laminate(local,emitted,fringe+.70*bloom,point,normalize(n),1.);
-  ${hideRehearsal}
-  gl_FragColor=vec4(${modern ? 'atDisplay>.5?glazed:adopt(glazed)' : 'glazed'},1.);
-}`
-
 /** Update after the host has redrawn the navball and positioned the seat.
  *  The optional dirty flag allows the pilot displays to refresh on a slower
  *  cadence than the camera. Button feedback and restoration stay immediate.
@@ -106,8 +67,9 @@ export function createShipComputers(
   const material = new ShaderMaterial(
     'Flight computers · laminate',
     scene,
-    { vertexSource, fragmentSource: fragmentSource(!!pipelineOf(scene)) },
+    telemetry,
     {
+      shaderLanguage: ShaderLanguage.WGSL,
       attributes: ['position', 'normal', 'uv'],
       samplers: ['dataGlass'],
       uniforms: ['worldViewProjection', 'eyeTransform', 'stretch', 'light', 'ambientLight', 'sky', 'reveal', 'panel', 'atDisplay'],
@@ -146,16 +108,12 @@ export function createShipComputers(
       canvas.height = height
       // Prefilter the two emitters together to stabilize the reticle and
       // small lettering under movement through the angled cover glass.
-      const mips = !engine.needPOTTextures
-      const mode = mips
-        ? Constants.TEXTURE_TRILINEAR_SAMPLINGMODE
-        : Constants.TEXTURE_BILINEAR_SAMPLINGMODE
       const next = new DynamicTexture(
         'Flight computers · telemetry',
         canvas,
         scene,
-        mips,
-        mode,
+        true,
+        Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
         Constants.TEXTUREFORMAT_RGBA,
         false,
       )

@@ -53,6 +53,15 @@ test('letters stay in their box whichever way it is turned', () => {
     assert.ok(hits > 400)
   }
 })
+test('condensed terminal labels preserve the opening between stems', () => {
+  for (const glyph of ['V','0','O']) {
+    const strokes=letters(glyph,[0,0],[.06,0],[0,.5])
+    const ink=(u,v)=>strokes.some(s=>inside(s,u,v))
+    assert.equal(ink(0,.34),false,glyph+' aperture')
+    assert.ok(ink(-.04,.34)&&ink(.04,.34),glyph+' stems')
+    assert.ok(ink(0,-.48),glyph+' base')
+  }
+})
 test('the packed table points at the same shapes', () => {
   const ink = new Ink([0, 0, 64, 64], 4)
   for (let i = 0; i < 40; i++) ink.add(paint(bar([i, 0], [i + 3, 60], 0.2), 0x102030 + i, 0.5))

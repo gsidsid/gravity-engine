@@ -64,7 +64,9 @@ function seabed(scene: Scene, surface: Elevations, mean: number, previous?: Char
 }
 
 export function bathymetry(scene: Scene, water: ShaderMaterial, root: TransformNode) {
-  const empty = RawTexture.CreateRGBATexture(new Uint8Array([0, 0, 0, 0]), 1, 1, scene, false, false)
+  // Keep the same float binding class when the contact survey arrives.
+  const empty = RawTexture.CreateRGBATexture(new Float32Array(4), 1, 1, scene, false, false,
+    Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   let coast: Chart | undefined, near: typeof coast
   let pending: { base: Elevations; mean: number } | undefined
   const none = new Vector4()
@@ -109,36 +111,32 @@ export function bathymetry(scene: Scene, water: ShaderMaterial, root: TransformN
   }
 }
 
-export const bathymetrySource = `
-uniform highp sampler2D shelf,shallows;
-uniform vec4 shelfBox,shallowsBox;
-uniform vec2 shoreOrigin;
-vec4 fetchBed(highp sampler2D field,vec2 at,float n){
-   vec2 dimensions=vec2(n,n+ceil(${intervals}./n));
-   return texture2D(field,(at+.5)/dimensions);
+export const seabedSource = /* wgsl */ `
+var shelf: texture_2d<f32>;
+var shallows: texture_2d<f32>;
+uniform shelfBox: vec4f;
+uniform shallowsBox: vec4f;
+uniform shoreOrigin: vec2f;
+
+// Chart coordinates name cells, never a blend between cells. The same
+// unfiltered inverse map locates the coast, shelf and contact triangles.
+fn bedGrid(map: texture_2d<f32>, p: vec2f, bounds: vec4f) -> vec2f {
+  let n = i32(bounds.w);
+  let a = clamp((p-bounds.xy)*bounds.z,vec2f(0.),vec2f(.999999))*${intervals}.;
+  let i = vec2i(a);
+  let x = textureLoad(map,vec2i(i.x%n,n+i.x/n),0).xy;
+  let z = textureLoad(map,vec2i(i.y%n,n+i.y/n),0).zw;
+  return min(vec2f(bounds.w-1.0001),mix(vec2f(x.x,z.x),vec2f(x.y,z.y),fract(a)));
 }
-vec2 axisCell(float i,float n){return vec2(mod(i,n),n+floor(i/n));}
-float depthHere(highp sampler2D field,vec2 location,vec4 bounds){
-   float n=bounds.w;
-   vec2 a=clamp((location-bounds.xy)*bounds.z,0.,.999999)*${intervals}.;
-   vec2 x=fetchBed(field,axisCell(floor(a.x),n),n).xy;
-   vec2 z=fetchBed(field,axisCell(floor(a.y),n),n).zw;
-   vec2 grid=min(vec2(n-1.0001),mix(vec2(x.x,z.x),vec2(x.y,z.y),fract(a)));
-   vec4 h=fetchBed(field,floor(grid),n);
-   vec2 u=fract(grid);
-   if(u.x+u.y<=1.)return h.x+(h.y-h.x)*u.x+(h.z-h.x)*u.y;
-   return h.w+(h.y-h.w)*(1.-u.y)+(h.z-h.w)*(1.-u.x);
+fn depthHere(map: texture_2d<f32>, p: vec2f, bounds: vec4f) -> f32 {
+  let grid = bedGrid(map,p,bounds);
+  let h = textureLoad(map,vec2i(floor(grid)),0);
+  let u = fract(grid);
+  if (u.x+u.y<=1.) { return h.x+(h.y-h.x)*u.x+(h.z-h.x)*u.y; }
+  return h.w+(h.y-h.w)*(1.-u.y)+(h.z-h.w)*(1.-u.x);
 }
-float edgeDistance(vec2 p,vec4 bounds){
-   vec2 uv=(p-bounds.xy)*bounds.z;
-   return .5-max(abs(uv.x-.5),abs(uv.y-.5));
-}
-float bedDepth(vec2 at){
-   vec2 p=at+shoreOrigin;
-   if(shelfBox.w==0.||edgeDistance(p,shelfBox)<=0.)return 100.;
-   float base=depthHere(shelf,p,shelfBox);
-   float rim=edgeDistance(p,shallowsBox);
-   if(shallowsBox.w==0.||rim<=0.)return base;
-   return mix(base,depthHere(shallows,p,shallowsBox),smoothstep(.0,.09,rim));
+fn edgeDistance(p: vec2f, bounds: vec4f) -> f32 {
+  let uv = abs((p-bounds.xy)*bounds.z-.5);
+  return .5-max(uv.x,uv.y);
 }
 `

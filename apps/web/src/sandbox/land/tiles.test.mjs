@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
@@ -24,22 +25,30 @@ import { cell, corners, decode, detail, quads, top, surveyLevel } from './tile.t
 function field(mesh, kind) {
   const vertex = mesh.getVertexBuffer(kind), data = vertex.getData()
   const signed = kind === 'normal' || kind === 'farNormal'
-  assert.equal(vertex.byteStride, 4)
+  assert.ok(vertex.byteStride >= 4 && vertex.byteStride % 4 === 0)
+  assert.ok(vertex.byteOffset + 4 <= vertex.byteStride)
   assert.equal(vertex.type, signed ? 5120 : 5121)
   assert.equal(vertex.normalized, true)
   const Column = signed ? Int8Array : Uint8Array
-  return new Column(data.buffer, data.byteOffset + vertex.byteOffset, mesh.getTotalVertices()*4)
+  const out = new Column(mesh.getTotalVertices() * 4)
+  for (let i = 0; i < mesh.getTotalVertices(); i++) {
+    const offset = data.byteOffset + vertex.byteOffset + i * vertex.byteStride
+    out.set(new Column(data.buffer, offset, 4), 4 * i)
+  }
+  return out
 }
 
 test('worker views reach the GPU in one packet and old or clipped views preserve signs', () => {
   const bytes = new ArrayBuffer(19)
   const a = new Int8Array(bytes, 2, 8), b = new Uint8Array(bytes, 10, 8)
   a[0] = -127
+  a[4] = -128
+  b[0] = 253
   b[7] = 248
   const raw = packedFields([a,b], 2)
-  assert.equal(raw.buffer, bytes)
-  assert.equal(raw.byteOffset, 2)
-  assert.deepEqual(raw, Uint8Array.of(129,0,0,0,0,0,0,0,0,0,0,0,0,0,0,248))
+  assert.notEqual(raw.buffer, bytes)
+  assert.equal(raw.byteOffset, 0)
+  assert.deepEqual(raw, Uint8Array.of(129,0,0,0,253,0,0,0,128,0,0,0,0,0,0,248))
   assert.deepEqual(packedFields([a,b.slice()], 2), raw)
   assert.throws(() => packedFields([a,b], 1))
 })
@@ -62,6 +71,12 @@ test('stones refill between frames and a high pan preserves the previous close m
   const engine = new NullEngine()
   const scene = new Scene(engine)
   const root = new TransformNode('Ground', scene)
+  const read = VertexBuffer.prototype.getFloatData
+  let expanded = 0
+  t.mock.method(VertexBuffer.prototype, 'getFloatData', function (...args) {
+    if (this.getKind() === 'position' && this.type === VertexBuffer.UNSIGNED_SHORT) expanded++
+    return read.apply(this, args)
+  })
   const allocated = new Set()
   const create = engine.createVertexBuffer.bind(engine)
   engine.createVertexBuffer = (...args) => {
@@ -126,6 +141,11 @@ test('stones refill between frames and a high pan preserves the previous close m
   assert.equal(pending.length, 3)
   assert.equal(rocks.stats.waiting, 3)
   fill()
+  assert.equal(expanded, 0, 'packed positions must stay packed when fitting bounds')
+  for (const mesh of active()) {
+    assert.ok(mesh.geometry.useBoundingInfoFromGeometry)
+    assert.equal(mesh.getBoundingInfo().maximum.y, 121)
+  }
   assert.equal(active().length, 0)
   fine = true
   update()
@@ -247,6 +267,8 @@ test('streamed heights survive clipped, legacy and shared meshes and retain the 
     const key=queue.find(k=>k.level===top&&k.x===0&&k.z===0)
     answer(key)
     const mesh=scene.getMeshByName('Ground '+id(key)),packet=packets.get(id(key))
+    assert.ok(mesh.geometry.useBoundingInfoFromGeometry)
+    assert.equal(mesh.geometry._boundingInfo, mesh.getBoundingInfo())
     if (cut) assert.ok(mesh.getTotalVertices()>corners)
     if (!ledger&&!cut) assert.deepEqual(mesh.getVerticesData('position'),sample(key).position)
     if (ledger&&!cut) {
@@ -638,12 +660,12 @@ test('the contact disk is ready for an immediate turn away from the opening 4 m 
   }
 })
 
-function coldCorner(t, start, bearing, velocity, budget, spare = 0) {
+function coldCorner(t, start, bearing, velocity, budget, spare = 0, terrain = packed[0]) {
   let now = 1000, paid = 0
   t.mock.method(performance, 'now', () => now)
   const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
   const {eye, tiles, root, queue, answer, engine} =
-    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+    replay(t, [], 'mapped', k => decode(terrain, k, () => 0), survey, () => .00112)
   const canvas = {dataset:{launch:'preparing'}}
   t.mock.method(engine, 'getRenderingCanvas', () => canvas)
   eye.set(...start)
@@ -676,7 +698,7 @@ function coldCorner(t, start, bearing, velocity, budget, spare = 0) {
     assert.ok(patch && cell * 2 ** patch.level <= step, 'coarse bank at ' + [x,z,patch?.level])
   }
   delete canvas.dataset.launch
-  return {eye, queue, answer, draw, check}
+  return {eye, queue, answer, draw, check, tiles}
 }
 
 test('a high hover fills the visible ridge before the guessed departure route', t => {
@@ -818,6 +840,57 @@ test('a chase facing back along a 535 m/s turn keeps the near 4 m slope beside t
     draw(new Vector3((east-x)*2,0,(south-z)*2),1000/rate)
     if (i>=2.5*rate) check(-4272,-5580,4)
   }
+})
+
+test('cross-track views share the 2 m queue with the next crossing through a zoom and three reversals', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, queue, answer, engine, scene} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .0016)
+  const canvas = {width: 1280, height: 720, dataset: {launch: 'preparing'}}
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  const camera = new FreeCamera('lens', Vector3.Zero(), scene)
+  camera.fov = .73
+  const velocity = new Vector3(0, 0, 535)
+  const offset = i => {
+    const side = i < 80 || i >= 130 && i < 165 ? 1 : -1
+    const zoom = Math.max(0, 1 - Math.abs(i - 112) / 15)
+    return new Vector3(-side * (48 + zoom * 880), 12 + zoom * 650, 0)
+  }
+  const pitch = (x, z) => {
+    const patch = [...tiles.handoff.shown.keys()].find(t =>
+      Math.floor(x / t.size) === t.x && Math.floor(z / t.size) === t.z)
+    assert.ok(patch)
+    return cell * 2 ** patch.level
+  }
+  let late = 0
+  for (let i = -52; i < 195; i++) {
+    if (!i) delete canvas.dataset.launch
+    const arm = offset(i), gaze = arm.negate().normalize()
+    const ship = new Vector3(-102, 225, -2500 + 535 * Math.max(0, i) / 30)
+    root.position.copyFrom(ship).scaleInPlace(-1)
+    eye.copyFrom(ship).addInPlace(arm)
+    const path = i >= 97 && i <= 127 ? [.15, .3, .5, .75].map(seconds =>
+      ({eye: offset(i + 30 * seconds), seconds})) : undefined
+    now += 33
+    // Three worker replies per two frames, including the zoom.
+    const replies = i < 0 ? 8 : 1 + i % 2
+    for (let k = 0; k < replies && queue.length; k++) answer(queue[0])
+    tiles.update(eye, i < 0 ? Vector3.Zero() : velocity, gaze, path)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+    if (i < 0) continue
+    if (arm.y > 12) {
+      // Follow the centre ray to the flat survey 180 m above datum.
+      const d = (180 - eye.y) / gaze.y
+      assert.ok(pitch(eye.x + d * gaze.x, eye.z) <= (d < 256 ? 2 : d < 512 ? 4 : 8))
+    } else {
+      assert.equal(pitch(eye.x, eye.z), 2)
+      assert.equal(pitch(eye.x, eye.z + .25 * velocity.z), 2, 'off-camera crossing at ' + i)
+      if (pitch(eye.x - Math.sign(arm.x) * 190, eye.z) > 2) late++
+    }
+  }
+  assert.ok(late <= 1, late + ' frames late on the visible slope')
 })
 
 test('four spare replies after a stationary launch fill the 4 m shoulder before the first turn', t => {
@@ -1115,6 +1188,57 @@ test('a vertical start uses spare replies to cover a long first frame without de
   }
 })
 
+for (const [rate, direction, limit] of [[.45,1,7], [.5,-1,4], [.75,1,0]])
+test('low corner at 535 m/s with ' + rate + ' replies per frame', t => {
+  // A ridge on every parent gives the shoulder measurable relief.
+  const ridge = packed[0].slice(), data = new DataView(ridge.buffer)
+  data.setFloat32(8, 188, true)
+  data.setFloat32(12 + 4 * (32 * 65 + 31), 188, true)
+  const {eye, queue, draw, check, answer, tiles} =
+    coldCorner(t, [-320 * direction,230,-2600], [direction,-.2,0], Vector3.Zero(), 410, 0, ridge)
+  const velocity = new Vector3(0,0,535)
+  let late = 0
+  for (let i = 1; i <= 176; i++) {
+    if (Math.floor(i * rate) > Math.floor((i - 1) * rate)) answer(queue[0])
+    eye.addInPlace(velocity.scale(1 / 30))
+    draw(velocity, 1000 / 30)
+    if (tiles.stats.metres > 2) late++
+    // The eye stays on one side of x=0 while looking across the z=0 corner.
+    // Slow replies must protect the direct path before this shoulder.
+    if (rate > .5) check(90 * direction, eye.z, 8)
+  }
+  assert.ok(late <= limit, late + ' frames late on the 2 m path')
+})
+
+test('a detached chase has visible 32 m support when its half-second zoom ends', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis:Float64Array.of(-20480,0,20480), vertices:new Float32Array(36)}
+  const {tiles, eye, root, answer, queue} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .0016)
+  const velocity = new Vector3(-425,0,-320), ship = new Vector3(-2200,230,-1180)
+  const arm = new Vector3(-4600,3450,395), gaze = arm.negate().normalize()
+  const draw = scale => {
+    now += 33
+    root.position.copyFrom(ship).scaleInPlace(-1)
+    eye.copyFrom(ship).addInPlace(arm.scale(scale))
+    tiles.update(eye,velocity,gaze)
+  }
+  for (let i = 0; i < 31; i++) {
+    draw(.01)
+    for (const k of queue.slice()) answer(k)
+  }
+  for (let i = 1; i <= 15; i++) {
+    for (let j = 0; j < 3 && queue.length; j++) answer(queue[0])
+    ship.addInPlace(velocity.scale(1 / 30))
+    draw(i / 15)
+  }
+  // Visible across the next 4 km boundary, outside both direct columns.
+  const flank = [...tiles.handoff.shown.keys()].find(n =>
+    Math.floor(-4223 / n.size) === n.x && Math.floor(1305 / n.size) === n.z)
+  assert.ok(flank && cell * 2 ** flank.level <= 32)
+})
+
 test('a moving glance sees both 8 m shoulders at the split even while the queue is full', t => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)
@@ -1351,6 +1475,55 @@ test('new siblings begin with their parent covers and ease together at a shared 
   }
   assert.deepEqual(center(), [0, 0, 0, 0])
   assert.ok(values().flat().includes(1), 'corners adjacent to coarse terrain stay coupled')
+})
+
+test('interrupted zooms from contact to the horizon keep one shared weight per corner', t => {
+  let clock = 1000, pixel
+  t.mock.method(performance, 'now', () => clock)
+  const terrain = key => decode(packed[Math.max(0, key.level)], key, () => 0)
+  const { eye, tiles, queue, answer } = replay(t, [], 'atlas', terrain, undefined, () => pixel)
+  // Independently compare the target rectangles, including all four
+  // diagonals. Track live corners across reversals, not just at rest.
+  let previous = new Map(), retiring = 0, shared = 0, nearest = Infinity, widest = 0
+  function inspect() {
+    const drawn = tiles.handoff.shown
+    const target = [...new Set([...drawn.values()].map(p => p.goal.tile))]
+    const corners = new Map()
+    for (const [n,p] of drawn) {
+      if (p.goal.tile !== n) retiring++
+      nearest = Math.min(nearest, n.level)
+      if (Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z)
+        widest = Math.max(widest, p.goal.tile.level)
+      for (let k=0; k<4; k++) {
+        const x = (n.x + (k&1)) * n.size, z = (n.z + (k>>1)) * n.size
+        const c = n.border[k], key = [n.level,x,z].join(':')
+        if (corners.has(key)) {
+          shared++
+          assert.equal(corners.get(key).corner,c)
+          continue
+        }
+        const coarse = target.some(t => t.level > n.level &&
+          x >= t.x*t.size && x <= (t.x+1)*t.size && z >= t.z*t.size && z <= (t.z+1)*t.size)
+        assert.equal(c.aim, Number(coarse), key + ' at ' + clock)
+        if (previous.has(key)) assert.ok(Math.abs(previous.get(key).now - c.now) <= .1/.7 + 1e-10)
+        corners.set(key,{corner:c,now:c.now})
+      }
+    }
+    previous = corners
+  }
+  for (const [far,frames] of [[false,95],[true,4],[false,7],[true,40],[false,26]]) {
+    pixel = far ? 2*Math.tan(.9)/180 : 2*Math.tan(.06)/4320
+    eye.set(-132, far ? 70000 : 216, 92)
+    for (let i=0; i<frames; i++) {
+      clock += 40
+      tiles.update(eye)
+      inspect()
+      queue.slice().reverse().forEach(answer)
+    }
+  }
+  assert.equal(nearest,-2)
+  assert.equal(widest,top)
+  assert.ok(retiring && shared)
 })
 
 test('slow workers and repeated changes of course cannot grow a trail of empty nodes', (t) => {

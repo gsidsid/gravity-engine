@@ -88,7 +88,7 @@ changed_checks() {
   fi
   if grep -q '^apps/web/' <<<"$files"; then
     tools/wasm.sh
-    (cd apps/web && node scripts/pack.mjs && node_modules/.bin/tsc --noEmit)
+    (cd apps/web && node scripts/pack.mjs && npm run typecheck)
     node --test $(find apps/web/src -name '*.test.mjs')
   fi
 }

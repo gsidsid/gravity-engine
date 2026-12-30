@@ -24,10 +24,10 @@ const paint = (_i, _index, out) => {
   out.glow = 1
 }
 const geom = { position: [0, 0, 0, 12, 0, 0, 0, 0, 18], index: [0, 1, 2] }
-function rig(t) {
+function rig(t, use) {
   const engine = new NullEngine(),
     scene = new Scene(engine),
-    web = openWeb(scene)
+    web = openWeb(scene, use)
   t.after(() => {
     scene.dispose()
     engine.dispose()
@@ -381,4 +381,129 @@ test('a streamed district only uploads the changed tail and invalidates a reused
   assert(web.data.byteLength < base.byteLength / 8)
   assert.notEqual(web.texture, original)
   assert.deepEqual(calls.image, web.data)
+})
+test('a dry flight needs neither a hull tree nor a placeholder texture for launch', (t) => {
+  const { web, node, calls } = rig(t, 'survey')
+  const ship = node('ship'), hull = node('Kestrel', ship)
+  let reads = 0
+  hull.getVerticesData = () => { reads++; return geom.position }
+  const vanish = web.follow(hull, pose(), () => 1, paint)
+  const cancel = web.follow(node('drone'), pose(), () => 1, paint)
+  cancel()
+  web.requestCoats(ship, false, true)
+  web.stageForLaunch(Infinity)
+  assert(web.update(Infinity, true))
+  assert(web.complete && !web.usable)
+  assert.equal(reads + calls.uploads + web.triangles, 0)
+  vanish()
+  web.requestCoats(ship, true, true)
+  assert(web.update(Infinity) && !web.texture)
+  assert.equal(reads, 0)
+})
+
+test('parallel charts retain static poses, exclude cutouts and keep haze without building a ray texture', t => {
+  const { web, node, calls } = rig(t, 'survey')
+  const parent = node('streets'), mesh = node('lamp', parent, 3)
+  mesh.getIndices = () => [0, 1, 2, 0, 2, 1, 1, 2, 0]
+  const poses = pose(7)
+  web.hide(parent)
+  web.aboveSeaLevel(parent, 20)
+  web.fix(mesh, poses, (t, index, out) => {
+    if (t === 1) { paint(t, index, out); out.clear = true }
+  })
+  poses.fill(0)
+  for (const _ of web.prepare(parent)) { /* hidden */ }
+  assert(!web.hasStatic && !web.usable)
+  web.show(parent)
+  assert(web.update(Infinity) && web.hasStatic && web.complete && web.usable)
+  assert.equal(web.root, -1)
+  assert.equal(calls.uploads + calls.writes.length, 0)
+  const [shape] = web.surveySource().drawings
+  assert.deepEqual([...shape.index], [0, 1, 2, 1, 2, 0])
+  assert.deepEqual([...shape.matrices.slice(12)], [7, -20, 0, 1])
+  assert.equal([...web.glowing()].length, 1)
+  web.requestCoats(node('ship'), false, true)
+  assert(web.complete && web.usable && web.surveySource().drawings.has(shape))
+  web.stageForLaunch(Infinity)
+  mesh.dispose()
+  assert(web.update(Infinity) && !web.hasStatic && !web.usable)
+  assert.equal(calls.uploads + calls.writes.length + web.triangles, 0)
+})
+
+test('an approaching snowy site reuses the roof and sunlight draws without waking parked craft', t => {
+  const { web, node } = rig(t, 'survey')
+  const parent = node('port'), hull = node('ship')
+  web.requestCoats(hull, false, false)
+  let painted = 0
+  web.hide(parent)
+  web.fix(node('roof', parent), pose(), () => { painted++ })
+  web.follow(node('van', parent), pose(), () => 1, () => assert.fail('parked van'))
+  for (const _ of web.prepare(parent)) { /* hidden */ }
+  web.show(parent)
+  assert(web.update(Infinity) && web.complete && web.surveySource().drawings.size === 1 && !web.texture)
+  assert.equal(painted, 1)
+  parent.dispose()
+  web.requestCoats(hull, false, false)
+  web.fix(node('warm roof'), pose(), paint)
+  assert(web.update(Infinity) && web.surveySource().drawings.size === 1)
+})
+
+test('a thaw cannot split a hidden site across two incomplete survey sources', t => {
+  const { web, node } = rig(t, 'survey')
+  const parent = node('port'), ship = node('ship')
+  web.hide(parent)
+  web.requestCoats(ship, false, true)
+  web.fix(node('hangar', parent), pose(), paint)
+  for (const _ of web.prepare(parent)) { /* hidden */ }
+  web.requestCoats(ship, false, false)
+  web.fix(node('terminal', parent), pose(3), paint)
+  web.show(parent)
+  assert(web.update(Infinity) && web.complete && web.surveySource().drawings.size === 2 && !web.texture)
+  assert.equal(web.triangles, 2)
+  assert.equal([...web.glowing()].length, 2)
+})
+
+test('snow wakes a hull and a parked craft separately, without publishing a moving ray tree', (t) => {
+  const { web, node, calls } = rig(t, 'survey')
+  const ship = node('ship'), hull = node('Kestrel', ship), vehicle = node('shuttle')
+  const body = pose(), shuttle = pose(3)
+  web.fix(node('roof'), pose(), paint)
+  const drop = web.follow(hull, body, () => 1, paint)
+  const leave = web.follow(vehicle, shuttle, () => 1, paint)
+  assert(web.update(Infinity) && web.usable)
+  const roof = web.staticRevision
+  assert.equal(web.triangles, 1)
+  assert(!web.rootsOf(ship))
+  assert(!web.nearestMover(0, 0, 0, 9, 100))
+  web.thin(hull, () => true)
+  web.requestCoats(ship, true, false)
+  assert(!web.complete)
+  assert(web.update(Infinity))
+  assert.equal(web.triangles, 2)
+  const roots = web.rootsOf(ship)
+  assert(roots[0] > 0)
+  assert(!web.nearestMover(0, 0, 0, 9, 100))
+  const cut = calls.writes.length
+  web.thin(hull)
+  assert(calls.writes.length > cut)
+  web.requestCoats(ship, true, true)
+  assert(web.update(Infinity))
+  assert(web.texture && web.surveySource().drawings.size === 1 && web.root === -1)
+  assert.equal(web.triangles, 3)
+  assert.equal(web.staticRevision, roof)
+  assert.equal(web.moving, 0)
+  const uploads = calls.uploads + calls.writes.length
+  for (let i = 0; i < 8; i++) {
+    shuttle[12] += 1
+    body[13] += 1
+    web.requestCoats(ship, true, true)
+    assert(web.update(Infinity))
+    assert.equal(web.nearestMover(0, 0, 0, 9, 100).matrix[12], shuttle[12])
+  }
+  assert.equal(calls.uploads + calls.writes.length, uploads)
+  drop()
+  leave()
+  assert(web.update(Infinity))
+  assert.equal(web.triangles, 1)
+  assert.equal(web.staticRevision, roof)
 })

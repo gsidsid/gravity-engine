@@ -13,6 +13,7 @@ import {valleyAir} from './weather'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import {createLand,portHalfExtents} from '../land'
+import type {LensPath} from '../land/lensPath'
 import {canReplace,chartVelocity,nextSurvey,surveyMotion,surveyTurn} from '../land/prediction'
 import {contactReach,nextContact,usefulContact} from '../land/route'
 import {groundOf as groundData,type Groundwork} from '../land/groundwork'
@@ -49,6 +50,7 @@ import {reveal,type Part} from './reveal'
 import {fall} from '../land/curve'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {Built} from './slices'
+import {trackFlight} from '../renderer/motionDetail'
 import {overlapGrass} from '../renderer/grassFlight'
 import {clamp,local} from '../simulation/frames'
 import {airColours,transport} from '../simulation/weather'
@@ -152,7 +154,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      return
    }
    if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
-   if(reply.kind==='gravel'){groundOf(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
+   if(reply.kind==='gravel'){tileGround(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='seat'){
      if(coming){coming.seat=reply;replace();return}
      seat.heights.set(reply.heights,reply.from*seating.rows)
@@ -183,7 +185,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  let settlement:{guide?:RawTexture}={}
  /** The ground that asked for a tile, if it is still there. */
- // Tile request IDs follow the resident grid. Vegetation, rubble and
+ // Tile and gravel IDs follow the resident grid. Vegetation, rubble and
  // survey replies still belong to a single, replaceable local window.
  const tileGround=(id=0)=>id===tileRoute?land:id===coming?.id?coming.land:undefined
  const groundOf=(id=0)=>id===current?land:id===coming?.id?coming.land:undefined
@@ -265,7 +267,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      sketch.root.setEnabled(true)
    }
  }
- // The first visible coast sets the water colour. A rehearsal over dry
+ // The first visible coast sets the water colour. Preparation over dry
  // ground may be several surveys away from that coast.
  let tintAtCoast=false
  function seaAt(d:Region){
@@ -311,13 +313,14 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      show(){land!.unveil();tellTrees()},
    }
    if(!world.port)return [plants]
-   // Begin both downloads with the survey. Landing aids never wait for
-   // the long-range transit and building libraries to finish loading.
+   // The street worker can fetch its own modules alongside the survey.
+   // Landing aids and the roof atlas need not wait for the city library.
    let terminal:typeof import('./terminal')|undefined
    let city:typeof import('./city')|undefined
    const failed=(e:unknown)=>{if(!retired)onFailure(String(e))}
    import('./terminal').then(m=>{terminal=m},failed)
-   import('./city').then(m=>{if(!retired){city=m;m.primeElevations(theme)}},failed)
+   import('./cityEntry').then(m=>{if(!retired)m.prepareCity(theme,preparing)},failed)
+   import('./city').then(m=>{if(!retired)city=m},failed)
    const location={...world,seed:designSeed(world)}
    const initial=planted?data:undefined,firstLand=planted?land?.data:undefined
    const web=webOf(scene),theme=portTheme(world.theme)
@@ -385,8 +388,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      idle:true,
      // During first assembly the worker queue can start on the street
      // library while flight hardware finishes linking shaders. The
-     // terminal snapshot and the final drawable sweep still guard it.
-     ...(preparing?{show(){},meshes:()=>[]}:{}),
+     // terminal snapshot precedes the last regional models. Check their
+     // own finished buffers even when the departure camera faces away.
+     ...(preparing?{show(){},preflight:true}:{}),
      when:()=>!!city&&(!town?.stationBoxes?.length||seated>=seat.heights.length),
      *work(){
        const plan=town!
@@ -433,7 +437,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        yield* fresh.plant({step:seating.step,heights,cover},next.world===chart?land?.plants:undefined)
        const lawn=fresh.grass
        if(lawn)yield* overlapGrass(()=>scene.getFrameId(),()=>!lawn.ready&&!!previousGrass()?.visible)
-       if(atmosphere&&next.world===chart)transfer=yield* atmosphere.prepare(next.data!)
+       if(atmosphere&&next.world===chart)transfer=atmosphere.prepare(next.data!)
      },
      meshes:()=>fresh.root.getChildMeshes(),
      show(){
@@ -508,7 +512,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(sounding)sounding.detail=undefined
    if(data)ocean?.setSeabed(undefined,data.sea,true)
  }
- function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false,stoppedAt=sample.craft.state.time_s){
+ function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,stoppedAt=sample.craft.state.time_s,path?:LensPath){
    const {air,craft}=sample
    if(world.port)workers.departure(low&&scene.getEngine().getRenderingCanvas()?.dataset.launch==='preparing')
    if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
@@ -578,14 +582,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }
    if(active)land?.fell(brokenTrees(sample),craft.state.time_s)
    const wet=active&&!!data&&seesWater(data,east,south,craft.altitude_m+foot,eye,weather.visibility_m)
-   // Prime the water mesh and driver pipeline behind the launch panel
-   // even on a dry departure. Use the ordinary flight targets, once.
-   // A body without waves never incurs the cost.
-   const trial=!wet&&active&&standing&&!!data?.waves.length&&!ocean?.drawn&&
+   // A dry launch can prepare the water layout for a quick turn towards
+   // the coast. Only a visible sea may draw, advance waves or wet the land.
+   const opening=active&&(wet||!!data?.waves.length)&&
      scene.getEngine().getRenderingCanvas()?.dataset.launch==='preparing'
-   if((wet||trial)&&!ocean){flood(data!);tintAtCoast=trial}
+   if((wet||opening&&standing)&&!ocean){flood(data!);tintAtCoast=!wet}
    if(wet&&ocean&&tintAtCoast){ocean.tint(seaAt(data!));tintAtCoast=false}
-   if(ocean)ocean.root.setEnabled(wet||trial)
+   if(ocean)ocean.root.setEnabled(wet)
    // A higher-detail contact mesh is requested on demand, with one request
    // in flight. A moving window changes resolution, never collision authority.
    if(data&&a&&land){
@@ -631,6 +634,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         metadata.doorCycle=port.receiving.progress
       }
       const velocity=chartVelocity(chart.place,craft.state)
+      trackFlight(scene,craft.state.time_s,velocity)
       const altitude=craft.altitude_m+foot+lift
       for(const ground of [land,coming?.land]){
         if(!ground)continue
@@ -644,7 +648,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         if(origin.x!==-x||origin.y!==-altitude||origin.z!==-z)origin.set(-x,-altitude,-z)
         observer.set(eye.x+x,eye.y+altitude,eye.z+z)
         course.set(...(other?chartVelocity(other.place,craft.state):velocity))
-        ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course)
+        ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course,path)
         ground.update(time,weather,sun)
       }
       if(clearance<roamingHeight)advance(sample,east,south,velocity)
@@ -675,10 +679,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
           precipitation:weather.precipitation,visibility_m:weather.visibility_m,
         })
       }
-      port?.update(time,Math.max(0,craft.altitude_m-180),power)
-      flights?.update(time,sun,weather.colours?.mist??mist[chart.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
+      port?.update(time)
+      flights?.update(time)
    }
-   if(ocean&&data&&a&&(wet||trial)){
+   if(ocean&&data&&a&&wet){
      if(!land&&!same&&clearance<roamingHeight)advance(sample,east,south,[0,0,0])
      // Contact stops the physical clock. Continue just the spray and outgoing
      // ripple long enough to show the energy of the recorded impact.
@@ -689,14 +693,15 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        contact:strike?{time:stoppedAt,speed:a.speed_m_s}:undefined})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,chart.theme,sun)
-   if(data&&active&&a)fallout??=createFallout(scene,world.seed)
+   const lumen=pipelineOf(scene)
+   if(data&&active&&a&&lumen)fallout??=createFallout(lumen.frame)
    if(fallout){
      observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
      const speed=a?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
-     fallout.update(weather,temperature,observer,speed,sun,amount*(1-sheltered),seatedView)
+     fallout.update(weather,temperature,observer,speed,amount*(1-sheltered))
    }
-   const lumen=pipelineOf(scene),dusty=lumen?.frame.dust
+   const dusty=lumen?.frame.dust
    if(dusty){
      if(active&&a&&data&&sheltered<1)stir(dusty,{air:a,at:[east,south],above_m:clearance,seconds:time,sunHeight:sun.y,cloud:weather.cloud,
        run:weather.transport_m??[0,0,0],floor:(x,z)=>elevation(data!,x,z)-craft.altitude_m-foot,
@@ -764,7 +769,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      apronLevel:active&&chart.port?sketch?.root.position.y??port?.root.position.y??town?.base:undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
      terrain:active?land?.tiles:undefined,
-     ready:standing&&!trial&&(ported||!close||!!sketch?.stands),whole:whole&&!coming?.restart,detail:!!focus}
+     basin:land?.basin,
+     ready:standing&&(!opening||!!(wet?ocean?.drawn:ocean?.prepared))&&(ported||!close||!!sketch?.stands),whole:whole&&!coming?.restart,detail:!!focus}
  }
  return {get world(){return chart},update,
   /** An explicit reset must start on its own terrain. Normal flight can

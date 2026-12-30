@@ -290,6 +290,49 @@ test('a same-chart handoff shares an outstanding tile across the old and new win
   assert.equal(seen[0].data, seen[1].data)
 })
 
+test('overlapping surveys share one rubble transfer but write independent cover coordinates', t => {
+  const old = globalThis.Worker, pending = [], jobs = [], seen = []
+  t.after(() => { globalThis.Worker = old })
+  globalThis.Worker = class {
+    postMessage(q) { if (q.kind !== 'retire') pending.push([this,q]) }
+    terminate() {}
+  }
+  const world = { theme:'alpine', port:false, seed:7, place:[3300000,5000000] }
+  const team = crew(world, reply => {
+    if (reply.kind !== 'rubble') return
+    const rows = reply.data.stones
+    assert.deepEqual([...rows.subarray(18,20)], [0,0])
+    rows.set([reply.to + 1, reply.to + 2],18)
+    seen.push(reply)
+  }, assert.fail)
+  t.after(() => team.dispose())
+  while (pending.length) answer(...pending.shift())
+  const tile = { level:5, x:-4, z:-14 }
+  team.ask({world,kind:'rubble',tile,to:0})
+  team.move([6592,-3136])
+  team.ask({world,kind:'rubble',tile:{...tile},to:1})
+  team.ask({world,kind:'tile',tile,to:1})
+  team.ask({world:{...world, place:[3300000,5600000]},kind:'rubble',tile,to:2})
+  while (pending.length) {
+    const [worker,q] = pending.shift()
+    if (q.kind !== 'rubble' && q.kind !== 'tile') { answer(worker,q); continue }
+    jobs.push(q.kind)
+    const buffer = new ArrayBuffer(128)
+    const data = { stones:new Float32Array(buffer,0,24), vertices:new Uint8Array(buffer,96,16),
+      indices:new Uint32Array(buffer,112,3), ranges:Uint32Array.of(0,3) }
+    worker.onmessage({data:structuredClone({kind:q.kind,tile:q.tile,to:q.to,data},{transfer:[buffer]})})
+    assert.equal(buffer.byteLength,0)
+  }
+  assert.deepEqual(jobs.sort(), ['rubble','rubble','tile'])
+  const [a,b,c] = seen.sort((x,y) => x.to-y.to).map(r => r.data)
+  assert.deepEqual([...a.stones.subarray(18,20)], [1,2])
+  assert.deepEqual([...b.stones.subarray(18,20)], [2,3])
+  assert.equal(a.vertices,b.vertices)
+  assert.equal(a.indices,b.indices)
+  assert.equal(a.ranges,b.ranges)
+  assert.notEqual(b.vertices,c.vertices)
+})
+
 test('a survey move leaves a worker serving tile arrivals and never aliases another chart', (t) => {
   const old = globalThis.Worker, work = [], jobs = [], results = []
   t.after(() => { globalThis.Worker = old })

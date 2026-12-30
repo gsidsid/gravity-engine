@@ -9,7 +9,6 @@ import { uploadShell } from '../vessel/upload'
 import { finish } from '../capsule/finish'
 import { flow } from '../capsule/flow'
 import { entryShield } from './shield'
-import { debris } from './debris'
 
 function fraction(value: number) {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0
@@ -25,7 +24,7 @@ function support(v: Vector3) {
   )
 }
 
-/** The article is bolted to the body, while the shock and fragments follow
+/** The article is bolted to the body, while the shock follows
  * the actual world-space relative velocity. No simulation state is mutated.
  */
 export function createHeat(scene: Scene, root: TransformNode) {
@@ -61,7 +60,6 @@ export function createHeat(scene: Scene, root: TransformNode) {
   const orientation = Quaternion.Identity()
   stream.rotationQuaternion = orientation
   const plasma = flow(scene, stream)
-  const fragments = debris(scene, root)
   const inverse = Matrix.Identity()
   const xAxis = new Vector3(1, 0, 0),
     yAxis = new Vector3(0, 1, 0),
@@ -110,7 +108,6 @@ export function createHeat(scene: Scene, root: TransformNode) {
     // seat the shell takes over, dimmed to match how that pipeline adds light.
     const shell = air || (cockpit > 0 && !root.isEnabled())
     plasma.update(phase, shell ? (air ? power : power * 0.73) * coverage : 0, failed && coverage > 0, cockpit > 0)
-    fragments.update(phase, failed && visible > 0, wind)
   }
   update(0, 0, 288, 0, false, xAxis)
   return {
@@ -120,7 +117,6 @@ export function createHeat(scene: Scene, root: TransformNode) {
       if (place) scene.onBeforeRenderObservable.remove(place)
       hardware.dispose()
       mount.dispose()
-      fragments.dispose()
       plasma.dispose()
       coating.dispose()
     },

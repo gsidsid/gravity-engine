@@ -1,10 +1,9 @@
-import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
-import type { Engine } from '@babylonjs/core/Engines/engine'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { Vector3, type Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -29,13 +28,14 @@ import {
 } from './rubble'
 import type { LandData } from './field'
 import { createFaces, type Faces, type Rocks } from './rockface'
+import { stoneRows, type StoneRows } from './stoneRows.ts'
 import { prepareRockFace } from '../renderer/landing.ts'
+import { flightDetail } from '../renderer/motionDetail.ts'
 import { approachingLand, nearRockFaces } from '../renderer/shore.ts'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
-import { rubbleShader, shadeShader } from './rubble.glsl'
-import { stones } from '../light/stones'
-import { pipelineOf } from '../light/pipeline'
+import { surveyBounds } from './bounds.ts'
+import { rubbleShader, shadeShader } from './rubble.wgsl'
 import { follow, grain } from '../view/detail'
 import { forms } from '../view/forms'
 
@@ -64,7 +64,7 @@ type Node = RubbleKey & {
   selected: number
   submitted: number
   meshes: Mesh[]
-  rows?: RawTexture
+  rows?: StoneRows
   data?: RubbleData
   face?: ReturnType<Faces['add']>
   triangles: number
@@ -88,10 +88,11 @@ export function createBoulders(
   const icy = data ? iceFields(data) : undefined
   const scene = root.getScene(),
     engine = scene.getEngine()
-  const attributes = ['position', 'stone', 'normal', 'chart', 'paint'],
+  const attributes = ['position', 'normal', 'paint'],
     options = {
       ...common,
       attributes,
+      shaderLanguage: ShaderLanguage.WGSL,
       uniforms: [
         ...common.uniforms,
         'soil',
@@ -105,16 +106,13 @@ export function createBoulders(
         'extent',
         'faced',
       ],
-      samplers: [...common.samplers, 'stones', 'cover', 'grit', 'patches', 'rock_tone', 'rock_form'],
+      samplers: [...common.samplers, 'stones', 'cover', 'grit', 'rock_tone', 'rock_form'],
     }
-  const rock = new ShaderMaterial(
-    'Loose rock',
-    scene,
-    pipelineOf(scene) ? stones(rubbleShader) : rubbleShader,
-    options,
-  )
+  const rock = new ShaderMaterial('Loose rock', scene, rubbleShader, options)
+  surfaceMaterial(rock, 'cutout')
   const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
     ...options,
+    attributes: ['position', 'normal'],
     needAlphaBlending: true,
   })
   // Triangles turn counter-clockwise seen from outside.
@@ -138,7 +136,9 @@ export function createBoulders(
     step = 0,
     limit: number = split[0],
     width = 0,
-    heightOfView = 0
+    heightOfView = 0,
+    displayLevel = 0,
+    requestLevel = 0
   const last = new Vector3(Infinity, 0, 0)
   const forward = Vector3.Forward(scene.useRightHandedSystem)
   const gaze = new Vector3(),
@@ -166,19 +166,16 @@ export function createBoulders(
 
   for (const material of materials)
     material.onBindObservable.add((mesh) => {
-      const n = mesh.metadata as { rows: RawTexture; origin: Vector3 }
+      const { rows, origin, node: tile } = mesh.metadata as { rows: StoneRows; origin: Vector3; node: Node }
       const effect = material.getEffect()
-      effect.setTexture('stones', n.rows)
-      effect.setVector3('origin', n.origin)
-      const tile = (mesh.metadata as { node: Node }).node
+      effect.setTexture('stones', rows.texture)
+      effect.setFloat4('origin', origin.x, origin.y, origin.z, rows.first)
       effect.setFloat('twoForms', tile.data?.far ? 1 : 0)
       effect.setFloat2('entering', tile.from, tile.growth)
       if (material === shade) return
-      const face = tile.face
-      effect.setFloat('faced', face ? 1 : 0)
-      effect.setTexture('patches', face?.texture ?? n.rows)
-      effect.setTexture('rock_tone', faces?.tone ?? n.rows)
-      effect.setTexture('rock_form', faces?.form ?? n.rows)
+      effect.setFloat('faced', tile.face ? 1 : 0)
+      effect.setTexture('rock_tone', faces?.tone ?? rows.texture)
+      effect.setTexture('rock_form', faces?.form ?? rows.texture)
     })
 
   function node(level: number, x: number, z: number) {
@@ -273,18 +270,15 @@ export function createBoulders(
       d.stones[k * row + 18] = coordinate[0](d.origin[0] + d.stones[k * row])
       d.stones[k * row + 19] = coordinate[1](d.origin[2] + d.stones[k * row + 2])
     }
-    n.rows = RawTexture.CreateRGBATexture(
-      d.stones,
-      row / 4,
-      count,
-      scene,
-      false,
-      false,
-      Constants.TEXTURE_NEAREST_SAMPLINGMODE,
-      Constants.TEXTURETYPE_FLOAT,
-    )
+    n.rows = stoneRows(scene, d.stones)
     const name = `${n.level}:${n.x}:${n.z}`
     const shape = new Geometry('Stones ' + name, scene)
+    // Rows are widest first. A tower can overhang even an entire fine tile.
+    const pad = Math.max(n.size * 0.02 + 3, d.stones[11])
+    const bounds = surveyBounds(shape, new BoundingInfo(
+      new Vector3(n.x * n.size - pad, d.low - deepest(), n.z * n.size - pad),
+      new Vector3((n.x + 1) * n.size + pad, d.high, (n.z + 1) * n.size + pad),
+    ))
     const buffer = new Buffer(engine, d.vertices, false, stride, false, false, true)
     const part = (kind: string, offset: number, size: number, type: number, normalized: boolean) =>
       shape.setVerticesBuffer(
@@ -299,18 +293,12 @@ export function createBoulders(
         }),
         d.vertices.length / stride,
       )
-    part('position', 0, 3, VertexBuffer.SHORT, true)
-    part('stone', 6, 1, VertexBuffer.UNSIGNED_SHORT, false)
-    part('normal', 8, 3, VertexBuffer.BYTE, true)
-    part('chart', 11, 1, VertexBuffer.UNSIGNED_BYTE, false)
+    // WebGPU has no scalar byte/short attributes. Read the id and chart
+    // through the fourth lane, retaining the worker's 16-byte vertex.
+    part('position', 0, 4, VertexBuffer.UNSIGNED_SHORT, true)
+    part('normal', 8, 4, VertexBuffer.UNSIGNED_BYTE, true)
     part('paint', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
     shape.setIndices(d.indices)
-    // Rows are widest first. A tower can overhang even an entire fine tile.
-    const pad = Math.max(n.size * 0.02 + 3, d.stones[11])
-    const bounds = new BoundingInfo(
-      new Vector3(n.x * n.size - pad, d.low - deepest(), n.z * n.size - pad),
-      new Vector3((n.x + 1) * n.size + pad, d.high, (n.z + 1) * n.size + pad),
-    )
     n.meshes = materials.map((material) => {
       const mesh = new Mesh(material.name + ' ' + name, scene)
       mesh.parent = root
@@ -423,13 +411,16 @@ export function createBoulders(
     // The child contains all inherited widths as well as the new ones.
     // Skip the redundant packet well inside a split, keeping the direct
     // column and glacier towers for immediate ground contact.
-    const direct = width > 0 && detail > 1 && n.level > 0 && n.level < top &&
+    // Level 1 contains every rock >=24 cm and level 2 every rock >=48 cm.
+    // Never skip the target packet. Existing finer children can cover an
+    // accelerating camera while a previously skipped parent is in flight.
+    const direct = width > 0 && detail > 1 && n.level > displayLevel && n.level < top &&
       !under && !n.ready && !n.asked && d < (detail - .5) * n.size
-    if (measured && !partial && !direct && !n.ready && !n.asked) {
+    if (measured && n.level >= requestLevel && !partial && !direct && !n.ready && !n.asked) {
       request(n, under ? -1 : rank)
     }
     const holding = !n.ready && branches.has(n.id)
-    if (n.level > 0 && (partial || holding || d < detail * n.size)) {
+    if (n.level > 0 && (partial || holding || n.level > requestLevel && d < detail * n.size)) {
       if (!partial && !direct && !holding && !n.ready) {
         let cached = false
         for (let k = 0; k < 4 && !cached; k++)
@@ -456,6 +447,13 @@ export function createBoulders(
         if (beyond(eye, u, v, n.size / 2, childReach)) continue
         const child = node(n.level - 1, u, v)
         whole = visit(child, eye, out, childWidth, priority, measured && (n.ready || partial || direct)) && whole
+      }
+      // Brake preparation shares the ordinary six-job budget but never
+      // replaces a displayed parent before the actual speed band changes.
+      if (n.ready && n.level === displayLevel && !partial) {
+        out.length = at
+        out.push(n)
+        return true
       }
       if (!n.ready && (direct || holding)) {
         if (out.length > at) nextBranches.add(n.id)
@@ -563,6 +561,12 @@ export function createBoulders(
   /** `eye` in site metres, `pixel` the angle of one pixel. */
   function update(eye: Vector3, pixel: number) {
     if (disposed) return
+    const { tier, preparing } = flightDetail(scene)
+    if (tier !== displayLevel || preparing !== requestLevel) {
+      displayLevel = tier
+      requestLevel = preparing
+      stale = true
+    }
     const target = scene.activeCamera ? splitFor() : 1
     if (grain() !== step) {
       step = grain()
@@ -699,8 +703,7 @@ export function createBoulders(
     /** Once the rocks are known, near stones get their full surface. */
     setRocks(rocks: Rocks, seed: number) {
       // Lost graphics are followed by a new scene with its own rocks.
-      if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost())
-        return
+      if (faces) return
       faces = createFaces(scene, rocks, seed)
       if (rocks.names.length && data && nearRockFaces(root, data)) {
         // All minerals use the same program, including the first natural one.

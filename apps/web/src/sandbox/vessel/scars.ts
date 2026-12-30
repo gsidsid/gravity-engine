@@ -5,52 +5,54 @@ import type { HullShape } from './shape'
 
 // Damage on the skin of the ship. Every place takes the condition of the part that
 // it belongs to, most on the side that the harm came from, and marks sit where the
-// hull struck something. What that does to sheets and blocks is up to light/plating.
-// Nothing here knows the shape of the ship.
+// hull struck something. The coating decides how to expose the damage.
 
 const partLimit = 24,
   markLimit = 8
 export const scarUniforms = ['scarCount', 'scarLow', 'scarHigh', 'scarFrom', 'scarMark', 'scarHot']
 
-// Needs the noise of light/wear.
-export const scarFragment = `
-uniform float scarCount,scarHot;
-// Box of each part with its damage and soot, and the side they came from.
-uniform vec4 scarLow[${partLimit}],scarHigh[${partLimit}];
-uniform vec3 scarFrom[${partLimit}];
-uniform vec4 scarMark[${markLimit}];
-/** Strength lost, nearness of a blow, soot, and the push of a blow on the skin. */
-struct Scar{float damage;float hit;float soot;vec3 bump;};
-Scar scarOf(vec3 at,vec3 face){
-  Scar s=Scar(0.,0.,0.,vec3(0.));
-  if(scarCount<.5)return s;
-  float all=1e-9;
-  for(int i=0;i<${partLimit};i++){
-    if(float(i)>=scarCount)break;
-    vec3 d=max(max(scarLow[i].xyz-at,at-scarHigh[i].xyz),0.);
-    float w=1./(.03+dot(d,d));w*=w;
-    // A part with little strength left shows it on all sides.
-    float side=.4+.6*smoothstep(-.5,.7,dot(face,scarFrom[i]));
-    vec2 own=vec2(scarLow[i].w,scarHigh[i].w);
-    own*=mix(vec2(side),vec2(1.),own*own*own);
-    s.damage+=own.x*w;s.soot+=own.y*w;all+=w;
+export const scarFragment = /* wgsl */ `
+uniform scarCount: f32;
+uniform scarHot: f32;
+uniform scarLow: array<vec4f,${partLimit}>;
+uniform scarHigh: array<vec4f,${partLimit}>;
+uniform scarFrom: array<vec3f,${partLimit}>;
+uniform scarMark: array<vec4f,${markLimit}>;
+
+struct Scar { damage: f32, hit: f32, soot: f32, bump: vec3f }
+fn scarOf(at: vec3f, face: vec3f) -> Scar {
+  var s: Scar;
+  if (uniforms.scarCount<.5) { return s; }
+  var total = 1e-9f;
+  for (var i=0; i<min(${partLimit},i32(uniforms.scarCount)); i++) {
+    let low = uniforms.scarLow[i];
+    let high = uniforms.scarHigh[i];
+    let d = max(max(low.xyz-at,at-high.xyz),vec3f(0.));
+    let w = 1./(.03+dot(d,d));
+    let side = .4+.6*smoothstep(-.5,.7,dot(face,uniforms.scarFrom[i]));
+    let loss = vec2f(low.w,high.w);
+    let signal = loss*mix(vec2f(side),vec2f(1.),loss*loss*loss);
+    s.damage += signal.x*w*w;
+    s.soot += signal.y*w*w;
+    total += w*w;
   }
-  s.damage/=all;s.soot/=all;
-  for(int i=0;i<${markLimit};i++){
-    vec4 mark=scarMark[i];
-    if(mark.w<=0.)break;
-    vec3 q=(at-mark.xyz)/mark.w;
-    float r=length(q);
-    if(r>3.2)continue;
-    float rays=wearNoise(normalize(q+1e-4)*6.+mark.xyz),mid=wearNoise(at*3.1);
-    s.hit=max(s.hit,1.-smoothstep(.2,1.25,r+(mid-.5)*.5));
-    s.soot=max(s.soot,.9*(1.-smoothstep(.4,2.7,r+(rays-.5)*1.5+(mid-.5)*.6)));
-    s.bump-=q*1.3*exp(-1.8*r*r)*(.5+mid);
+  s.damage /= total;
+  s.soot /= total;
+  for (var i=0; i<${markLimit}; i++) {
+    let mark = uniforms.scarMark[i];
+    if (mark.w<=0.) { break; }
+    let q = (at-mark.xyz)/mark.w;
+    let r = length(q);
+    if (r>3.2) { continue; }
+    let rays = mottling(q/max(.001,r)*6.+mark.xyz);
+    let mid = mottling(at*3.1);
+    s.hit = max(s.hit,1.-smoothstep(.2,1.25,r+(mid-.5)*.5));
+    s.soot = max(s.soot,.9*(1.-smoothstep(.4,2.7,r+(rays-.5)*1.5+(mid-.5)*.6)));
+    s.bump -= q*1.3*exp(-1.8*r*r)*(.5+mid);
   }
   return s;
 }
-/** Fresh edges glow for a while. */
-vec3 scarGlow(float heat){return vec3(1.,.2,.03)*heat*heat*1.7+vec3(1.,.5,.16)*pow(heat,5.)*2.6;}`
+`
 
 /** What the outside of the ship shows. Undefined for a ship as built. */
 export type Wounds = { hardware?: Pick<Hardware, 'parts' | 'marks'> }

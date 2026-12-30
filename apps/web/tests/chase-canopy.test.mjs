@@ -7,7 +7,6 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { branchEnd, branchSurvey, handover } from '../src/sandbox/genesis/branchSurvey.ts'
 import { pack } from '../src/sandbox/genesis/far.ts'
 import { bunchesAt, quadsFrom } from '../src/sandbox/genesis/farview.ts'
-import { order } from '../src/sandbox/genesis/order.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -18,7 +17,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { woods } = await import('../src/sandbox/genesis/woods.ts')
+const { woods } = await import('./canopy-fixture.mjs')
 hooks.deregister()
 
 const pixel = 2 * Math.tan(0.73 / 2) / (1080 * (2 / 3))
@@ -86,7 +85,7 @@ test('an asynchronous branch replaces its own crown only while drawn, including 
     else globalThis.Worker = original
   })
   const sorter = workers.get('order.worker.ts'), grow = workers.get('far.worker.ts')
-  const { trees, survey, far } = sorter.sent.shift()
+  const { trees, survey } = sorter.sent.shift()
   const choose = branchSurvey(trees, survey)
   const face = z => forest.update(0, 0, 0, { ...gaze, z }, eye.cone)
   let flag = 0, arrival
@@ -100,12 +99,10 @@ test('an asynchronous branch replaces its own crown only while drawn, including 
   face(-1)
   sorter.onmessage({ data: choose(obsolete) })
   assert.ok(!grow.sent.some(r => r.trees.length), 'no branch jobs from the stale heading')
-  sorter.onmessage({ data: order(trees, obsolete, far) })
   face(1)
-  sorter.onmessage({ data: order(trees, sorter.sent.shift().eye, far) })
+  sorter.onmessage({ data: choose(sorter.sent.shift().eye) })
   const current = sorter.sent.shift().eye
   sorter.onmessage({ data: choose(current) })
-  sorter.onmessage({ data: order(trees, current, far) })
   const [{ id, tree }] = grow.sent.find(r => r.trees.length).trees
   assert.equal(flag, 0)
   grow.onmessage({ data: { ids: [id], grown: [pack(tree, 4101)], ms: 0 } })

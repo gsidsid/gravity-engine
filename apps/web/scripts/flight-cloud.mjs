@@ -1,37 +1,62 @@
 // The attachment is premultiplied radiance and transmission, upstream of
-// temporal integration. Read it only in the manual fixed-step probes.
-export function cloudSample(f) {
+// temporal integration. This function is injected into fixed-step probes.
+// Encode the copy on the current frame, before the next camera can replace
+// the sparse rays. Map only after Babylon submits the frame.
+export async function cloudSample(f,withFront=false) {
   const trace=window.__localCloud
   if (!trace) throw Error('Use --cloudSamples in renderer-fixture.mjs')
-  const {part,known,phase,went}=trace
+  const {part,known,phase}=trace, went=[...trace.went]
   const {width:w,height:h}=part
-  const gl=f.scene.getEngine()._gl
-  const prior=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
-  let buffer
-  const raw=new Float32Array(w*h*4)
+  const targets=[0]
+  if(withFront)targets.push(1)
+  const textures=targets.map(index=>part.textures?.[index]?._hardwareTexture?.underlyingResource)
+  for(const texture of textures)
+    if(texture?.format!=='rgba16float'||!(texture.usage & GPUTextureUsage.COPY_SRC)||
+      texture.width!==w||texture.height!==h)
+      throw Error('Expected a copyable RGBA16F cloud transmission target')
+  const engine=f.scene.getEngine(), stride=Math.ceil(w*8/256)*256
+  const buffer=engine._device.createBuffer({
+    label:'Flight • cloud transmission',size:stride*h*textures.length,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ,
+  })
   try {
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,part._framebuffer)
-    buffer=gl.getParameter(gl.READ_BUFFER)
-    gl.readBuffer(gl.COLOR_ATTACHMENT0)
-    gl.readPixels(0,0,w,h,gl.RGBA,gl.FLOAT,raw)
-    if(gl.getError()!==gl.NO_ERROR)throw Error('Failed to read cloud transmission')
+    engine._endCurrentRenderPass()
+    for(const [index,texture] of textures.entries())
+      engine._renderEncoder.copyTextureToBuffer({texture},{buffer,offset:index*stride*h,bytesPerRow:stride},[w,h])
+    await new Promise(done=>engine.onEndFrameObservable.addOnce(done))
+    await buffer.mapAsync(GPUMapMode.READ)
+    const raw=new Float16Array(buffer.getMappedRange())
+    // Preserve the diagnostic's float32 transmission signature, excluding
+    // alignment padding and the radiance that changes with illumination.
+    const value=new Float32Array(1), bits=new Uint32Array(value.buffer)
+    const front=withFront?{visible:0,within60m:0,withinStep:0,withinTwoSteps:0}:undefined
+    const step=Math.hypot(...went)
+    let steps=0,solid=0,empty=0,transmission=0,radiance=0,signature=2166136261
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const i=y*(stride/2)+x*4, a=raw[i+3]
+      if(!Number.isFinite(a))throw Error('Non-finite cloud transmission')
+      transmission+=a
+      value[0]=a
+      signature=Math.imul(signature^bits[0],16777619)
+      radiance+=.2126*raw[i]+.7152*raw[i+1]+.0722*raw[i+2]
+      if(x && Math.abs(a-raw[i-1])>.4)steps++
+      if(a<.1)solid++
+      if(a>.98)empty++
+      if(front){
+        // Match the cloud-occlusion gate, excluding ice. The blue channel
+        // stores the front in kilometres multiplied by body opacity.
+        const info=stride*h/2+i, body=1-a-raw[info+1], weighted=raw[info+2]
+        if(!Number.isFinite(body+weighted))throw Error('Non-finite cloud front')
+        if(body<=.12)continue
+        front.visible++
+        if(weighted<=body*.06)front.within60m++
+        if(weighted<=body*step)front.withinStep++
+        if(weighted<=body*step*2)front.withinTwoSteps++
+      }
+    }
+    if(!Number.isFinite(radiance))throw Error('Non-finite cloud light')
+    return {w,h,phase,known,went,steps,solid,empty,front,signature:signature>>>0,
+      transmission:transmission/(w*h),radiance:radiance/(w*h)}
   }finally{
-    if(buffer!=null)gl.readBuffer(buffer)
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,prior)
+    buffer.destroy()
   }
-  let steps=0,solid=0,empty=0,transmission=0,radiance=0,signature=2166136261
-  const bits=new Uint32Array(raw.buffer)
-  for(let i=0;i<w*h;i++){
-    const a=raw[i*4+3]
-    if(!Number.isFinite(a))throw Error('Non-finite cloud transmission')
-    transmission+=a
-    signature=Math.imul(signature^bits[i*4+3],16777619)
-    radiance+=.2126*raw[i*4]+.7152*raw[i*4+1]+.0722*raw[i*4+2]
-    if(i%w && Math.abs(a-raw[i*4-1])>.4)steps++
-    if(a<.1)solid++
-    if(a>.98)empty++
-  }
-  if(!Number.isFinite(radiance))throw Error('Non-finite cloud light')
-  return {w,h,phase,known,went,steps,solid,empty,signature:signature>>>0,
-    transmission:transmission/(w*h),radiance:radiance/(w*h)}
 }

@@ -11,7 +11,7 @@ import { draw } from './swift.ts'
 // group takes its part of the field at a place and a turn of its own, and every
 // leaf in it still has a colour and a tilt of its own, because each texel knows
 // how far off the middle of its leaf is. Right in front of the eye the shaders
-// of `leafview.ts` work out the same shapes for each pixel.
+// of `leaves.wgsl.ts` work out the same shapes for each pixel.
 
 /** Texels along one side of a layer. */
 export const side = 256

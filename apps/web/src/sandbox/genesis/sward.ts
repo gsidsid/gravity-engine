@@ -636,8 +636,13 @@ export function* grass(
       }
       const k = at(k0, i, j)
       if (thin && thin.share * lying < 1) {
-        const stays = draw(k, 12) < Math.sqrt(thin.share)
-        if (!stays && draw(child(k, 400), 0) >= thin.share * lying) continue
+        const first = draw(k, 12)
+        if (apart > 1 && thin.thatch === 0) {
+          // One blade, no thatch. Its exact rank is known before any
+          // terrain, species or colour work, even on the closest lens.
+          const most = Math.max(first, draw(child(k, 100), 0))
+          if (most * most >= thin.share) continue
+        } else if (first >= Math.sqrt(thin.share) && draw(child(k, 400), 0) >= thin.share * lying) continue
       }
       const x = (i + draw(k, 0)) * tuft,
         z = (j + draw(k, 1)) * tuft

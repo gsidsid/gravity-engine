@@ -1,12 +1,13 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Node } from '@babylonjs/core/node'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Kindling, luminanceOf } from './embers'
+import { writeTexels } from './upload.ts'
+import type { Silhouette } from './silhouettes.ts'
 import type { Slices } from '../view/slices'
 import { buildTree, growTree, linkTree, refitInstances, transformBounds, triangleBounds, type Tree } from './bvh'
 
@@ -14,7 +15,7 @@ const WIDTH = 2048
 // The first rows change with the actors. Vehicles, cranes, shuttles and
 // the ship live there, each with one node and one placement record.
 const MOVERS = 2048
-const LIVE_ROWS = (MOVERS * 8) / WIDTH
+type Use = 'survey' | 'paths'
 
 /** What a ray sees of one triangle. Colour in display values, light as a
  * multiple of the colour it passes through. */
@@ -52,6 +53,35 @@ type Placement = {
   base?: number
 }
 type Job = { work: Slices<() => void>; enter?: () => void }
+type Drawing = Silhouette & { embers: Float32Array; count: () => number }
+
+// A parallel map needs only occupied faces. Keep luminous faces for haze
+// even when the painter omits a label's transparent support from the map.
+function* silhouette(position: ArrayLike<number>, index: ArrayLike<number>, paint: Painter) {
+  const kindling = new Kindling()
+  const p: Paint = { r: 0, g: 0, b: 0, rough: .6, metal: 0, glow: 0 }
+  let opaque: Uint32Array | undefined, used = 0
+  for (let i = 0; i < index.length; i += 3) {
+    if (i && i % (3 * 16384) === 0) yield
+    p.glow = p.metal = 0
+    p.rough = .6
+    p.clear = false
+    paint(i / 3, index, p)
+    if (p.glow > 0) kindling.add(position, index[i] * 3, index[i + 1] * 3, index[i + 2] * 3,
+      [p.r, p.g, p.b], luminanceOf(p.glow))
+    if (p.clear) {
+      if (!opaque) {
+        opaque = new Uint32Array(index.length)
+        while (used < i) { opaque[used] = index[used]; used++ }
+      }
+    } else if (opaque) {
+      opaque[used++] = index[i]
+      opaque[used++] = index[i + 1]
+      opaque[used++] = index[i + 2]
+    }
+  }
+  return { position, index: opaque ? opaque.subarray(0, used) : index, embers: kindling.take() }
+}
 
 /** All solid geometry a ray can meet, in the site's own metres. */
 export class Web {
@@ -60,7 +90,10 @@ export class Web {
   private nextId = 0
   private readonly shapes = new Set<Shape>()
   private readonly still = new Set<Placement>()
+  private readonly drawings = new Set<Drawing>()
   private readonly movers = new Set<Placement>()
+  private readonly coats = new Set<{ mesh: AbstractMesh; start: () => void }>()
+  private readonly missing = new WeakMap<AbstractMesh, (triangle: number) => boolean>()
   private readonly districts = new WeakMap<Node, number>()
   deckHeight = 0
   private streetBase?: number
@@ -89,14 +122,22 @@ export class Web {
   texture?: RawTexture
   moving = 0
   triangles = 0
-  constructor(scene: Scene) {
+  private readonly use: Use
+  constructor(scene: Scene, use: Use = 'paths') {
+    this.use = use
     this.scene = scene
+    const limit = use === 'paths' ? MOVERS : 0
+    this.liveBox = new Float32Array(limit * 6)
+    this.liveRaw = new Float32Array(limit * 16)
+    this.poses = new Float32Array(limit * 16)
   }
   get usable() {
-    return !!this.texture && !this.stale
+    return (!!this.texture || !!this.drawings.size) && !this.stale
   }
   get ready() {
-    return this.usable && !this.waiting.size && !this.prepared.size
+    // An open landscape can be fully lit without a single ray query.
+    const empty = this.use === 'survey' && !this.shapes.size && !this.stale
+    return (empty || this.usable) && !this.waiting.size && !this.prepared.size
   }
   /** The first exposed frame also needs late solids. In flight the
    * previous complete tree carries the view while a new batch arrives. */
@@ -104,12 +145,17 @@ export class Web {
     return this.ready && !this.late.size && !this.arrived.size
   }
   get root() {
-    return this.stillRoot
+    return this.drawings.size ? -1 : this.stillRoot
   }
 
   /** A moving ship alone casts no permanent rooftop or sun map. */
   get hasStatic() {
-    return this.still.size > 0
+    return this.still.size > 0 || this.drawings.size > 0
+  }
+  surveySource() {
+    const revision = this.staticRevision
+    return this.drawings.size ? { revision, drawings: this.drawings }
+      : { revision, root: this.root, texture: this.texture!.getInternalTexture()! }
   }
 
   /** Rays miss what is built under this node until `show`. */
@@ -168,7 +214,17 @@ export class Web {
     if (!position || !index?.length) return () => {}
     const entries = placement.mesh ? this.movers : this.still
     let entry: Placement | undefined
+    let drawing: Drawing | undefined
     const build = function* (this: Web): Slices<() => void> {
+      if (!placement.mesh && this.use === 'survey') {
+        const sheet = yield* silhouette(position, index, paint)
+        return () => {
+          drawing = { ...sheet, matrices: placement.matrices, count: placement.count }
+          this.drawings.add(drawing)
+          this.triangles += index.length / 3
+          this.changedRoof = this.stale = true
+        }
+      }
       const boxes = triangleBounds(position, index)
       const tree = yield* growTree(boxes, 4)
       const n = index.length / 3
@@ -203,7 +259,8 @@ export class Web {
       }
       const embers = kindling.take()
       return () => {
-        const shape = { id: this.nextId++, tree, low, high, triangles, root: 0, embers }
+        const shape = { id: this.nextId++, tree, low, high, triangles, root: 0, embers,
+          gone: placement.mesh && this.missing.get(placement.mesh) }
         entry = { shape, ...placement }
         entries.add(entry)
         this.shapes.add(shape)
@@ -219,6 +276,10 @@ export class Web {
     // A mesh can retire while queued, prepared, awaiting its batch, or already live.
     return () => {
       if (!entry) {
+        if (drawing && this.drawings.delete(drawing)) {
+          this.triangles -= index.length / 3
+          this.changedRoof = this.stale = true
+        }
         queue.delete(job)
         this.waiting.delete(job)
         this.prepared.delete(job)
@@ -237,6 +298,8 @@ export class Web {
 
   /** Fixed shapes that give light, with their places on the site. */
   *glowing() {
+    for (const { embers, matrices, count } of this.drawings)
+      if (embers.length) yield { embers, matrices, count: count() }
     for (const { shape, matrices, count } of this.still)
       if (shape.embers.length) yield { embers: shape.embers, matrices, count: count() }
   }
@@ -252,7 +315,7 @@ export class Web {
     if (base !== undefined)
       for (let i = 13; i < copy.length; i += 16) copy[i] -= base
     const retire = this.shape(mesh, paint, { matrices: copy, base, count: () => copy.length / 16 })
-    mesh.onDisposeObservable.addOnce(retire)
+    mesh.onDisposeObservable.addOnce(() => retire())
   }
   /** Street and rail assets publish heights above sea level. The terminal
    * and air traffic already measure from the port datum. */
@@ -275,11 +338,35 @@ export class Web {
     paint: Painter,
     solid?: Solid,
   ) {
-    return this.shape(mesh, paint, { matrices, base: this.surveyBase(mesh), count, mesh }, solid)
+    const placement = { matrices, base: this.surveyBase(mesh), count, mesh }
+    if (this.use === 'paths') return this.shape(mesh, paint, placement, solid)
+    // Probe lighting reads only stationary shadows. Keep the live pose,
+    // defer even reading the mesh until an actual snow sheet needs it.
+    let drop: (() => void) | undefined
+    const coat = { mesh, start: () => { drop = this.shape(mesh, paint, placement, solid) } }
+    this.coats.add(coat)
+    return () => {
+      this.coats.delete(coat)
+      drop?.()
+    }
+  }
+
+  /** Snow uses object-local outlines. The player's hull and parked
+   * vehicles can accumulate snow independently. Keep a finished outline
+   * on a thaw, since its geometry survives changes of weather. */
+  requestCoats(ship: TransformNode, hull: boolean, parked: boolean) {
+    if (!hull && !parked) return
+    for (const coat of this.coats) {
+      if (!(coat.mesh.isDescendantOf(ship) ? hull : parked)) continue
+      this.coats.delete(coat)
+      coat.start()
+    }
   }
 
   /** Let rays pass some triangles of a mesh that is followed, without a new tree. */
   thin(mesh: AbstractMesh, gone?: (triangle: number) => boolean) {
+    if (gone) this.missing.set(mesh, gone)
+    else this.missing.delete(mesh)
     for (const { mesh: own, shape: s } of this.movers) {
       if (own !== mesh) continue
       s.gone = gone
@@ -313,19 +400,7 @@ export class Web {
     return [first, end]
   }
   private send(from: number, texels: number) {
-    const first = Math.floor(from / WIDTH),
-      rows = Math.ceil((from + texels) / WIDTH) - first
-    // Small mover sets usually touch a few texels on each of two rows.
-    const start = rows === 1 ? from : first * WIDTH
-    const width = rows === 1 ? texels : WIDTH
-    ;(this.scene.getEngine() as Engine).updateTextureData(
-      this.texture!.getInternalTexture()!,
-      this.data.subarray(start * 4, (start + rows * width) * 4),
-      start - first * WIDTH,
-      first,
-      width,
-      rows,
-    )
+    writeTexels(this.texture!, this.data, from, texels)
   }
 
   /** Trees of the solids that belong to a node, for rays in its own axes. */
@@ -423,7 +498,8 @@ export class Web {
     // The bottom-level trees dwarf the placement tree. Assign each a
     // persistent texel address. Appending a district then only overwrites
     // the old placement table and uploads the new tail of the texture.
-    const first = LIVE_ROWS * WIDTH
+    // Zero is the absent root. Surveys never allocate world-space mover rows.
+    const first = this.use === 'paths' ? MOVERS * 8 : 4
     let compact = first, retained = first, fresh = 0, total = 0
     for (const s of this.shapes) {
       const size = s.tree.count * 4 + s.triangles.length / 4
@@ -502,10 +578,14 @@ export class Web {
     } else {
       this.texture?.dispose()
       this.data = data
-      // Babylon retains these same bytes for context restoration.
       this.refreshMovers(true)
+      // Flight rebuilds after device loss. WebGPU initializes the unused
+      // growth reserve to zero, so never stage up to 24 MiB of empty rows.
+      // Babylon-managed restoration still needs the whole CPU array.
+      const engine = this.scene.getEngine()
+      const partial = engine.isWebGPU && engine.doNotHandleContextLost && Math.ceil(texels / WIDTH) < rows
       this.texture = new RawTexture(
-        data,
+        partial ? null : data,
         WIDTH,
         rows,
         Constants.TEXTUREFORMAT_RGBA,
@@ -516,6 +596,7 @@ export class Web {
         Constants.TEXTURETYPE_FLOAT,
       )
       this.texture.name = 'Light • solid geometry'
+      if (partial) this.send(0, texels)
     }
     this.revision++
     if (this.changedRoof) this.staticRevision++
@@ -523,12 +604,13 @@ export class Web {
     this.stale = false
   }
 
-  private readonly liveBox = new Float32Array(MOVERS * 6)
-  private readonly liveRaw = new Float32Array(MOVERS * 16)
-  private readonly poses = new Float32Array(MOVERS * 16)
+  private readonly liveBox: Float32Array
+  private readonly liveRaw: Float32Array
+  private readonly poses: Float32Array
   private actors?: Tree
   private builtCost = 0
   private refreshMovers(packing: boolean) {
+    if (this.use === 'survey') return
     let n = 0,
       changed = packing
     for (const p of this.movers) {
@@ -601,7 +683,7 @@ export class Web {
     batch.clear()
   }
   /** Hidden construction turns can finish CPU trees without changing
-   * placement identities, publishing a partial roof or touching WebGL. */
+   * placement identities, publishing a partial roof or touching the GPU. */
   stageForLaunch(budget: number, late = budget) {
     if (!this.waiting.size && !this.late.size) return
     const start = performance.now()
@@ -623,7 +705,7 @@ export class Web {
     if (populate && (deferUpload || this.waiting.size || this.late.size)) return false
     if (!this.shapes.size) {
       if (this.stale || this.texture) this.release()
-      return false
+      return this.ready
     }
     if (this.stale) this.pack()
     else this.refreshMovers(false)
@@ -649,8 +731,10 @@ export class Web {
     this.waiting.clear()
     for (const jobs of this.hidden.values()) jobs.clear()
     this.hidden.clear()
+    this.coats.clear()
     this.movers.clear()
     this.still.clear()
+    this.drawings.clear()
     this.shapes.clear()
     this.triangles = 0
     if (webs.get(this.scene) === this) webs.delete(this.scene)
@@ -659,8 +743,8 @@ export class Web {
 
 const webs = new WeakMap<Scene, Web>()
 export const webOf = (scene: Scene) => webs.get(scene)
-export function openWeb(scene: Scene) {
-  const web = new Web(scene)
+export function openWeb(scene: Scene, use: Use = 'paths') {
+  const web = new Web(scene, use)
   webs.set(scene, web)
   scene.onDisposeObservable.addOnce(() => web.dispose())
   return web

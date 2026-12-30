@@ -11,6 +11,7 @@ import { beds, harvest, row, wetSurvey } from './driftwood.ts'
 import { emptySeat, grain } from '../simulation/survey.ts'
 import { adopt, look, seen, sharpen } from '../view/detail.ts'
 import { finish } from '../view/slices.ts'
+import { trackFlight } from '../renderer/motionDetail.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -38,14 +39,40 @@ function marsh(seed, side = 3, step = 4) {
   }
 }
 
-function fixture(t, data) {
+function fixture(t, data, speed = 0) {
   const engine = new NullEngine(), scene = new Scene(engine)
+  trackFlight(scene, 0, [speed, 0, 0])
   const root = new TransformNode('Ground', scene)
   const tex = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
-  const wood = finish(createDeadwood(root, data, { defines: [], uniforms: [], samplers: [] }, tex, [], true))
+  const growing = createDeadwood(root, data, [], tex, [])
+  let wood
+  for (;;) {
+    const previous = scene.meshes.length
+    const r = growing.next()
+    assert.ok(scene.meshes.length - previous <= 1)
+    if (r.done) { wood = r.value; break }
+  }
   t.after(() => { wood.dispose(); scene.dispose(); engine.dispose() })
   return { engine, scene, wood, far: scene.getMeshByName('Distant dead wood') }
 }
+
+test('wet surveys share the sixteen CPU shapes while each owns its GPU buffers and instances', (t) => {
+  const first = fixture(t, marsh(6)), next = fixture(t, marsh(7))
+  const near = scene => scene.meshes.filter(m => m.name.startsWith('Dead wood '))
+  const a = near(first.scene), b = near(next.scene)
+  assert.equal(a.length, 16)
+  assert.equal(b.length, a.length)
+  for (const [i, mesh] of a.entries()) {
+    for (const key of ['position', 'normal', 'uv']) {
+      const left = mesh.getVertexBuffer(key), right = b[i].getVertexBuffer(key)
+      assert.equal(left.getData(), right.getData())
+      assert.notEqual(left.getBuffer(), right.getBuffer())
+    }
+  }
+  first.wood.update({ x: 0, y: 2, z: 0 })
+  assert.ok(first.far.isEnabled())
+  assert.equal(next.far.isEnabled(), false)
+})
 
 test('wet strips reject dry, frozen and deep water, retaining interpolated shorelines', () => {
   const data = marsh(6), { cover } = data.seat
@@ -106,6 +133,61 @@ test('one instanced trunk draw survives 170 m, responds to zoom and retires at a
   assert.equal(scene.meshes.some((mesh) => mesh.isEnabled()), false)
 })
 
+test('a fast high pass suspends hidden beds and a sudden stop restores the full wetland', t => {
+  const land = marsh(19, 49, 16)
+  const { engine, scene, wood, far } = fixture(t, land)
+  const camera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  camera.setTarget(new Vector3(1, -.1, 0))
+  engine.getDeltaTime = () => 40
+  const speed = { x: 750, y: 0, z: 0 }
+  let time = 0, samples = 0
+  t.mock.method(performance, 'now', () => time += .5)
+  const cover = land.seat.cover
+  land.seat.cover = new Proxy(cover, { get(array, key) {
+    samples++
+    return Reflect.get(array, key, array)
+  } })
+  wood.update({ x: -180, y: 30000, z: 0 }, speed)
+  assert.ok(samples > 0, 'initial view takes the ordinary conservative path')
+  samples = 0
+  for (let x = -150; x < 0; x += 30) wood.update({ x, y: 30000, z: 0 }, speed)
+  assert.equal(samples, 0, 'no roots can cross the output pixel threshold')
+  wood.update({ x: 0, y: 2, z: 0 }, speed)
+  assert.ok(far.isEnabled(), 'a new contact bed must be ready on this frame')
+  land.seat.cover = cover
+  const still = { x: 0, y: 2, z: 0 }
+  const full = fixture(t, marsh(19, 49, 16))
+  const second = new FreeCamera('parked', Vector3.Zero(), full.scene)
+  second.setTarget(new Vector3(1, -.1, 0))
+  for (let i = 0; i < 80; i++) {
+    wood.update(still)
+    full.wood.update(still)
+  }
+  const counts = s => s.meshes.map(m => m.isEnabled() ? m.forcedInstanceCount : 0)
+  assert.deepEqual(counts(scene), counts(full.scene))
+})
+
+test('a fast crossing avoids bulk harvest, then a stop restores the same beds without a camera move', t => {
+  const { wood, scene, far } = fixture(t, marsh(55, 49, 16), 300)
+  const idle = fixture(t, marsh(55, 49, 16))
+  const eye = { x: 64, y: 4, z: 64 }
+  let time = 0
+  t.mock.method(performance, 'now', () => time += .5)
+  wood.update(eye)
+  assert.ok(far.isEnabled())
+  const first = far.forcedInstanceCount
+  for (let i = 0; i < 60; i++) {
+    wood.update(eye)
+    idle.wood.update(eye)
+  }
+  assert.equal(far.forcedInstanceCount, first, 'no background refill while passing')
+  assert.ok(first < idle.far.forcedInstanceCount)
+  trackFlight(scene, .25, [0, 0, 0])
+  for (let i = 0; i < 60; i++) wood.update(eye)
+  const counts = s => s.meshes.map(m => m.isEnabled() ? m.forcedInstanceCount : 0)
+  assert.deepEqual(counts(scene), counts(idle.scene))
+})
+
 test('a failed worker yields to bounded local work and its late packets cannot replace contact', (t) => {
   const prior = globalThis.Worker, navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   let lane, stops = 0
@@ -143,6 +225,18 @@ test('a failed worker yields to bounded local work and its late packets cannot r
   wood.dispose()
   stale()
   assert.equal(stops, 1)
+  const blocked = fixture(t, marsh(6, 49, 16), 300)
+  const previous = lane
+  blocked.wood.update(eye)
+  assert.equal(lane, previous, 'fast launch should not start a bulk worker')
+  const crossing = fixture(t, marsh(6, 49, 16))
+  crossing.wood.update(eye)
+  assert.notEqual(lane, previous)
+  trackFlight(crossing.scene, .5, [300, 0, 0])
+  crossing.wood.update(eye)
+  assert.equal(stops, 2, 'acceleration cancels the active worker')
+  lane.onmessage({ data: [{ i: -1, plants: new Float32Array(row) }] })
+  assert.ok(crossing.far.isEnabled(), 'keep the trees already on screen')
 })
 
 test('wet beds keep roots and age at a survey handoff, including the trailing edge but not a chain of old charts', (t) => {
@@ -179,7 +273,7 @@ test('wet beds keep roots and age at a survey handoff, including the trailing ed
     data.south = data.axis.map(v => v + z)
     data.axis = data.axis.map(v => v + x)
     const coordinate = data.at.map(at => v => (Math.max(0, Math.min(48, (v - at) / 16 + 24)) + .5) / 49)
-    const wood = finish(createDeadwood(root, data, { defines: [], uniforms: [], samplers: [] }, tex, coordinate, true, terrain))
+    const wood = finish(createDeadwood(root, data, [], tex, coordinate, terrain))
     t.after(() => wood.dispose())
     const far = root.getChildMeshes().find(mesh => mesh.name === 'Distant dead wood')
     const rows = () => far.getVertexBuffer('stand').getData().slice(0, far.forcedInstanceCount * 18)

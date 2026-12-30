@@ -1,5 +1,6 @@
 // Browser smoke and interaction checks. Run with Node 24 after tools/wasm.sh.
 // Optional GRAVITY_URL points at an existing local Vite server.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -25,7 +26,7 @@ try{
   }
   const url=process.env.GRAVITY_URL??server.resolvedUrls.local[0]
   const desktop={width:1440,height:900}
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio']})
+  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio', ...webGPUArgs()]})
   const page=await browser.newPage({viewport:desktop, reducedMotion:'reduce'})
   page.setDefaultTimeout(Number(process.env.GRAVITY_TIMEOUT??90000))
   const errors=[]

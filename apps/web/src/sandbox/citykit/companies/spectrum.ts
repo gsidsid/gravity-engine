@@ -1,12 +1,9 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { campaignRows } from './aperture'
+import { campaignRows, clients } from './campaigns.ts'
 import { house } from './houses'
 import { luminous } from './phosphor'
 
-// One registered second plate for each commission. The house stays with
-// the aperture as the message changes. Never rotate unrelated advertisers
-// into a sponsored repair counter, a pharmacy or a tower's crown.
-export const clients = [0,1,2,0,1,2,3,4,5,6,7,0] as const
+export { clients }
 
 /** Normalized radiance averaged over the installed ink and coloured neon.
  * A house's two real spot colours tint its catchlight in the pavement.

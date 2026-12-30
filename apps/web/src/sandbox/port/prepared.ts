@@ -1,6 +1,7 @@
 import { terminals } from '../citykit/effluent/ports.ts'
 import { cross, dot, sub } from '../vessel/geometry'
 import { shellBuffers } from '../vessel/buffers'
+import { orderFittings } from '../visibility/islands'
 import type { Built } from '../view/slices'
 import type { Works } from './kit'
 
@@ -16,7 +17,7 @@ export function* prepareWorks(works: Works, pavement = false, transferable = fal
   // A yield after creating the mesh would expose its unfinished buffers.
   const local = new Float32Array(p.length)
   for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
-  const data = yield* shellBuffers(works.g, false, local)
+  const data = yield* shellBuffers(works.g, 'plain', local)
   yield
   const { uv: tags, color: paint, uv2: secondary } = data
   if (works.uniforms.length || works.smallEquipment) {
@@ -36,7 +37,12 @@ export function* prepareWorks(works: Works, pavement = false, transferable = fal
   }
   let panel: Float32Array | undefined
   let optical = 0
+  let rigid = true
   for (let i = 0; i < paint.length; i += 4) {
+    // The terminal vertex shader can move articulated crew beyond this
+    // model's box. Check the final tag here, before transferring the mesh.
+    const tag = tags[i / 2 + 1]
+    if (tag < -1.87 && tag > -3.45) rigid = false
     const q = (i / 4) * 3
     const x = local[q],
       y = local[q + 1],
@@ -84,9 +90,15 @@ export function* prepareWorks(works: Works, pavement = false, transferable = fal
   }
   if (optical && optical * 4 !== paint.length) throw Error('Glazing must have its own draw order')
   if (panel) works.chartStock?.(local, panel)
-  const indices = !transferable ? data.indices :
-    data.position.length <= 65535 * 3 ? Uint16Array.from(data.indices) : Uint32Array.from(data.indices)
+  const parts = works.fittings && !optical
+    ? orderFittings(data.position.length / 3, data.indices, works.fittings)
+    : undefined
+  const indices = parts?.ordered ?? (!transferable ? data.indices :
+    data.position.length <= 65535 * 3 ? Uint16Array.from(data.indices) : Uint32Array.from(data.indices))
   // Keep lamps and the elevation survey, release large authoring arrays.
   works.clear()
-  return { data: { ...data, indices }, optical, panel, relief: works.relief, lamps: works.lamps, pavement, ...vents }
+  return {
+    data: { ...data, indices }, optical, panel, relief: works.relief, lamps: works.lamps, pavement, rigid, ...vents,
+    ...(parts && { bands: parts.bands }),
+  }
 }

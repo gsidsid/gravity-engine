@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { deposits } from '../src/sandbox/light/matter.ts'
+import { SurveyBudget } from '../src/sandbox/light/survey.ts'
 import { bankReach } from '../src/sandbox/light/rings.ts'
 import { snowClearance } from '../src/sandbox/renderer/snowReach.ts'
 import { look } from '../src/sandbox/view/detail.ts'
@@ -89,17 +90,19 @@ test('dormant grids keep their valid generation, reactivate before the snow and 
     setFloat2(name, ...v) { uniforms[name] = v },
     setFloat4(name, ...v) { uniforms[name] = v },
   }
+  const budget = new SurveyBudget()
   const snow = new SnowSheets({
     onContextRestoredObservable: { add(fn) { restore = fn }, remove: noop },
     createRenderTargetTexture: (_, { label }) => {
       targets.push(label)
       return { texture: {}, dispose: noop }
     },
-    updateTextureWrappingMode: noop, _bindTextureDirectly: noop, _gl: { generateMipmap: noop },
+    updateTextureWrappingMode: noop, unBindFramebuffer: noop,
     enableScissor: noop, disableScissor: noop,
-  })
+  }, { write: () => draws.push('skyline'), publish: noop }, budget)
   const web = { root: 23, texture: { uniqueId: 5 }, revision: 3 }
   function step(margin, x = 0, depth = .045) {
+    budget.begin(true)
     draws.length = 0
     snow.advance(name => { draws.push(name); return effect }, noop, web, { x, y: 6, z: 0 },
       depth, 0, deposits.snow, undefined, undefined, undefined, margin)
@@ -118,7 +121,12 @@ test('dormant grids keep their valid generation, reactivate before the snow and 
   hidden()
   step(0)
   assert.ok(draws.includes('skyline'))
-  for (let i = 0; i < 55; i++) step(65)
+  // Drain both grids under the same per-frame survey bound as launch.
+  for (let i = 0; i < 360 && budget.queued; i++) {
+    step(65)
+    assert.ok(budget.used <= budget.limit)
+  }
+  assert.equal(budget.queued, 0)
   assert.deepEqual(uniforms.snowShare, [1,1])
   step(129)
   hidden()

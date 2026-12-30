@@ -5,35 +5,36 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import type { Scene } from '@babylonjs/core/scene'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
 import { established, resolved, settling, standing } from './standing'
 import { sow, type Sun } from './sowing'
 import { cameraEdges } from '../genesis/sight'
 import { passingGround } from './motionDetail'
+import { flightDetail } from '../renderer/motionDetail.ts'
 import { seedAhead, type Ahead } from './seedAhead'
 import { betterBeds, staleBeds } from './herbBeds'
 import { canopy, shootMap } from './canopy'
-import { opacity, crownSize, crownProjection } from './crownLight'
-import { clumpReach, vertexSource, fragmentSource } from './foliage'
+import { Field } from '../../gpu/fields.ts'
+import { opacity, crownSize } from './crownLight'
+import { crownField, crownKernel } from './crownField'
+import { clumpFade, clumpReach } from './foliage.wgsl.ts'
 import { pipelineOf } from '../light/pipeline'
-import * as growth from '../light/growth'
-import { grow, portraits } from '../light/trees'
+import * as growth from './understorey.wgsl.ts'
+import { grow } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
-import { herbRange, seedHeadTriangle, stock, stocked } from '../genesis/stock'
+import { herbRange, seedHeadTriangle, stock, stockPad, stockReach } from '../genesis/stock'
 import { prepareSeedHeads, type LaunchPlant } from '../renderer/landing'
 import { prepareGroves, type GroveMeshes } from '../renderer/groveLaunch.ts'
-import { approachingLand, branchTriangle, fieldTriangle, limbTriangle } from '../renderer/shore'
+import { approachingLand, branchTriangle, canopyTriangle, fieldTriangle, limbTriangle } from '../renderer/shore'
 import { company, drought, shading } from './company'
 import { grown as genes, like, natives, wooded } from '../genesis/natives'
 import { shrubReach } from '../genesis/kinds'
-import { leaves as foliage } from '../genesis/leafview'
 import { draw as drawSprigs, sprigCover } from '../genesis/sprigmap'
-import { barkless, sprays } from '../genesis/spray'
-import { blocks } from '../genesis/blocks'
 import { frost, lawn } from '../genesis/lawn'
-import { burden, crowns, limbs, type Source } from '../genesis/farview'
+import { crownMaterial, emptyCanopy } from '../genesis/crownMaterial.ts'
 import { growingWoods, studyWoods } from '../genesis/woods'
 import { longest, tipped } from '../genesis/fallen'
 import type { Felled } from '../simulation/schema'
@@ -42,14 +43,14 @@ import { canopyOf, canopyUniforms } from '../light/canopy'
 import { airflowOf, airUniforms } from '../particles/airflow'
 
 import { contacts, maskExtent, maskSize, nursery, type Groundcover } from './groundcover'
-import { plantShape, plantVertex, plantFragment } from './botany'
+import { plantShape } from './botany'
 import { advance, finish } from '../view/slices'
 import { follow, grain, seen as outputLens } from '../view/detail'
 import type { refine } from './detail'
 import { alive, elevation as heightOf, floored, smooth, type LandData } from './field'
-import { treeShape, treeVertex, treeFragment } from './tree'
-import { floorShape, floorVertex, floorFragment } from './bracken'
-import { thickets, floorContacts } from './understorey'
+import { treeShape } from './tree'
+import { floorShape } from './bracken'
+import { thickets, floorContacts, floorReach, type Floor } from './understorey'
 import { inView } from './inview'
 import { branchLayers, branchStep } from './branchLayers'
 
@@ -62,8 +63,7 @@ function shape(
   grown: boolean,
 ): { positions: number[]; indices: number[]; traits?: number[]; normals?: number[] } {
   if (layer >= 9) return floorShape(layer)
-  if (layer === 6 && grown) return grow(species)
-  if (layer === 6 || layer === 6.5) return treeShape(species, layer === 6.5)
+  if (layer === 6) return grown ? grow(species) : treeShape(species)
   if (layer >= 3) return plantShape(layer)
   const positions: number[] = [],
     indices: number[] = []
@@ -76,14 +76,34 @@ function shape(
   return { positions, indices }
 }
 
+// All seven groups still contribute to floorContacts. Only build geometry
+// for groups without their own lawn, grown roots or nursery stock.
+export function* floorLayers(lawn: boolean, grown: boolean) {
+  if (!lawn) {
+    yield ['near', 'Turf and leaves', 9] as const
+    yield ['far', 'Grassy banks', 10] as const
+  }
+  if (!grown) {
+    yield ['bracken', 'Ferns', 11] as const
+    yield ['roots', 'Root systems', 12] as const
+  }
+  yield ['debris', 'Fallen wood', 13] as const
+  if (!grown) {
+    yield ['heath', 'Heath', 14] as const
+    yield ['shoots', 'Bilberry shoots', 15] as const
+  }
+}
+
 // The two small CPU images are identical in every biome, without scene
 // references. Retain only one immutable copy of each across world switches.
 let sprayPixels: Uint8Array | undefined
 let crownPixels: Uint8Array | undefined
 let projected: Uint8Array | undefined
-// Somewhere it is warm enough for a blade of grass.
-function thaws(climate: Float32Array) {
-  for (let k = 2; k < climate.length; k += 4) if (frost(climate[k]) < 0.9) return true
+/** The WebGPU minima cover the six sampled textures. Skip assembly only
+ * where the whole survey is frozen or has no worker to grow the plots. */
+export function lawned(climate: Float32Array) {
+  if (typeof Worker === 'undefined') return false
+  for (let k = 2; k < climate.length; k += 4) if (frost(climate[k]) < .9) return true
   return false
 }
 
@@ -93,25 +113,6 @@ function unmarked(words: Uint32Array) {
   for (let i = 0; i < words.length; i += 4)
     if (words[i] | words[i + 1] | words[i + 2] | words[i + 3]) return false
   return true
-}
-
-/** Whether grass and litter grow blade by blade here. */
-export function lawned(scene: Scene, climate: Float32Array, theme: LandData['theme']) {
-  if (!thaws(climate)) return false
-  // Forward lighting has no cover chart for the ground of dry sites.
-  if (!pipelineOf(scene) && (theme === 'badlands' || theme === 'dune')) return false
-  // At most seven vertex samplers for the lawn, and eight fragment plus
-  // two vertex samplers when the ground has roads, litter and cloud shadows.
-  const engine = scene.getEngine()
-  const caps = engine.getCaps()
-  return (
-    engine.version >= 2 &&
-    caps.textureFloat &&
-    typeof Worker !== 'undefined' &&
-    caps.maxVertexTextureImageUnits >= 7 &&
-    caps.maxTexturesImageUnits >= 8 &&
-    caps.maxCombinedTexturesImageUnits >= 10
-  )
 }
 export function* stands(
   root: TransformNode,
@@ -123,11 +124,11 @@ export function* stands(
   drawn?: RawTexture,
   initial?: Sun,
   inherited?: readonly Patch[],
-  pools = false,
 ) {
   const scene = root.getScene()
   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
-  const lively = !!pipelineOf(scene) && forest
+  const pipeline = pipelineOf(scene)
+  const lively = !!pipeline && forest
   let ready: Ahead | undefined
   const forecast = lively && data.globe && !data.town && !data.port &&
     (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
@@ -147,7 +148,6 @@ export function* stands(
       ready = seedAhead(worker)
       root.onDisposeObservable.addOnce(ready.dispose)
     } : undefined,
-    pools,
   )
   const { patches, shade, size } = crop
   const site = established(patches, data, source?.window)
@@ -177,11 +177,6 @@ export function* stands(
   )
   cover.name = 'Basin • canopy shadows'
   cover.wrapU = cover.wrapV = Texture.CLAMP_ADDRESSMODE
-  const gaps = crop.gaps && RawTexture.CreateRTexture(
-    crop.gaps, size / 8, size / 8, scene, false, false,
-    Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_BYTE,
-  )
-  if (gaps) gaps.name = 'Basin • clear water between crowns'
   yield
   const traces = new Uint8Array(maskSize * maskSize * 2)
   const words = new Uint32Array(traces.buffer)
@@ -215,7 +210,6 @@ export function* stands(
   shoots.name = 'Basin • needle and leaf sprays'
   shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
   const hire = lively ? gardener() : undefined
-  const album = trees && lively && !hire ? portraits(scene, shoots) : undefined
   const atlas = RawTexture.CreateRGBATexture(
     atlasSize > 1 ? (crownPixels ??= yield* canopy(atlasSize)) : new Uint8Array(4),
     atlasSize,
@@ -229,32 +223,13 @@ export function* stands(
   atlas.name = 'Basin • foliage'
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
   const shadowFrame = new Vector4()
-  const cascade =
-    trees && floored(data) && crownPixels
-      ? crownProjection(
-          data,
-          patches,
-          (projected ??= opacity({ pixels: crownPixels, size: atlasSize })),
-          held,
-        )
-      : undefined
-  const fastLight = cascade
-    ? new RawTexture(
-        cascade.map,
-        crownSize,
-        crownSize,
-        Constants.TEXTUREFORMAT_RG,
-        scene,
-        true,
-        false,
-        Texture.TRILINEAR_SAMPLINGMODE,
-      )
+  const receiver = pipeline && trees && floored(data) && crownPixels
+    ? new Field(scene, pipeline.fields, crownKernel, crownSize, true)
     : undefined
+  const cascade = receiver && crownField(receiver, data, patches,
+    projected ??= opacity({ pixels: crownPixels!, size: atlasSize }), held)
+  const fastLight = receiver?.texture
   yield
-  if (fastLight) {
-    fastLight.name = 'Woodland • projected crowns'
-    fastLight.wrapU = fastLight.wrapV = Texture.CLAMP_ADDRESSMODE
-  }
   function heights(samples: Float32Array, size: number) {
     return RawTexture.CreateRTexture(
       samples,
@@ -277,8 +252,8 @@ export function* stands(
   /** Shapes that carry snow but do not bend with the airflow. */
   const dusted: ShaderMaterial[] = []
   const turf =
-    lawned(scene, climate, data.theme)
-      ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
+    lawned(climate)
+      ? lawn(root, data, climate, common, cover, sheet, terrain, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
   if (ready && !turf) {
@@ -293,11 +268,52 @@ export function* stands(
   let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
   let branchMaterial: ShaderMaterial | undefined
   const groveMeshes: GroveMeshes = {}
+  // One layout per authored layer. The six near trees vary by instance data,
+  // and all three tuft meshes use the same layer, weather and contact inputs.
+  const layers = new Map<number, ShaderMaterial>()
+  function material(name: string, layer: number) {
+    const held = layers.get(layer)
+    if (held) return held
+    let mat: ShaderMaterial
+    if (layer < 3) {
+      mat = crownMaterial(scene, common.defines, name, layer === 0 ? 'crowns' : 'crossed')
+      mat.setTexture('atlas', atlas)
+      if (layer !== 0) mat.setTexture('relief', relief)
+      if (layer < 2) mat.setVector2('planting', progress)
+    } else {
+      const floor = layer >= 9, tree = layer === 6
+      const source = floor ? growth.floor : tree ? growth.trees : growth.plants
+      const variants = floor ? /^#define (WOODLAND|MEADOW)$/ : tree
+        ? /^#define (WOODLAND|MEADOW|MARSH|BADLANDS)$/ : /^#define (WOODLAND|MEADOW|MARSH|DESERT)$/
+      const defines = common.defines.filter(d => variants.test(d))
+      mat = new ShaderMaterial(tree ? 'Small trees' : name, scene, source, {
+        shaderLanguage: ShaderLanguage.WGSL, defines,
+        attributes: ['position', 'origin', 'detail', 'profile', ...(tree || floor ? ['treeNormal'] : [])],
+        uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'climateAir', 'moisture', 'curvature',
+          'prevailing', 'direction', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,
+          ...(tree ? ['tick'] : ['layer', ...airUniforms]), ...(floor ? ['focus', 'detailGrain'] : [])],
+        samplers: ['exposure', 'heightfield', 'terrain', 'cover', ...(defines.includes('#define WOODLAND') ? ['crownLight'] : []),
+          ...(tree || floor ? ['shoots'] : []), ...(floor ? ['relief', 'shadows'] : [])],
+      })
+      surfaceMaterial(mat, floor || tree ? 'cutout' : 'solid')
+      if (floor || tree) mat.setTexture('shoots', shoots)
+      if (floor) follow(mat).setTexture('relief', relief).setTexture('shadows', shadows).setVector4('focus', focus)
+      if (!tree) windy.push(mat)
+    }
+    if (layer !== 0 && layer !== 6) mat.setFloat('layer', layer)
+    if (layer > 0) dusted.push(mat)
+    mat.setTexture('cover', cover).setVector3('extent', sheet)
+    mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
+    mat.backFaceCulling = false
+    materials.push(mat)
+    layers.set(layer, mat)
+    return mat
+  }
   function layer(name: string, index: number, species = 0) {
     const mesh = new Mesh(name, scene)
     const { positions, indices, traits, normals } = shape(index, species, lively)
     mesh.setVerticesData('position', positions)
-    if (traits) mesh.setVerticesData('trait', traits, false, 4)
+    if (traits) mesh.setVerticesData('profile', traits, false, 4)
     if (normals) mesh.setVerticesData('treeNormal', normals, false, 3)
     mesh.setIndices(indices)
     mesh.isPickable = false
@@ -305,47 +321,11 @@ export function* stands(
     mesh.alwaysSelectAsActiveMesh = true
     mesh.isVisible = false
     mesh.metadata = { skipRadiance: true }
-    const [drawn, lit] =
-      index >= 9
-        ? ([{ vertexSource: floorVertex, fragmentSource: floorFragment }, growth.undergrowth] as const)
-        : index === 6 || index === 6.5
-          ? ([{ vertexSource: treeVertex, fragmentSource: treeFragment }, growth.boughs] as const)
-          : traits
-            ? ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades] as const)
-            : ([{ vertexSource, fragmentSource }, growth.cards] as const)
-    const plain = pipelineOf(scene) ? lit(drawn) : drawn
-    const own = index === 0 && hire
-    const airy = !own && (index >= 9 || !!traits)
-    const snowed = index > 0 && !!pipelineOf(scene)
-    const shader = index < 0 && hire ? blocks(plain) : own ? crowns(plain) : snowed ? growth.snowy(plain) : plain
-    const mat = new ShaderMaterial(name, scene, shader, {
-      ...common,
-      attributes: [
-        'position',
-        ...(own ? ['pick'] : ['origin', 'detail']),
-        ...(traits ? ['trait'] : []),
-        ...(normals ? ['treeNormal'] : []),
-      ],
-      uniforms: [...common.uniforms, 'layer', 'planting', 'bounds', 'extent', 'nested', 'focus', ...(own || index >= 9 ? ['detailGrain'] : []), ...(own ? ['plantFrame', 'treeDensity', 'sprigCover', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
-      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots', 'roots'] : lively ? ['crownTone', 'crownShape'] : [])],
-    })
-    if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
-    if (own) painted = { mesh, mat }
+    const mat = material(name, index === 7 || index === 8 ? 3 : index)
+    if (index === 0) painted = { mesh, mat }
     if (index === 1) branchMaterial = mat
     if (index === 6 && lively) groveMeshes.timber ??= mesh
-    if (index === 0 || index === 1) mat.setVector2('planting', progress)
-    if (airy) windy.push(mat)
-    if (snowed) dusted.push(mat)
-    if (index >= 9) follow(mat).setTexture('shadows', shadows).setVector4('focus', focus)
-    mat.setTexture('shoots', shoots).setTexture('cover', cover).setVector3('extent', sheet)
-    mat
-      .setFloat('layer', index === 7 || index === 8 ? 3 : index)
-      .setTexture('atlas', atlas)
-      .setTexture('relief', relief)
-    mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
-    mat.backFaceCulling = false
     mesh.material = mat
-    materials.push(mat)
     mesh.setEnabled(false)
     let stream: Buffer | undefined,
       room = 0
@@ -391,18 +371,18 @@ export function* stands(
     }
   }
   // Unique trees bring their own table of records, in `woods.ts`.
-  if (trees) layer('Canopy', 0)(hire ? [] : patches.map((p) => p.trees))
+  if (trees && hire) layer('Canopy', 0)
   const branches = trees ? layer('Branch layers', 1) : undefined
   const grass = trees ? layer('Understory', 2) : undefined
   if (trees) yield
-  const blades = forest ? layer('Sward', 3) : undefined
+  const blades = forest && !turf ? layer('Sward', 3) : undefined
   if (blades) yield
-  const mantle = forest ? layer('Close tussocks', 8) : undefined
+  const mantle = forest && !turf ? layer('Close tussocks', 8) : undefined
   if (mantle) yield
-  const leaves = forest ? layer('Grass blades', 7) : undefined
+  const leaves = forest && !turf ? layer('Grass blades', 7) : undefined
   if (leaves) yield
-  const flowers = forest ? layer('Wildflower colonies', 4) : undefined
-  const reeds = forest ? layer('Sedge and sage', 5) : undefined
+  const flowers = forest && !hire ? layer('Wildflower colonies', 4) : undefined
+  const reeds = forest && !hire ? layer('Sedge and sage', 5) : undefined
   const species = ['Spruce', 'Fir', 'Larch', 'Aspen', 'Juniper', 'Sagebrush']
   const timber: ReturnType<typeof layer>[] = []
   if (trees)
@@ -411,55 +391,13 @@ export function* stands(
       timber.push(layer(name, 6, i === 5 ? 6 : i))
     }
 
-  // Portraits take over where the near trees end.
-  const mediumTrees: typeof timber = []
-  if (cascade && !lively)
-    for (const [i, name] of species.slice(0, 4).entries()) {
-      yield
-      mediumTrees.push(layer(name + ' boughs', 6.5, i))
-    }
   const sharedBranches = branchLayers(genes, lively)
-  let canopyKey = ''
-  function approaches(x: number, y: number, z: number) {
-    if (!mediumTrees.length) return
-    // Select from the cell centre, regardless of our entry heading. Even
-    // at a corner, 149 m of visible boughs + 11 sqrt(3) m fits inside 171 m.
-    x = Math.round(x / 22) * 22
-    y = Math.round(y / 22) * 22
-    z = Math.round(z / 22) * 22
-    const key = x + ' ' + y + ' ' + z
-    if (canopyKey === key) return
-    canopyKey = key
-    const timber: number[][] = mediumTrees.map(() => [])
-    for (const p of patches) {
-      if (Math.abs(p.x - x) > 373 || Math.abs(p.z - z) > 373 || y > p.yMax + 171 || y < p.yMin - 171)
-        continue
-      const t = p.trees
-      for (let i = 0; i < t.length; i += 8) {
-        if (t[i + 7] > 3 || t[i + 3] < 4.5) continue
-        const e = t[i] - x,
-          w = t[i + 1] - y,
-          s = t[i + 2] - z
-        if (e * e + w * w + s * s > 171 ** 2) continue
-        const out = timber[t[i + 7]]
-        for (let j = 0; j < 8; j++) out.push(t[i + j])
-      }
-    }
-    for (const [i, draw] of mediumTrees.entries()) draw([timber[i]])
-  }
   // Near trees with a body of their own. Until they arrive the tree's own
   // branches or crown remain visible, including open species such as palms.
   const laden: ShaderMaterial[] = []
   const dry = drought(data)
-  function grown(name: string, attributes: string[], table: string[], change = (s: Source) => s) {
-    const source = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
-    const mat = new ShaderMaterial(name, scene, change(source), {
-      ...common,
-      attributes,
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', 'meadowLayer', 'meadowLimit', ...canopyUniforms, ...airUniforms],
-      samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
-    })
-    mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
+  function rootedPlant(mat: ShaderMaterial) {
+    mat.setTexture('cover', cover).setVector3('extent', sheet)
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     materials.push(mat)
@@ -478,8 +416,8 @@ export function* stands(
     }
     const mesh = blank(name),
       crown = leaves && blank(name + ' • leaves')
-    const shown = crown && { mesh: crown, material: grown(crown.name, ['sheaf'], ['leafage', 'sprigs'], foliage(leaves[0])), room: leaves[0], most: leaves[1] }
-    const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [], leaves ? undefined : barkless)
+    const shown = crown && { mesh: crown, material: rootedPlant(crownMaterial(scene, common.defines, crown.name, 'leaves')), room: leaves[0], most: leaves[1] }
+    const mat = rootedPlant(crownMaterial(scene, common.defines, name, leaves ? 'timber' : 'herbs'))
     const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, dry, shown)
     mesh.material = mat
     if (shown) shown.mesh.material = shown.material
@@ -507,7 +445,7 @@ export function* stands(
   const friends = hire && company(data)
   const shelf = hire && stock(scene, (mesh) => {
     mesh.parent = root
-    return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], (s) => stocked(barkless(s)))
+    return rootedPlant(crownMaterial(scene, common.defines, 'Meadow plants', 'stock'))
   }, 4101, hire, dry)
   yield
   const crowd = { plants: [] as (Float32Array | number[])[], reeds: new Set<ArrayLike<number>>(), x: Infinity, y: 0, z: 0 }
@@ -517,17 +455,21 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
-  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, study, inherited) : undefined
-  if (shelf && approachingLand(root, data)) {
+  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => rootedPlant(crownMaterial(scene, common.defines, 'Trees from branches', 'limbs')), 4101, dry, study, inherited) : undefined
+  if (shelf && scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
+    const shore = approachingLand(root, data)
     const approach: LaunchPlant[] = []
-    if (turf?.field) approach.push({ material: turf.field, triangle: fieldTriangle })
-    if (wild) approach.push({ material: wild.material, triangle: limbTriangle })
-    if (branchMaterial) approach.push({ material: branchMaterial, triangle: branchTriangle })
-    prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle, approach)
-  } else if (shelf && data.theme === 'badlands') prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle)
-  else if (shelf) {
-    if (turf) groveMeshes.heads = { source: shelf.meshes[3], triangle: seedHeadTriangle }
-    prepareGroves(root, data, patches, groveMeshes)
+    if (!trees && data.globe) approach.push({ material: emptyCanopy(root, common.defines, cover), triangle: canopyTriangle })
+    if (shore) {
+      if (turf?.field) approach.push({ material: turf.field, triangle: fieldTriangle })
+      if (wild) approach.push({ material: wild.material, triangle: limbTriangle })
+      if (branchMaterial) approach.push({ material: branchMaterial, triangle: branchTriangle })
+    }
+    if (shore || approach.length || data.theme === 'badlands') prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle, approach)
+    else {
+      if (turf) groveMeshes.heads = { source: shelf.meshes[3], triangle: seedHeadTriangle }
+      prepareGroves(root, data, patches, groveMeshes)
+    }
   }
   inherited = undefined
   if (wild) {
@@ -564,7 +506,7 @@ export function* stands(
         }
       }
       wild?.hide(down.keys())
-      if (focus.w) groves(...last)
+      if (groveKey) groves(...last)
     }
     const poses = new Map<number, [number, number, number]>()
     for (const [id, d] of down) {
@@ -576,6 +518,7 @@ export function* stands(
     for (const plot of [close20, close55]) if (plot) plot.lean(poses)
   }
   const last: [number, number, number, number | null] = [0, 0, 0, null]
+  let groveKey = ''
   let planted = new Map<number, number>()
   if (hire) (window as unknown as { __grove: unknown }).__grove = hire.stats
   // Trees that arrive together are taken up together.
@@ -585,21 +528,23 @@ export function* stands(
       if (due) return
       due = window.setTimeout(() => {
         due = 0
-        if (focus.w) {
-          groves(...last)
-          gather(crowd.x, crowd.y, crowd.z, true)
-        }
+        if (groveKey) groves(...last)
+        if (focus.w) gather(crowd.x, crowd.y, crowd.z, true)
       }, 60)
     }
   function groves(x: number, y: number, z: number, angle: number | null) {
     if (!timber.length) return
+    const { tier, preparing } = flightDetail(scene)
+    if (wild && preparing === 2 && !down.size) return
     last.splice(0, 4, x, y, z, angle)
     const near: Near[] = []
     const herbs: Near[] = []
     const trees: number[][] = timber.map(() => [])
     const east = angle === null ? 0 : Math.cos(angle * 0.25),
       south = angle === null ? 0 : Math.sin(angle * 0.25)
-    for (const [patch, p] of patches.entries()) {
+    // The existing crown owns the entire tree until a real replacement
+    // is shown. Felled trees have no upright crown and must keep a body.
+    if (!wild || preparing < 2) for (const [patch, p] of patches.entries()) {
       if (Math.abs(p.x - x) > 272 || Math.abs(p.z - z) > 272) continue
       for (let i = 0; i < p.trees.length; i += 8) {
         if (p.trees[i + 7] === 7) continue
@@ -620,7 +565,7 @@ export function* stands(
         if (hire && kind >= genes) {
           // The selection centre moves on an 8 m grid. Bring in the next
           // strip before a root crosses the shader's fade interval.
-          if (far < (shrubReach(kind, tall) + 8) ** 2) herbs.push({ id, record: p.trees, at: i, far })
+          if (!preparing && far < (shrubReach(kind, tall) + 8) ** 2) herbs.push({ id, record: p.trees, at: i, far })
           continue
         }
         const bucket = trees[like(kind)]
@@ -638,12 +583,13 @@ export function* stands(
       /** The nearest in full, the rest in fewer quads. */
       const share = (list: Near[], fine: Plot, coarse: Plot, to: number, slots: number, small = false) => {
         list.sort((a, b) => a.far - b.far)
-        const first = list.filter((n) => n.far < to * to).slice(0, slots)
+        const first = preparing ? [] : list.filter((n) => n.far < to * to).slice(0, slots)
         fine.want(first)
-        const full = new Set(first.filter((n) => fine.has(n.id)).map((n) => n.id))
+        const full = new Set(tier ? [] : first.filter((n) => fine.has(n.id)).map((n) => n.id))
         const other = list.filter((n) => !full.has(n.id))
         coarse.want(other)
-        const live = other.filter((n) => coarse.has(n.id)).map((n) => n.id)
+        const enabled = !wild || tier < (small ? 1 : 2)
+        const live = other.filter((n) => (enabled || down.has(n.id)) && coarse.has(n.id)).map((n) => n.id)
         const ids = [...full, ...live]
         if (small) {
           const frame = scene.getFrameId()
@@ -666,11 +612,11 @@ export function* stands(
   yield
   const groundLayer =
     floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends, !!shelf, ready) : undefined
-  const brush: typeof timber = []
+  const brush: { key: keyof Floor; draw: ReturnType<typeof layer> }[] = []
   if (groundLayer) {
-    for (const name of ['Turf and leaves', 'Grassy banks', 'Ferns', 'Root systems', 'Fallen wood', 'Heath', 'Bilberry shoots']) {
+    for (const [key, name, index] of floorLayers(!!turf, !!hire)) {
       yield
-      brush.push(layer(name, brush.length + 9))
+      brush.push({ key, draw: layer(name, index) })
     }
   }
   yield
@@ -679,7 +625,7 @@ export function* stands(
   let goal = { x: 0, z: 0, range: 0 }
   let centreX = Infinity, centreZ = Infinity, centreRange = 0
   function* extend(x: number, z: number, range: number) {
-    horizon = yield* local.horizon(x, z, range)
+    horizon = yield* local.horizon(x, z, range, undefined, passing ? passage.priority : undefined)
     centreX = x
     centreZ = z
     centreRange = range
@@ -687,10 +633,9 @@ export function* stands(
   }
   function distant(x: number, z: number, height: number, range: number) {
     if (!shelf) return
-    const next = ready?.arrivals()
     // Start preparing while still above their longest approach, before
     // nearby roots and contact shadows ask for time on the same frame.
-    if (height > range + 64) {
+    if (!range || height > range + 64) {
       if (horizon) {
         horizon = undefined
         centreRange = 0
@@ -699,6 +644,7 @@ export function* stands(
       outer = undefined
       return
     }
+    const next = ready?.arrivals()
     const a = Math.round(x / 16) * 16, b = Math.round(z / 16) * 16
     // Discard stale replies on turns or a zoom. A completed patch replaces
     // only a more distant one. The local generator can still finish if the
@@ -726,6 +672,7 @@ export function* stands(
   let close = '',
     previous = '',
     below = false,
+    passing = false,
     lightDirty = !!initial
   yield
   const growBed = trees ? undergrowth(data, !hire, !turf) : undefined
@@ -733,33 +680,69 @@ export function* stands(
   /** Plants that are on their way, and where the camera is meanwhile. */
   let planting: ReturnType<typeof plant> | undefined
   const here = { x: 0, y: 0, z: 0 }
-  const passage = passingGround(data, 0.48 * maskExtent), edges = new Float64Array(12)
+  const passage = passingGround(data, 0.5 * maskExtent), edges = new Float64Array(12)
+  let stockOnly = false
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
     const above = Math.abs(y - h)
+    const { tier, preparing } = flightDetail(scene)
     const needed = passage.move(x, y, z, cameraEdges(scene.activeCamera, edges))
+    // A brake, turn or camera cut invalidates the swept region even if
+    // the eye stays in the same planting cell. Refill around the new
+    // view while the previous roots and their shadows are still drawn.
+    if (passing && !needed) {
+      outer = planting = undefined
+      centreRange = 0
+      lightDirty = true
+    }
+    passing = !!needed
     wild?.forecast(needed)
-    const passed = above > 59 && above <= 87 && !!turf && !!shelf && !down.size && passage.outside()
+    const c = Math.round(y / 8) * 8
+    const low = Math.abs(c - h) < 52
+    const radius = above <= 87 && turf && shelf ? passage.stockRadius(stockReach, low ? floorReach : 0) : undefined
+    const passed = !!tier || radius === 0
     // The outer seed heads, tall grass, tree crowns and shrubs keep
     // their own selection and continue even when the inner disk misses.
-    const range = shelf ? herbRange() : 0
+    const range = shelf && !preparing ? herbRange() : 0
     if (ready) {
       // A survey can be drawn for the first time many frames after its
       // creation. Put the ring under the live camera before that handoff.
-      const live = root.isEnabled()
-      ready.move(x, z, live && !passed ? above : Infinity, live && below, above <= range + 64 ? range : 0)
+      const live = root.isEnabled() && !preparing
+      ready.move(x, z, live && radius === undefined ? above : Infinity, live && (below || !!tier && low), above <= range + 64 ? range : 0)
     }
     here.x = x
     here.y = y
     here.z = z
-    distant(x, z, above, range)
-    if (above > 87 || passed) {
-      if (close) {
-        blades?.([])
-        leaves?.([])
-        mantle?.([])
-        flowers?.([])
-        reeds?.([])
+    distant(x, z, above, tier ? 0 : range)
+    if (close && (above > 87 || passed)) {
+      blades?.([])
+      leaves?.([])
+      mantle?.([])
+      flowers?.([])
+      reeds?.([])
+      crowd.plants = []
+      crowd.reeds.clear()
+      gather(x, y, z, true)
+      for (const { draw } of brush) draw([])
+      close = ''
+      planting = undefined
+      focus.w = 0
+    } else if (stockOnly !== (radius !== undefined)) {
+      // A new request supersedes the unfinished one. The last published
+      // stock remains available until its replacement is complete.
+      planting = undefined
+      lightDirty = true
+      if (radius !== undefined) {
+        for (const { draw } of brush) draw([])
+        focus.w = 0
+      }
+    }
+    stockOnly = radius !== undefined
+    const asleep = preparing === 2 && wild && !down.size
+    if (above > 87 || asleep) {
+      // Keep the last close batch in place during the exit fade. Its
+      // own 47 m screen test retires it sooner if the aircraft moves on.
+      if (groveKey && (!asleep || wild.weights.y === 1)) {
         for (const draw of timber) draw([])
         close20?.show([])
         close55?.show([])
@@ -767,13 +750,7 @@ export function* stands(
         planted.clear()
         herb10?.show([])
         herb40?.show([])
-        crowd.plants = []
-        crowd.reeds.clear()
-        gather(x, y, z, true)
-        for (const draw of brush) draw([])
-        close = ''
-        planting = undefined
-        focus.w = 0
+        groveKey = ''
       }
       return
     }
@@ -784,11 +761,17 @@ export function* stands(
     const cull =
       Math.abs(gaze.y) < 0.49 && camera.fov < 0.91 && scene.getEngine().getAspectRatio(camera) < 2.15
     const angle = cull ? Math.round(Math.atan2(gaze.z, gaze.x) * 4) : null
-    const c = Math.round(y / 8) * 8
-    const key = a + ' ' + b + ' ' + angle + ' ' + c
+    const key = a + ' ' + b + ' ' + angle + ' ' + c + ' ' + tier + preparing
+    // These roots already exist. A fast camera can cross the entire close
+    // ring while the nursery is still growing an earlier contact patch.
+    if (key !== groveKey) {
+      groves(a, c, b, angle)
+      groveKey = key
+    }
+    if (passed) return
     if (!planting && (key !== close || lightDirty)) {
       lightDirty = false
-      planting = plant(a, b, c, angle, Math.abs(c - h) < 52)
+      planting = plant(a, b, c, angle, low, radius)
       close = key
     }
     // More time the further the camera is from what stands there now.
@@ -797,7 +780,10 @@ export function* stands(
   }
   /** Plants around a place, in pieces. What stood there before stays until
    * all of the new is ready. */
-  function* plant(a: number, b: number, c: number, angle: number | null, low: boolean) {
+  function* plant(a: number, b: number, c: number, angle: number | null, low: boolean, radius?: number) {
+    const growing = passing && turf && shelf
+    const strip = growing ? passage.contactBand(stockReach, stockPad, low ? floorReach : 0) : undefined
+    const priority = strip ?? (growing ? passage.priority : undefined)
     // Keep the small root stock around a turning camera. The shelf culls
     // geometry against the current lens, including roll, on the draw frame.
     const plants = yield* local(
@@ -805,21 +791,23 @@ export function* stands(
       b,
       shelf || angle === null ? 0 : Math.cos(angle * 0.25),
       shelf || angle === null ? 0 : Math.sin(angle * 0.25),
+      radius,
+      priority,
     )
+    // Beyond the close floor layers only shadow contacts consume the
+    // heath. Don't grow it or upload a 768² map when the receiver misses.
+    if (radius !== undefined) {
+      crowd.plants = [...plants.flowers, ...plants.reeds]
+      crowd.reeds = new Set(plants.reeds)
+      gather(here.x, here.y, here.z, true)
+      return
+    }
     yield* contacts(traces, plants, a, b, light)
-    const floor = groundLayer && (yield* groundLayer(a, c, b, angle, low))
+    const floor = groundLayer && (yield* groundLayer(a, c, b, angle, low && !strip, priority))
     if (floor) {
       yield* floorContacts(traces, floor, a, b, light)
       yield
-      brush[0](turf ? [] : [floor.near])
-      brush[1](turf ? [] : [floor.far])
-      brush[2](shelf ? [] : [floor.bracken])
-      // Grown trees bring their own roots.
-      brush[3](hire ? [] : [floor.roots])
-      brush[4]([floor.debris])
-      // Grown bushes and herbs stand there instead.
-      brush[5](shelf ? [] : [floor.heath])
-      brush[6](shelf ? [] : [floor.shoots])
+      for (const { key, draw } of brush) draw([floor[key]])
     }
     focus.set(a, b, maskExtent, 1)
     // A blank receiver stays blank when only its origin moves.
@@ -847,7 +835,7 @@ export function* stands(
         }
       return result
     }
-    visible(plants.grasses, 39)
+    if (blades) visible(plants.grasses, 39)
     blades?.([long])
     leaves?.([medium])
     mantle?.([fine])
@@ -859,8 +847,6 @@ export function* stands(
       flowers?.([visible(plants.flowers, 39)])
       reeds?.([visible(plants.reeds, 60)])
     }
-    yield
-    groves(a, c, b, angle)
   }
   // Babylon may have restored the shared bytes partway through a stamp.
   const restored = scene.getEngine().onContextRestoredObservable.add(() => { blank = false })
@@ -870,7 +856,6 @@ export function* stands(
     patches,
     turf,
     cover,
-    gaps,
     shadows,
     course: passage.course,
     focus,
@@ -931,11 +916,11 @@ export function* stands(
       const x = camera.x - root.position.x,
         y = camera.y - root.position.y,
         z = camera.z - root.position.z
-      if (cascade && fastLight) {
+      if (cascade) {
         const cx = x - 0.52 * camera.x,
           cz = z - 0.52 * camera.z
         const local = y - heightOf(data, cx, cz)
-        if (cascade.update(cx, cz, light, local < 515)) fastLight.update(cascade.map)
+        cascade.update(cx, cz, light, local < 515)
         const p = cascade.origin
         const strength = smooth((515 - local) / 227)
         shadowFrame.set(p.x, p.y, p.z * strength, p.w * strength)
@@ -949,14 +934,22 @@ export function* stands(
         if (arrival < 1) arrival = Math.min(1, (frame - site.shown) / settling)
         if (elapsed < settling) elapsed = Math.min(settling, frame - (site.sampled ?? frame))
         progress.set(arrival, elapsed)
-        if (arrival === 1 && elapsed === settling && focus.w) groves(...last)
+        if (arrival === 1 && elapsed === settling && groveKey) groves(...last)
       }
       const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
       const low = () => {
         if (!below || !clumps) return
         // More time after a jump, when hundreds of squares are missing.
-        clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60))
-        const list = clumps.show(x, y, z, lens.getDirection(ahead), cone)
+        const gaze = lens.getDirection(ahead)
+        // A clump in scatter.ts reaches at most .686 * 1.085 metres,
+        // enlarged up to 1.7 times by the woodland shader. Banks where
+        // there is no separate turf geometry keep their wider reserve.
+        const detail = passing && turf ? {
+          height: 1.27, pixel: outputLens().pixel, fadeFrom: clumpFade, fadeEnd: clumpReach,
+        } : undefined
+        const view = passing ? { gaze, cone, priority: passage.priority, detail } : undefined
+        clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60), view)
+        const list = clumps.show(x, y, z, gaze, cone)
         if (list) grass?.([list])
       }
       const flow = airflowOf(scene), pending = sprigCover(scene)
@@ -968,18 +961,18 @@ export function* stands(
         canopyOf(scene).bind(mat)
         flow.bind(mat)
       }
-      approaches(x, y, z)
       ground(x, y, z)
       if (close || horizon) gather(x, y, z)
       // Upload the list of live replacements in the same frame as the
       // close meshes, including removals when leaving the ground.
       wild?.update(x, y, z, lens.getDirection(ahead), cone, arrival, elapsed)
-      turf?.update(x, y, z, outputLens().pixel)
+      turf?.update(x, y, z, outputLens().pixel, passing ? passage.priority : undefined)
       if (!branches || !grass || !clumps) return
       const i = Math.round(x / branchStep),
         j = Math.round(z / branchStep),
         h = Math.round(y / branchStep)
-      const key = i + ' ' + j + ' ' + h
+      const floor = !flightDetail(scene).tier
+      const key = i + ' ' + j + ' ' + h + ' ' + floor
       const near = key === previous ? undefined : patches.filter(
         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
       )
@@ -987,7 +980,7 @@ export function* stands(
       if (batch) branches([batch])
       if (!near) return low()
       previous = key
-      const lower = near.some(
+      const lower = floor && near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
       if (!lower && below) {
@@ -1015,12 +1008,10 @@ export function* stands(
       elevation.dispose()
       if (!drawn) terrain.dispose()
       atlas.dispose()
-      album?.dispose()
       shoots.dispose()
       cover.dispose()
-      gaps?.dispose()
       shadows.dispose()
-      fastLight?.dispose()
+      receiver?.dispose()
     },
   }
 }

@@ -1,11 +1,13 @@
 // Consecutive, uncompressed pictures from a renderer-fixture.mjs build.
 // This test deliberately reads pixels. Never use it to time a GPU.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {parseArgs} from 'node:util'
 import {chromium} from 'playwright'
 import {preview} from 'vite'
+import {readCanvas,rendererDevice,watchRenderer} from './renderer-webgpu.mjs'
 import {destinations,placeShip} from '../src/sandbox/simulation/destinations.ts'
 import {flightAddress} from '../src/sandbox/simulation/launch.ts'
 
@@ -21,7 +23,8 @@ assert(setup?.stand)
 assert(Number.isSafeInteger(width)&&width>=320&&width<=3840)
 mkdirSync(out,{recursive:true})
 
-function record(){
+function record(capture){
+ let saved=Promise.resolve()
  let ready=0,departed=0,hidden=0,parked=0,last=0,frames=0,requested=false
  const stage=(...args)=>console.info('Load',Math.round(performance.now()),...args)
  window.__buildStep=p=>{if(p.event==='show')stage('assembled',p.id+1,'of',p.total,'meshes',p.meshes)}
@@ -52,35 +55,45 @@ function record(){
     portShare:f.portShare,share:f.share,clock:weather.time,whole:f.planetScene?.whole,
     visibility:a.environment?.visibility_m}
   if(parked>80||departed>4)throw Error('Departure exceeded the capture window')
-  window.saveDeparture(row,f.canvas.toDataURL('image/png'))
+  // Start each copy against this frame's encoder. Drain the completed
+  // readbacks in pose order before checking the recorded sequence.
+  const image=capture(f.scene.getEngine())
+  saved=Promise.all([saved,image]).then(([,picture])=>window.saveDeparture(row,picture.png))
+  saved.catch(e=>{window.captureError=String(e)})
   if(ready>=3&&!requested){
     const lift=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Lift off')
     if(!lift||lift.disabled)return
     requested=true
     lift.click()
   }
-  if(departed===4)window.__holdFlight=true
+  if(departed===4){
+    window.__holdFlight=true
+    void saved.then(()=>{window.captured=true},()=>{})
+  }
  }
 }
 const rows=[],faults=[]
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(o.dist)},preview:{host:'127.0.0.1',port:0}})
-const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chromium',args:process.platform==='darwin'?['--use-angle=metal']:[]})
+const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chromium',args:webGPUArgs()})
 try{
  const page=await browser.newPage({viewport:{width,height}})
- page.on('pageerror',e=>{console.error(e.message);faults.push(e.message)})
+ await watchRenderer(page,e=>{if(faults.length<20)faults.push(String(e).slice(0,1000))})
  page.on('console',m=>{if(m.type()==='error'||m.text().startsWith('Load '))console.log(m.text().slice(0,215))})
  page.on('crash',()=>console.error('The renderer tab crashed'))
  await page.exposeFunction('saveDeparture',(row,png)=>{
    rows.push(row)
-   writeFileSync(join(out,'view-'+row.ready+'.png'),Buffer.from(png.split(',')[1],'base64'))
+   writeFileSync(join(out,'view-'+row.ready+'.png'),Buffer.from(png,'base64'))
    writeFileSync(join(out,'frames.json'),JSON.stringify(rows,null,2))
    console.log(row.ready,row.landed?'on pads':'airborne','physics',row.t,'scene',row.time,'sun',row.sun,'air',row.air.sunshine,'clearance',row.clearance)
  })
- await page.addInitScript(record)
+ await page.addInitScript({content:'('+record.toString()+')('+readCanvas.toString()+')'})
  const link=flightAddress(server.resolvedUrls.local[0]+'sandbox.html',setup)
  console.log('Starting',link.search)
  await page.goto(link.href,{waitUntil:'domcontentloaded'})
- await page.waitForFunction(()=>window.__holdFlight||!!document.querySelector('.fault'),null,{timeout:1700000})
+ await page.waitForFunction(()=>window.captured||window.captureError||!!document.querySelector('.fault'),null,{timeout:1700000})
+ const failed=await page.evaluate(()=>window.captureError)
+ if(failed)throw Error(failed)
+ writeFileSync(join(out,'gpu.json'),JSON.stringify(await rendererDevice(page,faults),null,2))
  assert.deepEqual(faults,[])
  assert(rows.length>=7)
  assert.equal(rows[0].landed,true)

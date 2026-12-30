@@ -6,6 +6,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { advance, finish, wait, resumeOnReply } from '../src/sandbox/view/slices.ts'
 import { cityOutline } from '../src/sandbox/view/cityOutline.ts'
+import { surveyDevice } from './district-fixture.mjs'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -17,7 +18,7 @@ const hooks = registerHooks({
   },
   load(url, context, next) {
     if (url.endsWith('/sandbox/light/pipeline.ts'))
-      return { format: 'module', shortCircuit: true, source: 'export const pipelineOf = scene => true' }
+      return { format: 'module', shortCircuit: true, source: 'export const pipelineOf = scene => scene' }
     return next(url, context)
   },
 })
@@ -32,14 +33,15 @@ const capital = {
 
 test('surveyed towers keep their rotation, commissioning floors and absolute deck heights', () => {
   const [houses, base] = [...cityOutline(capital, 180, 'badlands')].filter(Boolean)
-  const row = (m, i) => [0, 2, 5, 8, 10, 12, 13, 14].map(k => m.matrix[16*i+k] || 0)
+  const row = (m, i) => [0, 1, 7, 2, 3, 4, 5, 6].map(k => m.instances[9*i+k] || 0)
   assert.deepEqual(row(houses, 0), [0, -10, 64, 21, 0, 98, 220, -262])
   assert.deepEqual(row(houses, 1), [-4, 0, 90, 0, -7, 81, 242, -224])
   assert.deepEqual(row(base, 0), [0, -100, 205, 65, 0, 90, 15, -245])
 })
 
-test('the skyline holds through the field retirement and gives the same pixels to the lit city', t => {
+test('the skyline holds through the field retirement and gives the same pixels to the lit city', async t => {
   const engine = new NullEngine(), scene = new Scene(engine)
+  const { draw } = await surveyDevice(t, scene)
   const worker = globalThis.Worker
   globalThis.Worker = class { postMessage() {} terminate() {} }
   const port = distantPort(scene, { theme: 'badlands' })
@@ -56,13 +58,14 @@ test('the skyline holds through the field retirement and gives the same pixels t
   assert(port.retireField())
   for (let i = 0; i < 25; i++) {
     scene.onBeforeRenderObservable.notifyObservers(scene)
+    draw()
     scene.onAfterRenderObservable.notifyObservers(scene)
   }
-  const skyline = port.root.getChildMeshes()
-  assert.equal(skyline.length, 2)
-  const paint = skyline[0].material
-  assert.equal(paint._floats.upper, 1)
-  assert.equal(paint._floats.lower, 0)
+  const { rows, draws } = draw()
+  assert.equal(draws.length, 2)
+  assert.equal(rows.length, 3)
+  assert(rows.every(r => r.upper === 1 && r.lower === 0))
+  assert.equal(port.root.getChildMeshes().length, 0)
   const model = new Mesh('Terminal', scene)
   model.metadata = { cityEntry: port.entry }
   let ready = false
@@ -75,12 +78,15 @@ test('the skyline holds through the field retirement and gives the same pixels t
   while (!advance(release, Infinity)) {
     const share = port.entry.share
     assert(share >= previous && share - previous < .13)
-    assert.equal(share, paint._floats.lower)
+    const active = draw().rows
+    assert.equal(active.length, 3)
+    assert(active.every(row => row.lower === Math.fround(share)))
     previous = share
     assert(++frames < 20)
   }
   assert(frames >= 10)
   assert.equal(port.entry.share, 1)
+  assert.equal(draw().rows.length, 0)
 })
 
 test('only worker gaps admit other uploads and one completed lane can wake the joint budget', () => {

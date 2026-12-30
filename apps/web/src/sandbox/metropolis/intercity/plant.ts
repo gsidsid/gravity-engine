@@ -1,5 +1,5 @@
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import type { ShellMaterial } from '../../port/upload.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Works } from '../../port/kit'
 import { uploadWorks } from '../../port/upload'
@@ -110,7 +110,7 @@ export function fittings(
   guides: Guide[],
   supports: Bearing[][],
   root: TransformNode,
-  material: StandardMaterial,
+  material: ShellMaterial,
   shoe: number,
 ) {
   // Only generate transforms for details visible from this neighbourhood.

@@ -6,7 +6,6 @@ import { test } from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
-import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
@@ -29,6 +28,7 @@ const hooks = registerHooks({
     return next(url, context)
   },
 })
+const { TerminalMaterial } = await import('../src/sandbox/port/exterior/material.ts')
 const { Works, tile } = await import('../src/sandbox/port/kit.ts')
 const { installWorks, uploadWorks, worksMesh } = await import('../src/sandbox/port/upload.ts')
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
@@ -36,6 +36,7 @@ const { finish } = await import('../src/sandbox/view/slices.ts')
 const { uploadShell } = await import('../src/sandbox/vessel/upload.ts')
 const { reliefs } = await import('../src/sandbox/port/relief.ts')
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
+const { fixedBatch } = await import('../src/sandbox/port/fixedBatch.ts')
 const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { traction, writeDrive } = await import('../src/sandbox/motorpool/traction.ts')
 const { concourse, concoursePlan } = await import('../src/sandbox/metropolis/concourse/index.ts')
@@ -134,10 +135,7 @@ test('a terminal publishes metric bounds, fitted glass and equipment tags togeth
 
 test('only the lit shell can omit detail UVs, including after restoring its buffers', (t) => {
   const { scene, root, uploads } = setup(t)
-  const metal = new StandardMaterial('Terminal • shell and glazing', scene)
-  new MaterialPluginBase(metal, 'PortMetal', 131, {}, true, true)
-  metal.disableLighting = true
-  metal.detailMap.isEnabled = false
+  const metal = new TerminalMaterial(scene, {time:0, climate:0}, {}, {})
   const w = fixture()
   w.relief = { width: 2, height: 2, top: 1, bottom: -1 }
   const part = finish(prepareWorks(w))
@@ -147,13 +145,12 @@ test('only the lit shell can omit detail UVs, including after restoring its buff
     assert.deepEqual(mesh.getVerticesDataKinds().sort(), [...expected].sort())
     for (const kind of expected)
       assert.deepEqual(mesh.getVerticesData(kind), kind === 'portFace' ? part.panel : part.data[kind])
-    assert.deepEqual(reliefs.get(mesh).bounds, part.relief)
+    assert.equal(reliefs.has(mesh), false)
     assert.equal(uploads.length, expected.length)
   }
   verify()
   uploads.length = 0
   mesh.geometry._rebuild()
-  reliefs.get(mesh).texture.getInternalTexture()._rebuild()
   scene.getEngine().onContextRestoredObservable.notifyObservers(scene.getEngine())
   verify()
   const compare = (m, survey = false) => {
@@ -163,12 +160,11 @@ test('only the lit shell can omit detail UVs, including after restoring its buff
       assert.deepEqual(other.getVerticesData(kind), mesh.getVerticesData(kind))
   }
   compare(metal, true)
-  metal.detailMap.isEnabled = true
-  compare(metal)
-  metal.detailMap.isEnabled = false
-  metal.disableLighting = false
-  compare(metal)
   const other = new StandardMaterial(metal.name, scene)
+  other.detailMap.isEnabled = true
+  compare(other)
+  other.detailMap.isEnabled = false
+  compare(other)
   other.disableLighting = true
   compare(other)
 })
@@ -176,9 +172,15 @@ test('only the lit shell can omit detail UVs, including after restoring its buff
 test('hardware, transfer texture and optical glass keep their own channels', (t) => {
   const { scene, root } = setup(t)
   const craft = fixture()
-  const hull = uploadShell(craft.g, 'hull', root, scene, null, true)
-  for (const kind of ['plate', 'bent', 'transfer'])
-    assert.equal(hull.getVerticesData(kind).length, craft.g.pos.length)
+  const hull = uploadShell(craft.g, 'hull', root, scene, null, 'plates')
+  const fleet = uploadShell(fixture().g, 'fleet', root, scene, null, 'bounce')
+  assert.deepEqual(hull.getVerticesData('color'), fleet.getVerticesData('color'))
+  assert.equal(hull.getVerticesData('plate').length, craft.g.pos.length)
+  assert(!fleet.isVerticesDataPresent('plate'))
+  for (const kind of ['bent', 'transfer']) {
+    assert.equal(fleet.getVerticesData(kind).length, craft.g.pos.length)
+    assert(!hull.isVerticesDataPresent(kind))
+  }
   assert(hull.getVerticesData('plate').every(value => value === 0))
   const wall = new Works()
   wall.box(0x918888, [0, 1, 0], [1, 2, 0.2])
@@ -251,6 +253,40 @@ test('paused, moving and replayed yard poses retain drive and lamp commands with
   assert.equal(paused.length, 0)
 })
 
+test('hidden tugs still move the beacons but do not sample steering until submitted', (t) => {
+  const { scene, root, camera, live } = setup(t)
+  const yard = new Yard(new Works())
+  const samples = []
+  const track = (time) => {
+    samples.push(time)
+    return [200 + time, 0, -490]
+  }
+  traction(track, 'tug', (time) => time * time)
+  yard.motion('service tug', (w) => {
+    w.box(0x888888, [0, 1, 0], [4, 2, 4])
+    w.lamp([0, 2, 1])
+  }, track)
+  const service = raiseAtOnce(yard, root, { material: null, apron: null, street: null })
+  const mesh = scene.meshes.find(m => m.name.startsWith('service tug'))
+  samples.length = 0
+  service.update(20, true)
+  assert.equal(mesh.thinInstanceCount, 0)
+  assert.deepEqual(samples, [20])
+  assert.deepEqual(yard.movingLights.lamps[0].at, [220, 2, -489])
+  // An immediate turn and a reverse seek must publish the actual drive
+  // at the new time, even if every intervening drawing was skipped.
+  camera.rotation.y = Math.PI
+  camera.getViewMatrix(true)
+  service.update(2, true)
+  assert.equal(mesh.thinInstanceCount, 1)
+  const phase = new Float32Array(4), demand = new Float32Array(4)
+  writeDrive(track, 2, track(2), phase, 0, demand)
+  for (const [key, expected] of [['motorPhase', phase], ['motorDemand', demand]]) {
+    const buffer = mesh.getVertexBuffer(key).getBuffer()
+    assert.deepEqual(new Float32Array(live.get(buffer).buffer).slice(0, 4), expected)
+  }
+})
+
 test('a restored visible matrix prefix cannot hide missing instances when the view widens', (t) => {
   const { scene, root, camera, writes, live } = setup(t)
   const yard = new Yard(new Works())
@@ -271,7 +307,7 @@ test('a restored visible matrix prefix cannot hide missing instances when the vi
   assert.equal(main.thinInstanceCount, 1)
   assert.equal(positions()[12], 201)
   main.getVertexBuffer('world0')._rebuild()
-  // A WebGL rebuild can recover capacity only after a partial write.
+  // A rebuilt vertex buffer recovers its capacity but needs its visible prefix uploaded.
   assert.equal(positions()[12], 0)
   writes.length = 0
   standing.update(1)
@@ -284,6 +320,51 @@ test('a restored visible matrix prefix cannot hide missing instances when the vi
   assert.equal(positions()[12], 201)
   assert.equal(positions()[28], 10)
   assert.deepEqual(writes, [64, 128])
+})
+
+test('fixed city batches preserve slot order, re-upload only changed spans and recover wider views', t => {
+  const { root, writes, live } = setup(t)
+  const works = new Works()
+  works.box(0x765432, [0, 0, 0], [4, 8, 2])
+  const mesh = uploadWorks(works, null, root, 'houses')
+  const source = new Float32Array(16 * 32)
+  for (let i = 0; i < 32; i++) {
+    const offset = i * 16
+    source[offset] = source[offset + 5] = source[offset + 10] = source[offset + 15] = 1
+    source[offset + 12] = i * 100 + 2
+    source[offset + 14] = -i
+  }
+  const target = source.slice()
+  const batch = fixedBatch(mesh, source, target, true)
+  const publish = (selection, bytes, visible = selection.length) => {
+    writes.length = 0
+    for (let i = 0; i < selection.length; i++) batch.put(i * 16, selection[i] * 16)
+    mesh.thinInstanceCount = visible
+    batch.upload()
+    assert.deepEqual(writes, bytes)
+    const actual = live.get(mesh.getVertexBuffer('world0').getBuffer())
+    assert.deepEqual(actual.subarray(0, visible * 64), new Uint8Array(target.buffer, 0, visible * 64))
+    for (let i = 0; i < visible; i++) {
+      const n = selection[i] * 16
+      assert.deepEqual(target.subarray(i * 16, i * 16 + 16), source.subarray(n, n + 16))
+    }
+    if (visible) {
+      const selected = selection.slice(0, visible)
+      assert.equal(mesh.getBoundingInfo().minimum.x, 100 * Math.min(...selected))
+      assert.equal(mesh.getBoundingInfo().maximum.x, 100 * Math.max(...selected) + 4)
+    }
+  }
+  publish([0, 1, 2, 3, 4], [])
+  publish([0, 1, 12, 3, 4], [64])
+  publish([0, 1, 12], [])
+  publish([0, 1, 12, 3, 4], [])
+  publish([0, 2, 12, 9, 4], [192])
+  publish([], [])
+  mesh.getVertexBuffer('world0')._rebuild()
+  publish([0, 2], [128])
+  publish([0, 2, 12, 9, 4], [192])
+  publish([0, 1, 2, 3, 4], [64], 2)
+  publish([0, 1, 2, 3, 4], [192])
 })
 
 test('lamps change while the draw matrix and wheel phase stay fixed', (t) => {

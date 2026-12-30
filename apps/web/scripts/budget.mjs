@@ -8,6 +8,8 @@
 //                                     only on a quiet machine with a graphics card
 //
 // Exit status 1 means a target was missed. The report is written first.
+import { checkChart, flightWheel, missesCadence, submissionTiming } from './budget-timing.mjs'
+import { observeCanvas, softwareWebGPU as software, webGPUArgs } from './gpu-observer.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -17,6 +19,7 @@ import { join, relative } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { chromium } from 'playwright'
 import { revision } from './browser.mjs'
+import { meter } from './gpu-budget.mjs'
 
 const MIB = 2 ** 20
 // The whole build may be larger than what one page loads first. It should get
@@ -67,11 +70,20 @@ function pack(folder) {
 }
 const total = (files) => [...files.values()].reduce((n, f) => n + f.body.length, 0)
 
+function wasmSizes(files) {
+  const wasm = [...files].filter(([name]) => name.endsWith('.wasm'))
+  return {
+    wasm_bytes: wasm.reduce((bytes, [, file]) => bytes + file.raw, 0),
+    wasm_files: Object.fromEntries(wasm.map(([name, file]) => [name, { raw: file.raw, served: file.body.length }])),
+  }
+}
+
 if (args.includes('--size')) {
   // Needs no graphics card. The full measurement checks what a page loads first.
   const files = pack('dist')
   const bytes = total(files)
   if (!files.has('/index.html')) throw Error('Build first: npm run build')
+  console.log(wasmSizes(files))
   const limit = BUILD_BYTES / MIB
   console.log(
     `Whole build: ${(bytes / MIB).toFixed(2)} MiB compressed, ${files.size} files, limit ${limit} MiB`,
@@ -130,145 +142,8 @@ function watch({ ready, orbit }) {
   requestAnimationFrame(poll)
 }
 
-/** Runs in the page before its own code. Counts what it asks WebGL to allocate. */
-function meter() {
-  const P = WebGL2RenderingContext.prototype
-  const held = new Map()
-  const now = { textures: 0, buffers: 0, targets: 0 }
-  const state = (window.memory = { now, peak: 0, peak_parts: {}, unknown: [] })
-  const set = (object, slot, kind, bytes) => {
-    if (!object) return
-    const slots = held.get(object) ?? held.set(object, new Map()).get(object)
-    now[kind] += bytes - (slots.get(slot)?.bytes ?? 0)
-    slots.set(slot, { kind, bytes })
-    const sum = now.textures + now.buffers + now.targets
-    if (sum > state.peak) {
-      state.peak = sum
-      state.peak_parts = { ...now }
-    }
-  }
-  const drop = (object) => {
-    for (const { kind, bytes } of held.get(object)?.values() ?? []) now[kind] -= bytes
-    held.delete(object)
-  }
-  // Bits per pixel of sized formats. A format that is missing here is reported.
-  const G = WebGL2RenderingContext
-  const bits = {}
-  const put = (n, names) => names.split(' ').forEach((k) => (bits[G[k]] = n))
-  put(8, 'R8 R8UI R8I LUMINANCE ALPHA RED STENCIL_INDEX8')
-  put(16, 'RG8 R16F R16UI R16I LUMINANCE_ALPHA RG RGB565 RGBA4 RGB5_A1 DEPTH_COMPONENT16')
-  put(
-    32,
-    'RGB8 RGB SRGB8 RGBA8 RGBA SRGB8_ALPHA8 RGB10_A2 R11F_G11F_B10F RGB9_E5 RG16F R32F R32UI R32I',
-  )
-  put(
-    32,
-    'RGBA8UI RGBA8I DEPTH_COMPONENT24 DEPTH24_STENCIL8 DEPTH_COMPONENT32F DEPTH_COMPONENT DEPTH_STENCIL',
-  )
-  put(64, 'RGBA16F RGB16F RG32F RGBA16UI RG32UI DEPTH32F_STENCIL8')
-  put(128, 'RGBA32F RGB32F RGBA32UI')
-  const size = (format, type, w, h, d = 1) => {
-    let n = bits[format]
-    if (n === undefined) {
-      if (!state.unknown.includes(format)) state.unknown.push(format)
-      n = 32
-    }
-    // An unsized format takes its depth from the type.
-    if ([G.RGBA, G.RGB].includes(format)) n = { [G.FLOAT]: 128, [G.HALF_FLOAT]: 64 }[type] ?? n
-    return (w * h * d * n) / 8
-  }
-  const wrap = (name, after) => {
-    const old = P[name]
-    P[name] = function (...a) {
-      const out = old.apply(this, a)
-      after(this, a, out)
-      return out
-    }
-  }
-  const cube = (t) => t >= G.TEXTURE_CUBE_MAP_POSITIVE_X && t <= G.TEXTURE_CUBE_MAP_NEGATIVE_Z
-  const binding = {
-    [G.TEXTURE_2D]: G.TEXTURE_BINDING_2D,
-    [G.TEXTURE_3D]: G.TEXTURE_BINDING_3D,
-    [G.TEXTURE_2D_ARRAY]: G.TEXTURE_BINDING_2D_ARRAY,
-    [G.TEXTURE_CUBE_MAP]: G.TEXTURE_BINDING_CUBE_MAP,
-  }
-  const bound = (gl, t) => gl.getParameter(binding[cube(t) ? G.TEXTURE_CUBE_MAP : t])
-  wrap('texImage2D', (gl, a) => {
-    const [target, level, format] = a
-    const source = a[5]
-    const [w, h, type] =
-      a.length >= 8
-        ? [a[3], a[4], a[7]]
-        : [
-            source.videoWidth ?? source.naturalWidth ?? source.width,
-            source.videoHeight ?? source.naturalHeight ?? source.height,
-            a[4],
-          ]
-    set(bound(gl, target), target + ':' + level, 'textures', size(format, type, w, h))
-  })
-  wrap('texImage3D', (gl, a) =>
-    set(bound(gl, a[0]), a[0] + ':' + a[1], 'textures', size(a[2], a[8], a[3], a[4], a[5])),
-  )
-  const chain = (levels, format, w, h, d, shrink) => {
-    let n = 0
-    for (let i = 0; i < levels; i++)
-      n += size(format, 0, Math.max(1, w >> i), Math.max(1, h >> i), shrink ? Math.max(1, d >> i) : d)
-    return n
-  }
-  wrap('texStorage2D', (gl, [t, n, f, w, h]) =>
-    set(bound(gl, t), 'all', 'textures', chain(n, f, w, h, t === G.TEXTURE_CUBE_MAP ? 6 : 1)),
-  )
-  wrap('texStorage3D', (gl, [t, n, f, w, h, d]) =>
-    set(bound(gl, t), 'all', 'textures', chain(n, f, w, h, d, t === G.TEXTURE_3D)),
-  )
-  wrap('compressedTexImage2D', (gl, a) => {
-    const data = a[6]
-    set(
-      bound(gl, a[0]),
-      a[0] + ':' + a[1],
-      'textures',
-      typeof data === 'number' ? data : data.byteLength,
-    )
-  })
-  wrap('generateMipmap', (gl, [t]) => {
-    const texture = bound(gl, t)
-    const slots = held.get(texture)
-    if (!slots || slots.has('all')) return
-    let base = 0
-    for (const [slot, { bytes }] of slots) if (String(slot).endsWith(':0')) base += bytes
-    for (const slot of [...slots.keys()])
-      if (!String(slot).endsWith(':0')) set(texture, slot, 'textures', 0)
-    set(texture, 'mips', 'textures', base / 3)
-  })
-  wrap('bufferData', (gl, [t, data]) => {
-    const name = {
-      [G.ARRAY_BUFFER]: G.ARRAY_BUFFER_BINDING,
-      [G.ELEMENT_ARRAY_BUFFER]: G.ELEMENT_ARRAY_BUFFER_BINDING,
-      [G.UNIFORM_BUFFER]: G.UNIFORM_BUFFER_BINDING,
-      [G.PIXEL_PACK_BUFFER]: G.PIXEL_PACK_BUFFER_BINDING,
-      [G.PIXEL_UNPACK_BUFFER]: G.PIXEL_UNPACK_BUFFER_BINDING,
-      [G.COPY_READ_BUFFER]: G.COPY_READ_BUFFER_BINDING,
-      [G.COPY_WRITE_BUFFER]: G.COPY_WRITE_BUFFER_BINDING,
-      [G.TRANSFORM_FEEDBACK_BUFFER]: G.TRANSFORM_FEEDBACK_BUFFER_BINDING,
-    }[t]
-    set(
-      gl.getParameter(name),
-      'all',
-      'buffers',
-      typeof data === 'number' ? data : (data?.byteLength ?? 0),
-    )
-  })
-  wrap('renderbufferStorage', (gl, [t, f, w, h]) =>
-    set(gl.getParameter(G.RENDERBUFFER_BINDING), 'all', 'targets', size(f, 0, w, h)),
-  )
-  wrap('renderbufferStorageMultisample', (gl, [t, n, f, w, h]) =>
-    set(gl.getParameter(G.RENDERBUFFER_BINDING), 'all', 'targets', size(f, 0, w, h) * Math.max(1, n)),
-  )
-  for (const kind of ['Texture', 'Buffer', 'Renderbuffer']) wrap('delete' + kind, (gl, [o]) => drop(o))
-}
-
 /** Runs in the page. The camera position depends only on the time since the start. */
-function fly({ selector, seconds, orbit }) {
+function fly({ selector, seconds, orbit, wheelPlan }) {
   const canvas = document.querySelector(selector)
   const box = canvas.getBoundingClientRect()
   const at = (t) => [
@@ -298,21 +173,18 @@ function fly({ selector, seconds, orbit }) {
         [6, 600],
         [9, -300],
       ]
-    : [
-        [2.5, -490],
-        [5, 490],
-        [7.5, 980],
-        [10, -980],
-      ]
+    : wheelPlan
   return new Promise((done) => {
-    const gaps = []
+    const callbacks = []
     const views = new Set()
-    let first, last
+    let first, last, start, offset
     const frame = (now) => {
       if (first === undefined) {
         first = now
+        start = performance.now()
+        offset = window.__canvasFrames?.length
         send('pointerdown', 0)
-      } else gaps.push(now - last)
+      } else callbacks.push(now - last)
       last = now
       const t = (now - first) / 1000
       send('pointermove', t)
@@ -320,9 +192,11 @@ function fly({ selector, seconds, orbit }) {
       views.add(orbit ? canvas.dataset.ship : document.querySelector('main').dataset.navigation)
       while (wheel.length && wheel[0][0] <= t) {
         const [clientX, clientY] = at(t)
-        canvas.dispatchEvent(
+        const [, delta] = wheel.shift()
+        const clicks = orbit ? 1 : Math.abs(delta)
+        for (let click = 0; click < clicks; click++) canvas.dispatchEvent(
           new WheelEvent('wheel', {
-            deltaY: wheel.shift()[1],
+            deltaY: orbit ? delta : Math.sign(delta) * 120,
             clientX,
             clientY,
             bubbles: true,
@@ -332,19 +206,13 @@ function fly({ selector, seconds, orbit }) {
       }
       if (t < seconds) return requestAnimationFrame(frame)
       send('pointerup', t)
-      done({ gaps, views: [...views] })
+      done({ start, end: performance.now(), pictures: window.__canvasFrames?.slice(offset), callbacks, views: [...views] })
     }
     requestAnimationFrame(frame)
   })
 }
 
 const round = (n, places = 2) => Number(n.toFixed(places))
-function spread(gaps) {
-  const sorted = gaps.toSorted((a, b) => a - b)
-  const at = (q) => round(sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)])
-  return { frames: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1) }
-}
-
 /** Serve one build. With a link, all responses share its rate, workers included. */
 async function serve(files) {
   const sent = []
@@ -435,14 +303,19 @@ if (revision() !== source) throw Error('Sources changed during the build. Run it
 const files = pack(folder)
 rmSync(folder, { recursive: true })
 const server = await serve(files)
-const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome' })
+const browser = await chromium.launch({
+  channel: process.env.GRAVITY_BROWSER ?? 'chrome',
+  args: webGPUArgs(),
+})
 const results = []
 const loads = []
 const busy = () => loads.push(round(os.loadavg()[0]))
-let device
+const devices = new Set()
+let hardware = !software
 try {
   for (const scene of scenes) {
     const orbit = scene.path.startsWith('/index')
+    const path = { selector: scene.canvas, seconds: PATH_S, orbit, wheelPlan: flightWheel }
     const result = { scene: scene.name, page: scene.path, runs: [] }
     results.push(result)
     busy()
@@ -463,24 +336,17 @@ try {
       first_control_ms: Math.round(marks.control_ms),
     }
     await reduce(first.page, scene)
-    await first.page.evaluate(fly, { selector: scene.canvas, seconds: PATH_S, orbit })
-    const { memory, screen } = await first.page.evaluate((selector) => {
-      const gl = document.querySelector(selector).getContext('webgl2')
-      const info = gl.getExtension('WEBGL_debug_renderer_info')
-      return {
-        memory: window.memory,
-        screen: {
-          device: gl.getParameter(info.UNMASKED_RENDERER_WEBGL),
-          width: gl.drawingBufferWidth,
-          height: gl.drawingBufferHeight,
-          samples: gl.getParameter(gl.SAMPLES),
-        },
-      }
-    }, scene.canvas)
-    device = screen.device
-    result.drawing = { width: screen.width, height: screen.height, samples: screen.samples }
-    // Colour and depth for every sample, one resolved image and one on display.
-    const canvas = screen.width * screen.height * 4 * (Math.max(1, screen.samples) * 2 + 2)
+    await first.page.evaluate(fly, path)
+    const { memory, screen } = await first.page.evaluate((selector) => ({
+      memory: window.memory,
+      screen: window.budgetScreen(document.querySelector(selector)),
+    }), scene.canvas)
+    devices.add(screen.device)
+    if (screen.fallback || !screen.device || /swiftshader|llvmpipe|software/i.test(screen.device)) hardware = false
+    result.drawing = screen
+    // Estimate the display and next swap images only. Depth and MSAA are
+    // tracked by the allocation counter along with other render targets.
+    const canvas = screen.width * screen.height * screen.pixelBytes * 2
     result.graphics_memory = {
       peak_mib: round((memory.peak + canvas) / MIB, 1),
       textures_mib: round((memory.peak_parts.textures ?? 0) / MIB, 1),
@@ -495,29 +361,20 @@ try {
     // Frame times come from separate visits without the memory counter.
     for (let i = 0; i < RUNS; i++) {
       busy()
-      const { context, page, errors } = await open(browser, server, scene, [])
+      const { context, page, errors } = await open(browser, server, scene, [[meter, false], [observeCanvas, scene.canvas]])
       await reduce(page, scene)
       await page.waitForTimeout(WARM_S * 1000)
-      const { gaps, views } = await page.evaluate(fly, {
-        selector: scene.canvas,
-        seconds: PATH_S,
-        orbit,
-      })
-      // The orbit view turns all the way through. The sandbox must reach the cockpit
-      // (level 1) and the map (level 4).
-      const flown = orbit
-        ? views.length > 60
-        : ['1.0000', '4.0000'].every((level) => views.includes(level))
-      if (!flown) throw Error(scene.name + ': the camera did not follow the path')
-      if (i === 0) await page.screenshot({ path: `artifacts/budget-${scene.name}.png` })
+      const sample = await page.evaluate(fly, path)
       const budget = scene.name === 'orbit-reduced' ? LIMIT.reduced_frame_ms : LIMIT.frame_ms
-      result.runs.push({
-        ...spread(gaps),
-        mean_fps: round((1000 * gaps.length) / gaps.reduce((a, b) => a + b, 0), 1),
-        // The screen shows a frame on its next refresh, so a frame is late once it
-        // takes half a refresh longer than its budget.
-        late: gaps.filter((g) => g > budget + 1000 / 120).length,
-      })
+      const limit = budget + 1000 / 120
+      const timing = submissionTiming(sample, orbit, limit)
+      if (i === 0) await page.screenshot({ path: `artifacts/budget-${scene.name}.png` })
+      const drawing = await page.evaluate(selector => window.budgetScreen(document.querySelector(selector)), scene.canvas)
+      if (drawing.device !== screen.device || drawing.fallback !== screen.fallback ||
+          drawing.width !== screen.width || drawing.height !== screen.height)
+        throw Error(scene.name + ': adapter or output size changed between measurement visits')
+      const chart = orbit ? undefined : await checkChart(page, limit)
+      result.runs.push({ drawing, ...timing, chart })
       result.errors.push(...errors)
       await context.close()
     }
@@ -537,23 +394,22 @@ const missed = []
 for (const { scene, first_load, runs, errors } of results) {
   if (first_load.bytes > LIMIT.load_bytes) missed.push(`${scene}: first load is over 12 MiB`)
   const budget = scene === 'orbit-reduced' ? LIMIT.reduced_frame_ms : LIMIT.frame_ms
-  const slow = runs.filter((r) => r.p95 > budget + 1000 / 120).length
+  const slow = runs.filter(r => missesCadence(r, budget + 1000 / 120)).length
   if (slow)
-    missed.push(`${scene}: p95 frame time over ${round(budget, 1)} ms in ${slow} of ${RUNS} runs`)
+    missed.push(`${scene}: cadence over ${round(budget + 1000 / 120, 1)} ms in ${slow} of ${RUNS} runs`)
   if (errors.length) missed.push(`${scene}: ${errors.length} browser errors`)
 }
-const hardware = !/swiftshader|llvmpipe|software/i.test(device)
 // Other work on the machine shows up as late frames that are not the page's fault.
 const quiet = Math.max(...loads) < os.availableParallelism() / 2
 const report = {
-  command: 'npm --prefix apps/web exec -- node scripts/budget.mjs',
+  command: ['node apps/web/scripts/budget.mjs', ...args].join(' '),
   revision: source,
   machine: {
     system: `${os.platform()} ${os.release()} ${os.arch()}`,
     cpu: os.cpus()[0].model,
     cores: os.availableParallelism(),
     memory_gib: os.totalmem() / 2 ** 30,
-    graphics: device,
+    graphics: [...devices].join(' / '),
     browser: browser.version(),
     load_average: loads,
   },
@@ -566,14 +422,17 @@ const report = {
     runs: RUNS,
     warm_up_s: WARM_S,
     path_s: PATH_S,
-    frame_times: 'milliseconds between animation frames, headless, paced by the browser',
-    graphics_memory: 'allocations requested through WebGL plus an estimate for the canvas',
+    frame_times: 'WebGPU canvas submissions per wall second and intervals in ms. No compositor timing.',
+    animation: 'Browser animation callback intervals in ms, including callbacks without a draw.',
+    chart: 'Separate V-key maneuver chart, direct radar redraws per second with no hidden WebGPU draws.',
+    wheel: flightWheel,
+    graphics_memory: 'WebGPU buffer and texture bytes until destroy or device loss, plus two swap images. Render targets include all renderable textures. Depth storage and swap count are estimates',
   },
   limits: LIMIT,
   build: {
     files: files.size,
     bytes: total(files),
-    wasm_bytes: [...files].find(([n]) => n.endsWith('.wasm'))?.[1].raw,
+    ...wasmSizes(files),
   },
   results,
   missed,

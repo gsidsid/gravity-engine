@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
@@ -146,12 +147,17 @@ test("terrain atlas updates only changed rows and rebuilds all rows after contex
   show(roots, [span]);
 });
 
-function replay(t, packets, samples, survey, cold = false, lens = grain) {
+function replay(t, packets, samples, survey, cold = false, lens = grain, viewport) {
   const half = 1 << surveyLevel(survey?.port), span = half * 2;
   const engine = new NullEngine(),
     scene = new Scene(engine),
     root = new TransformNode("ground", scene);
   const material = new StandardMaterial("terrain", scene);
+  const camera = viewport && new FreeCamera("lens", Vector3.Zero(), scene);
+  if (camera) {
+    camera.fov = viewport.fov;
+    t.mock.method(engine, "getRenderingCanvas", () => viewport);
+  }
   let now = 1000;
   const clock=t.mock.method(performance, "now", () => now);
   const out = {
@@ -405,12 +411,12 @@ function replay(t, packets, samples, survey, cold = false, lens = grain) {
     );
   let missed = 0;
   try {
-    for (const { p, v, dt, limit, measure = true, base = 180, expected } of samples) {
+    for (const { p, v, dt, limit, measure = true, base = 180, expected, look } of samples) {
       now += dt * 1000;
       const eye = new Vector3(...p),
         velocity = new Vector3(...v);
       root.position.copyFrom(eye).scaleInPlace(-1);
-      const gaze = new Vector3(v[0] || 1, -0.25, v[2]).normalize();
+      const gaze = new Vector3(...(look ?? [v[0] || 1, -0.25, v[2]])).normalize();
       const before = probes(eye);
       tiles.update(eye, velocity, gaze);
       inspect();
@@ -509,6 +515,20 @@ test("the same stationary eye can refine and retire both close meshes without a 
   const run = replay(t, ridge(), zoom(), undefined, false, () => pixel);
   assert.ok(run.two && run.four);
   assert.equal(run.missedFine, 0);
+});
+
+test("a rear survey can retire without withdrawing the close landing family during a camera reversal", t => {
+  const viewport = { width: 1280, height: 720, fov: .8, dataset: {} }
+  function* pan() {
+    const p = [13, 285, -21], v = [0, 0, 0];
+    for (const look of [[1, -.15, 0], [-1, -.15, .1], [0, -1, 0]]) {
+      for (let i = 0; i < 98; i++) yield {
+        p, v, look, dt: .05, limit: 8, expected: i >= 82 ? 2 : undefined,
+      };
+    }
+  }
+  const run = replay(t, ridge(), pan(), undefined, false, () => .00176, viewport);
+  assert.ok(run.two > 170);
 });
 
 test("pitching over a cliff at flight speed retains the resident 2 m family", t => {

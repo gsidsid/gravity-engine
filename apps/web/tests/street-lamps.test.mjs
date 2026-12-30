@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
@@ -5,11 +6,13 @@ import { EMBER, placeEmbers } from '../src/sandbox/light/embers.ts'
 
 const hook = registerHooks({
   resolve(name, context, next) {
-    if (context.parentURL?.endsWith('/urban/illuminance.ts')) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
       if (name === '../light/pipeline')
         return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf=s=>s.pipe' }
-      if (name === '../light/embers') name += '.ts'
-      if (name.startsWith('@babylonjs/core/')) name += '.js'
+      if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
+      if (name.startsWith('.') && !/\.(ts|js)$/.test(name))
+        name += existsSync(new URL(name + '.ts', context.parentURL)) ? '.ts' : '/index.ts'
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
     }
     return next(name, context)
   },

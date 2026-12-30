@@ -7,7 +7,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { bladeBytes, block, span, tuftCell } from '../src/sandbox/genesis/pasture.ts'
+import { bladeBytes, span } from '../src/sandbox/genesis/pasture.ts'
 import { grassSweep, plotIndex, plotWrap } from '../src/sandbox/renderer/grassSweep.ts'
 
 const hooks = registerHooks({
@@ -88,7 +88,7 @@ test('the six worker queue shares the light table only on a low orbit', t => {
     vertices: Float32Array.from(Array(4).fill([0, .47, .03, 288]).flat()),
   }
   const grass = lawn(root, land, new Float32Array(16), { defines: [], uniforms: [], samplers: [] },
-    texture, new Vector3(0, 0, 128), texture, true)
+    texture, new Vector3(0, 0, 128), texture)
   t.after(() => {
     grass.dispose()
     scene.dispose()
@@ -99,7 +99,6 @@ test('the six worker queue shares the light table only on a low orbit', t => {
   camera.isInFrustum = () => true
   const blade = new Uint8Array(bladeBytes)
   blade[4] = 255
-  const chart = { pixels: new Uint8Array(4 * block ** 2), heights: new Float32Array((block / tuftCell) ** 2) }
   const empty = new Set()
   let fields = 0, plots = 0
   function step(x) {
@@ -115,8 +114,7 @@ test('the six worker queue shares the light table only on a low orbit', t => {
         plots++
         if (s.j === -2) empty.add(s.i)
       }
-      const data = task.survey ? { chart: { ...chart, id: task.survey.id } }
-        : a ? { plot: { id: a.id, count: 1, level: a.ring, blades: blade.buffer,
+      const data = a ? { plot: { id: a.id, count: 1, level: a.ring, blades: blade.buffer,
             sight: { minimum: a.minimum, counts: new Uint32Array(64).fill(1) } } }
         : { plot: { id: s.id, count: s.j === -2 ? 0 : 1, level: s.level, blades: blade.buffer,
             ranks: new Uint32Array(33).fill(1, 1) } }

@@ -3,22 +3,29 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import commons from '../src/sandbox/urban/commons.json' with { type: 'json' }
+import { existsSync } from 'node:fs'
 import { registerHooks } from 'node:module'
+import { adopt, look, seen, sharpen } from '../src/sandbox/view/detail.ts'
+import { finish } from '../src/sandbox/view/slices.ts'
 
 const root=new URL('../src/sandbox/',import.meta.url)
 const hooks=registerHooks({
   resolve(name,context,next){
     if(context.parentURL?.startsWith(root.href)&&name.startsWith('.')){
       if(name.endsWith('.json'))return {...next(name,context),importAttributes:{type:'json'}}
-      if(!name.endsWith('.ts'))name+='.ts'
+      if(!name.endsWith('.ts'))name+=existsSync(new URL(name+'.ts',context.parentURL))?'.ts':'/index.ts'
     }
     return next(name,context)
   },
 })
 const { Works, tile }=await import('../src/sandbox/port/kit.ts')
+const { prepareWorks }=await import('../src/sandbox/port/prepared.ts')
+const { skin }=await import('../src/sandbox/port/arcticSkin.ts')
 const { metal }=await import('../src/sandbox/port/metalwork.ts')
 const { survey, album, size, pages, roofSurface }=await import('../src/sandbox/urban/daylight/roofs.ts')
 const { elevationFace }=await import('../src/sandbox/urban/daylight/elevations.ts')
+const { profileError, streetLens }=await import('../src/sandbox/urban/profileError.ts')
+const { distantChords, fall, routeRegions, trusses }=await import('../src/sandbox/urban/motorways/section.ts')
 const { mapRoofs, roofStudy, heightOffset }=await import('../src/sandbox/urban/daylight/relief.ts')
 const { roofLight }=await import('../src/sandbox/urban/daylight/lamps.ts')
 const { district, house }=await import('../src/sandbox/urban/commons/district.ts')
@@ -30,11 +37,110 @@ const { commons: issue }=await import('../src/sandbox/urban/commons.ts')
 const { familyLimit }=await import('../src/sandbox/urban/estates/ledger.ts')
 hooks.deregister()
 
-test('each direction sees its own material, glazing and reveals including the last atlas cell',()=>{
+test('retained motorway spans keep bends, lamp approaches and orbital openings live without duplicating a route',()=>{
+  const road=(...rows)=>({road:rows.map(([x,z])=>[x,0,z,0,0])})
+  const crossing=road([-4200,-100],[4200,-100])
+  const weaving=road([-3000,9000],[45,2200],[4450,8400])
+  const ramp=road([-190,6400],[320,6940])
+  const lamp=road([-120,2400],[120,2400])
+  const host=road([14300,300],[14800,310])
+  const all=[crossing,weaving,ramp,lamp,host]
+  const {near,distant}=routeRegions(all,new Map([[host.road,true]]))
+  assert.deepEqual(distant(0,0),[ramp])
+  assert.deepEqual(near,[crossing,weaving,lamp,host])
+  assert.deepEqual(distant(0,6000),[crossing,lamp])
+  assert.deepEqual(near,[weaving,ramp,host])
+  assert.deepEqual(distant(-32000,10000),[crossing,weaving,ramp,lamp])
+  assert.deepEqual(near,[host])
+})
+
+test('ordinary street transitions account for measured roof displacement and preserve distinctive silhouettes', t => {
+  const original=seen()
+  t.after(()=>adopt(original))
+  const paper=album(), model=new Works()
+  const study={slot:255,width:28,depth:14,height:60}
+  const exact=[{x:0,z:0,u:28,v:14,top:60}]
+  assert.equal(profileError(paper,study,exact),Infinity)
+  model.g.face([[-28,60,-14],[28,60,-14],[28,60,14],[-28,60,14]],metal.grit(),[0,1,0])
+  survey(paper,model,study)
+  assert.equal(profileError(paper,study,[]),Infinity)
+  const good=profileError(paper,study,exact)
+  assert.equal(good,2,'the facade texel sets the limit on a perfect fit')
+  const low=profileError(paper,study,[{...exact[0],top:20}])
+  const narrow=profileError(paper,study,[{...exact[0],u:8}])
+  assert.ok(low>12&&narrow>12)
+  look(.8,1080)
+  sharpen(1)
+  const lens=streetLens()
+  const far=lens(60,good,100,true), near=lens(60,good,100,false)
+  assert.ok(far>=1640&&far<near&&near<4000)
+  assert.ok(lens(60,low,100,true)>near)
+  assert.equal(lens(60,low,100,true),lens(60,Infinity,100,true))
+  assert.equal(lens(60,good,100,false),near)
+  assert.notEqual(lens(60,good,101,false),near)
+  look(.4,1080)
+  assert.ok(streetLens()(60,good,100,false)>1.8*near,'zoom restores detailed walls')
+})
+
+test('well-fitted walls hand over by projected error without losing the near building', t=>{
+  const original=seen()
+  t.after(()=>adopt(original))
+  look(.8,720)
+  sharpen(2/3)
+  const lens=streetLens()
+  for (const size of [24, 60, 100, 216]) {
+    const near=Math.min(954,396+2.4*size)+1.25*size
+    const range=lens(size,1.7,9,true)
+    assert.ok(range>=near && range<1640)
+    assert.ok(lens(size,1.7,9,false)>range)
+    assert.ok(lens(size,Infinity,9,true)>=1640)
+  }
+  look(.24,720)
+  assert.ok(streetLens()(60,1.7,9,true)>2*lens(60,1.7,9,true))
+})
+
+test('distant spans follow the actual parabola through bends and reverse without alternating levels',()=>{
+  const choose=distantChords()
+  const {panels}=trusses([[0,0,0,1,1],[690,0,0,0,0],[900,0,130,2,1]])
+  const span=panels[1]
+  assert.equal(choose(span,4.5),0)
+  const first=choose(span,4.7)
+  assert.ok(first>0 && first<Math.round(690/36)/4)
+  assert.equal(choose(span,4.5),first)
+  assert.equal(choose(span,3.9),0)
+  assert.equal(fall(span,1),fall(panels[2],0))
+  for (const panel of panels.slice(1)) {
+    for (const px of [4.7, 5, 6, 9, 13, 20, 15, 10, 7, 5, 4.1]) {
+      const n=choose(panel,px)
+      assert.ok(n>0)
+      for(let i=0;i<n;i++) {
+        const average=(fall(panel,i/n)+fall(panel,(i+1)/n))/2
+        assert.ok(Math.abs(fall(panel,(i+.5)/n)-average)<=.6*px+1e-9)
+      }
+    }
+  }
+})
+
+test('straight extrusions need no intermediate rings except at paint seams or changes in shape',()=>{
+  const shape=[[-1,-1,1],[-1,1,2],[1,1,3],[1,-1,4]]
+  function build(f, profile=shape) {
+    const g=new Works()
+    skin(g,f,profile,96,false)
+    return g.g
+  }
+  const line=(t,x,y)=>[480*t,x,y], straight=build(line)
+  assert.equal(straight.idx.length,12*4*6)
+  assert.ok(straight.pos.includes(480))
+  assert.equal(build((t,x,y)=>[480*t,x,y+t*t]).idx.length,96*4*6)
+  assert.equal(build((t,x,y)=>[480*t,x*(1+t),y]).idx.length,96*4*6)
+  assert.equal(build(line,shape.map(p=>[...p,tile.windows])).idx.length,96*4*6)
+})
+
+for(const height of [15,60])test(`${height} m elevations keep directional materials, glazing and reveals through the last atlas cell`,()=>{
   const plan=album()
   assert.equal(plan.length,size*size*pages*4)
   const model=new Works()
-  const top=[[-20,15,-12],[20,15,-12],[20,15,12],[-20,15,12]]
+  const top=[[-20,height,-12],[20,height,-12],[20,height,12],[-20,height,12]]
   const walls=top.map((a,i)=>{
     const b=top[(i+1)%4]
     return [a,b,[b[0],0,b[2]],[a[0],0,a[2]]]
@@ -47,9 +153,9 @@ test('each direction sees its own material, glazing and reveals including the la
   model.g.face(walls[3],metal.glass(),normals[3])
   model.g.face(top,masonry,[0,1,0])
   // A service core obscures the middle bays of the southern windows.
-  model.g.box(metal.carbon(),[0,6,12.5],[8,12,1])
+  model.g.box(metal.carbon(),[0,.4*height,12.5],[8,.8*height,1])
   for(const slot of [0,15,16,177,255]){
-    const study={slot,width:20,depth:13,height:15}
+    const study={slot,width:20,depth:13,height}
     survey(plan,model,study)
     const distant=new Works()
     for(let i=0;i<4;i++)elevationFace(distant,walls[i],normals[i],i,masonry,study)
@@ -57,8 +163,10 @@ test('each direction sees its own material, glazing and reveals including the la
     const {uv,pos,norm}=distant.g.content()
     const at=(face,s=.5,t=.5)=>{
       const offset=face*8
-      const u=uv[offset]*(1-s)+uv[offset+2]*s
-      const v=uv[offset+1]*(1-t)+uv[offset+5]*t
+      // Short houses turn their texture a quarter turn. Follow the
+      // actual vertex coordinates along both sides of the quad.
+      const channel=i=>uv[i]+s*(uv[i+2]-uv[i])+t*(uv[i+6]-uv[i])
+      const u=channel(offset),v=channel(offset+1)
       const x=Math.floor(size*(u+1.46)/.43),y=Math.floor(size*pages*(-v-(face===4?32:34)))
       assert.ok(x>=0&&x<size&&y>=0&&y<size*pages)
       const k=(y*size+x)*4
@@ -66,8 +174,14 @@ test('each direction sees its own material, glazing and reveals including the la
     }
     assert.deepEqual(at(0),[219,59,23,0])
     assert.deepEqual(at(1),[82,104,175,0])
-    assert.equal(at(2)[3],0)
-    assert.ok(at(2,.2)[3]>100)
+    assert.deepEqual(at(2),[55,62,66,0])
+    // The short drawing's exact midpoint lies between floors two and
+    // three. Check both the measured headers and each bay's open middle.
+    const floors=height===15?4:17
+    if(height===15)assert.ok(at(2,.2)[3]<100)
+    else assert.ok(at(2,.2)[3]>100)
+    for(let k=0;k<floors;k++)for(const s of [.2,.8])
+      assert.ok(at(2,s,(k+.5)/floors)[3]>100,`slot ${slot}, floor ${k}, bay ${s}`)
     assert.ok(at(3)[3]>180)
     assert.deepEqual(at(4),[146,153,103,0])
     for(let k=0;k<distant.g.idx.length;k+=3){
@@ -79,6 +193,27 @@ test('each direction sees its own material, glazing and reveals including the la
   }
 })
 
+test('short house approaches keep the wall chart off optics, glazing and clear draws',()=>{
+  const study=roofStudy(0,0,20,12,15)
+  const wall=[[-20,15,-12],[20,15,-12],[20,0,-12],[-20,0,-12]]
+  for(const paint of [metal.grit(),metal.optic(),metal.glass(),metal.clear()]){
+    const model=new Works()
+    model.g.face(wall,paint,[0,0,-1])
+    const original=model.g.content().uv.slice()
+    mapRoofs(model,study,0)
+    const {data,panel,optical}=finish(prepareWorks(model))
+    const [_,rough,stock]=paint
+    assert.equal(optical,stock===75?4:0)
+    for(let i=0;i<4;i++){
+      assert.equal(panel[4*i+2],stock)
+      assert.equal(panel[4*i+3],Math.fround(rough))
+      assert.equal(data.color[4*i+3],stock===75?Math.fround(.32):1)
+      if(stock===74)assert.equal(Math.floor(-data.uv[2*i+1]),34)
+      else assert.equal(data.uv[2*i+1],original[2*i+1])
+    }
+  }
+})
+
 test('all occupied floors use an independent roof cell and preserve real stock and measurements',()=>{
   const all=new Set()
   for(let f=0;f<familyLimit;f++)for(let k=0;k<(f<9||f>=82&&f<90?4:1);k++){
@@ -86,23 +221,29 @@ test('all occupied floors use an independent roof cell and preserve real stock a
     assert.ok(item.slot<256&&!all.has(item.slot))
     all.add(item.slot)
   }
-  const model=new Works()
-  // A two-level stepped roof with one raised plant room. Its deck is
-  // open at both ends. The adjacent sign and glass keep their own UVs.
-  const sheet=(u,h,d,m)=>model.g.face([[-u,h,-d],[u,h,-d],[u,h,d],[-u,h,d]],m,[0,1,0])
-  sheet(16,20,16,metal.grit())
-  sheet(6,24,6,metal.enamel())
-  sheet(1,25,1,metal.glass())
-  const {finish,uv,pos}=model.g.content(), old=uv.slice()
-  const stock=new Float32Array(pos.length/3*4)
-  for(let j=0;j<finish.length;j+=2){
-    stock[2*j+2]=finish[j+1]
-    stock[2*j+3]=finish[j]
+  // A two-level stepped roof with one raised plant room. The glass
+  // retains its own stock even where it covers the lower roof.
+  const drawing=()=>{
+    const model=new Works()
+    const sheet=(u,h,d,m)=>model.g.face([[-u,h,-d],[u,h,-d],[u,h,d],[-u,h,d]],m,[0,1,0])
+    sheet(16,20,16,metal.grit())
+    sheet(6,24,6,metal.enamel())
+    sheet(1,25,1,metal.glass())
+    return model
   }
   const field=album()
   const study=roofStudy(82,3,16,16,25)
-  survey(field,model,study)
+  survey(field,drawing(),study)
   for(const tier of [0,1,2]){
+    // drawStreet installs one composed stock writer per drawing. Feeding
+    // an earlier tier's roof chart into the next would preclaim the deck.
+    const model=drawing()
+    const {finish,uv,pos}=model.g.content(), old=uv.slice()
+    const stock=new Float32Array(pos.length/3*4)
+    for(let j=0;j<finish.length;j+=2){
+      stock[2*j+2]=finish[j+1]
+      stock[2*j+3]=finish[j]
+    }
     const out=stock.slice()
     mapRoofs(model,study,tier)
     model.chartStock(pos,out)

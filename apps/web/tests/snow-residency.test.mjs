@@ -1,9 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
+import { withGPU } from './gpu-fixture.mjs'
 import { Ledger, sheets, slotOf, wanted } from '../src/sandbox/light/ledger.ts'
 import { bankReach } from '../src/sandbox/light/rings.ts'
 import { deposits } from '../src/sandbox/light/matter.ts'
+import { SurveyBudget } from '../src/sandbox/light/survey.ts'
 
 const loader = registerHooks({
   resolve(name, context, next) {
@@ -14,7 +16,8 @@ const loader = registerHooks({
     return next(name, context)
   },
 })
-const { SnowSheets, sheetRead } = await import('../src/sandbox/light/snow.ts')
+const { SnowSheets } = await import('../src/sandbox/light/snow.ts')
+const { snowResidency } = await import('../src/sandbox/light/bed.wgsl.ts')
 loader.deregister()
 
 function visible([left, top, lo, hi], x, z) {
@@ -95,6 +98,7 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   let restore
   const noop = () => {}
   const allocated = []
+  const budget = new SurveyBudget()
   const snow = new SnowSheets({
     onContextRestoredObservable: {
       add(fn) {
@@ -111,11 +115,10 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
       return { texture: {}, dispose: noop }
     },
     updateTextureWrappingMode: noop,
-    _bindTextureDirectly: noop,
-    _gl: { generateMipmap: noop },
+    unBindFramebuffer: noop,
     enableScissor: noop,
     disableScissor: noop,
-  })
+  }, { write: noop, publish: noop }, budget)
   const uniforms = {}
   const effect = {
     _bindTexture: noop,
@@ -136,6 +139,7 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   assert.deepEqual(allocated, ['snow grain', 'frost feathers'])
   const web = { root: 40, texture: { uniqueId: 0 } }
   function step(y, x = 1, z = 1) {
+    budget.begin(true)
     snow.advance(() => effect, noop, web, { x, y, z }, 0.2, 1, deposits.snow)
     snow.lend(effect)
     const { nearTiles, wideTiles } = uniforms
@@ -145,8 +149,16 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
     assert.deepEqual(uniforms.nearTiles, nearTiles)
     assert.deepEqual(uniforms.wideTiles, wideTiles)
   }
-  for (let i = 0; i < 40; i++) step(10)
-  assert.deepEqual(allocated.slice(2), ['skyline', 'snow bed', 'skyline', 'snow bed'])
+  function fill(y, x, z) {
+    for (let i = 0; i < 360; i++) {
+      step(y, x, z)
+      assert(budget.used <= budget.limit)
+      if (!budget.queued) return
+    }
+    assert.fail('the bounded surveys did not finish')
+  }
+  fill(10)
+  assert.deepEqual(allocated.slice(2).sort(), ['skyline', 'skyline', 'snow bed', 'snow bed', 'snow piece', 'snow piece'])
   assert.ok(uniforms.detailGrain > 0)
   assert.deepEqual(uniforms.snowShare, [1, 1])
   assert.deepEqual(uniforms.nearTiles, [-3, -3, ...full])
@@ -167,9 +179,9 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   step(10)
   assert.deepEqual(uniforms.nearTiles.slice(2), [0, 0])
   assert.deepEqual(uniforms.wideTiles.slice(2), [0, 0])
-  for (let i = 0; i < 40; i++) step(10)
+  fill(10)
   web.revision = 3
-  for (let i = 0; i < 40; i++) step(10)
+  fill(10)
   // Moving actors can relocate a site while leaving its deposits intact.
   web.root += 32
   web.texture = { uniqueId: 2 }
@@ -182,16 +194,17 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   step(10)
   assert.deepEqual(uniforms.nearTiles.slice(2), [0, 0])
   assert.deepEqual(uniforms.wideTiles.slice(2), [0, 0])
-  for (let i = 0; i < 40; i++) step(10)
+  fill(10)
   step(bankReach('wide') * 1.2 + 1)
   assert.deepEqual(uniforms.snowShare, [0, 0])
   for (const z of [-196, 196]) {
     let previous = 0
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 360; i++) {
       step(813, -744, z)
       const next = uniforms.snowShare[0]
       assert.ok(next >= previous && next - previous <= 1 / 8)
       previous = next
+      if (!budget.queued) break
     }
     assert.deepEqual(uniforms.snowShare, [1, 1])
     assert.deepEqual(uniforms.nearTiles.slice(2), full)
@@ -208,86 +221,115 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   assert.equal(restore, undefined)
 })
 
+test('a fitted coat publishes once, keeps the complete bed through replacement and cancels stale work', () => {
+  const noop = () => {}
+  const budget = new SurveyBudget()
+  const active = new Set(), emptyTexture = {}, bound = {}
+  const snow = new SnowSheets({
+    emptyTexture, unBindFramebuffer: noop, updateTextureWrappingMode: noop,
+    enableScissor: noop, disableScissor: noop,
+    onContextRestoredObservable: { add: noop, remove: noop },
+    createRenderTargetTexture(_, { label }) {
+      const texture = { label }
+      active.add(texture)
+      return { texture, dispose() { assert(active.delete(texture)) } }
+    },
+  }, { write: noop, publish: assert.fail }, budget)
+  const effect = {
+    _bindTexture(name, t) { bound[name] = t },
+    setFloat4(name, ...v) { bound[name] = v },
+    setFloat: noop, setFloat2: noop, setFloatArray4: noop,
+  }
+  const web = { texture: { uniqueId: 2 }, root: -1, revision: 1 }
+  const coat = { low: [-20, -20], span: 40, roots: [18, 29] }
+  function step(depth = .2, visible = true) {
+    budget.begin(false, 256 * 1024)
+    const waiting = snow.advance(() => effect, noop, web, { x: 1, y: 1, z: 1 },
+      depth, -1, deposits.snow, visible ? coat : undefined)
+    assert(budget.used <= budget.limit)
+    snow.bind(effect)
+    return waiting
+  }
+  for (let i = 0; i < 11; i++) {
+    assert(step())
+    assert.equal(bound.shipSheet[3], 0)
+    assert.equal(bound.shipBed, emptyTexture)
+    assert.equal(bound.shipHeights, emptyTexture)
+  }
+  assert(!step())
+  assert.equal(bound.shipSheet[3], 1)
+  const first = bound.shipBed
+  assert.equal(first.label, 'coat bed')
+  for (let i = 0; i < 3; i++) {
+    assert(!step(.4))
+    assert.equal(bound.shipBed, first)
+  }
+  step(.4)
+  assert.notEqual(bound.shipBed, first)
+  assert(!active.has(first))
+  web.revision++
+  assert(step(.4))
+  assert.equal(bound.shipSheet[3], 0)
+  assert(!step(.4, false))
+  assert.deepEqual(Array.from(active, t => t.label), ['snow grain', 'frost feathers'])
+  snow.dispose()
+  assert.equal(active.size, 0)
+})
+
 // Optional graphics check, also runnable without a game build:
 // node apps/web/tests/snow-residency.test.mjs --gpu
 if (process.argv.includes('--gpu'))
-  test('the WebGL shader rejects every incomplete filter footprint', async () => {
-    const { chromium } = await import('playwright')
-    const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER || 'chrome' })
-    try {
-      const page = await browser.newPage()
-      const cases = []
-      for (const sheet of Object.values(sheets)) {
-        const l = new Ledger(sheet),
-          m = sheet.texel * sheet.piece
-        for (const count of [0, 1, 10, 23, 2]) {
-          l.next(-m / 2, -m, 0, 64, count)
-          for (const offset of [0, -32, 32])
-            for (const radius of [0, sheet.texel / 2, m / 4])
-              cases.push({ tiles: [...l.tiles], m, offset, radius })
-        }
+  test('the WebGPU shader rejects every incomplete filter footprint', async () => {
+    const cases = []
+    for (const sheet of Object.values(sheets)) {
+      const l = new Ledger(sheet),
+        m = sheet.texel * sheet.piece
+      for (const count of [0, 1, 10, 23, 2]) {
+        l.next(-m / 2, -m, 0, 64, count)
+        for (const offset of [0, -32, 32])
+          for (const radius of [0, sheet.texel / 2, m / 4])
+            cases.push({ tiles: [...l.tiles], m, offset, radius })
       }
-      const pixels = await page.evaluate(
-        ({ source, cases }) => {
-          const gl = new OffscreenCanvas(17, 17 * cases.length).getContext('webgl2', {
-            antialias: false,
-          })
-          const program = gl.createProgram()
-          function add(kind, text) {
-            const shader = gl.createShader(kind)
-            gl.shaderSource(
-              shader,
-              '#version 300 es\nprecision highp float;precision highp int;\n' + text,
-            )
-            gl.compileShader(shader)
-            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-              throw Error(gl.getShaderInfoLog(shader))
-            gl.attachShader(program, shader)
-          }
-          add(
-            gl.VERTEX_SHADER,
-            'void main(){ gl_Position=vec4(2.*vec2((gl_VertexID<<1)&2,gl_VertexID&2)-1.,0.,1.); }',
-          )
-          add(
-            gl.FRAGMENT_SHADER,
-            source +
-              `
-        uniform vec3 probe;
-        out vec4 color;
-        void main(){
-          vec2 p=(floor(mod(gl_FragCoord.xy,17.))*.5+vec2(-4.+probe.y,-5.))*probe.x;
-          color=vec4(holdsSnow(nearTiles,p,probe.x,probe.z)?1.:0.,0.,0.,1.);
-        }`,
-          )
-          gl.linkProgram(program)
-          if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-            throw Error(gl.getProgramInfoLog(program))
-          gl.useProgram(program)
-          cases.forEach(({ tiles, m, offset, radius }, i) => {
-            gl.viewport(0, 17 * i, 17, 17)
-            gl.uniform4fv(gl.getUniformLocation(program, 'nearTiles'), tiles)
-            gl.uniform3f(gl.getUniformLocation(program, 'probe'), m, offset, radius)
-            gl.drawArrays(gl.TRIANGLES, 0, 3)
-          })
-          const out = new Uint8Array(17 * 17 * 4 * cases.length)
-          gl.readPixels(0, 0, 17, 17 * cases.length, gl.RGBA, gl.UNSIGNED_BYTE, out)
-          if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL failure')
-          const red = out.filter((_, k) => k % 4 === 0)
-          return cases.map((_, i) => [...red.subarray(289 * i, 289 * (i + 1))])
-        },
-        { source: sheetRead, cases },
-      )
-      for (const [i, { tiles, m, offset, radius }] of cases.entries())
-        pixels[i].forEach((red, index) => {
-          const x = (index % 17) / 2 - 4 + offset,
-            z = Math.floor(index / 17) / 2 - 5
-          let expected = true
-          for (const a of [-radius, radius])
-            for (const b of [-radius, radius])
-              expected &&= visible(tiles, Math.floor(x + a / m), Math.floor(z + b / m))
-          assert.equal(red, expected ? 255 : 0)
-        })
-    } finally {
-      await browser.close()
     }
+    const pixels = await withGPU(async ({ source, cases }) => {
+      const { engine, fragment } = window.fixture
+      const fx = await fragment({
+        width: 17, height: 17 * cases.length, uniforms: ['nearTiles', 'probe'],
+        shaderLanguage: window.fixture.ShaderLanguage.WGSL,
+        source: source + `
+          varying vUV: vec2f;
+          uniform nearTiles: vec4f;
+          uniform probe: vec3f;
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let probe = uniforms.probe;
+            let p = (floor(input.position.xy%17.)*.5+vec2f(-4.+probe.y,-5.))*probe.x;
+            fragmentOutputs.color = vec4f(select(0.,1.,holdsSnow(uniforms.nearTiles,p,probe.x,probe.z)),0.,0.,1.);
+          }`,
+      })
+      try {
+        cases.forEach(({ tiles, m, offset, radius }, i) => {
+          engine.enableScissor(0, 17 * i, 17, 17)
+          fx.draw(e => {
+            e.setFloat4('nearTiles', ...tiles)
+            e.setFloat3('probe', m, offset, radius)
+          })
+        })
+        const red = (await fx.read()).filter((_, k) => k % 4 === 0)
+        return cases.map((_, i) => [...red.subarray(289 * i, 289 * (i + 1))])
+      } finally {
+        engine.disableScissor()
+        fx.dispose()
+      }
+    }, { source: snowResidency, cases })
+    for (const [i, { tiles, m, offset, radius }] of cases.entries())
+      pixels[i].forEach((red, index) => {
+        const x = (index % 17) / 2 - 4 + offset,
+          z = Math.floor(index / 17) / 2 - 5
+        let expected = true
+        for (const a of [-radius, radius])
+          for (const b of [-radius, radius])
+            expected &&= visible(tiles, Math.floor(x + a / m), Math.floor(z + b / m))
+        assert.equal(red, expected ? 255 : 0)
+      })
   })

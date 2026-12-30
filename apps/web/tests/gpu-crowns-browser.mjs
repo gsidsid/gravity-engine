@@ -1,0 +1,119 @@
+import { fall } from '../src/sandbox/land/curve.ts'
+import { levels, sides, firstHabits, pack } from '../src/sandbox/genesis/far.ts'
+import { tile } from '../src/sandbox/genesis/farview.ts'
+import { crowns } from '../src/sandbox/genesis/crowns.wgsl.ts'
+import { natives } from '../src/sandbox/genesis/natives.ts'
+import { plantKinds } from '../src/sandbox/genesis/species.ts'
+import { jetLimit, wakeLimit } from '../src/sandbox/particles/airflow.ts'
+
+// Include a measured body alongside the first-frame species averages. Match
+// the production atlas dimensions, wrapped edge texels and terminal row.
+function body(oak, seed) {
+  const tree = pack({ species: oak, x: 0, z: 0, height: 12, seed }, 4101)
+  const data = new Uint8Array(2 * tile.across * tile.down * tile.wide * tile.high)
+  const stride = 2 * tile.wide * tile.across
+  for (let j = 0; j < levels; j++)
+    for (let i = 0; i < sides + 2; i++) {
+      const at = 2 * (j * sides + (i + sides - 1) % sides)
+      data.set(tree.body.subarray(at, at + 2), j * stride + 2 * i)
+    }
+  data.set(tree.body.subarray(2 * levels * sides), levels * stride)
+  return data
+}
+
+export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }) {
+  const size = 96, seed = .42
+  const kind = id => natives.findIndex(s => s.id === id)
+  const texel = (...v) => RawTexture.CreateRGBATexture(Uint8Array.from(v),1,1,scene,false,false,1)
+  const empty = texel(0,0,0,0)
+  const textures = {
+    cover: texel(60,48,0,0), terrain: empty, relief: empty, exposure: texel(255,228,0,0),
+    atlas: texel(115,211,96,255), crownLight: texel(148,120,0,0),
+    heightfield: RawTexture.CreateRGBATexture(new Uint8Array(16),2,2,scene,false,false,1),
+    records: RawTexture.CreateRGBATexture(new Float32Array(8),2,1,scene,false,false,1,C.TEXTURETYPE_FLOAT),
+    roots: RawTexture.CreateRGBATexture(new Float32Array(12),1,3,scene,false,false,1,C.TEXTURETYPE_FLOAT),
+    plots: new RawTexture(new Uint16Array(2),1,1,C.TEXTUREFORMAT_RG_INTEGER,scene,false,false,1,C.TEXTURETYPE_UNSIGNED_SHORT),
+    habits: RawTexture.CreateRGBATexture(firstHabits(),natives.length,levels,scene,false,false,2),
+    bodies: new RawTexture(body(kind('oak'),seed),tile.wide*tile.across,tile.high*tile.down,C.TEXTUREFORMAT_RG,scene,false,false,2),
+  }
+  const buffers = {
+    position: new VertexBuffer(engine, Float32Array.of(-.5,0,0,.5,0,0,.5,1,0,-.5,1,0), 'position', false, false, 3),
+    pick: new VertexBuffer(engine, new Float32Array(4), 'pick', false, false, 1),
+  }
+  const index = engine.createIndexBuffer([0,1,2,0,2,3])
+  const program = await fragment({
+    name: 'Tree crowns', vertexShader: crowns.vertexSource, source: crowns.fragmentSource, shaderLanguage: ShaderLanguage.WGSL,
+    width: size, height: size, attributeNames: Object.keys(buffers), samplers: Object.keys(textures),
+    defines: ['#define WOODLAND'], outputs: ['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
+  })
+  const rows = {}
+  for (const id of ['spruce','larch','oak','palm','reed']) {
+    const modes = ['side','overhead','snow','wet','wind','gone']
+    if (id !== 'reed') modes.push('middle','far','branch','exchange')
+    if (id === 'larch' || id === 'oak') modes.push('winter')
+    if (id === 'oak') modes.push('body','arriving')
+    async function capture(mode,distance,slot,cruise = 0,fast = 0) {
+      const tall = id === 'reed' ? 1.5 : 12
+      const pitch = mode === 'overhead' ? 1.37 : .18
+      const s = Math.sin(pitch), c = Math.cos(pitch)
+      const zoom = mode === 'middle' ? .42 : mode === 'far' ? .16 : 1.5
+      const k = zoom / tall
+      const projection = Matrix.FromArray([k,0,0,0, 0,k*c,0,0, 0,-k*s,0,0, 0,-.48*c*zoom,.5,1])
+      textures.records.update(Float32Array.of(0,0,0,tall,.45,.63,seed,kind(id)+(mode === 'winter' ? .37 : 0)))
+      textures.plots.update(Uint16Array.of(+(mode === 'body'),slot))
+      program.draw(effect => {
+        engine.setState(false)
+        engine.bindBuffers(buffers,index,effect)
+        engine.bindUniformBufferBase(plantKinds(scene).getBuffer(),0,'PlantKinds')
+        for (const [name,map] of Object.entries(textures)) effect.setTexture(name,map)
+        effect.setMatrix('world',Matrix.Identity())
+        effect.setFloat('curvature',fall(1))
+        effect.setMatrix('worldViewProjection',projection)
+        effect.setFloat3('cameraPosition',0,.478*tall + distance*s,distance*c)
+        effect.setFloat3('climateAir',0,mode === 'wet' ? .7 : 0,1)
+        effect.setFloat4('moisture',mode === 'wet' ? 1 : 0,1,1,0)
+        effect.setFloat3('sun',.6,.8,0)
+        effect.setFloat4('bounds',-2,-2,2,2)
+        effect.setFloat3('extent',0,0,128)
+        effect.setFloat4('crownFrame',0,0,.4,0)
+        effect.setFloat2('planting',1,1)
+        effect.setFloat('plantFrame',3)
+        effect.setFloat('treeDensity',1)
+        effect.setFloat('detailGrain',.001)
+        effect.setFloat2('branchWeights',cruise,fast)
+        effect.setFloat('tick',3)
+        effect.setFloat4('airWind',mode === 'wind' ? 16 : 0,0,0,0)
+        effect.setFloat4('airPlace',31,2,5,0)
+        effect.setArray4('airWake',Array(wakeLimit*4).fill(0))
+        effect.setArray4('airWakeFlow',Array(wakeLimit*4).fill(0))
+        effect.setArray4('airJets',Array(jetLimit*12).fill(0))
+        effect.setFloat4('laden',mode === 'snow' ? 1 : 0,0,0,0)
+        effect.setFloat4('ladenTone',.8,.82,.85,.85)
+      }, {clear: [0,0,0,0]})
+      const emission = await program.read(0)
+      if (emission.some(n => n !== 0)) throw Error(id+' emitted light')
+      const normal = await program.read(1), base = await program.read(2), meta = await program.read(3)
+      return [normal,base,meta]
+    }
+    for (const mode of modes) {
+      const distance = ({ gone: 4400, branch: 28, exchange: 42, arriving: 320, middle: 450, far: 2400 })[mode] ?? 85
+      const slot = mode === 'arriving' ? 3 : ['branch','exchange'].includes(mode) ? 2 : 0
+      rows[id+'.'+mode] = (await capture(mode,distance,slot)).map(bytes => bytes.toBase64())
+    }
+    // Hold the camera and branch slots fixed across both speed changes.
+    if (id === 'oak') for (const d of [28,150,260]) {
+      const pixels = []
+      for (const t of [0,.5,1]) {
+        const [, ,meta] = await capture('side',d,d === 28 ? 2 : 1,d === 260 ? t : 1-t,d === 260 ? 0 : t)
+        pixels.push(meta.filter((a,i) => i%4 === 3 && a > 0).length)
+      }
+      if (pixels[0] || !pixels[2] || Math.abs(pixels[1]/pixels[2] - .5) > .12)
+        throw Error('Crown handover at ' + d + ' m yielded ' + pixels + ' pixels')
+    }
+  }
+  for (const buf of Object.values(buffers)) buf.dispose()
+  for (const t of new Set(Object.values(textures))) t.dispose()
+  program.dispose()
+  engine._releaseBuffer(index)
+  return rows
+}

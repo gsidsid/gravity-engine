@@ -2,10 +2,12 @@ import { pairedWalls, wallIndices, wallMiddle } from '../renderer/walls'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import type { ShellMaterial } from '../port/upload'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Prepared } from '../port/prepared'
 import { readyAsCopies } from '../view/rehearse'
+import { pipelineOf } from '../light/pipeline'
+import { districtBatches } from '../visibility/districts'
 import type { Prototype } from './batches'
 import { Placements, type Source } from './placements'
 
@@ -22,12 +24,12 @@ function same(a: ArrayLike<number>, b: ArrayLike<number>) {
  * baked paint. Secondary UVs occupy their own strip for materials using it.
  * The daylight survey keeps every footprint, independently of the draw. */
 export function facades(
-  root: TransformNode, material: StandardMaterial, templates: Uint16Array,
+  root: TransformNode, material: ShellMaterial, templates: Uint16Array,
   stakes: Source, slots: Uint32Array, horizon: (Placements | undefined)[],
 ) {
   const scene = root.getScene(), engine = scene.getEngine(), caps = engine.getCaps()
-  if (engine.version !== 2 || engine.isWebGPU || !caps.textureFloat || !caps.maxVertexTextureImageUnits ||
-      !material?.pluginManager?.getPlugin('PortMetal')) return
+  if (!caps.textureFloat || !caps.maxVertexTextureImageUnits ||
+      !(material && ('terminalSurface' in material || material.pluginManager?.getPlugin('PortMetal')))) return
   const groups = new Map<number, Group>()
   const parts: Prepared[] = [], rows: number[] = []
   const drawing = (address: number) => rows[templates[address]]
@@ -62,8 +64,20 @@ export function facades(
     if (!parts.length || root.isDisposed()) return
     const width = 3 * columns
     const atlas = new Float32Array(width * parts.length * 4)
+    const bounds = new Float32Array(8 * parts.length)
     for (let row = 0; row < parts.length; row++) {
       const { position, uv, uv2, color } = parts[row].data
+      // The canonical mesh represents many designs of different sizes.
+      // Bound the actual vertex atlas row, including every setback.
+      for (let axis = 0; axis < 3; axis++) {
+        let lo = Infinity, hi = -Infinity
+        for (let i = axis; i < position.length; i += 3) {
+          lo = Math.min(lo, position[i])
+          hi = Math.max(hi, position[i])
+        }
+        bounds[8 * row + axis] = (hi + lo) / 2
+        bounds[8 * row + axis + 4] = (hi - lo) / 2
+      }
       const start = row * 4 * width
       for (let i = 0; i < position.length / 3; i++) {
         const at = start + i * 8
@@ -90,11 +104,16 @@ export function facades(
         mesh.metadata.pairedWalls = true
       }
     }
-    root.onDisposeObservable.addOnce(() => texture.dispose())
+    const light = pipelineOf(scene)
+    const batches = light && districtBatches(Array.from(groups.values(), g => g.model.mesh!), bounds, light)
+    root.onDisposeObservable.addOnce(() => {
+      batches?.dispose()
+      texture.dispose()
+    })
     // Only now does the material know these use a vertex atlas. Start its
     // one shared program while the other city work is still in flight.
     const first = groups.values().next().value
-    if (first) readyAsCopies(first.model.mesh!, true)
+    if (first) readyAsCopies(first.model.mesh!)
     groups.clear()
     parts.length = 0
   }

@@ -9,24 +9,35 @@ import { finStump, wingStump } from './cuts'
 
 const limit = 4
 export const foldUniforms = ['foldRoot', 'foldOut', 'foldUp']
-export const foldVertex = `
-// Root with the length that bends, way to the tip with the reach across, and the way
-// it bends with the angle.
-uniform vec4 foldRoot[${limit}],foldOut[${limit}],foldUp[${limit}];
-void fold(inout vec3 at,inout vec3 face){
-  for(int i=0;i<${limit};i++){
-    float a=foldUp[i].w;
-    if(a<=0.)continue;
-    vec3 o=foldOut[i].xyz,u=foldUp[i].xyz,q=at-foldRoot[i].xyz;
-    float s=dot(q,o),h=dot(q,u),w=foldRoot[i].w;
-    if(s<=0.||abs(h)>foldOut[i].w)continue;
-    float t=min(s,w),b=a*t/w,d=s-t;
-    float go=t-a*a*t*t*t/(6.*w*w)+d*cos(a),rise=a*t*t/(2.*w)+d*sin(a);
-    at+=o*(go-sin(b)*h-s)+u*(rise+cos(b)*h-h);
-    float x=dot(face,o),y=dot(face,u);
-    face+=o*(x*cos(b)-y*sin(b)-x)+u*(y*cos(b)+x*sin(b)-y);
+export const foldVertex = /* wgsl */ `
+uniform foldRoot: array<vec4f,${limit}>;
+uniform foldOut: array<vec4f,${limit}>;
+uniform foldUp: array<vec4f,${limit}>;
+
+// Mirror move() for the flexible part of the wing and the rigid tip.
+fn fold(at: vec3f, face: vec3f) -> Skin {
+  for (var i=0; i<${limit}; i++) {
+    let a = uniforms.foldUp[i].w;
+    if (a<=0.) { continue; }
+    let o = uniforms.foldOut[i].xyz;
+    let u = uniforms.foldUp[i].xyz;
+    let q = at-uniforms.foldRoot[i].xyz;
+    let s = dot(q,o);
+    let h = dot(q,u);
+    if (s<=0. || abs(h)>uniforms.foldOut[i].w) { continue; }
+    let w = uniforms.foldRoot[i].w;
+    let t = min(s,w);
+    let b = a*t/w;
+    let go = t-b*b*t/6.+(s-t)*cos(a)-sin(b)*h-s;
+    let rise = .5*b*t+(s-t)*sin(a)+(cos(b)-1.)*h;
+    let x = dot(face,o);
+    let y = dot(face,u);
+    let normal = face+o*((cos(b)-1.)*x-y*sin(b))+u*(y*(cos(b)-1.)+x*sin(b));
+    return Skin(at+o*go+u*rise,normal);
   }
-}`
+  return Skin(at,face);
+}
+`
 
 type Fold = {
   part: number
