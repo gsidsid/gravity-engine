@@ -1,6 +1,6 @@
 import type { Works } from '../../port/kit'
 import type { PortTheme } from '../../berths/reserve'
-import { type Coating, Y } from '../../vessel/geometry'
+import { type Coating, Z, Y } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { yard, type Yard, iron, seal, steel, sides } from './yard'
 import { roads } from './ramp'
@@ -85,7 +85,21 @@ function envelope(a:Gallery){
   if(!mid)return
   box(iron,5.43,2.857,v-2.919,2.385,.193,.368)
   box(a.task,5.43,2.777,v-2.886,2.209,.068,.163)
-  a.stamp('PARKING',5.579,3.241,v-.151,2.906,.349,a.glow)
+  // One ticket slot aligned with the payment machine. Keep the only
+  // large parking instruction over the approach where a driver needs it.
+  const px=5.553
+  box(iron,px,3.24,v-.174,.926,.583,.126,.018)
+  box(steel,px,3.155,v-.117,.653,.135,.106)
+  box(seal,px,3.155,v-.098,.552,.058,.087)
+  box(a.ink,px,3.098,v-.081,.257,.119,.064)
+  a.t.face([[px-.158,3.473,v-.086],[px,3.267,v-.086],[px+.158,3.473,v-.086]],a.task,Z)
+  for(const s of sides){
+    const u=px+.158*s
+    a.t.face([[px,3.267,v-.086],[u,3.473,v-.086],[u,3.473,v-.147],[px,3.267,v-.147]],
+      a.trim,[s,-1,0])
+    box(a.trim,px+s*1.183,3.237,v-.157,1.127,.048,.082)
+    if(fine)box(steel,px+s*1.816,3.248,v-.222,.056,.571,.187)
+  }
   const count=ice?6:dry?4:3
   for(let i=0;i<count;i++){
     const z=v-.61-i*(1.426/count)

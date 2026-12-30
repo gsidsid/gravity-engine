@@ -18,49 +18,64 @@ export function chargerMark(b:Yard){
   const owner=fastCharge(theme,b.family)
   const m=salesMark(theme,owner)
   const {field,bead,letter}=finishes(m)
-  const mark=(x:number,y:number,w:number,h:number)=>
-    signature(g,m,[x,y,v-.009],w,h,.083,fine?2:1,'signature',Z,
+  const mark=(x:number,y:number,w:number,h:number,mode:'name'|'seal'|'signature'='signature')=>
+    signature(g,m,[x,y,v-.009],w,h,.066,fine?2:1,mode,Z,
       owner==='SEN'?frost:letter)
   if(owner==='HARROW'){
-    // Set the shop die between two removable hoist pins. Headed
-    // fasteners stay out of the clear field of the operator mark.
-    const x=-7.057,y=4.312
-    box(bead,x,y,v-.17,4.874,.973,.186,.028)
-    lid(iron,x,y,v-.065,4.688,.869,.145,.039)
-    lid(field,x,y,v-.037,4.523,.763,.082,.022)
-    mark(x,y,4.212,.597)
+    // A removable field between two lifting shoes. Only the die lights
+    // up; the split bearings and flat retaining straps remain dark.
+    const x=-7.057,y=4.284
+    box(umber,x,y,v-.203,6.39,.793,.213)
+    lid(iron,x,y,v-.071,4.657,.819,.179,.021)
+    lid(field,x,y,v-.041,4.536,.732,.071,.014)
+    mark(x,y,3.948,.525)
     for(const s of sides){
-      const u=x+s*2.79
-      box(umber,u,y,v-.231,.541,1.097,.324,.047)
-      const c:V=[u,y,v-.102],n=fine?19:9
-      t.band(steel,c,-.058,.041,.219,0,0,n,[Z,X,Y])
-      t.band(amber,c,.029,.053,.181,.142,0,n,[Z,X,Y])
-      t.band(carbon,c,.032,.077,.125,0,0,6,[Z,X,Y])
-      if(fine)for(const a of sides)for(const j of sides)
-        t.pipe(nickel,[u+.159*a,y+j*.421,v-.091],[u+.159*a,y+j*.421,v-.034],.033,6)
+      const u=x+s*2.815
+      box(iron,u,y,v-.194,.658,.946,.214)
+      box(bead,u,y+.015,v-.146,.529,.838,.142,.017)
+      const c:V=[u,y,v-.117],n=fine?16:8
+      t.band(steel,c,-.077,.061,.183,0,0,n,[Z,X,Y])
+      t.band(carbon,c,.041,.078,.138,0,0,n,[Z,X,Y])
+      t.band(nickel,c,.059,.094,.09,0,0,6,[Z,X,Y])
+      if(!fine)continue
+      for(const j of sides){
+        box(iron,u,y+.306*j,v-.083,.451,.081,.074)
+        for(const a of sides)
+          t.pipe(nickel,[u+.158*a,y+.306*j,v-.068],[u+.158*a,y+.306*j,v-.032],.022,6)
+      }
     }
   }else if(owner==='SEN'){
-    // An opal light tray and two horizontal vents are bedded in the
-    // porcelain air curtain. The name projects through the dark liner.
-    const x=-6.956,y=4.29
-    lid(frost,x,y,v-.077,6.143,.986,.187,.196)
-    lid(field,x,y,v-.052,6.013,.904,.117,.176)
-    mark(x,y,3.578,.689)
-    for(const a of sides){
-      const u=x+a*2.313
-      lid(glass,u,y,v-.039,.951,.599,.089,.17)
-      for(let j=-1;j<=1;j++)box(j?bead:frost,u,y+.143*j,v-.039,.703-.116*Math.abs(j),.055,.039,.012)
+    // The through slots are grouped on the cable intake. A narrow
+    // porcelain edge continues into the return folded round the jamb.
+    const x=-6.243,y=4.29
+    lid(steel,-6.954,y,v-.081,6.195,.952,.171,.134)
+    lid(field,-6.954,y,v-.053,6.052,.89,.138,.113)
+    mark(x,y,3.267,.568)
+    box(iron,-9.147,y,v-.06,1.362,.724,.063)
+    for(let j=-2;j<=2;j++)
+      box(j===-2?bead:steel,-9.157,y+.124*j,v-.048,1.175,.051,.062)
+    box(bead,-8.204,y,v-.061,.061,.824,.071)
+    box(frost,-4.298,y,v-.049,.063,.639,.069)
+    if(fine){
+      for(const s of sides){
+        box(iron,-9.147+s*.085,y+.331*s,v-.037,1.198,.043,.04)
+        box(nickel,-4.497,y+.319*s,v-.056,.099,.074,.063)
+      }
     }
   }else{
-    const x=-7.937,y=4.523
-    lid(tarnish,x,y,v-.081,4.552,.947,.171,.088)
-    lid(field,x,y,v-.051,4.423,.838,.107,.064)
-    mark(x,y,4.119,.646)
-    // Cast flutes return into the short leg over the passenger door.
-    for(let i=0;i<5;i++){
-      const u=-5.425+.342*i
-      lid(i===1?letter:bead,u,4.48,v-.048,.153,.463+.084*i,.181,.025)
-      if(fine)box(iron,u,4.479,v-.042,.051,.343+.076*i,.04)
+    // The escutcheon is on the long leg near the gate. Set the name
+    // clear of the street lantern on a second, shorter brass channel.
+    const y=4.508
+    lid(tarnish,-9.506,y,v-.077,1.032,.933,.179,.026)
+    lid(field,-9.506,y,v-.04,.916,.839,.115,.022)
+    mark(-9.506,y,.668,.654,'seal')
+    lid(tarnish,-6.075,y,v-.083,4.157,.876,.18,.024)
+    lid(field,-6.075,y,v-.051,4.045,.803,.104,.019)
+    mark(-5.908,y,3.171,.508,'name')
+    for(let i=0;i<4;i++){
+      const u=-8.836+.185*i
+      box(bead,u,y,v-.107,.087,.751,.137)
+      if(fine)box(steel,u-.017,y+.043,v-.05,.021,.618,.042)
     }
   }
 }
@@ -80,8 +95,8 @@ export function vacancy(b:Yard,x:number){
     box(full?b.frame:openLight,a,y,v-.067,w-.131,full?.061:.342,.057,.024)
     if(fine)box(full?ochre:paper,a,y-.241,v-.067,w*.29,.042,.044)
   }
-  lid(seal,x-1.889,y,v-.072,1.843,.739,.067,.029)
-  castText(t,b.theme,'P 0'+free,1.377,.409,b.light,Z,(a,h)=>[x-1.894+a,y+h,v-.069],0,b.light,true)
+  lid(seal,x-1.889,y,v-.072,1.477,.677,.078,.022)
+  castText(t,b.theme,'0'+free,.843,.396,b.light,Z,(a,h,d)=>[x-1.894+a,y+h,v-.042+d],.036,steel,true)
   for(const a of sides){
     const u=x+a*3.114
     box(steel,u,y,v-.109,.246,.676,.129,.011)
