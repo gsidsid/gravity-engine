@@ -80,7 +80,27 @@ function typical(values: Float32Array, position: Float32Array, wide: number) {
   return sum.map((v) => v / Math.max(1, all))
 }
 
+/** Tiles and gravel use fixed chart coordinates. A new vegetation survey
+ * on that chart keeps the same pixels and the same worker return address. */
+function gravelMap(scene: Scene, ask?: (x: number, z: number) => void) {
+  const pebbled = RawTexture.CreateRGBATexture(
+    new Uint8Array(4 * mapTexels ** 2),
+    mapTexels,
+    mapTexels,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
+  pebbled.name = 'Basin • share of gravel'
+  pebbled.wrapU = pebbled.wrapV = Texture.CLAMP_ADDRESSMODE
+  /** Centre, width in metres, and one once the map is there. */
+  const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
+  return { pebbled, pebbledFrame, ask, waiting: false, x: NaN, z: NaN }
+}
+
 type Terrain = {
+  pebbles: ReturnType<typeof gravelMap>
   owner: TransformNode
   ledger: ReturnType<typeof footings>
   tiles: ReturnType<typeof createTiles>
@@ -214,19 +234,8 @@ export function createLand(
   strewn.wrapU = strewn.wrapV = Texture.CLAMP_ADDRESSMODE
   /** Centre, width in metres, and one once stones are there. */
   const strewnFrame = new Vector4(1e6, 0, litterMetres, 0)
-  const pebbled = RawTexture.CreateRGBATexture(
-    new Uint8Array(4 * mapTexels ** 2),
-    mapTexels,
-    mapTexels,
-    scene,
-    false,
-    false,
-    Texture.BILINEAR_SAMPLINGMODE,
-  )
-  pebbled.name = 'Basin • share of gravel'
-  pebbled.wrapU = pebbled.wrapV = Texture.CLAMP_ADDRESSMODE
-  /** Centre, width in metres, and one once the map is there. */
-  const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
+  const pebbles = reuse?.pebbles ?? gravelMap(scene, small)
+  const { pebbled, pebbledFrame } = pebbles
   let fine: ReturnType<typeof refine> | undefined
   let spare: ReturnType<typeof spareDetail>
   let limits: number[] = []
@@ -372,7 +381,7 @@ export function createLand(
   const coordinate = [along(data.axis), along(data.south ?? data.axis)] as const
   const tiles = reuse?.tiles ?? (ask &&
     createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry, grain))
-  const terrain: Terrain | undefined = reuse ?? (tiles && ledger ? { owner: root, tiles, ledger } : undefined)
+  const terrain: Terrain | undefined = reuse ?? (tiles && ledger ? { owner: root, tiles, ledger, pebbles } : undefined)
   function takeTerrain() {
     if (!terrain || terrain.owner === root) return
     terrain.tiles.recenter(root, slopes, data, geometry)
@@ -631,24 +640,24 @@ export function createLand(
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
     }
   }
-  let asked = '',
-    waiting = false
   /** Ask for the gravel around the camera, again after every 48 m. */
   function pebble(eye: Vector3) {
     if (boulders) for (const m of [...tileMaterials, ...contacts]) m.setFloat('smallest', boulders.smallest)
+    if (terrain && terrain.owner !== root) return
     const step = 16 * mapMetres
     const x = Math.round(eye.x / step) * 16,
       z = Math.round(eye.z / step) * 16
     // From high up the ground's own colour is all there is to see.
     const high = eye.y - (tiles?.height(eye.x, eye.z) ?? -Infinity) > 300
-    if (!small || waiting || high || asked === x + ' ' + z || Math.max(Math.abs(x), Math.abs(z)) > (data.port ? 43592 : 6400))
-      return
-    asked = x + ' ' + z
-    waiting = true
-    small(x, z)
+    if (!pebbles.ask || pebbles.waiting || high || (pebbles.x === x && pebbles.z === z)) return
+    if (Math.max(Math.abs(x), Math.abs(z)) > (data.port ? 43592 : 6400)) return
+    pebbles.x = x
+    pebbles.z = z
+    pebbles.waiting = true
+    pebbles.ask(x, z)
   }
   function receiveGravel(x: number, z: number, pixels: Uint8Array) {
-    waiting = false
+    pebbles.waiting = false
     pebbled.update(pixels)
     pebbledFrame.set(x * mapMetres, z * mapMetres, mapTexels * mapMetres, 1)
   }
@@ -797,7 +806,7 @@ export function createLand(
       if (!settlement) guide?.dispose()
       leased.release()
       strewn.dispose()
-      pebbled.dispose()
+      if (!terrain || terrain.owner === root) pebbled.dispose()
       growth?.dispose()
       sunken?.dispose()
       if (terrain?.owner === root) terrain.ledger.texture.dispose()

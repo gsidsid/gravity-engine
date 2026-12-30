@@ -153,7 +153,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      return
    }
    if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
-   if(reply.kind==='gravel'){groundOf(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
+   if(reply.kind==='gravel'){tileGround(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='seat'){
      if(coming){coming.seat=reply;replace();return}
      seat.heights.set(reply.heights,reply.from*seating.rows)
@@ -184,7 +184,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  let settlement:{guide?:RawTexture}={}
  /** The ground that asked for a tile, if it is still there. */
- // Tile request IDs follow the resident grid. Vegetation, rubble and
+ // Tile and gravel IDs follow the resident grid. Vegetation, rubble and
  // survey replies still belong to a single, replaceable local window.
  const tileGround=(id=0)=>id===tileRoute?land:id===coming?.id?coming.land:undefined
  const groundOf=(id=0)=>id===current?land:id===coming?.id?coming.land:undefined

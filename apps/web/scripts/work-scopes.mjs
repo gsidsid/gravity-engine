@@ -65,8 +65,9 @@ function instrument(code, file) {
   }
   if (file === 'view/surface') {
     for (const name of ['receiveRubble', 'receiveGravel']) {
-      code = mark(code, 'groundOf(reply.to)?.' + name,
-        "const target=groundOf(reply.to);globalThis.__flightWork.stone('reply',reply,target?.root.uniqueId??null);target?." + name)
+      const receiver = code.match(new RegExp('(\\w+\\(reply\\.to\\))\\?\\.' + name))?.[1]
+      code = mark(code, receiver + '?.' + name,
+        `const target=${receiver};globalThis.__flightWork.stone('reply',reply,target?.root.uniqueId??null);target?.` + name)
     }
   }
   if (file === 'land/index') {
