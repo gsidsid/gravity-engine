@@ -1,3 +1,4 @@
+import { projectorFace } from '../motor/lowOptic'
 import { type V, Z } from '../../../vessel/geometry'
 import { type Car, lamps, sides, steel, iron, seal, alloy } from '../../../urban/fleet/schedule'
 import { metal } from '../../../port/metalwork'
@@ -59,7 +60,7 @@ function cassette(b:Car,s:number) {
       const a=2*Math.PI*j/n
       return at(u+r*Math.cos(a),-.058+r*Math.sin(a),mid?.027:.056)
     })
-    rig.skin(0xc6deea,glow,Z,diode)
+    projectorFace(b,glow)
   }
   // A straight service strip bridges both reflectors at the surveyed
   // beam origin. The separate outboard indicator is replaceable.
