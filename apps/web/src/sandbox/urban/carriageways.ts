@@ -1,10 +1,12 @@
 import { portPaint } from '../port/sheets'
-import { worksMesh } from '../port/upload'
+import { installWorks, worksMesh } from '../port/upload'
+import type { Prepared } from '../port/prepared'
+import { flightDetail } from '../renderer/motionDetail'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../berths/reserve'
 import type { Eye, Facilities } from '../metropolis/intercity'
 import { Works } from '../port/kit'
-import { advance } from '../view/slices'
+import { advance, type Slices } from '../view/slices'
 import { registerDye, roadDye } from '../citykit/mobility/workshop/dyes'
 import { roadDemand, roadLot } from '../citykit/mobility/trafficPaint'
 import { rollingContact } from '../citykit/mobility/motor/contact'
@@ -13,7 +15,7 @@ import { chassis, coachSlot, coachworks } from '../citykit/mobility/workshop/ide
 import { webOf } from '../light/web'
 import { place, type Streets } from './batches'
 import type { Capital } from './chart'
-import { fleet, rolling, spec } from './fleet'
+import { roadModel, rolling, spec } from './fleet'
 import { dispatch, type Passing } from './carriageways/dispatch'
 import { spill } from './carriageways/lighting'
 import { roadDetail, useSilhouette } from './fleet/roadDetail'
@@ -48,23 +50,30 @@ function* batch(
   theme: PortTheme,
   kit: Facilities,
   id: number,
-  lod: number | 'profile',
+  lod: 0 | 1 | 2 | 'profile',
   contact: ReturnType<typeof rollingContact>,
+  prepared?: Prepared,
 ) {
-  const g = new Works()
-  if (lod === 'profile') silhouette(g,theme,id)
-  else fleet(g, theme, id, lod)
-  registerDye(g,id)
-  const mesh = yield* worksMesh(g, kit.material, garage, 'Urban • traffic ' + id + '/' + lod)
+  const name = 'Urban • traffic ' + id + '/' + lod
+  let mesh: ReturnType<typeof installWorks>
+  if (prepared) mesh = installWorks(prepared,kit.material,garage,name)
+  else {
+    const g = new Works()
+    if (lod === 'profile') {
+      silhouette(g,theme,id)
+      registerDye(g,id)
+    } else roadModel(g,{theme,vehicle:id,level:lod})
+    mesh = yield* worksMesh(g,kit.material,garage,name)
+  }
   mesh.metadata = { gravityMobile: true, skipRadiance: true, city: true }
   mesh.alwaysSelectAsActiveMesh = true
   mesh.doNotSyncBoundingInfo = true
   mesh.isVisible = false
   mesh.parent = root
-  // Motion can move a reservation one drawing down. Keep its slot
-  // even when all of the receiving class's ordinary places are full.
+  // An unfinished order cannot lose a reservation. The standard body
+  // can carry both closer classes, even if all its own places are full.
   const size=lod==='profile' ? limits[0] : lod===2 ? limits[2]+floorCapacity :
-    limits[lod]+reserved[lod]+limits[lod+1]+reserved[lod+1]
+    limits[2]+reserved[2]+limits[1]+reserved[1]+(lod ? 0 : limits[0]+reserved[0])
   const matrix = new Float32Array(16 * size)
   const motorSpeed = new Float32Array(size)
   const phase = new Float32Array(4 * size),
@@ -171,27 +180,29 @@ export function* carriageways(
   garage.setEnabled(false)
   const contact = rollingContact(root, 'Urban')
   const parking = rollingContact(root, 'Forecourt')
-  function* prepare(id: number, lod: number | 'profile') {
-    return yield* batch(garage, root, theme, hardware, id, lod, contact)
-  }
   type Batch = ReturnType<typeof batch> extends Generator<unknown, infer T, unknown> ? T : never
-  const models: Batch[][] = [], profiles: Batch[] = [], batches: Batch[] = []
+  type Level = 1 | 2
+  const scene = root.getScene()
+  const models: [Batch,Batch?,Batch?][] = [], profiles: Batch[] = [], batches: Batch[] = []
+  function* prepare(id:number, lod:0|Level|'profile', prepared?:Prepared) {
+    const body = yield* batch(garage,root,theme,hardware,id,lod,contact,prepared)
+    batches.push(body)
+    return body
+  }
   for (let i = 0; i < spec.length + coachworks.length; i++) {
-    const base = yield* prepare(i, 0)
-    const mid = yield* prepare(i, 1)
-    const profile = yield* prepare(i, 'profile')
-    models.push([base, mid])
-    profiles.push(profile)
-    batches.push(base,mid,profile)
+    const base = yield* prepare(i,0)
+    // Keep the full street library for launches on the ground. In flight
+    // only build the street drawings the player actually approaches.
+    const mid = flightDetail(scene).preparing ? undefined : yield* prepare(i,1)
+    models.push([base,mid])
+    profiles.push(yield* prepare(i,'profile'))
   }
   const glow = spill(root)
-  const posts = yield* controls(root, garage, theme, hardware)
-  let loading = -1
-  function* commission() {
-    const id = loading
-    const complete = yield* prepare(id, 2)
-    models[id].push(complete)
-    batches.push(complete)
+  const posts = yield* controls(root,garage,theme,hardware)
+  function* commission(id:number,level:Level,ticket:Slices<Prepared|undefined>) {
+    const prepared = yield* ticket
+    if (root.isDisposed()) return
+    models[id][level]=yield* prepare(id,level,prepared)
   }
   let pending: ReturnType<typeof commission> | undefined
   // A sales floor is underneath a public garage. Straight-line distance
@@ -200,12 +211,27 @@ export function* carriageways(
   const display:Standing[]=[]
   return {
     update(time: number, eye: Eye, express?: readonly Passing[],standing?:readonly Standing[]) {
-      // A direct next() disallows worker tickets. Let the normal scheduler
-      // issue or collect a ticket, at most one slice per frame. If workers
-      // are unavailable, the occlusion fallback still yields each stage.
-      if (pending && advance(pending, 0)) {
-        pending = undefined
-        loading = -1
+      // Finish an issued ticket, but never queue a second one. Recompute
+      // the best unstarted request from this view after every turn or seek.
+      const busy = !!pending
+      if (pending && advance(pending,0)) pending=undefined
+      const road = roadDetail(scene)
+      const near2 = (47*road.shown)**2, middle2 = (196*road.shown)**2
+      const request2 = (84*road.warm)**2
+      let wanted=-1, level:Level=1, priority=Infinity
+      function seek(id:number,range:number,near:number,warm:number,street:number) {
+        if (busy) return
+        const row=models[id]
+        const fine=range<warm && !row[2]
+        // A brief pass should not start a middle drawing that will
+        // delay a nearer one. Braking or a long lens restores demand.
+        if (!fine && (road.warm<1 || row[1] || range<near || range>=street)) return
+        const rank=(fine ? 0 : 1) + range/(fine ? warm : street)
+        if (rank<priority) {
+          wanted=id
+          level=fine ? 2 : 1
+          priority=rank
+        }
       }
       display.length=0
       if(standing)for(const car of standing){
@@ -214,10 +240,7 @@ export function* carriageways(
         display.push(car)
         // Submit a close exhibit first. Use the existing commission
         // queue. All moving traffic retains its own batch allocation.
-        if(!models[car.id][2]&&!pending){
-          loading=car.id
-          pending=commission()
-        }
+        seek(car.id,0,23**2,63**2,87**2)
       }
       posts.begin(time)
       const visible = traffic(time, eye, posts.visit)
@@ -228,23 +251,18 @@ export function* carriageways(
         visible.sort((a, b) => a.range - b.range)
       }
       for (const part of batches) part.begin()
-      const road = roadDetail(root.getScene())
-      const near2 = (47*road.shown)**2, middle2 = (196*road.shown)**2
-      const request2 = (84*road.warm)**2
+      const streetRequest = (225*road.warm)**2
       let close = 0,
         mid = 0,
         far = 0
       for (const car of visible) {
         const { range } = car
         const id = coachSlot(car.id, car.number, !car.local)
-        const [distant, street, detail] = models[id]
+        const [distant, street=distant, detail] = models[id]
         if (range < 188 ** 2) distant.cast(car)
         // Prewarm on braking, without switching visible detail early.
         // At rest retain 37 m for the 26-slice fine assembly.
-        if (range < request2 && !detail && !pending) {
-          loading = id
-          pending = commission()
-        }
+        seek(id,range,near2,request2,streetRequest)
         if (range < 47**2 && detail && close < limits[2]) {
           const body = range < near2 ? detail : street
           body.submit(car)
@@ -273,11 +291,8 @@ export function* carriageways(
           const car=i<0?display[count+i]:standing[i]
           if(i>=0&&count&&car.showroom&&display.includes(car))continue
           if(car.range>=195**2)break
-          const [distant,street,detail]=models[car.id]
-          if(car.range<warm2&&!detail&&!pending){
-            loading=car.id
-            pending=commission()
-          }
+          const [distant,street=distant,detail]=models[car.id]
+          seek(car.id,car.range,curb2,warm2,(108*road.warm)**2)
           if(car.range<148**2)distant.shade(car)
           if(car.range<31**2&&detail&&curb<upClose){
             const body=car.range<curb2 ? detail : street
@@ -297,8 +312,16 @@ export function* carriageways(
       contact.commit()
       parking.commit()
       glow?.update(visible)
+      if (wanted>=0) {
+        const ticket=streets.requestVehicle({theme,vehicle:wanted,level})
+        if (ticket) {
+          pending=commission(wanted,level,ticket)
+          if (advance(pending,0)) pending=undefined
+        }
+      }
     },
     dispose() {
+      pending?.return()
       pending = undefined
       garage.dispose(false, false)
       contact.dispose()

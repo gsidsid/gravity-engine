@@ -6,7 +6,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
-import { finish } from '../src/sandbox/view/slices.ts'
+import { advance, finish } from '../src/sandbox/view/slices.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -28,7 +28,8 @@ const { trackFlight } = await import('../src/sandbox/renderer/motionDetail.ts')
 const { look, seen, adopt } = await import('../src/sandbox/view/detail.ts')
 const { coachSlot, coachworks, chassis } = await import('../src/sandbox/citykit/mobility/workshop/identity.ts')
 const { registerDye } = await import('../src/sandbox/citykit/mobility/workshop/dyes.ts')
-const { fleet, spec } = await import('../src/sandbox/urban/fleet.ts')
+const { Streets } = await import('../src/sandbox/urban/batches.ts')
+const { fleet, spec, roadModel } = await import('../src/sandbox/urban/fleet.ts')
 const { axles, lamps } = await import('../src/sandbox/urban/fleet/schedule.ts')
 const { campFleet } = await import('../src/sandbox/urban/fleet/bodyworkCamp.ts')
 const { campAxles, campLamps } = await import('../src/sandbox/urban/fleet/bodyworkCampFrame.ts')
@@ -104,7 +105,7 @@ test('a single car survives speed, zoom and near inspection exchanges without a 
   const original = seen()
   try {
     look(.8,720)
-    const roads=finish(carriageways(root,{wards:[],walks:[]},'badlands',{material},{visible:()=>true},[]))
+    const roads=finish(carriageways(root,{wards:[],walks:[]},'badlands',{material},new Streets(root,{material}),[]))
     const eye={x:0,y:0,z:0}, n=29
     const slot=coachSlot(0,n,true)
     const p={x:0,y:0,z:0,dx:0,dz:1,wheel:6,yaw:.3,bend:.02,signal:1,brake:.6,grade:.03}
@@ -204,5 +205,111 @@ test('projected profiles cover the same road silhouette across the fleet', () =>
       mean+=overlap/views.length
     }
     assert.ok(mean>.85,[i,mean].join(' '))
+  }
+})
+
+test('braking during assembly restores slow stock and skips stale street jobs behind an occupied workshop', () => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const root = new TransformNode('launch',scene)
+  const kit = {material:new StandardMaterial('traffic',scene)}
+  const streets = new Streets(root,kit)
+  const terminal = streets.terminal
+  const before = globalThis.Worker
+  const jobs=[]
+  try {
+    trackFlight(scene,0,[500,0,0])
+    const load=carriageways(root,{wards:[],walks:[]},'ice',kit,streets,[])
+    const model=(id,lod)=>scene.meshes.find(m=>m.name.startsWith('Urban • traffic '+id+'/'+lod+' '))
+    while (!model(2,0)) assert.equal(load.next().done,false)
+    assert.ok(model(0,'profile') && model(0,0) && !model(0,1))
+    trackFlight(scene,.25,[0,0,0])
+    const roads=finish(load)
+    assert.ok(model(17,1) && !model(0,1))
+
+    globalThis.Worker=class {
+      postMessage(drawing) {
+        jobs.push({drawing,reply:part=>this.onmessage?.({data:part})})
+      }
+      terminate() {}
+    }
+    const court=()=>terminal.build({theme:'ice',family:1,variant:0,level:0})
+    const busy=court()
+    assert.equal(advance(busy,0),false)
+    const parked={x:0,y:0,z:0,c:1,s:0,number:0,id:0,range:80**2,showroom:true}
+    const frame=lod=>{
+      roads.update(.5,{x:0,y:0,z:0},[],[parked])
+      assert.equal(model(0,lod)?.thinInstanceCount,1)
+      assert.equal(scene.meshes.filter(m=>m.name.startsWith('Urban • traffic ')&&m.isVisible).length,1)
+    }
+    frame(0)
+    parked.range=5**2
+    frame(0)
+    assert.equal(jobs.length,1)
+    jobs.shift().reply({})
+    assert.equal(advance(busy,0),true)
+    frame(0)
+    const fine=jobs.shift()
+    assert.deepEqual(fine.drawing,{theme:'ice',vehicle:0,level:2})
+    const next=court()
+    assert.equal(advance(next,0),false)
+    frame(0)
+    assert.equal(jobs.length,0,'do not overwrite a pending vehicle or enqueue it twice')
+    const car=new Works()
+    roadModel(car,fine.drawing)
+    const part=finish(prepareWorks(car,false,true))
+    fine.reply(part)
+    frame(2)
+    assert.equal(model(0,2).getTotalIndices(),part.data.indices.length)
+    assert.equal(advance(next,0),false)
+    assert.equal(jobs.shift().drawing.family,1,'the city gets the next free slot')
+    next.return()
+    parked.range=80**2
+    frame(0)
+    assert.deepEqual(jobs.shift().drawing,{theme:'ice',vehicle:0,level:1})
+    roads.dispose()
+    assert.equal(terminal.active,false)
+    assert.ok(!model(0,0))
+  } finally {
+    terminal.dispose()
+    if (before===undefined) delete globalThis.Worker
+    else globalThis.Worker=before
+    scene.dispose()
+    engine.dispose()
+  }
+})
+
+test('a fast crossing never delays a close inspection behind an unused street drawing', () => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const root = new TransformNode('launch',scene)
+  const kit = {material:new StandardMaterial('traffic',scene)}
+  const streets = new Streets(root,kit)
+  const original = seen()
+  try {
+    trackFlight(scene,0,[535,0,0])
+    look(.8,720)
+    const roads=finish(carriageways(root,{wards:[],walks:[]},'badlands',kit,streets,[]))
+    const model=lod=>scene.meshes.find(m=>m.name.startsWith('Urban • traffic 0/'+lod+' '))
+    const eye={x:0,y:0,z:0}
+    const parked={x:0,y:0,z:68,c:1,s:0,number:0,id:0,range:68**2}
+    for (let i=0;i<35;i++) roads.update(i/30,eye,[],[parked])
+    assert.ok(model(0).isVisible && !model(1) && !model(2))
+    trackFlight(scene,1.2,[0,0,0])
+    parked.range=5**2
+    parked.z=5
+    for (let i=0;i<80&&!model(2);i++) {
+      roads.update(1.2+i/30,eye,[],[parked])
+      assert.ok(!model(1))
+      assert.ok(model(0).isVisible || model(2)?.isVisible)
+    }
+    assert.ok(model(2).isVisible)
+    parked.range=70**2
+    parked.z=70
+    for (let i=0;i<80&&!model(1);i++) roads.update(4+i/30,eye,[],[parked])
+    assert.ok(model(1).isVisible)
+    roads.dispose()
+  } finally {
+    adopt(original)
+    scene.dispose()
+    engine.dispose()
   }
 })

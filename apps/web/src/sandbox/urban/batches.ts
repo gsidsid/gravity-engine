@@ -5,6 +5,7 @@ import type { StreetModel } from '../view/streetModels'
 import { StreetQueue } from '../view/streetQueue'
 import { takeWalls, type Drawing as StaticDrawing } from '../view/streetWarm'
 import { streetMotion } from '../view/citySight'
+import type { RoadModel } from './fleet'
 import type { Drawing } from './admiralty/drawing'
 import { Workshop, type Court } from './admiralty/workshop'
 import { shellBaked } from '../vessel/upload'
@@ -127,6 +128,7 @@ export class Streets {
   private readonly utility=roadSwitch()
   private readonly workshop:TransformNode
   private readonly terminal=new Workshop()
+  private inspection=false
   private readonly root:TransformNode
   private readonly kit:Facilities
   private readonly placeOne=new Float32Array(16)
@@ -550,6 +552,15 @@ export class Streets {
     }
     this.idle.release(this.models)
   }
+  /** Defer to the current owner without keeping a stale draw request.
+   * If a fine vehicle is waiting, leave it one turn after a street job. */
+  requestVehicle(order:RoadModel) {
+    if(this.terminal.active){
+      this.inspection=order.level===2
+      return
+    }
+    return this.terminal.build(order)
+  }
   private loading?:Prototype
   private pending?:Generator<void|'wait',void,void>
   private cancel(){
@@ -560,12 +571,14 @@ export class Streets {
   /** Generation itself yields between the same small steps used by port
    * fabrication. No high-resolution model for an unseen street is built. */
   stream(){
-    const start=performance.now()
+    const start=performance.now(),inspection=this.inspection
+    this.inspection=false
     // A new survey did not request the active drawing. Release its
     // worker and any unconsumed reply before starting the next one.
     if(this.terminal.active&&this.loading?.used!==this.tick)this.cancel()
     while(performance.now()-start<2.1){
       if(!this.pending){
+        if(inspection)break
         const p=this.backlog.pop()
         if(!p)break
         if(p.mesh)continue
