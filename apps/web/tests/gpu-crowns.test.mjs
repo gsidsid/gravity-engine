@@ -1,4 +1,4 @@
-// node tests/gpu-crowns.test.mjs --gpu [--crossed | --limbs | --wood | --stock] [--save /tmp/crowns.gz] [--compare /tmp/crowns.gz]
+// node tests/gpu-crowns.test.mjs --gpu [--crossed | --limbs | --wood | --stock | --undergrowth] [--save /tmp/crowns.gz] [--compare /tmp/crowns.gz]
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import test from 'node:test'
@@ -74,6 +74,8 @@ function verify(rows) {
     if (['gone','branch','delayed'].includes(mode)) assert.equal(pixels,0,name)
     else assert.ok(pixels > 0 && tone > 12 * pixels,name)
     if (mode === 'wet') assert.ok(tag === 127 * leaves && leaves > 0,name)
+    // A flower stores water on its stem, leaving petals dry.
+    if (mode === 'petals') assert.ok(tag > 0 && tag < 127 * leaves,name)
     // The water-storing column has zero flex. Its stem holds still even in a gust.
     if (id === 'column' && mode === 'wind') assert.deepEqual(rows[name],rows[id+'.side'],name)
     else if (['wind','overhead','winter','body','snow'].includes(mode)) assert.notDeepEqual(rows[name],rows[id+'.side'],name)
@@ -88,6 +90,7 @@ if (process.argv.includes('--gpu')) {
   const wood = process.argv.includes('--wood')
   const stock = process.argv.includes('--stock')
   const grown = process.argv.includes('--grown')
+  const floor = process.argv.includes('--undergrowth')
   if (!paired || grown) test('individual groves keep their bark, shapes, wind and shedding', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-grown-browser.mjs')).exercise(window.fixture)))
   })
@@ -95,7 +98,7 @@ if (process.argv.includes('--gpu')) {
   if (!paired || leaves) test('individual leaves and needle sprays preserve their light across camera scales', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-leaves-browser.mjs')).exercise(window.fixture)))
   })
-  if (!paired || (!cards && !limbs && !wood && !stock && !grown && !leaves)) test('tree crowns preserve coverage, branch transfer, seasonal pigment and wet leaves', async () => {
+  if (!paired || (!cards && !limbs && !wood && !stock && !grown && !leaves && !floor)) test('tree crowns preserve coverage, branch transfer, seasonal pigment and wet leaves', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-crowns-browser.mjs')).exercise(window.fixture)))
   })
   if (!paired || limbs) test('real branch tables, sprouts and trunks hand their pixels to the adjacent forms', async () => {
@@ -106,6 +109,9 @@ if (process.argv.includes('--gpu')) {
   })
   if (!paired || wood) test('dead wood keeps its bark, wetness and distant silhouette', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-wood-browser.mjs')).exercise(window.fixture)))
+  })
+  if (!paired || floor) test('small trees, flowers and litter hold their silhouettes, light and weather', async () => {
+    verify(await withGPU(async () => (await import('/tests/gpu-undergrowth-browser.mjs')).exercise(window.fixture)))
   })
   if (!paired || stock) test('actual meadow stock keeps its shapes, pigments and exchanges across all four layers', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-stock-browser.mjs')).exercise(window.fixture)))
