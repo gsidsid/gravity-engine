@@ -1,25 +1,16 @@
 import { type V, X, Y } from '../../vessel/geometry'
 import { type Mast, dark, edge, mill, salt, steel } from './mastShop'
+import { clamp } from './mastClamp'
 
 // All lateral connections start on the centre gearbox. No part of
 // the removable working beam descends into the low traffic aperture.
 export function crosshead(a:Mast){
-  const {t,p,h,near,lod,dry,ice,band}=a
-  t.box(p.frame,[0,h-1.281,0],[2.328,2.318,1.986],lod?.186:0)
-  t.box(dry?p.flank:ice?salt:steel,[0,h-.212,0],[2.482,.393,2.306],lod?.117:0)
+  const {dry,ice}=a
+  clamp(a)
   for(const s of [-1,1]){
     if(ice)shield(a,s)
     else if(dry)truss(a,s)
     else cradle(a,s)
-    if(!lod)continue
-    const x=s*1.174
-    t.box(mill,[x,h-1.243,0],[.153,1.721,1.622],.061)
-    t.box(p.rib,[s*1.252,h-1.196,0],[.059,1.432,1.387],.026)
-    t.box(band,[s*1.279,h-1.449,0],[.053,.318,1.145],.011)
-    if(!near)continue
-    for(const y of [.722,1.791])for(const z of [-.499,.499])
-      t.pipe(edge,[s*1.25,h-y,z],[s*1.326,h-y,z],.056,6)
-    for(let j=0;j<3;j++)t.box(dark,[s*1.277,h-.848-.126*j,0],[.044,.061,.687])
   }
 }
 
