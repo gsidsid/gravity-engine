@@ -7,35 +7,33 @@ import { jig, type Jig, lightCut, darkCut, satin, graphite, voidCoat, smoked } f
 import { upright, rotor } from './rimBrake'
 import { roadCasing } from './rimTyre'
 
-const brass=metal.turned(0xc5a774), bronze=metal.satin(0x766451)
-const nickel=metal.turned(0xb9c3c4), gun=metal.satin(0x545d64)
+const brass=metal.turned(0xa99e86), bronze=metal.satin(0x57514c)
+const nickel=metal.turned(0xb1bbba), gun=metal.satin(0x4b5257)
 
-// The outer third rolls into the bead on a changing lead. A generous
-// radius on the pressure face meets one bright turned facet. Its trailing
-// bevel steps back into the satin web, so the two metals catch different
-// lights. The vanes on the two sides pump in the same direction.
+// Six shallow directional webs. The 14 degree lead leaves the brake
+// visible on both sides. A narrow turned face follows the leading edge
+// of the forging. Keep its full depth at the hub and under the bead.
 function blades(q:Jig,edge:Coating,finish:Coating) {
   const {at,b,s,fine}=q
   // Radius, distance outboard of the hub, sweep, half-angle. The heel
   // extends into the barrel all the way across the back of the vane.
   const tool=[
-    [.060,.091,-.322,.427], [.071,.094,-.283,.391],
-    [.085,.099,-.233,.332], [.109,.108,-.154,.272],
-    [.141,.115,-.067,.227], [.172,.1176,.048,.214],
-    [.194,.1167,.155,.235], [.207,.115,.232,.266],
-    [.221,.112,.329,.321], [.238,.106,.433,.379],
+    [.060,.091,-.118,.442], [.079,.096,-.099,.378],
+    [.104,.105,-.073,.302], [.143,.114,-.029,.228],
+    [.177,.117,.017,.196], [.204,.115,.058,.192],
+    [.224,.111,.097,.226], [.238,.106,.126,.279],
   ]
-  const drawing=fine?tool:[0,2,3,5,7,9].map(i=>tool[i])
+  const drawing=fine?tool:[0,2,4,5,7].map(i=>tool[i])
   for(let i=0;i<6;i++){
     const rows=drawing.map(([r,x,a,w])=>{
       const p=(t:number,h:number):V=>at(x+h,r,tau*i/6 + s*(a+w*t))
       const strip=fine?[
-        p(-.827,-.024),p(-1,-.013),p(-.968,-.0057),
-        p(-.807,-.0008),p(-.222,.0013),p(-.132,-.0038),
-        p(.367,-.005),p(.837,-.0087),p(1,-.0155),p(.812,-.0254),
+        p(-.811,-.026),p(-1,-.015),p(-.962,-.0058),
+        p(-.804,-.001),p(-.602,.0007),p(.164,.001),
+        p(.664,-.002),p(.852,-.0064),p(1,-.0158),p(.81,-.026),
       ]:[
-        p(-.783,-.024),p(-1,-.008),p(-.787,-.0009),
-        p(-.173,.0009),p(.811,-.0077),p(1,-.021),
+        p(-.81,-.026),p(-1,-.008),p(-.799,-.0009),
+        p(.13,.001),p(.832,-.0063),p(1,-.021),
       ]
       strip.push(strip[0])
       return strip
@@ -45,13 +43,13 @@ function blades(q:Jig,edge:Coating,finish:Coating) {
     press(b,smoked,rows,s,0,1)
     if(fine){
       press(b,finish,rows,s,1,2)
-      press(b,edge,rows,s,2,4)
-      press(b,darkCut,rows,s,4,5)
-      press(b,finish,rows,s,5,8)
+      press(b,edge,rows,s,2,3)
+      press(b,finish,rows,s,3,7)
+      press(b,darkCut,rows,s,7,8)
       press(b,graphite,rows,s,8,10)
     }else{
-      press(b,edge,rows,s,1,3)
-      press(b,finish,rows,s,3,5)
+      press(b,edge,rows,s,1,2)
+      press(b,finish,rows,s,2,5)
       press(b,graphite,rows,s,5,6)
     }
   }
@@ -67,23 +65,23 @@ function casting(q:Jig) {
     turn(edge,[[.107,.252],[.116,.233]])
     for(let i=0;i<count;i++){
       const a=i*tau/count,d=(i+1)*tau/count
-      sheet(b,[edge,body,graphite,smoked][i%4],at(.116,.233,a),at(.116,.233,d),
-        at(.092,.068,d-.398*q.s),at(.092,.068,a-.398*q.s),axis[0])
+      sheet(b,[body,darkCut,graphite,smoked][i%4],at(.116,.233,a),at(.116,.233,d),
+        at(.092,.068,d-.235*q.s),at(.092,.068,a-.235*q.s),axis[0])
     }
     turn(graphite,[[.092,.068],[.111,0]])
     return
   }
   turn(graphite,[[.107,.252],[.116,.249]])
-  turn(edge,[[.116,.249],[.12,.244],[.12,.237]])
-  turn(body,[[.12,.237],[.115,.23],[.11,.229]])
+  turn(edge,[[.116,.249],[.12,.246],[.12,.243]])
+  turn(body,[[.12,.243],[.115,.232],[.11,.229]])
   turn(smoked,[[.11,.229],[.097,.224],[-.085,.224]])
   // Keep the spoke and rim budget by sampling the small central boss
   // less often than the much broader outer bead.
   const n=fine?26:18
   turn(graphite,[[-.068,.053],[-.011,.064],[.078,.066],[.091,.069]],n)
   turn(body,[[.091,.069],[.098,.061],[.098,.03]],n)
-  turn(edge,[[.098,.03],[.108,.027],[.108,.021]],n)
-  turn(voidCoat,[[.108,.021],[.107,.018],[.107,0]],n)
+  turn(edge,[[.098,.03],[.104,.028],[.104,.025]],n)
+  turn(graphite,[[.104,.025],[.103,.022],[.103,0]],n)
   blades(q,edge,body)
   if(!fine)return
   for(let i=0;i<5;i++){
@@ -91,7 +89,7 @@ function casting(q:Jig) {
     turn(voidCoat,[[0,.011],[.004,.01],[.004,0]],9,p)
     turn(lightCut,[[.003,.007],[.009,.007],[.01,0]],6,p,true)
   }
-  const valve=(x:number)=>at(x,.231,.71)
+  const valve=(x:number)=>at(x,.231,.55*q.s)
   q.t.pipe(voidCoat,valve(.108),valve(.117),.006,9)
   q.t.pipe(brass,valve(.115),valve(.12),.004,6)
 }

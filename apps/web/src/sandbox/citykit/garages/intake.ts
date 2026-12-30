@@ -1,5 +1,5 @@
 import { metal, formedTube } from '../../port/metalwork'
-import { collector,diverter } from './airDust'
+import { collector,diverter,cycloneSetback } from './airDust'
 import { coldTrap,frostReturn } from './airMelt'
 import { manifold,saddle } from './airRange'
 import { type Yard, nickel, iron, steel, seal, ochre, paper, sides } from './yard'
@@ -107,7 +107,7 @@ function dust(b:Yard,a:number,d:number){
   const rust=metal.grit(0x8e5637)
   const w=d-a,span=w-3.769
   const n=b.family===99?1:b.family===100?2:4
-  const step=span/n,cz=v-1.309
+  const step=span/n,cz=v-cycloneSetback
   box(iron,a+span*.5,7.674,v-1.786,span+.326,1.342,1.673,.083)
   box(b.earth,d-1.701,4.25,v-1.412,3.372,8.452,2.341,.197)
   box(b.frame,d-1.725,6.449,v-.317,3.022,2.744,.267)
@@ -115,32 +115,53 @@ function dust(b:Yard,a:number,d:number){
   for(let i=0;i<n;i++){
     const x=a+step*(i+.5)
     collector(b,x,step,i)
-    t.pipe(b.frame,[x,2.279,cz],[x,4.164,cz],.293,mid?11:6,.78)
-    t.pipe(paint,[x,4.109,cz],[x,6.771,cz],.801,fine?18:9)
-    t.pipe(steel,[x,6.723,cz],[x,7.323,cz],.597,fine?14:8)
+    t.pipe(b.frame,[x,2.279,cz],[x,4.164,cz],.293,mid?11:6,.676)
+    t.pipe(paint,[x,4.109,cz],[x,6.771,cz],.694,fine?18:9)
+    t.pipe(steel,[x,6.723,cz],[x,7.323,cz],.534,fine?14:8)
     if(!mid)continue
     for(const h of [4.334,6.502])
-      t.pipe(iron,[x,h,cz],[x,h+.169,cz],.877,fine?18:9)
-    box(rust,x+.653,6.192,cz-.692,.742,.594,1.579,.071)
+      t.pipe(iron,[x,h,cz],[x,h+.169,cz],.738,fine?18:9)
+    box(rust,x+.562,6.192,cz-.574,.638,.594,1.361,.071)
     box(seal,x,2.65,cz,1.139,.299,.918,.053)
     if(!fine)continue
     formedTube(t,steel,[[x,2.672,cz-.168],[x-.896,2.672,cz-.127],
-      [x-.963,3.712,cz-.124],[x-.944,3.744,cz-1.238]],.052,.161,9)
+      [x-.963,3.712,cz-.124],[x-.944,3.744,cz-.917]],.052,.161,9)
   }
   if(!mid)return
   const l=a+.278,r=d-3.291
-  box(b.frame,(l+r)*.5,3.156,v-.533,r-l,.246,.797)
+  // Keep a continuous 650 mm service strip between the rail toes and
+  // the widest collar. The discharge stays over its original hopper.
+  box(b.frame,(l+r)*.5,3.156,v-.604,r-l,.246,.94)
   box(ochre,(l+r)*.5,3.081,v-.142,r-l-.116,.119,.104)
+  box(iron,(l+r)*.5,3.321,v-.171,r-l-.027,.147,.073)
+  box(iron,(l+r)*.5,3.319,v-.987,r-l-.186,.126,.069)
   const m=n*2+1
   for(let j=0;j<=m;j++){
     const x=l+.118+(r-l-.236)*j/m
-    box(iron,x,3.748,v-.207,.099,1.187,.122)
+    box(iron,x,3.775,v-.169,.088,1.218,.085)
     if(!fine)continue
     t.beam(steel,[x,2.897,v-2.533],[x,3.087,v-.298],.128,.093)
-    box(nickel,x,3.611,v-.142,.132,.266,.071)
+    box(nickel,x,3.428,v-.127,.125,.092,.067)
   }
-  for(const y of [3.687,4.258])
-    t.pipe(steel,[l,y,v-.164],[r,y,v-.164],.052,8)
+  const out=v-.166,back=v-.967,top=4.36,low=3.829
+  t.pipe(steel,[l,top,out],[r,top,out],.037,8)
+  t.pipe(b.frame,[l,low,out],[r,low,out],.03,7)
+  // The rear hand rail returns to the steel ring of each machine,
+  // bridging the actual open gaps between the cones. Lower bar continuous.
+  t.pipe(iron,[l+.091,low,back],[r-.063,low,back],.029,7)
+  for(let i=0;i<=n;i++){
+    const x=a+i*step
+    const from=i===0?l+.083:x-step*.5+.146,to=i===n?r-.041:x+step*.5-.146
+    t.pipe(b.frame,[from,top,back],[to,top,back],.035,7)
+    box(iron,i===0?l+.117:i===n?r-.098:x,3.793,v-.971,.081,1.176,.079)
+  }
+  // Removable crossbar across the exposed end, pinned to the first post.
+  for(const y of [top,low])
+    t.pipe(iron,[l+.117,y,back+.009],[l+.117,y,out-.011],.0245,7)
+  if(fine){
+    t.pipe(steel,[l+.117,4.245,back],[l+.117,4.395,back],.051,8)
+    box(b.frame,l+.121,4.302,out,.134,.123,.099)
+  }
   diverter(b,d-1.831)
 }
 
