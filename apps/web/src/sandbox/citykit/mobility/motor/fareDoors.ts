@@ -17,7 +17,10 @@ type Row=V[]
 // separately rolled painted edge, 5 mm rebate and a painted receiving
 // wing. Never expose a black full-thickness end plate to oncoming traffic.
 const column=-.169
-function die(s:number,f:Frame,aft:boolean,k:number):Row{
+const knot=[.116,.231,.356,.539,.774,.898,.967]
+const road=[.207,.398,.72,.907]
+const far=[.25,.558,.802]
+function die(s:number,f:Frame,aft:boolean,k:number,b:Car):Row{
   const a=aft?k:1-k
   const v=1-a
   const foot=column+v*((aft?-1.013:1.004)-column)
@@ -33,13 +36,25 @@ function die(s:number,f:Frame,aft:boolean,k:number):Row{
   // The rear door is pressed flat across the transit glass. The
   // forward door has a narrower shoulder and a shallow hollow below.
   const face=knee-(aft?0:.0035*v)
+  // The jamb starts vertical, then sweeps in a continuous tangent into
+  // the pillar. Sample by height so the front and rear apertures both
+  // meet their actual rail, even where the luggage sill rises.
+  const flank=(t:number)=>{
+    const level=.467+(h-.49)*t
+    const u=(level-.467)/(h-.469)
+    const draw=u*u*(3-2*u-2.16*(1-u)*(1-u))
+    const high=edge+.009
+    const crown=2*(radius-.0018*bowl)-.5*(face+high)
+    const width=face*(1-t)*(1-t)+2*t*(1-t)*crown+t*t*high
+    return p(width,level,draw)
+  }
+  const stops=b.fine?knot:b.mid?road:far
   return [
     p(toe-.063,.304),p(toe,.315),p(base,.335),
     p(base+.004,.356),p(base-.007,.369),p(base-.011,.402),
-    p(face-.01,.439),p(face,.467),p(face,.567,.039),
-    p(radius-.003*bowl,.59,.093),p(radius+.002-.004*bowl,.679,.334),
-    p(edge+.009,h-.023,.975),p(edge+.005,h-.002,1),
-    p(edge-.013,h+.024,1),p(w+.008,y+.002,1),p(w-.011,y-.004,1),
+    p(face-.01,.439),p(face,.467),...stops.map(flank),flank(1),
+    p(edge+.005,h-.002,1),p(edge-.013,h+.024,1),
+    p(w+.008,y+.002,1),p(w-.011,y-.004,1),
   ]
 }
 
@@ -48,10 +63,11 @@ function painted(b:Car,s:number,rows:Row[]){
   press(b,shoe,rows,-s,0,2)
   press(b,iron,rows,-s,2,4)
   press(b,b.ink,rows,-s,4,7)
-  press(b,b.ink,rows,-s,7,11)
-  press(b,b.ink,rows,-s,11,13)
-  press(b,b.ink,rows,-s,13,14)
-  press(b,seal,rows,-s,14,15)
+  const cut=rows[0].length-5
+  press(b,b.ink,rows,-s,7,cut)
+  press(b,b.ink,rows,-s,cut,cut+2)
+  press(b,b.ink,rows,-s,cut+2,cut+3)
+  press(b,seal,rows,-s,cut+3,cut+4)
 }
 
 function jamb(b:Car,s:number,rail:Row,hand:number,centre=false){
@@ -71,16 +87,24 @@ function jamb(b:Car,s:number,rail:Row,hand:number,centre=false){
   // Return in body colour and run into the wing below the outer skin.
   // The largest relief is in the hollow below the latch. The top of
   // the shoulder and the lower toe are both nearly tangent already.
-  const arms=[.014,.018,.026,.025,.024,.022,.041,.043,.038,.035,.031,.024,.018,.016,.014,.015]
-  const run=(k:number,d:number)=>rail.map(([x,h,z],i):V=>
-    [x-s*arms[i]*d,h,z+hand*(.0093+(.061-.015*(i>11?1:0))*k)])
-  face([f,run(.307,.052),run(.592,.276),run(.852,.708),run(1,1)])
+  const top=rail.length-5
+  const toe=[.014,.018,.026,.025,.024,.026,.051]
+  const railEnd=[.044,.026,.021,.017,.015]
+  const run=(k:number,d:number)=>rail.map(([x,h,z],i):V=>{
+    const v=Math.max(0,Math.min(1,(h-.467)/.312))
+    const depth=i<7?toe[i]:i>=top?railEnd[i-top]:.064-.016*v
+    const spindle=b.axles[hand<0?0:1]
+    const runout=Math.abs(z-spindle)-Math.sqrt(Math.max(0,.417*.417-(h-b.r)*(h-b.r)))
+    const span=Math.min(.075-.033*v,Math.max(.03,runout-.012))
+    return [x-s*depth*d,h,z+hand*(.0093+span*k)]
+  })
+  face([f,run(.292,.119),run(.672,.562),run(1,1)])
 }
 
 function outer(b:Car,s:number,f:Frame,aft:boolean){
   const levels=b.fine?[0,.032,.086,.166,.299,.51,.691,.827,.914,.974,1]:
     b.mid?[0,.059,.163,.311,.637,.842,.93,1]:[0,.502,1]
-  const skin=levels.map(k=>die(s,f,aft,k))
+  const skin=levels.map(k=>die(s,f,aft,k,b))
   if(!b.mid){
     const rails=skin.map(row=>[row[0],row[2],row[6],row[8],row[11],row[13],row[14]])
     press(b,iron,rails,-s,0,1)
