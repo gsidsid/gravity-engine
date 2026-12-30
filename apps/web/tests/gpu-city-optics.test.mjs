@@ -7,10 +7,13 @@ import { withGPU } from './gpu-fixture.mjs'
 
 const option = key => process.argv.includes(key) && process.argv[process.argv.indexOf(key)+1]
 async function capture() {
-  return withGPU(async () => (await import('/tests/gpu-city-optics-browser.mjs')).port(window.fixture))
+  const port = await withGPU(async () => (await import('/tests/gpu-city-optics-browser.mjs')).port(window.fixture))
+  if (process.argv.includes('--port')) return port
+  const city = await withGPU(async () => (await import('/tests/gpu-city-optics-browser.mjs')).city(window.fixture))
+  return { ...port, ...city }
 }
 
-if (process.argv.includes('--gpu')) test('port optics retain pulses, haze response and the complete approach transfer', async t => {
+if (process.argv.includes('--gpu')) test('native city optics retain signs, projection, haze and approach lighting', async t => {
   const frames = await capture()
   if (option('--save')) writeFileSync(option('--save'),gzipSync(JSON.stringify(frames)))
   const control = option('--compare') && JSON.parse(gunzipSync(readFileSync(option('--compare'))))
