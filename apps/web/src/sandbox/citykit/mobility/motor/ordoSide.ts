@@ -41,6 +41,10 @@ function ease(a:number,b:number,x:number){
 }
 type Slice={index:number,y:number,shrinking:number,shoulder:number,door:number,wing:number,cut:number,span:number}
 
+// Both door pulls occupy the same hand height and sit a handspan
+// forward of their latch stile. Centre the recess with the hardware.
+export const ordoLatch={front:.073,rear:-1.035,height:.81}
+
 // Separate the glass from the drawn sheet and wheel rim only once.
 // The longitudinal channels are swept into both leaves before painting.
 export function ordoSide(b:Car,f:Frame,s:number,section:(f:Frame,z:number)=>Rib){
@@ -81,8 +85,8 @@ export function ordoSide(b:Car,f:Frame,s:number,section:(f:Frame,z:number)=>Rib)
     let h=y-.063*front*(y-r)/radius
     // A real shallow draw behind each paddle. Its longest tangents run
     // well past the latch before returning to uninterrupted paint.
-    const socket=Math.min(Math.abs(z+.698),Math.abs(z-.073))
-    x-=.006*ease(.181,.076,socket)*ease(.067,.017,Math.abs(y-.81))
+    const socket=Math.min(Math.abs(z-ordoLatch.rear),Math.abs(z-ordoLatch.front))
+    x-=.01*ease(.16,.062,socket)*ease(.058,.014,Math.abs(y-ordoLatch.height))
     if(shoulder>0){
       const [,,,,high,w,l]=section(f,z)
       const roll=Math.max(high,base+.037)
@@ -127,9 +131,13 @@ export function ordoSide(b:Car,f:Frame,s:number,section:(f:Frame,z:number)=>Rib)
   paint(tail)
   const rearJamb=[aft,...pick([.29,.564,.817],[.45,.79],[.52])
     .map(k=>divide(q=>rear+q.shrinking,A,k)),...seam(0,-1)]
+  // The rear latch sits above the wheel return. Let the steel under
+  // the socket follow the rising jamb, fading that bend out before
+  // the centre post. The station order holds all the way to the toe.
+  const tucked=(z:number)=>stations(q=>z+Math.max(0,q.cut+1.237)*ease(-.318,-1.237,z))
   const rearDoor=[...seam(0,1),...pick(
-    [-.932,-.882,-.816,-.759,-.689,-.631,-.567,-.502,-.372,-.215],
-    [-.896,-.804,-.69,-.566,-.395],[-.836,-.611]).map(fixed),...seam(1,-1)]
+    [-1.196,-1.156,-1.112,-1.07,-1.004,-.958,-.913,-.862,-.633,-.335],
+    [-1.174,-1.046,-.921,-.78,-.522],[-1.064,-.603]).map(tucked),...seam(1,-1)]
   const frontDoor=[...seam(1,1),...pick(
     [-.114,-.053,.007,.077,.15,.207,.274,.44,.667,.801,.921],
     [-.102,.063,.22,.551,.816],[.24,.67]).map(fixed),...seam(2,-1)]

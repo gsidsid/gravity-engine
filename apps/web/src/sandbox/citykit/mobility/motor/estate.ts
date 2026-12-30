@@ -1,5 +1,5 @@
 import { frontLid } from './ordoPress'
-import { ordoSide } from './ordoSide'
+import { ordoSide, ordoLatch } from './ordoSide'
 import { type Car, sides, iron, steel, seal } from '../../../urban/fleet/schedule'
 import { type V, Z, X, Y } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
@@ -195,15 +195,18 @@ function leaves(b:Car,s:number){
 // The finger recess sits below a painted paddle and its milled edge.
 // Neither handle has an extra, flat octagonal backing plate.
 function latch(b:Car,s:number,front:boolean){
-  const z=front?.073:-.698
+  const z=front?ordoLatch.front:ordoLatch.rear
+  const {height}=ordoLatch
   const line=[
     [-.132,-.013,.004],[-.117,-.002,.009],[-.107,.006,.018],
     [-.086,.011,.024],[-.057,.016,.026],[.051,.016,.025],
     [.084,.012,.021],[.102,.008,.014],[.114,.002,.008],[.124,-.01,.004],
   ]
   const rows=line.filter((_,j)=>b.fine||!(b.mid?[1,4,7]:[1,2,4,5,7]).includes(j)).map(([u,d,h])=>{
-    const [,,,x,y]=rib(estateFrame,z+u)
-    const p=(a:number,k:number):V=>[(x+d+a)*s,y-.035+h*k,z+u]
+    // The utility paddle is long enough for a gloved hand. Give
+    // both leaves a straight pivot, independent of the rolling wing.
+    const x=front?.916:.931
+    const p=(a:number,k:number):V=>[(x+d+a)*s,height+h*k,z+.815*u]
     return [p(-.029,-1.09),p(.001,-1.17),p(.004,-.983),
       p(.003,-.77),p(.001,-.43),p(.003,-.18),p(.009,-.12),
       p(.014,-.24),p(.016,-.14),p(.016,.014),p(.014,.13),
@@ -226,8 +229,7 @@ function latch(b:Car,s:number,front:boolean){
   press(b,black,rows,-s,13,14)
   press(b,b.ink,rows,-s,14,15)
   if(front){
-    const [,,,x,y]=rib(estateFrame,z+.063)
-    const pt=(k:number):V=>[s*(x+k),y-.025,z+.063]
+    const pt=(k:number):V=>[s*(.916+k),height+.01,z+.052]
     b.t.pipe(iron,pt(.017),pt(.031),.0052,10)
     b.t.pipe(steel,pt(.028),pt(.0318),.0027,8)
   }
