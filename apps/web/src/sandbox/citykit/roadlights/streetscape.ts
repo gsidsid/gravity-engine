@@ -115,7 +115,7 @@ vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,
   float lit=fract(dot(floor(bay),vec2(.31137,.6951))+variety);
   float pane=mix(smoothstep(.527,.77,lit),.36,smoothstep(.32,1.31,footprint));
   float fade=(1.-smoothstep(88.,123.,nearest))*smoothstep(.012,.18,-dot(normal,ray));
-  return vec4(glass,pane,variety,fade);
+  return vec4(glass,0.,variety,fade);
 }
 `
 
