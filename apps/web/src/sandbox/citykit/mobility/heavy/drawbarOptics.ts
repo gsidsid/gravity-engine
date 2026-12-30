@@ -1,6 +1,7 @@
 // Snippets enter the existing opaque road-window pass, in the same cab
 // frame as the seat and buck. Only an open aperture onto working plant
-// sees the outside structures. No second transparent draw or scene taps.
+// sees the outside structures. The rearward machinery is
+// an opaque fallback only. A paired near pane sees the actual assembly.
 export const outsidePlant = String.raw`
             if(single&&aperture>0.){
               if(job==1&&!side&&D.z<-.03){
@@ -143,6 +144,154 @@ export const consoleBox = String.raw`
               float share=(1.-smoothstep(.018,.038,aa))*smoothstep(.0,aa*2.,farT-t);
               vec3 bay=housing*fill+lit*(.63+night*.26);
               cabin=mix(cabin,bay,share);
+              if(plantWindow&&share>.0)closest=t;
             }
           }
+`
+
+// The operational cabs share an inset laminate. Enter and leave on the
+// actual pane chords (36 mm down the normal from the painted outer roll).
+// Parcel and H82 have their own curved, backed leaves. Their opposite
+// aperture deliberately never inherits a pre-punched line of sight.
+export const haulDistance = String.raw`
+          bool plantWindow=single&&!enclosed;
+          if(plantWindow){
+            float climb=sash.w/spanY;
+            float glassX=width-.036*sqrt(1.+climb*climb);
+            vec2 xDepth=(glassX-vec2(P.x,-P.x))/max(xDen,vec2(.0001));
+            vec2 zDepth=((here-P.z)*vec2(-1.,1.)-.036*sqrt(1.+rake*rake))/max(zDen,vec2(.0001));
+            // Ignore the emitting chord itself, including the co-planar
+            // half of a split windscreen. The header caps vertical rays.
+            tx=min(xDen.x>.0001&&xDepth.x>.005?xDepth.x:1.e5,xDen.y>.0001&&xDepth.y>.005?xDepth.y:1.e5);
+            tz=min(zDen.x>.0001&&zDepth.x>.005?zDepth.x:1.e5,zDen.y>.0001&&zDepth.y>.005?zDepth.y:1.e5);
+          }
+`
+
+// Bilinear opening below the shorter steel header, using the same trim
+// widths and offsets as heavy/cab.glazed. The work light is asymmetric
+// on the reefer and the rear of its cab is a solid insulated bulkhead.
+export const haulOpening = String.raw`
+            if(plantWindow){
+              bool wind=!side&&hit.z>(ends.x+ends.y)*.5;
+              float slope=side?sash.w/spanY:wind?-rake.y:rake.x;
+              float chord=sqrt(1.+slope*slope);
+              float level=(hit.y-sash.x+.036*slope/chord)/spanY;
+              vec2 foot=side?ends.xy:vec2(-1.,1.)*sash.z;
+              vec2 lintel=side?ends.zw:vec2(-1.,1.)*(sash.z-sash.w);
+              vec2 leaf=mix(foot,lintel,level)+vec2(1.,-1.)*returnWidth;
+              float widthU=lintel.y-lintel.x-2.*returnWidth;
+              float u=(crossbar-leaf.x)/max(.01,leaf.y-leaf.x);
+              float joint=side?.367:wind?(job==5?.384:.5):1.;
+              vec2 endsU=u<=joint||joint==1.?vec2(.0,joint):vec2(joint,1.);
+              vec2 delta=abs(mix(vec2(lintel.x-foot.x),vec2(lintel.y-foot.y),endsU));
+              float lean=min(delta.x,delta.y);
+              float heightV=length(vec2(spanY*chord,lean));
+              float inset=wind?.075:.059;
+              float xGap=min(u-endsU.x,endsU.y-u)*widthU-inset;
+              float yGap=min(level,1.-level)*heightV-inset;
+              float corner=(wind?.047:.034)-.28*inset;
+              cut=max(max(-xGap,-yGap),.707107*(corner-xGap-yGap));
+              // Inner urethane bead. Keep its last two millimetres and
+              // the unresolved edge under the opaque seal: interpolated
+              // derivatives can drift across a rasterised far edge at
+              // acute incidence, especially on narrow split lights.
+              cut+=.0021+.47*min(.004,aa);
+              if(job==5&&!side&&!wind)cut=1.;
+            }
+`
+
+// Inside the high step, the driver pulls on a warm phenolic grab rail
+// tied to the outer jamb. A folded, antiglare blade drops from two
+// clips on the front header. Trace each in truck metres, retaining
+// whichever hit is in front of the seat and the instrument panel.
+export const haulStays = String.raw`
+          if(plantWindow&&aa<.032){
+            float plane=ends.w-.091;
+            float vT=(plane-P.z)*inv.z;
+            if(vT>.0&&vT<closest){
+              vec2 p=P.xy+vT*D.xy-vec2(drive.x,sash.y-.101);
+              float hw=job==2?.332:.269;
+              float a=abs(p.x);
+              float blade=max(a-hw,abs(p.y)-.041);
+              float clips=max(abs(a-hw*.73)-.023,abs(p.y-.068)-.057);
+              if(min(blade,clips)<.0){
+                float line=1.-smoothstep(.001,.004+aa,abs(p.y+.032));
+                float stitch=1.-smoothstep(.002,.006+aa,abs(blade+.009));
+                vec3 trim=vec3(.081,.092,.096)+.042*stitch+vec3(.158,.122,.068)*line;
+                if(clips<.0)trim=vec3(.138,.149,.161)+.147*step(abs(p.y-.022),.004);
+                cabin=trim*fill;
+                closest=vT;
+              }
+            }
+            // Straight cylindrical handhold, projected into the local
+            // section of the raked jamb. Both sockets return into steel.
+            float wing=job==2?1.:-1.;
+            vec2 pitch=vec2(wing*sash.w/spanY,-rake.y);
+            vec2 postOrigin=P.xz+pitch*(P.y-sash.x)-
+              vec2(wing*(sash.z-.143),ends.y-(job==1?.178:job==2?.141:.193)-.147);
+            vec2 projected=D.xz+pitch*D.y;
+            float proj=1./max(.00001,dot(projected,projected));
+            float pull=-dot(postOrigin,projected)*proj;
+            float high=spanY-.19;
+            if(pull>.0&&pull<closest+.025){
+              vec2 n=postOrigin+pull*projected;
+              float run=P.y+D.y*pull-sash.x;
+              float clearance=min(run-.117,high-run);
+              float rod=clearance<.024?.025:.017;
+              float depth=rod*rod-dot(n,n);
+              if(depth>.0&&clearance>.0){
+                pull-=sqrt(depth*proj);
+                if(pull>.0&&pull<closest){
+                  n=normalize(postOrigin+pull*projected);
+                  float glint=.12*pow(max(.0,n.x*.652+n.y*.758),8.);
+                  vec3 paint=clearance<.037?vec3(.154,.172,.179):
+                    job==5?vec3(.116,.182,.191):vec3(.283,.179,.069);
+                  cabin=fill*(paint*(.73+.41*max(.0,n.y))+glint);
+                  closest=pull;
+                }
+              }
+            }
+            vec2 bendAxis=vec2(wing*.832,-.554);
+            float den=dot(projected,bendAxis);
+            float t=abs(den)>.0001?-dot(postOrigin,bendAxis)/den:-1.;
+            if(t>.0&&t<closest){
+              float reachZ=dot(postOrigin+projected*t,vec2(wing*.554,.832));
+              float stem=P.y+D.y*t-sash.x;
+              float socket=min(abs(stem-.133),abs(stem-high+.016));
+              float edge=max(abs(reachZ-.11)-.115,socket-.019);
+              if(edge<.0){
+                cabin=fill*(vec3(.113,.125,.131)+.146*step(.015,socket));
+                closest=t;
+              }
+            }
+          }
+`
+
+// Braked swing arm on the tug's right-hand dash. Shallow ribs, the
+// cable grommet and retaining pins appear on the metal rear, only the
+// operator side of the black gasket has an illuminated screen.
+export const haulMeter = String.raw`
+              if(plantWindow){
+                if(v.z<-.048){
+                  float powered=motorLights.x>2.5?.0:1.;
+                  cabin*=1.-.52*face;
+                  cabin+=phosphor*(.179+.37*row)*face*powered;
+                  float key=length(v.xy-vec2(.061,.046));
+                  cabin+=vec3(.451,.081,.026)*(1.-smoothstep(.009,.017+aa,key));
+                }else{
+                  vec2 lid=abs(v.xy)-size.xy;
+                  float bevel=max(lid.x,lid.y);
+                  float nail=length(lid+.013);
+                  float spine=1.-smoothstep(.003,.008+aa,abs(abs(v.x)-.057));
+                  float rib=1.-smoothstep(.001,.004+aa,abs(fract(v.x*56.+.5)-.5)/56.);
+                  float vent=1.-smoothstep(.0,.011+aa,max(abs(v.y+.009)-.031,abs(v.x)-.043));
+                  float plug=1.-smoothstep(.014,.02+aa,length(v.xy-vec2(-.025,-.073)));
+                  float off=1.-smoothstep(.0,.006+aa,abs(bevel+.009));
+                  vec3 base=vec3(.118,.133,.143)+.064*spine-.067*rib*vent-.041*off;
+                  base=mix(base,vec3(.052,.06,.065),plug);
+                  base+=.133*(1.-smoothstep(.003,.005+aa,nail));
+                  if(v.z<.048)base*=.63;
+                  cabin=base*fill;
+                }
+              }
 `

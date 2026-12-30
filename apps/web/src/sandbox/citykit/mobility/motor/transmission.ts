@@ -14,7 +14,10 @@ import { bend, curve } from '../../../land/curve'
 // needs the tagged triangles and is shared between all nearby cars.
 const stride = 8
 const range = 31
-const vehicleTypes = [0, 4, 10, 11, 12, 13, 14, 17]
+// 1/2/5/7 have driver()'s inset panes. The dark partition behind the
+// reefer seat stays closed in the opaque pass. Leave the parcel van
+// and H82 with their independently backed, sealed glazing.
+const vehicleTypes = [0, 1, 2, 4, 5, 7, 10, 11, 12, 13, 14, 17]
 
 export function cutLights(g: Works, slot: number, lod: number) {
   if (lod !== 2 || !vehicleTypes.includes(slot)) return
