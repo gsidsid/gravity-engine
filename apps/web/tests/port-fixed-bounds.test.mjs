@@ -6,7 +6,7 @@ import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum.js'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
@@ -26,11 +26,15 @@ const hooks = registerHooks({
   },
 })
 const { Works, tile } = await import('../src/sandbox/port/kit.ts')
-const { Yard } = await import('../src/sandbox/port/fabrication.ts')
+const { Yard, pitch } = await import('../src/sandbox/port/fabrication.ts')
+const { Blocks } = await import('../src/sandbox/port/blocks.ts')
 const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { Fronts } = await import('../src/sandbox/port/fronts.ts')
 const { instanceBounds } = await import('../src/sandbox/port/instanceBounds.ts')
-const { uploadWorks } = await import('../src/sandbox/port/upload.ts')
+const { installWorks, uploadWorks } = await import('../src/sandbox/port/upload.ts')
+const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
+const { finish } = await import('../src/sandbox/view/slices.ts')
+const { installVisibility } = await import('../src/sandbox/visibility/index.ts')
 const { openWeb } = await import('../src/sandbox/light/web.ts')
 const { fixedPlacements } = await import('../src/sandbox/optics/placements.ts')
 hooks.deregister()
@@ -78,6 +82,99 @@ function countWalks(mesh) {
 
 const plain = { material: null, street: null, apron: null }
 const body = g => g.box(0x777777, [1, 6, 3], [24, 19, 32])
+
+test('shared cells reject only placements already excluded by the full curved frustum', () => {
+  const blocks = new Blocks()
+  const batches = [8, 26, 52].map((range, n) => {
+    const source = new Float32Array(16 * 640)
+    for (let i = 0; i < 640; i++) {
+      const x = 512 * ((13 * i) % 25 - 12) + ((i % 3) - 1) * 256
+      const z = 512 * ((19 * i) % 33 - 16) + (i % 2 ? 256 : -256)
+      pitch([x, i % 71, z, .167 * i, .4 + (i % 7), 2, .57, .1, -.06], source, 16 * i)
+    }
+    const guard = [64, 322, 110][n]
+    return { range, guard, source, ...blocks.register(source, range, guard) }
+  })
+  let skipped = 0, kept = 0
+  for (let j = 0; j < 60; j++) {
+    const turn = j * .412
+    const root = Matrix.RotationYawPitchRoll(turn, .03, -.1)
+    root.multiplyToRef(Matrix.Scaling(j % 2 ? 1 : -1, .7, 1.3), root)
+    root.setTranslationFromFloats(j * 31 - 940, 12, j * 17 - 500)
+    const m = root.m
+    const unit = Math.max(...[0, 4, 8].map(i => Math.hypot(m[i], m[i+1], m[i+2])))
+    const eye = new Vector3(j % 2 ? 0 : -1400, 87, j * 62 - 1300)
+    const view = Matrix.LookAtLH(eye, eye.add(new Vector3(Math.sin(turn), -.06, Math.cos(turn))), Vector3.Up())
+    const lens = Matrix.PerspectiveFovLH([.07, .8, 1.3][j % 3], 16 / 9, .1, 26000)
+    const planes = Frustum.GetPlanes(view.multiply(lens))
+    const bend = j % 3 ? 1 / 389000 : 0
+    blocks.select(m, eye, planes, unit, bend)
+    for (const { source, cells, range, guard } of batches) {
+      for (let i = 0; i < cells.length; i++) {
+        if (cells[i].visible) { kept++; continue }
+        skipped++
+        const k = 16 * i, axis = d => Math.hypot(source[d+k], source[d+k+1], source[d+k+2])
+        const radius = range * unit * Math.max(axis(0), axis(4), axis(8))
+        const p = Vector3.TransformCoordinates(Vector3.FromArray(source, k + 12), root)
+        assert.ok(p.length() > 160)
+        assert.ok(Vector3.Distance(p, eye) > Math.max(160, guard))
+        const r = Math.hypot(p.x, p.z)
+        p.y -= bend * r ** 2
+        assert.ok(planes.some(plane => plane.dotCoordinate(p) <
+          -(radius + 8 + bend * radius * (2 * r + radius))))
+      }
+    }
+  }
+  assert.ok(skipped > kept && kept > 1000)
+})
+
+test('a transferred city block retains deck, lamps and long rails across rapid zoom and probe turns', t => {
+  const { root, camera, scene } = setup(t)
+  const build = () => {
+    const g = new Works()
+    g.box(0x333333, [90, 0, 0], [540, 1, 30])
+    for (let i = 0; i < 240; i++)
+      g.fitting([0x555555, .6, .8], [i, .5, 4], [i, 1.5, 4], .08)
+    g.fitting([0x555555, .6, .8], [0, 1.5, 4], [220, 1.5, 4], .06)
+    g.fitting([0xffffaa, .086, 70], [8, 1.6, 4], [8, 1.7, 4], .08)
+    g.lamp([8, 1.8, 4])
+    return g
+  }
+  const live = build(), original = live.g.idx.slice()
+  const prepared = structuredClone(finish(prepareWorks(live, false, true)))
+  assert.equal(live.fittings, undefined)
+  assert.deepEqual(prepared, finish(prepareWorks(build())))
+  const { indices } = prepared.data
+  assert.equal(indices.length, original.length)
+  const triangles = order => Array.from({ length: order.length / 3 }, (_, i) =>
+    order.slice(3 * i, 3 * i + 3).join('/')).sort()
+  assert.deepEqual(triangles(indices), triangles(original))
+  const retained = [...original.slice(0, 36), ...original.slice(-72)]
+  assert.deepEqual([...indices.slice(0, retained.length)], retained)
+  assert.equal(prepared.lamps.length, 1)
+  const mesh = installWorks(prepared, new StandardMaterial('street', scene), root, 'walk')
+  mesh.thinInstanceSetBuffer('matrix', Float32Array.of(1,0,0,0,0,1,0,0,0,0,1,0,0,0,3000,1), 16, true)
+  mesh.computeWorldMatrix(true)
+  const visibility = installVisibility(scene, camera)
+  const count = (fov, distance, grouped = false) => {
+    camera.fov = fov
+    camera.position.z = 3000 - distance
+    scene.activeCameras = grouped ? [camera] : null
+    scene.setTransformMatrix(camera.getViewMatrix(true), camera.getProjectionMatrix(true))
+    scene.onBeforeDrawPhaseObservable.notifyObservers(scene)
+    const drawn = mesh.subMeshes[0].indexCount
+    scene.onAfterDrawPhaseObservable.notifyObservers(scene)
+    assert.equal(mesh.subMeshes[0].indexCount, original.length)
+    return drawn
+  }
+  assert.equal(count(.8, 3000), retained.length)
+  assert.equal(count(.015, 3000), original.length)
+  assert.equal(count(.8, 3000, true), original.length)
+  assert.equal(count(.8, 70), original.length)
+  assert.equal(count(.8, 3000), retained.length)
+  visibility.dispose()
+  assert.equal(count(.8, 3000), original.length)
+})
 
 test('turning and rebasing a port transforms just the two visible placement clusters', t => {
   const { root, camera, scene } = setup(t)

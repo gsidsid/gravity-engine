@@ -18,9 +18,33 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { orderParts } = await import('../src/sandbox/visibility/islands.ts')
+const { fittingCount, orderFittings, orderParts } = await import('../src/sandbox/visibility/islands.ts')
 const { installVisibility } = await import('../src/sandbox/visibility/index.ts')
 hooks.deregister()
+
+test('authored fitting runs keep 32-bit winding, stagger equal parts and always round up', () => {
+  const source = [0, 1, 2], fittings = []
+  for (let i = 0; i < 31; i++) {
+    const n = 65535 + i * 4
+    const first = source.length
+    source.push(n, n+1, n+2, n+2, n+1, n+3)
+    fittings.push({ first, end: source.length, area: .5 })
+  }
+  source.push(3, 4, 5)
+  const { ordered, bands } = orderFittings(66000, source, fittings)
+  assert.ok(ordered instanceof Uint32Array)
+  assert.deepEqual([...ordered.slice(0, 6)], [0, 1, 2, 3, 4, 5])
+  assert.equal(fittingCount(bands, .5), source.length)
+  assert.equal(fittingCount(bands, .7), 6)
+  const middle = fittingCount(bands, .56)
+  assert.ok(middle > 6 && middle < source.length)
+  for (let i = 0; i < 80; i++) assert.equal(fittingCount(bands, i / 100) % 6, 0)
+  for (let i = 6; i < ordered.length; i += 6) {
+    const n = ordered[i]
+    assert.deepEqual([...ordered.slice(i, i + 6)], [n, n+1, n+2, n+2, n+1, n+3])
+  }
+  assert.deepEqual(orderFittings(66000, source, fittings), { ordered, bands })
+})
 
 // Two flat-shaded sheets meet on duplicated edge positions. A separate
 // fitting and an even smaller lit marker have their own vertices.

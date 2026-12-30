@@ -16,8 +16,7 @@ export function skywalk(g: Works, theme: PortTheme, a: Hall, b: Hall, origin: V)
     length = Math.hypot(span[0], span[2])
   const side: V = [-span[2] / length, 0, span[0] / length]
   const { rib, trim, dark, frame, glass, shell, light, flank } = avenue[theme]
-  const t = g.g,
-    n = Math.max(2, Math.ceil((length - 7) / 7.871))
+  const n = Math.max(2, Math.ceil((length - 7) / 7.871))
   const inset = Math.min(0.278, 3.746 / length)
   const marks = [0, ...Array.from({ length: n + 1 }, (_, i) => inset + ((1 - 2 * inset) * i) / n), 1]
   const point = (f: number, y: number, z: number): V => {
@@ -47,9 +46,9 @@ export function skywalk(g: Works, theme: PortTheme, a: Hall, b: Hall, origin: V)
     for (let i = 1; i <= n; i++) {
       const f = marks[i],
         q = marks[i + 1]
-      t.beam(flank, point(f, 0.434, k * 4.143), point(f, 5.446, k * 4.143), 0.352, 0.464)
+      g.fitting(flank, point(f, 0.434, k * 4.143), point(f, 5.446, k * 4.143), 0.352, 0.464)
       if (theme === 'badlands' || i % 2 === 1) {
-        t.beam(
+        g.fitting(
           theme === 'ice' ? rib : trim,
           point(f, 1.055, k * 4.184),
           point(q, 4.669, k * 4.184),
@@ -58,6 +57,6 @@ export function skywalk(g: Works, theme: PortTheme, a: Hall, b: Hall, origin: V)
         )
       }
     }
-    t.beam(rib, point(1 - inset, 0.374, k * 4.166), point(1 - inset, 5.548, k * 4.166), 0.386, 0.435)
+    g.fitting(rib, point(1 - inset, 0.374, k * 4.166), point(1 - inset, 5.548, k * 4.166), 0.386, 0.435)
   }
 }

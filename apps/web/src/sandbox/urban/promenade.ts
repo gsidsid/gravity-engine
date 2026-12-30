@@ -175,9 +175,9 @@ function crossing(g:Works, origin:V, {lot,parent,station}:Slot) {
       const posts=Math.ceil(run/2.24)
       for(let i=0;i<=posts;i++){
         const f=.023+.954*i/posts
-        g.g.beam(bollard,top(f,-.081),top(f,1.038),.068,.068)
+        g.fitting(bollard,top(f,-.081),top(f,1.038),.068,.068)
       }
-      for(const rise of [.51,1.044])g.g.beam(bollard,top(.023,rise),top(.977,rise),.069,.076)
+      for(const rise of [.51,1.044])g.fitting(bollard,top(.023,rise),top(.977,rise),.069,.076)
     }
   }
 }

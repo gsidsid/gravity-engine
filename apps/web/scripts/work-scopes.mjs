@@ -89,8 +89,21 @@ function instrument(code, file) {
     code = mark(code, '    signs.draw()', "    signs.draw()\n    globalThis.__flightWork.run('city.links',()=>{")
     code = mark(code, '    lower.finish()', '    lower.finish()\n    })')
   }
-  if (file === 'visibility/index') code = mark(code, '    return candidates',
-    '    globalThis.__flightWork.candidates(length, count)\n    return candidates')
+  if (file === 'port/raise') {
+    code = mark(code, 'let nearest = Infinity', 'let nearest = Infinity, rejected = 0')
+    code = mark(code, 'if (cells && !cells[i / 16].visible) continue',
+      'if (cells && !cells[i / 16].visible) {rejected++;continue}')
+    const draw = 'mesh.isVisible = far > 0'
+    code = mark(code, draw, 'globalThis.__flightWork.placements(!!fixed,buffer.length/16,rejected,near/16,far/16,steps)\n' + draw)
+  }
+  if (file === 'visibility/index') {
+    code = mark(code, '    return candidates',
+      '    globalThis.__flightWork.candidates(length, count)\n    return candidates')
+    const draw = 'batch.draw(view, focus)'
+    code = mark(code, draw, draw +
+      '\n      if(mesh.metadata?.fittingBands&&mesh.subMeshes[0].indexCount)' +
+      'globalThis.__flightWork.fittings(mesh.getTotalIndices(),mesh.subMeshes[0].indexCount)')
+  }
   if (file === 'land/deadwood') {
     code = mark(code, 'reset() { count = sent = 0 }', 'get rows() { return count }, reset() { count = sent = 0 }')
     code = mark(code, 'if (!moved && !changed) return',

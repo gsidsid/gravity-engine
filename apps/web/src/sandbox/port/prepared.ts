@@ -1,5 +1,6 @@
 import { cross, dot, sub } from '../vessel/geometry'
 import { shellBuffers } from '../vessel/buffers'
+import { orderFittings } from '../visibility/islands'
 import type { Built } from '../view/slices'
 import type { Works } from './kit'
 
@@ -82,9 +83,15 @@ export function* prepareWorks(works: Works, pavement = false, transferable = fal
   }
   if (optical && optical * 4 !== paint.length) throw Error('Glazing must have its own draw order')
   if (panel) works.chartStock?.(local, panel)
-  const indices = !transferable ? data.indices :
-    data.position.length <= 65535 * 3 ? Uint16Array.from(data.indices) : Uint32Array.from(data.indices)
+  const parts = works.fittings && !optical
+    ? orderFittings(data.position.length / 3, data.indices, works.fittings)
+    : undefined
+  const indices = parts?.ordered ?? (!transferable ? data.indices :
+    data.position.length <= 65535 * 3 ? Uint16Array.from(data.indices) : Uint32Array.from(data.indices))
   // Keep lamps and the elevation survey, release large authoring arrays.
   works.clear()
-  return { data: { ...data, indices }, optical, panel, relief: works.relief, lamps: works.lamps, pavement }
+  return {
+    data: { ...data, indices }, optical, panel, relief: works.relief, lamps: works.lamps, pavement,
+    ...(parts && { bands: parts.bands }),
+  }
 }

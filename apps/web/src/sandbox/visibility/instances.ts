@@ -2,7 +2,7 @@ import { Frustum } from '@babylonjs/core/Maths/math.frustum.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { orderParts } from './islands.ts'
+import { fittingCount, type orderParts } from './islands.ts'
 import { cameraStream } from './stream.ts'
 import { stableFrustum } from './frustum.ts'
 
@@ -57,6 +57,10 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
   const stream = cameraStream(mesh, engine, attributes, kinds)
   const source = placement.matrixBuffer
   const fixed = source?.isUpdatable() === false
+  // Static blocks have authored prefixes. Their local origin need not
+  // coincide with the batch centre. Use the nearest edge of the complete
+  // sphere, in the live lens, and leave every other pass untrimmed.
+  const bands: number[] | undefined = fixed && capacity === 1 && !parts ? mesh.metadata?.fittingBands : undefined
   const bound = mesh.getBoundingInfo().boundingSphere
   const cache =
     fixed && !parts && capacity >= 64
@@ -115,7 +119,7 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
         }
       }
       const m = view.m
-      const worldScale = parts
+      const worldScale = parts || bands
         ? Math.sqrt(
             Math.max(
               m[0] ** 2 + m[1] ** 2 + m[2] ** 2,
@@ -142,6 +146,14 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
         )
         // Leave room for articulation, moving tracks and projection jitter.
         if (outside(planes, a, b, c, (sphere.radius + 2) * scale + 2 + margin)) continue
+        if (bands && focus > 0 && worldScale * scale > 0) {
+          const depth = Math.abs(a * m[2] + b * m[6] + c * m[10] + m[14])
+          const closest = depth / (scale * worldScale) - sphere.radius
+          // Give long lines at the edge of a broad lens extra room.
+          // At most 0.35 square pixels head-on, with a physical cap.
+          const step = Math.min(2.4, 0.59 * closest / focus - 0.08)
+          if (step > 0) high = fittingCount(bands, step * step)
+        }
         if (parts) {
           const depth = Math.abs(
             matrices[i + 12] * m[2] + matrices[i + 13] * m[6] + matrices[i + 14] * m[10] + m[14],

@@ -14,6 +14,7 @@ import { earthContact } from './contact'
 import { pitch, type Yard } from './fabrication'
 import { Fronts } from './fronts'
 import { instanceBounds } from './instanceBounds'
+import { Blocks, outside, stretch } from './blocks'
 import { Works } from './kit'
 import { portPaint } from './sheets'
 import { bakeWorks, installWorks, uploadWorks, worksMesh, type ShellMaterial } from './upload'
@@ -84,6 +85,7 @@ export function* raise(yard: Yard, root: TransformNode, materials: Materials) {
 }
 
 class Raised {
+  private readonly blocks = new Blocks()
   private detailRoot?: TransformNode
   private planes?: Plane[]
   private culling = false
@@ -133,6 +135,7 @@ class Raised {
       this.focal = pipelineOf(scene)
         ? camera.getProjectionMatrix().m[5] * scene.getEngine().getRenderHeight() * 0.5
         : 0
+      if (this.focal > 0) this.blocks.select(world, camera.globalPosition, this.planes, this.unitScale, fall(1))
     }
     for (const refresh of this.timers) refresh(seconds)
     if (this.resident.size > 8) {
@@ -252,6 +255,10 @@ class Raised {
         // reflection cube. Keep moving machinery,
         // shutters and the apron on the wider capture bounds.
         const shell = !!web && !!fixed && !pavement && !road && !mesh.metadata.movingRoof
+        // An approach hook needs the nearest distance even behind us.
+        const staticSite = shell && fixed && poses.length >= 32 && !detail?.approach
+          ? this.blocks.register(fixed, modelRange, detail?.radius ?? 0)
+          : undefined
         const close = detail ? new Float32Array(buffer.length) : undefined
         const closeDrive = drive && detail ? new Float32Array(drive.length) : undefined
         const closeDemand = demand && detail ? new Float32Array(demand.length) : undefined
@@ -269,12 +276,13 @@ class Raised {
           active = false
         }
         this.timers.push((seconds) => {
-          if (fixed) buffer.set(fixed)
-          else if (!scene.activeCamera) {
-            arrange(seconds, false)
-            everywhere?.set(buffer)
-          }
-          if (scene.activeCamera) {
+          if (!scene.activeCamera) {
+            if (fixed) buffer.set(fixed)
+            else {
+              arrange(seconds, false)
+              everywhere?.set(buffer)
+            }
+          } else {
             const p = scene.activeCamera.globalPosition
             const world = root.getWorldMatrix().m
             let near = 0,
@@ -282,18 +290,21 @@ class Raised {
             for (const step of steps) step.used = 0
             const crop = this.culling ? this.planes : undefined
             const lensOnly = shell && this.focal > 0
+            const cells = crop && lensOnly ? staticSite?.cells : undefined
+            const source = fixed ?? buffer
             const bend = lensOnly ? fall(1) : 0
             const approach = !hero && detail?.approach
             let nearest = Infinity
             instances: for (let i = 0; i < buffer.length; i += 16) {
+              if (cells && !cells[i / 16].visible) continue
               // A pose can contribute lamps and snow even behind the camera.
               // Only a visible draw needs steering, belts and brake lights.
               // Write those directly into the chosen level at absolute time.
               const pose = tracks && position(i / 16, seconds, false)
               if (everywhere) for (let j = i; j < i + 16; j++) everywhere[j] = buffer[j]
-              const x = buffer[i + 12],
-                y = buffer[i + 13],
-                z = buffer[i + 14]
+              const x = source[i + 12],
+                y = source[i + 13],
+                z = source[i + 14]
               const dx = world[0] * x + world[4] * y + world[8] * z + world[12] - p.x
               const dy = world[1] * x + world[5] * y + world[9] * z + world[13] - p.y
               const dz = world[2] * x + world[6] * y + world[10] * z + world[14] - p.z
@@ -302,44 +313,27 @@ class Raised {
               if (detail && close && distance2 < detail.radius ** 2) {
                 if (tracks && pose && closeDrive)
                   writeDrive(tracks[i / 16], seconds, pose, closeDrive, near / 4, closeDemand)
-                for (let k = i; k < i + 16; k++) close[near++] = buffer[k]
+                for (let k = i; k < i + 16; k++) close[near++] = source[k]
               } else {
                 if (crop && distance2 > 160 ** 2) {
                   const xx = dx + p.x,
                     yy = dy + p.y,
                     zz = dz + p.z
-                  const stretch =
-                    this.unitScale *
-                    Math.sqrt(
-                      Math.max(
-                        buffer[i] ** 2 + buffer[i + 1] ** 2 + buffer[i + 2] ** 2,
-                        buffer[i + 4] ** 2 + buffer[i + 5] ** 2 + buffer[i + 6] ** 2,
-                        buffer[i + 8] ** 2 + buffer[i + 9] ** 2 + buffer[i + 10] ** 2,
-                      ),
-                    )
-                  const radius = modelRange * stretch
+                  const scale = this.unitScale * (staticSite ? staticSite.scales[i / 16] : stretch(source, i))
+                  const radius = modelRange * scale
                   const keep = lensOnly ? 160 : Math.max(160, 24 * radius)
-                  if (xx * xx + yy * yy + zz * zz > keep * keep) {
-                    // The shell shader bends with its planet. Cover the
-                    // full change in height at either edge of this sphere.
-                    const across = xx * xx + zz * zz
-                    const height = yy - bend * across
-                    const margin = radius + 8 + (bend ? bend * radius * (2 * Math.sqrt(across) + radius) : 0)
-                    for (const plane of crop) {
-                      const n = plane.normal
-                      if (n.x * xx + n.y * height + n.z * zz + plane.d < -margin) continue instances
-                    }
-                  }
+                  if (xx * xx + yy * yy + zz * zz > keep * keep && outside(crop, xx, yy, zz, radius, bend))
+                    continue instances
                   if (this.focal) {
                     const lens = this.focal / Math.sqrt(distance2)
                     if (radius * lens < 0.8) continue instances
-                    const pixels = girth * stretch * lens
+                    const pixels = girth * scale * lens
                     const step = steps.find((s) => pixels < s.below)
                     if (step) {
                       const at = step.used
                       if (tracks && pose && step.phase)
                         writeDrive(tracks[i / 16], seconds, pose, step.phase, at / 4, step.demand)
-                      for (let k = 0; k < 16; k++) step.matrix[at + k] = buffer[i + k]
+                      for (let k = 0; k < 16; k++) step.matrix[at + k] = source[i + k]
                       step.used += 16
                       continue instances
                     }
@@ -347,7 +341,7 @@ class Raised {
                 }
                 if (tracks && pose && drive)
                   writeDrive(tracks[i / 16], seconds, pose, drive, far / 4, demand)
-                for (let k = i; k < i + 16; k++) buffer[far++] = buffer[k]
+                for (let k = i; k < i + 16; k++) buffer[far++] = source[k]
               }
             }
             mesh.isVisible = far > 0

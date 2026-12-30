@@ -37,7 +37,7 @@ export function* worksMesh(
 }
 
 export function installWorks(
-  { data, optical, panel, pavement, relief }: Prepared,
+  { data, optical, panel, pavement, relief, bands }: Prepared,
   m: ShellMaterial,
   root: TransformNode,
   name: string,
@@ -61,6 +61,7 @@ export function installWorks(
   )
   if (relief && !native && metal?.forward !== false) transfer(mesh, relief)
   if (optical) mesh.hasVertexAlpha = true
+  if (bands) mesh.metadata = { ...mesh.metadata, fittingBands: bands }
   if (panel) mesh.setVerticesData('portFace', panel, false, 4)
   mesh.isPickable = false
   return mesh

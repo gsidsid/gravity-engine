@@ -59,6 +59,25 @@ export function installWork(now = () => performance.now(), host = globalThis) {
     candidates(resident, eligible) {
       if (bucket && bucket !== startup) (bucket.candidates ??= []).push({ resident, eligible })
     },
+    // Selections before material readiness, occlusion or draw submission.
+    placements(fixed, total, rejected, close, regular, steps) {
+      if (!bucket || bucket === startup) return
+      const selections = bucket.placements ??= {}
+      const tier = selections[fixed ? 'fixed' : 'tracked'] ??=
+        { total: 0, outsideBlocks: 0, close: 0, regular: 0, simplified: 0 }
+      tier.total += total
+      tier.outsideBlocks += rejected
+      tier.close += close
+      tier.regular += regular
+      for (let i = 0; i < steps.length; i++) tier.simplified += steps[i].used / 16
+    },
+    fittings(indices, selected) {
+      if (!bucket || bucket === startup) return
+      const parts = bucket.fittings ??= { blocks: 0, triangles: 0, selected: 0 }
+      parts.blocks++
+      parts.triangles += indices / 3
+      parts.selected += selected / 3
+    },
     lawn(ms) {
       if (!bucket || !Number.isFinite(ms)) return
       bucket.lawn.replies++
