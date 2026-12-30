@@ -4,11 +4,16 @@ import { renderFlight } from '../src/gpu/flight.ts'
 
 function scene(draw = () => {}) {
   const { promise, resolve } = Promise.withResolvers()
-  const device = Object.assign(new EventTarget(), { lost: promise })
+  const work = Promise.withResolvers()
+  const device = Object.assign(new EventTarget(), { lost: promise, queue: { onSubmittedWorkDone: () => work.promise } })
   const errors = []
-  let tick, effect, dispose
+  let tick, effect, dispose, end
   const stop = renderFlight({
     _device: device,
+    activeRenderLoops: [],
+    maxFramesInFlight: 2,
+    getHostWindow: () => ({}),
+    onEndFrameObservable: { add(cb) { end = cb; return { remove() { end = null } } } },
     onEffectErrorObservable: {
       add(cb) { return effect = cb },
       remove(cb) { assert.equal(cb, effect); effect = null },
@@ -20,12 +25,31 @@ function scene(draw = () => {}) {
   return {
     stop, device, errors, dispose, lose: async () => { resolve(); await promise },
     get frame() { return tick },
+    submit() { end() },
+    async reject() {
+      work.reject(new Error('frame queue failed'))
+      await assert.rejects(work.promise, /frame queue failed/)
+    },
     report(done, ready, disposed = false) {
       effect?.({ effect: { isDisposed: disposed, allFallbacksProcessed: () => done, isReady: () => ready },
         errors: 'material rejected' })
     },
   }
 }
+
+test('a rejected flush faults only its own live flight, including across device replacement', async () => {
+  const old = scene()
+  old.submit()
+  await old.lose()
+  const current = scene()
+  await old.reject()
+  assert.deepEqual(old.errors, [])
+  assert.equal(typeof current.frame, 'function')
+  current.submit()
+  await current.reject()
+  assert.equal(current.frame, null)
+  assert.deepEqual(current.errors, ['frame queue failed'])
+})
 
 test('a terminal material error ends preparation once, preserving a still-usable effect', () => {
   const s = scene()

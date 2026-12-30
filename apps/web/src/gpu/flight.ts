@@ -1,4 +1,5 @@
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
+import { frameQueue } from './frameQueue.ts'
 
 /** Device replacement belongs to the flight owner. Material or compute
  * failures on a live device must end preparation and expose the retry UI. */
@@ -9,6 +10,7 @@ export function renderFlight(engine: WebGPUEngine, draw: () => void, fault: (mes
     if (stopped) return
     stopped = true
     engine.stopRenderLoop(frame)
+    release()
     device.removeEventListener('uncapturederror', invalid)
     engine.onEffectErrorObservable.remove(effectError)
   }
@@ -22,6 +24,7 @@ export function renderFlight(engine: WebGPUEngine, draw: () => void, fault: (mes
     try { draw() } catch (error) { fail(error) }
   }
   const invalid = (event: GPUUncapturedErrorEvent) => fail(event.error.message)
+  const release = frameQueue(engine, fail)
   const effectError = engine.onEffectErrorObservable.add(({ effect, errors }) => {
     // Babylon can keep an earlier successful compilation alive.
     if (!effect.isDisposed && effect.allFallbacksProcessed() && !effect.isReady()) fail(errors)
@@ -29,6 +32,6 @@ export function renderFlight(engine: WebGPUEngine, draw: () => void, fault: (mes
   device.addEventListener('uncapturederror', invalid)
   void device.lost.then(stop)
   engine.onDisposeObservable.addOnce(stop)
-  engine.runRenderLoop(frame)
+  try { engine.runRenderLoop(frame) } catch (error) { fail(error) }
   return stop
 }
