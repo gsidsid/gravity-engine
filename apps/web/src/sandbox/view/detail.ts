@@ -58,23 +58,6 @@ function smooth(low: number, high: number, x: number) {
   return t * t * (3 - 2 * t)
 }
 
-/** Identical threshold on either side of a handover. Use an interval
- * [low,high) for each form, so adjacent forms never both reject a pixel. */
-export const detailMask = `
-float detailThreshold(vec2 pixel){
-  return fract(52.982*fract(dot(floor(pixel),vec2(.06711056,.00583715))));
-}
-`
-
-/** The same for shaders. `detailGrain` holds `grain()`, see `follow`. */
-export const detailGLSL = detailMask + `
-uniform float detailGrain;
-float covers(float size,float away){return size/max(1e-6,away*detailGrain);}
-float stays(float size,float away){return smoothstep(${fading.to.toFixed(1)},${fading.from.toFixed(1)},covers(size,away));}
-// What is left of a form that is drawn down to that many pixels. The form after
-// it has the rest.
-float holds(float size,float away,float until){return smoothstep(until,until*${blend.toFixed(1)},covers(size,away));}
-`
 type Drawn = {
   onBindObservable: { add(use: () => void): unknown }
   getEffect(): { setFloat(name: string, value: number): unknown } | null | undefined
@@ -126,7 +109,7 @@ export function chain(name: string, forms: readonly Form[], after: string) {
       return out
     },
     /** How much of a form is there, 0 to 1. The last one fades out, and before
-     * that all shares together make 1. Shaders have `holds` for it. */
+     * that all shares together make 1. */
     share(k: number, size: number, distance: number) {
       const pixels = covers(size, distance)
       const rest = (i: number) =>

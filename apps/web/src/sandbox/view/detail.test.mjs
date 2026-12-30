@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { rollingBed } from '../light/bed.wgsl.ts'
 import {
   adopt,
   chain,
   covers,
-  detailGLSL,
   fading,
   follow,
   grain,
@@ -140,7 +140,7 @@ test('shaders get the same number', () => {
   sharpen(0.25)
   bind()
   near(told.detailGrain, grain())
-  assert.match(detailGLSL, /smoothstep\(2\.0,4\.0,covers/)
+  assert.ok(rollingBed.includes('smoothstep(2.0,4.0,size/max(1e-6,d*uniforms.detailGrain))'))
 })
 
 test('the cube uses its own pixel scale and leaves the next flight draw on the display lens', () => {

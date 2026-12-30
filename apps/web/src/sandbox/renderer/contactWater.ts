@@ -85,22 +85,3 @@ export function contactWater(write: Write) {
     },
   }
 }
-
-export const contactWaterGLSL = `
-uniform highp sampler2D terrain;
-uniform vec4 contactBounds;
-float contactDepth(vec2 p){
-  vec2 at=clamp(p,contactBounds.xy,contactBounds.zw-vec2(.03125));
-  ivec2 q=ivec2(floor(at/${width}.)-floor(contactBounds.xy/${width}.));
-  int slot=clamp(q.x+q.y*${span},0,${count-1});
-  float step_=texelFetch(terrain,ivec2(${insetColumn}+slot,${header}),0).r;
-  if(step_<=0.)return -.5;
-  vec2 g=p/step_-floor(at/(step_*${quads}.))*${quads}.;
-  ivec2 cell=clamp(ivec2(floor(g)),ivec2(0),ivec2(${quads-1}));
-  vec2 f=clamp(g-vec2(cell),vec2(0.),vec2(1.));
-  ivec2 a=ivec2(${insetColumn}+slot*${side},${header+1})+cell;
-  float e=texelFetch(terrain,a+ivec2(1,0),0).r,s=texelFetch(terrain,a+ivec2(0,1),0).r;
-  return f.x+f.y<=1.?texelFetch(terrain,a,0).r*(1.-f.x-f.y)+e*f.x+s*f.y
-    :texelFetch(terrain,a+ivec2(1,1),0).r*(f.x+f.y-1.)+e*(1.-f.y)+s*(1.-f.x);
-}
-`
