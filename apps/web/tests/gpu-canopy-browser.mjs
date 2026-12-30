@@ -8,9 +8,13 @@ import { reedSpan, shrubSpan } from '../src/sandbox/genesis/order.ts'
 // both the real indexed draw and every selected source ID in stable order.
 export async function exercise({ scene, engine, device, RawTexture, Constants, ShaderLanguage, Vector3, FreeCamera, read }) {
   const camera = scene.activeCamera = new FreeCamera('turn',Vector3.Zero(),scene)
-  const mesh = new Mesh('Canopy',scene)
-  mesh.setVerticesData('position', [-1,-1,0, 1,-1,0, 1,1,0, -1,1,0])
-  mesh.setIndices([0,1,2,2,3,0])
+  const quad = () => {
+    const mesh = new Mesh('Canopy',scene)
+    mesh.setVerticesData('position', [-1,-1,0, 1,-1,0, 1,1,0, -1,1,0])
+    mesh.setIndices([0,1,2,2,3,0])
+    return mesh
+  }
+  const mesh = quad()
   const material = mesh.material = new ShaderMaterial('test visible IDs',scene,{
     vertexSource: `
       attribute position: vec3f;
@@ -42,13 +46,18 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
   }
   const records = new RawTexture(info,2048,rows,Constants.TEXTUREFORMAT_RGBA,scene,false,false,1,Constants.TEXTURETYPE_FLOAT)
   const cards = canopyGPU(mesh,records,ranges,stands)
+  // A sparse survey can fit its only stand in one partial page. The
+  // shader still requires a full, aligned View when looking away.
+  const small = quad(), bare = quad()
+  const one = canopyGPU(small,records,new Uint8Array(1),[{ ...stands[0], end:1 }])
+  const empty = canopyGPU(bare,records,new Uint8Array(),[])
   const sub = mesh.subMeshes[0]
   engine.currentRenderPassId = camera.renderPassId
   material.isReadyForSubMesh(mesh,sub,true)
   await Promise.all([cards.prepared,sub.effect.whenCompiledAsync()])
   if (!canopyReady(engine)) throw Error('Canopy kernel not published')
   const views = [[1,.001],[-1,.001],[1,.00001],[1,.00001,10000],[1,.00001]]
-  const stride = (5 + count) * 4
+  const stride = (10 + count) * 4
   const staging = device.createBuffer({ size: stride * views.length, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
   const target = engine.createRenderTargetTexture({ width:4,height:4 }, { generateDepthBuffer:false,generateMipMaps:false })
   engine.beginFrame()
@@ -56,13 +65,28 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
   const expected = []
   for (const [k,[sign,pixel,z=0]] of views.entries()) {
     const gaze = { x:0,y:0,z:sign }, edges = Float64Array.from(Array(4).fill([0,0,sign]).flat())
-    cards.update({ x:0,y:0,z, gaze, cone:.8, edges, pixel })
+    const eye = { x:0,y:0,z, gaze, cone:.8, edges, pixel }
+    empty.update(eye)
+    if (bare.isEnabled()) throw Error('Enabled a survey without any crowns')
+    one.update(eye)
+    cards.update(eye)
     mesh.render(sub,false)
     const args = sub._indirectDrawBuffers?.get(camera.renderPassId)
     if (!args) throw Error('Missing indirect command')
+    if (k === 0) {
+      const forced = mesh.forcedInstanceCount
+      sub.indexCount = 3
+      mesh.render(sub,false)
+      if (sub._indirectDrawBuffers?.size || mesh.forcedInstanceCount !== 1) throw Error('Rehearsed a full forest')
+      sub.indexCount = 6
+      mesh.forcedInstanceCount = forced
+      mesh.render(sub,false)
+      if (sub._indirectDrawBuffers?.get(camera.renderPassId)?.buffer !== args.buffer) throw Error('Lost indirect list')
+    }
     const encoder = afterDraws(engine)
     encoder.copyBufferToBuffer(args.buffer.underlyingResource,0,staging,k*stride,20)
     encoder.copyBufferToBuffer(cards.picks.underlyingResource,0,staging,k*stride+20,count*4)
+    encoder.copyBufferToBuffer(one.args.underlyingResource,0,staging,(k+1)*stride-20,20)
     const ids = []
     for (const s of stands) {
       if (z || s.z * sign < 0) continue
@@ -74,6 +98,7 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
   engine.endFrame()
   await staging.mapAsync(GPUMapMode.READ)
   const bytes = staging.getMappedRange()
+  const sparse = views.map((_,k) => [...new Uint32Array(bytes,(k+1)*stride-20,5)])
   const counts = expected.map((ids,k) => {
     const command = [...new Uint32Array(bytes,k*stride,5)]
     if (command.join() !== [6,ids.length,0,0,0].join()) throw Error('View '+k+' expected '+ids.length+', got '+command)
@@ -84,10 +109,14 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
   })
   const pixel = [...await read(target.texture, {x:2,y:2,width:1,height:1})]
   cards.dispose()
+  one.dispose()
+  empty.dispose()
+  small.dispose()
+  bare.dispose()
   if (sub._indirectDrawBuffers?.size) throw Error('Leaked indirect command')
   staging.destroy()
   target.dispose()
   records.dispose()
   mesh.dispose()
-  return { counts, pixel }
+  return { counts, pixel, sparse }
 }

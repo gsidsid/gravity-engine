@@ -11,12 +11,15 @@ import { canopySelection } from './canopy.wgsl.ts'
 
 const label = 'Canopy visibility'
 const travel = 2, swing = .004, zoom = 1.01
+// View is vec4-aligned. The minimum binding includes one vec2u page
+// rounded up to that alignment, even for a completely clipped stand.
+const header = 24, minimumViewBytes = (header + 4) * 4
 
 function prepare(device: GPUDevice) {
   const module = device.createShaderModule({ label, code: canopySelection })
   const visibility = GPUShaderStage.COMPUTE
   const bindings = device.createBindGroupLayout({ label, entries: [
-    { binding: 0, visibility, buffer: { type: 'read-only-storage' } },
+    { binding: 0, visibility, buffer: { type: 'read-only-storage', minBindingSize: minimumViewBytes } },
     { binding: 1, visibility, texture: { sampleType: 'unfilterable-float' } },
     { binding: 2, visibility, buffer: { type: 'read-only-storage' } },
     ...[3, 4, 5].map(binding => ({ binding, visibility, buffer: { type: 'storage' as const } })),
@@ -46,19 +49,18 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
   const program = current
   const pages = stands.reduce((count, s) => count + Math.ceil((s.end - s.start) / pageSize), 0)
   if (pages > device.limits.maxComputeWorkgroupsPerDimension) throw Error('Too many canopy pages')
-  const data = new Float32Array(24 + Math.max(1, pages) * 2), words = new Uint32Array(data.buffer)
-  const pageTable = words.subarray(24)
+  const data = new Float32Array(header + 4 * Math.max(1, Math.ceil(pages / 2)))
+  const words = new Uint32Array(data.buffer), pageTable = words.subarray(header)
   const manager = engine._bufferManager, usage = GPUBufferUsage
-  const codes = new Uint8Array(Math.max(1, Math.ceil(spans.length / 4)) * 4)
-  codes.set(spans)
-  const ranges = manager.createBuffer(codes, usage.STORAGE | usage.COPY_DST, label + ' • ranges')
+  const total = spans.length, indices = mesh.subMeshes[0].indexCount
+  const ranges = manager.createBuffer(total ? spans : 4, usage.STORAGE | usage.COPY_DST, label + ' • ranges')
   const blocks = manager.createBuffer(Math.max(1, pages) * (pageSize / 32) * 8, usage.STORAGE, label + ' • masks')
   const args = manager.createBuffer(20, usage.STORAGE | usage.INDIRECT | usage.COPY_SRC, label + ' • draw')
-  const picks = manager.createBuffer(Math.max(1, spans.length) * 4, usage.STORAGE | usage.VERTEX | usage.COPY_SRC, label + ' • picks')
+  const picks = manager.createBuffer(Math.max(1, total) * 4, usage.STORAGE | usage.VERTEX | usage.COPY_SRC, label + ' • picks')
   const listed = new Buffer(engine, picks, true, 1, false, true)
   mesh.setVerticesBuffer(listed.createVertexBuffer('pick', 0, 1, 1, true))
-  mesh.forcedInstanceCount = Math.min(1, spans.length)
-  mesh.setEnabled(spans.length > 0)
+  mesh.forcedInstanceCount = Math.min(1, total)
+  mesh.setEnabled(total > 0)
 
   // Each queued view owns its constants until submission. Its compute and
   // indirect draw are in command order and can reuse the same output.
@@ -75,18 +77,22 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
   const views: ReturnType<typeof input>[] = []
   let passId: number | undefined
   const before = mesh.onBeforeRenderObservable.add(() => {
-    // Warm-up draws one instance before the first real list is published.
-    if (!previous || passId === engine.currentRenderPassId) return
-    if (passId !== undefined) mesh.subMeshes[0].setIndirectDrawBuffer(null, 0, passId)
-    passId = engine.currentRenderPassId
-    mesh.subMeshes[0].setIndirectDrawBuffer(args, 0, passId)
+    // A covered surface rehearses one triangle, even when a previous
+    // view in the same render pass has already published its full list.
+    const part = mesh.subMeshes[0]
+    const next = previous && part.indexCount === indices ? engine.currentRenderPassId : undefined
+    if (next === undefined) mesh.forcedInstanceCount = 1
+    if (next === passId) return
+    if (passId !== undefined) part.setIndirectDrawBuffer(null, 0, passId)
+    passId = next
+    if (passId !== undefined) part.setIndirectDrawBuffer(args, 0, passId)
   })
   return {
     prepared: program.prepared,
     args, picks,
     update(eye: Eye) {
       const stages = program.stages()
-      if (!stages || !spans.length) return
+      if (!stages || !total) return
       if (previous && (eye.pixel ?? 0) * zoom >= (previous.pixel ?? 0) &&
         (eye.pixel ?? 0) <= (previous.pixel ?? 0) * zoom && inFrame(previous, eye, swing) &&
         (eye.x - previous.x) ** 2 + (eye.y - previous.y) ** 2 + (eye.z - previous.z) ** 2 < travel ** 2) return
@@ -97,16 +103,17 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
       data[3] = eye.pixel ? zoom / (8 * forms.shrub.forms[1].until * eye.pixel) : 1e9
       for (let i = 0; i < 12; i++) data[4 + i + Math.floor(i / 3)] = eye.edges?.[i] ?? 0
       words[20] = pages * pageSize
-      words[21] = mesh.subMeshes[0].indexCount
+      words[21] = indices
       data[22] = travel
       data[23] = swing
       if (serial !== submission(engine)) { serial = submission(engine); count = 0 }
       const slot = views[count] ??= input()
       count++
-      device.queue.writeBuffer(slot.view.underlyingResource, 0, data, 0, 24 + 2 * pages)
+      device.queue.writeBuffer(slot.view.underlyingResource, 0, data, 0, header + 2 * pages)
       compute(engine, { label }, pass => {
         pass.setBindGroup(0, slot.binding)
         for (let i = 0; i < stages.length; i++) {
+          if (!pages && i !== 1) continue // scan must still clear the previous instance count
           pass.setPipeline(stages[i])
           pass.dispatchWorkgroups(i === 1 ? 1 : pages)
         }
