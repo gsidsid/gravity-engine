@@ -61,10 +61,10 @@ test('the public 84 m meadow departure warms the stock layout after nearby grove
   const grove = [{ x: 0, z: 0, yMin: floor, yMax: floor, trees: Float32Array.of(0, floor, 0, 6, 0, 0, .5, 0) }]
   prepareGroves(root, data, grove, { trees, heads })
   scene.render()
-  assert.equal(scene.meshes.find(m => m.isEnabled()).material, trees.material)
+  assert.ok(scene.meshes.find(m => m.isEnabled())?.material === trees.material, 'the grove still draws first')
   scene.render()
   const trial = scene.meshes.find(m => m.isEnabled())
-  assert.equal(trial?.material, heads.source.material)
+  assert.ok(trial?.material === heads.source.material, 'the next covered draw reuses the live seed-head material')
   assert.equal(trial.forcedInstanceCount, 1)
   assert.deepEqual(trial.getIndices(), new Uint16Array(3))
   for (const [i, name] of ['origin', 'detail', 'plot'].entries()) {
