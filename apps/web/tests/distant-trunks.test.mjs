@@ -11,7 +11,7 @@ const hits = (x, width, row, tick, seed) => Math.abs(x + tap(row, tick, seed)) <
 
 test('the far strip only changes unresolved side views of exposed stems', () => {
   const footprint = shader.indexOf('letdx=dpdx(plane.xy);letdy=dpdy(plane.xy);')
-  const handoff = shader.indexOf('if(branchGrain(grain,passed,')
+  const handoff = shader.indexOf('if(form.z>0.&&branchGrain(grain,form.z,form.w,select(plane.z,0.,own.y>1.5))<form.z)')
   const open = shader.indexOf('if((!inside||third<.8*hue.w)&&bareAt>-.01&&distance<trunk+.5*pixel){')
   const small = shader.indexOf(`if(2.*trunk<pixel&&plane.z>=${handover.far[0]}.&&horizontal>.5){`)
   const resolved = shader.indexOf('else{stem=other<saturate((trunk+.5*pixel-distance)/pixel)*min(1.,2.*trunk/pixel);')

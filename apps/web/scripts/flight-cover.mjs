@@ -33,12 +33,29 @@ export function coverTemporal(code) {
 
 export function coverImages(code) {
   // The display bank releases its own attachments on resize and shutdown.
+  if (code.includes("'raysynapse'")) {
+    assert(!code.includes('Surface before clouds'), 'Already instrumented')
+    return once(code, '    w, h, main, lit, depth:', `    get signed() { return signed ??= bank.single('Visible signed depth', size, true) },
+    get audit() { return audit ??= bank.single('Surface before clouds', size, true) },
+    w, h, main, lit, depth:`).replace('let air: Target', 'let signed: Target, audit: Target\n  let air: Target')
+  }
   const reference = 'image: [0, 1].map('
   assert(!code.includes('Surface before clouds'), 'Already instrumented')
   return once(code, reference, "audit: bank.single('Surface before clouds', size, true),\n    "+reference)
 }
 
-export function coverPipeline(code) {
+export function coverPipeline(code, cover = true) {
+  if (code.includes('this.ray.publish({')) {
+    assert(!code.includes('inspectDepth'), 'Already instrumented')
+    const release = '  private falling()'
+    const mark = code.lastIndexOf('  }', code.indexOf(release))
+    assert(mark > code.indexOf('this.ray.publish({'), 'Missing RaySynapse field boundary')
+    return "import { inspectDepth } from '/scripts/raysynapse-depth.mjs'\n" + code.slice(0,mark) +
+      `    this.inspectDepth ??= inspectDepth(this.ray.surfaces)
+    this.inspectDepth(t, this.ray.fields)
+    ${cover ? 'this.auditSurface = { texture: t.audit.texture, frame: this.count }' : ''}
+` + code.slice(mark)
+  }
   assert(!code.includes('auditSurface'), 'Already instrumented')
   return once(code, 'this.temporal.run({', `this.auditSurface = { texture: t.audit.texture, frame: this.count }
       this.temporal.run({

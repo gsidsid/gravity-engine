@@ -503,6 +503,8 @@ test('WebGPU timestamps follow submitted frames, bound backlog and reject revers
   const after = [], boundaries = []
   const device = {
     features: new Set(['timestamp-query']),
+    createShaderModule: ({code}) => code,
+    createComputePipeline: ({compute}) => compute.module,
     createQuerySet: () => ({destroy(){disposed++}}),
     createBuffer: () => ({
       async mapAsync(){assert(submitted)},
@@ -516,7 +518,12 @@ test('WebGPU timestamps follow submitted frames, bound backlog and reject revers
     _renderEncoder:{
       beginComputePass({timestampWrites}){
         boundaries.push(timestampWrites.beginningOfPassWriteIndex??timestampWrites.endOfPassWriteIndex)
-        return {end(){}}
+        let marked = false
+        return {
+          setPipeline(code) { assert.match(code, /@compute/) },
+          dispatchWorkgroups(n) { marked = n === 1 },
+          end() { assert.ok(marked) },
+        }
       },
       resolveQuerySet(){},copyBufferToBuffer(){},
     },

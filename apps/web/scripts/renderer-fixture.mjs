@@ -3,7 +3,7 @@
 // the test, including versions with no terrain or lighting telemetry.
 import { build } from 'vite'
 import { coverImages, coverMaterial, coverPipeline, coverTemporal } from './flight-cover.mjs'
-import { markSections } from './flight-passes.mjs'
+import { markSections, markNativeSections } from './flight-passes.mjs'
 import { pathControls } from './path-controls.mjs'
 import { probeControls } from './observation-controls.mjs'
 import { materialControls } from './material-controls.mjs'
@@ -78,9 +78,18 @@ function replace(code, from, to) {
   assert(code.includes(from),'Missing fixture hook '+from)
   return code.replace(from, to)
 }
+const synapse = existsSync(resolve(root, 'src/raysynapse/raster.ts'))
 const fixture = {
   name:'flight-evidence', enforce:'pre',
   transform(code,file){
+    if (synapse && values.passes && file.endsWith('/raysynapse/dist/raysynapse.js')) {
+      seen.add('raysynapse.js')
+      return markNativeSections(code)
+    }
+    if (synapse && file.endsWith('/src/raysynapse/raster.ts')) {
+      seen.add('raysynapse/raster.ts')
+      return replace(code, 'visibility = GPUShaderStage.FRAGMENT', 'visibility = GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE')
+    }
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
     if(sampling && ['light/temporal.ts', 'light/pathGrid.ts', 'light/temporal.wgsl.ts', 'light/pipeline.ts'].includes(name)){
       code=sampling(name,code)
@@ -257,7 +266,7 @@ ${draw}`)
         code=replace(code,'route.step(inFlight?dt:0,','route.step(inFlight?(auditLensSeconds??dt):0,')
         // Keep the production camera-update argument. Replaying without it
         // would apply inertia twice and move the view after the land probe.
-        const draw=code.includes('scene.render(!earlyCamera)')?'scene.render(!earlyCamera)':'scene.render()'
+        const draw=code.includes('lumen.render(!earlyCamera)')?'lumen.render(!earlyCamera)':code.includes('scene.render(!earlyCamera)')?'scene.render(!earlyCamera)':'scene.render()'
         code=replace(code,'  '+draw,`
           // The after-render builder can already have adopted a new survey
           // by the time the canvas is read. Record heights submitted now.
@@ -297,22 +306,23 @@ ${draw}`)
         code=coverMaterial(code)
         break
       case 'light/images.ts':
-        if(!values.cover)return
+        if(!values.cover && !synapse)return
         code=coverImages(code)
         break
       case 'light/pipeline.ts': {
         if(values['path-light'] || paths || values.fullTrace || values.rays)
           code=replace(code, `const traced = (import.meta.env.DEV || import.meta.env.MODE === 'test') &&
       new URLSearchParams(globalThis.location?.search).get('light') === 'paths'`, 'const traced = true')
-        if(values.cover)code=coverPipeline(code)
+        if(values.cover || synapse)code=coverPipeline(code, !!values.cover)
         code=code.replaceAll('1 + this.extra.times', '1 + (globalThis.__repeatFlightStage?.(this.extra.stage,this.extra.times) ?? this.extra.times)')
         code=code.replace('if (stage !== this.drawn_.name || !this.drawn_.target) return',
           '$&\n    globalThis.__repeatFlightStage?.(stage,times)')
         if(paired){
-          code=replace(code,'this.grid = pathGrid(++this.count)',
+          if(synapse)code=replace(code,'const { x, y } = pathGrid(this.count)', 'const { x, y } = pathGrid(globalThis.__flightPhase ?? this.count)')
+          else code=replace(code,'this.grid = pathGrid(++this.count)',
             '++this.count\n    this.grid = pathGrid(globalThis.__flightPhase ?? this.count)')
           code=replace(code,'frame: this.count, moving:', 'frame: globalThis.__flightPhase ?? this.count, moving:')
-          assert.equal(code.split("setFloat('frame', this.count)").length,3)
+          assert.equal(code.split("setFloat('frame', this.count)").length,synapse?2:3)
           code=code.replaceAll("setFloat('frame', this.count)","setFloat('frame', globalThis.__flightPhase ?? this.count)")
         }
         if (values.passes) code = markSections(code)
@@ -353,7 +363,9 @@ if(ice){
   console.warn('Diagnostic only. Frozen sea shading disabled')
 }
 if(relief)assert(seen.has('illumination/tiles.ts'),'Missing primary terrain stride observation')
-if(values.cover || sampling){
+if(synapse)assert(seen.has('raysynapse/raster.ts'))
+if(synapse && values.passes)assert(seen.has('raysynapse.js'))
+if((values.cover && !synapse) || sampling){
   if(values.cover)assert(seen.has('light/images.ts'))
   for(const name of ['light/temporal.wgsl.ts','light/temporal.ts'])assert(seen.has(name),name)
   // Seeing a source file is insufficient if its instrumented export was

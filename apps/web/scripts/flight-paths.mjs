@@ -736,25 +736,35 @@ export function flightTimer(engine, report, limit = 12) {
       copy: device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
     }
   }
-  function boundary(slot, first) {
-    engine._endCurrentRenderPass()
+  // Metal may omit empty passes and leave the query at zero. One
+  // workgroup ensures both boundaries exist, including across encoders.
+  const marker = device.createComputePipeline({
+    label: 'Flight • timestamp marker', layout: 'auto',
+    compute: { module: device.createShaderModule({ code: '@compute @workgroup_size(1) fn mark() {}' }) },
+  })
+  function boundary(slot, first, native) {
+    if (!native) engine._endCurrentRenderPass()
     const timestampWrites = first
       ? { querySet: slot.query, beginningOfPassWriteIndex: 0 }
       : { querySet: slot.query, endOfPassWriteIndex: 1 }
-    engine._renderEncoder.beginComputePass({ label: 'Flight • timer', timestampWrites }).end()
+    const encoder = native ?? engine._renderEncoder
+    const boundary = encoder.beginComputePass({ label: 'Flight • timer', timestampWrites })
+    boundary.setPipeline(marker)
+    boundary.dispatchWorkgroups(1)
+    boundary.end()
   }
   return {
-    begin() {
+    begin(native) {
       if (running || jobs.size >= limit) { report.skipped++; return }
       running = available.pop() ?? allocate()
-      boundary(running, true)
+      boundary(running, true, native)
     },
-    end(frame) {
+    end(frame, native) {
       if (!running) return
       const slot = running
       running = undefined
-      boundary(slot, false)
-      const encoder = engine._renderEncoder
+      boundary(slot, false, native)
+      const encoder = native ?? engine._renderEncoder
       encoder.resolveQuerySet(slot.query, 0, 2, slot.result, 0)
       encoder.copyBufferToBuffer(slot.result, 0, slot.copy, 0, 16)
       const job = new Promise(done => engine.onEndFrameObservable.addOnce(done))

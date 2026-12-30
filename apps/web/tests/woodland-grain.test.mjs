@@ -10,9 +10,9 @@ test('both tree forms transfer the same pixel, keeping the near tree on the orig
   assert.ok(branch.includes('share<=0.||share>=1.||d<=47.){returngrain;}'))
   assert.ok(branch.includes('if(d<92.){shift=(shift-step(.5,shift))*smoothstep(47.,92.,d);'))
   assert.ok(branch.includes('>>vec2u(2u)') && branch.includes('phase^=phase>>16u;'))
-  assert.ok(card.vertexSource.includes('end,floor(seed*65535. + .5)'))
+  assert.ok(card.vertexSource.includes('vec4f(full,f32(i),passed,floor(seed*65535. + .5)'))
   assert.ok(limb.vertexSource.includes('vec4f(turns,floor(seed*65535. + .5),d)'))
-  assert.ok(card.fragmentSource.includes('branchGrain(grain,passed,form.w,select(plane.z,0.,own.y > 1.5)) < passed'))
+  assert.ok(card.fragmentSource.includes('form.z > 0. && branchGrain(grain,form.z,form.w,select(plane.z,0.,own.y > 1.5)) < form.z'))
   assert.ok(limb.fragmentSource.includes('grain < hand.x || branchGrain(grain,hand.y,hand.z,hand.w) >= hand.y'))
 })
 
