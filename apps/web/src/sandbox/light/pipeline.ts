@@ -518,7 +518,7 @@ export class Pipeline {
     this.budget.update(width, height, engine.getDeltaTime(), true, stable)
     const camera = scene.activeCamera!
     if (updateCameras) camera.update()
-    const drawn = this.ray.render(camera, frame, width, height, this.budget.size.width,
+    const drawn = this.ray.render(camera, frame, width, height, this.budget,
       this.reset, this.view, () => scene.render(false))
     if (!drawn) return
     // Rain and the cockpit instruments stay at display resolution and

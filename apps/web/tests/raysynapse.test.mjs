@@ -5,7 +5,8 @@ import { createRequire } from 'node:module'
 import { unpack } from 'raysynapse/dist/shaders.js'
 import { flightSource } from '../scripts/raysynapse.ts'
 import { flightShader } from '../src/raysynapse/display.ts'
-import { LightingHistory, readLens, selectScale } from '../src/raysynapse/view.ts'
+import { LightingHistory, readLens, Recovery, selectScale } from '../src/raysynapse/view.ts'
+import { frameBudget } from '../src/sandbox/optics/budget.ts'
 import { lensMesh } from '../src/raysynapse/navigation.ts'
 import { withGPU } from './gpu-fixture.mjs'
 
@@ -68,13 +69,82 @@ test('native camera uploads are borrowed, upper-left, subpixel and exact-size', 
   assert.throws(() => readLens(lens, bytes, 80, 512), /layout/)
 })
 
-test('the camera preserves 720p, with a separate recovery threshold at high DPI', () => {
+test('the camera starts native at 720p, with a separate recovery threshold at high DPI', () => {
   for (const [w, h] of [[1,1], [1280,720], [1600,900], [1680,1050]])
     assert.equal(selectScale(w, h, w / 2, 'percent67'), 'native')
   assert.equal(selectScale(1920,1080,1300,'native'), 'percent67')
   assert.equal(selectScale(1920,1080,1650,'percent67'), 'percent67')
   assert.equal(selectScale(1920,1080,1650,'native'), 'native')
   assert.equal(selectScale(1920,1080,1920,'percent67'), 'native')
+})
+
+test('isolated stalls, warmup, sustained pressure and ample headroom produce two grid changes', async t => {
+  t.mock.method(performance, 'now', () => 0)
+  const budget = frameBudget()
+  let scale = 'native', changes = 0
+  const recovery = new Recovery()
+  const frame = (dt, ready = true) => {
+    budget.update(1280, 720, dt, true, ready)
+    const next = selectScale(1280, 720, budget.size.width, scale, budget.strained, recovery.ready)
+    if (scale !== next) changes++
+    scale = next
+  }
+  for (let i=0; i<90; i++) frame(72,false)
+  for (let i=0; i<200; i++) frame(i%40 === 0 ? 100 : 16.66)
+  assert.equal(scale, 'native')
+  for (let i=0; i<33; i++) frame(34)
+  assert.equal(scale, 'percent67')
+  for (let i=0; i<200; i++) frame(16.66)
+  assert.equal(scale, 'percent67')
+  let probes = 0
+  const queue = { onSubmittedWorkDone() { probes++; return Promise.resolve() } }
+  for (let i=0; i<75; i++) {
+    recovery.probe(queue)
+    await Promise.resolve()
+    frame(16.66)
+  }
+  assert.equal(probes, 5)
+  assert.equal(scale, 'native')
+  assert.equal(changes, 2)
+  assert.equal(selectScale(600, 400, 600, 'native', true), 'native')
+})
+
+test('a long run at low resolution never builds up credit for a costly promotion', async t => {
+  const recovery = new Recovery()
+  let time = 0, clock = 2, waiting, count = 0
+  t.mock.method(performance, 'now', () => time)
+  const queue = {
+    onSubmittedWorkDone() {
+      count++
+      time += clock
+      return new Promise((resolve, reject) => { waiting = { resolve, reject } })
+    },
+  }
+  const frame = () => { for (let i=0; i<15; i++) recovery.probe(queue) }
+  for (let i=0; i<20; i++) {
+    frame()
+    waiting.resolve()
+    await Promise.resolve()
+  }
+  assert.ok(recovery.ready)
+  clock = 22
+  frame()
+  frame()
+  assert.equal(count,21)
+  waiting.resolve()
+  await Promise.resolve()
+  assert.equal(recovery.ready,false)
+  clock = 3
+  for (let i=0; i<2; i++) {
+    frame()
+    waiting.resolve()
+    await Promise.resolve()
+  }
+  assert.ok(recovery.ready)
+  frame()
+  waiting.reject(Error('device lost'))
+  await Promise.resolve()
+  assert.equal(recovery.ready,false)
 })
 
 test('navigation light geometry uses finite connected rings and a single shared material', () => {

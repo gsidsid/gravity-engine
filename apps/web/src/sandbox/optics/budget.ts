@@ -19,6 +19,7 @@ export function frameBudget() {
   let previous = 0
   let pressure = 0
   let cooldown = 0
+  let strained = false, adaptive = true
 
   function reset() {
     window.length = 0
@@ -54,7 +55,11 @@ export function frameBudget() {
     if (mean > 21 && !recovered) {
       pressure++
       stable = 0
-      if (level > min && (mean > 25 || pressure >= 2)) {
+      // A native 720p viewport can still saturate a GPU. Signal that
+      // separately so a camera with true reconstruction can respond
+      // without lowering the input floor of any spatial-only filter.
+      if (mean > 25 || pressure >= 2) strained = true
+      if (level > min && strained) {
         level = Math.max(min, level - (mean > 36 ? 2 : 1))
         reset()
       }
@@ -62,6 +67,7 @@ export function frameBudget() {
       pressure = 0
       if (mean < 17.4) stable++
       else stable = 0
+      if (stable >= 5) strained = false
       if (stable >= 5 && level < max) {
         level++
         reset()
@@ -79,10 +85,12 @@ export function frameBudget() {
     const area = width * height
     const min = levels.findIndex((n) => n >= area * .36)
     const max = Math.max(min, levels.findIndex((n) => n >= area))
-    const demand = dynamic
+    const demand = adaptive = dynamic
+    if (!adaptive) strained = false
     if (last !== width || previous !== height) {
       last = width
       previous = height
+      strained = false
       reset()
     }
     level = Math.max(min, Math.min(max, level))
@@ -101,5 +109,8 @@ export function frameBudget() {
     down(eighth, .125)
     return true
   }
-  return { size, light, half, quarter, eighth, reset, update }
+  return { size, light, half, quarter, eighth, reset, update,
+    get strained() { return strained },
+    get adaptive() { return adaptive },
+  }
 }

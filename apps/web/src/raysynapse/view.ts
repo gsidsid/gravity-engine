@@ -34,12 +34,40 @@ export class LightingHistory {
 
 export type Scale = 'native' | 'percent67'
 
-/** Match the native reconstruction sizes instead of resampling one
- * adaptive grid into another. Never lower a 720p view or jump back and
- * forth on a small budget adjustment. */
-export function selectScale(width: number, height: number, budget: number, previous: Scale): Scale {
+/** The output, optical history, cockpit instruments and HUD always retain
+ * their display resolution. Only reconstruct smaller desktop inputs after
+ * repeated missed presents. Tiny windows stay on the original sample grid. */
+export function selectScale(width: number, height: number, budget: number, previous: Scale,
+                            strained = false, headroom = true): Scale {
+  if (width * height < 1280 * 720) return 'native'
+  if (strained || (previous === 'percent67' && !headroom)) return 'percent67'
   if (width * height * .67 * .67 < 1280 * 720) return 'native'
   return budget < width * (previous === 'native' ? .81 : .94) ? 'percent67' : 'native'
+}
+
+/** 60 Hz at the lower resolution says little about the cost of restoring
+ * twice the pixels. Occasionally observe a queue completion without
+ * waiting. This includes CPU and scheduling delays, so use it only to
+ * veto a promotion. Never use it as a GPU timer or to lower resolution. */
+export class Recovery {
+  private samples = 0
+  private frame = 0
+  private pending = false
+
+  get ready() { return this.samples >= 5 }
+
+  probe(queue: GPUQueue) {
+    if (++this.frame % 15 || this.pending) return
+    const start = performance.now()
+    this.pending = true
+    void queue.onSubmittedWorkDone().then(
+      () => {
+        this.samples = performance.now() - start < 10 ? Math.min(5, this.samples + 1) : Math.max(0, this.samples - 2)
+        this.pending = false
+      },
+      () => { this.pending = false; this.samples = 0 },
+    )
+  }
 }
 
 // Layout of engine/device/shaders/constants.slang at db56dccc. The caller
