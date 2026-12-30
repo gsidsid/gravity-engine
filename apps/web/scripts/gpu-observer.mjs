@@ -74,11 +74,11 @@ export function observeGPU() {
 
 // The browser can deliver animation callbacks while WebGPU skips draws to
 // keep input latency bounded. Count only submitted command buffers with a
-// render attachment on the flight canvas. Ignore auxiliary canvases, shadow
+// render attachment on the selected canvas. Ignore auxiliary canvases, shadow
 // passes, unsubmitted encoders and repeated passes on the same swap image.
 // This reports submission cadence. No waits or readbacks and no inference
 // about the time the OS compositor actually presented those pictures.
-export function observeCanvas() {
+export function observeCanvas(selector) {
   if (!navigator.gpu) return
   const images = new WeakSet(), views = new WeakMap(), encoders = new WeakMap(), commands = new WeakMap()
   const submitted = new WeakSet()
@@ -86,7 +86,7 @@ export function observeCanvas() {
   const get = GPUCanvasContext.prototype.getCurrentTexture
   GPUCanvasContext.prototype.getCurrentTexture = function () {
     const image = get.call(this)
-    if (this.canvas.id === 'space') images.add(image)
+    if (selector ? this.canvas === document.querySelector(selector) : this.canvas.id === 'space') images.add(image)
     return image
   }
   const view = GPUTexture.prototype.createView
@@ -119,8 +119,10 @@ export function observeCanvas() {
       const image = commands.get(buffer)
       if (!image || submitted.has(image)) continue
       submitted.add(image)
-      const t = performance.now(), c = document.querySelector('#space')
-      frames.push({ t, size: c.dataset.renderSize ?? c.width + 'x' + c.height })
+      const t = performance.now(), c = document.querySelector(selector ?? '#space')
+      const frame = { t, size: c.dataset.renderSize ?? c.width + 'x' + c.height }
+      if (selector) frame.view = c.dataset.ship ?? c.parentElement.dataset.navigation
+      frames.push(frame)
       window.__recordUploads?.(t, c.dataset.state)
     }
   }

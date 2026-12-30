@@ -8,7 +8,8 @@
 //                                     only on a quiet machine with a graphics card
 //
 // Exit status 1 means a target was missed. The report is written first.
-import { softwareWebGPU as software, webGPUArgs } from './gpu-observer.mjs'
+import { checkChart, flightWheel, missesCadence, submissionTiming } from './budget-timing.mjs'
+import { observeCanvas, softwareWebGPU as software, webGPUArgs } from './gpu-observer.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -142,7 +143,7 @@ function watch({ ready, orbit }) {
 }
 
 /** Runs in the page. The camera position depends only on the time since the start. */
-function fly({ selector, seconds, orbit }) {
+function fly({ selector, seconds, orbit, wheelPlan }) {
   const canvas = document.querySelector(selector)
   const box = canvas.getBoundingClientRect()
   const at = (t) => [
@@ -172,21 +173,18 @@ function fly({ selector, seconds, orbit }) {
         [6, 600],
         [9, -300],
       ]
-    : [
-        [2.5, -490],
-        [5, 490],
-        [7.5, 980],
-        [10, -980],
-      ]
+    : wheelPlan
   return new Promise((done) => {
-    const gaps = []
+    const callbacks = []
     const views = new Set()
-    let first, last
+    let first, last, start, offset
     const frame = (now) => {
       if (first === undefined) {
         first = now
+        start = performance.now()
+        offset = window.__canvasFrames?.length
         send('pointerdown', 0)
-      } else gaps.push(now - last)
+      } else callbacks.push(now - last)
       last = now
       const t = (now - first) / 1000
       send('pointermove', t)
@@ -194,9 +192,11 @@ function fly({ selector, seconds, orbit }) {
       views.add(orbit ? canvas.dataset.ship : document.querySelector('main').dataset.navigation)
       while (wheel.length && wheel[0][0] <= t) {
         const [clientX, clientY] = at(t)
-        canvas.dispatchEvent(
+        const [, delta] = wheel.shift()
+        const clicks = orbit ? 1 : Math.abs(delta)
+        for (let click = 0; click < clicks; click++) canvas.dispatchEvent(
           new WheelEvent('wheel', {
-            deltaY: wheel.shift()[1],
+            deltaY: orbit ? delta : Math.sign(delta) * 120,
             clientX,
             clientY,
             bubbles: true,
@@ -206,19 +206,13 @@ function fly({ selector, seconds, orbit }) {
       }
       if (t < seconds) return requestAnimationFrame(frame)
       send('pointerup', t)
-      done({ gaps, views: [...views] })
+      done({ start, end: performance.now(), pictures: window.__canvasFrames?.slice(offset), callbacks, views: [...views] })
     }
     requestAnimationFrame(frame)
   })
 }
 
 const round = (n, places = 2) => Number(n.toFixed(places))
-function spread(gaps) {
-  const sorted = gaps.toSorted((a, b) => a - b)
-  const at = (q) => round(sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)])
-  return { frames: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1) }
-}
-
 /** Serve one build. With a link, all responses share its rate, workers included. */
 async function serve(files) {
   const sent = []
@@ -321,6 +315,7 @@ let hardware = !software
 try {
   for (const scene of scenes) {
     const orbit = scene.path.startsWith('/index')
+    const path = { selector: scene.canvas, seconds: PATH_S, orbit, wheelPlan: flightWheel }
     const result = { scene: scene.name, page: scene.path, runs: [] }
     results.push(result)
     busy()
@@ -341,7 +336,7 @@ try {
       first_control_ms: Math.round(marks.control_ms),
     }
     await reduce(first.page, scene)
-    await first.page.evaluate(fly, { selector: scene.canvas, seconds: PATH_S, orbit })
+    await first.page.evaluate(fly, path)
     const { memory, screen } = await first.page.evaluate((selector) => ({
       memory: window.memory,
       screen: window.budgetScreen(document.querySelector(selector)),
@@ -366,34 +361,20 @@ try {
     // Frame times come from separate visits without the memory counter.
     for (let i = 0; i < RUNS; i++) {
       busy()
-      const { context, page, errors } = await open(browser, server, scene, [[meter, false]])
+      const { context, page, errors } = await open(browser, server, scene, [[meter, false], [observeCanvas, scene.canvas]])
       await reduce(page, scene)
       await page.waitForTimeout(WARM_S * 1000)
-      const { gaps, views } = await page.evaluate(fly, {
-        selector: scene.canvas,
-        seconds: PATH_S,
-        orbit,
-      })
-      // The orbit view turns all the way through. The sandbox must reach the cockpit
-      // (level 1) and the map (level 4).
-      const flown = orbit
-        ? views.length > 60
-        : ['1.0000', '4.0000'].every((level) => views.includes(level))
-      if (!flown) throw Error(scene.name + ': the camera did not follow the path')
-      if (i === 0) await page.screenshot({ path: `artifacts/budget-${scene.name}.png` })
+      const sample = await page.evaluate(fly, path)
       const budget = scene.name === 'orbit-reduced' ? LIMIT.reduced_frame_ms : LIMIT.frame_ms
+      const limit = budget + 1000 / 120
+      const timing = submissionTiming(sample, orbit, limit)
+      if (i === 0) await page.screenshot({ path: `artifacts/budget-${scene.name}.png` })
       const drawing = await page.evaluate(selector => window.budgetScreen(document.querySelector(selector)), scene.canvas)
       if (drawing.device !== screen.device || drawing.fallback !== screen.fallback ||
           drawing.width !== screen.width || drawing.height !== screen.height)
         throw Error(scene.name + ': adapter or output size changed between measurement visits')
-      result.runs.push({
-        drawing,
-        ...spread(gaps),
-        mean_fps: round((1000 * gaps.length) / gaps.reduce((a, b) => a + b, 0), 1),
-        // The screen shows a frame on its next refresh, so a frame is late once it
-        // takes half a refresh longer than its budget.
-        late: gaps.filter((g) => g > budget + 1000 / 120).length,
-      })
+      const chart = orbit ? undefined : await checkChart(page, limit)
+      result.runs.push({ drawing, ...timing, chart })
       result.errors.push(...errors)
       await context.close()
     }
@@ -413,15 +394,15 @@ const missed = []
 for (const { scene, first_load, runs, errors } of results) {
   if (first_load.bytes > LIMIT.load_bytes) missed.push(`${scene}: first load is over 12 MiB`)
   const budget = scene === 'orbit-reduced' ? LIMIT.reduced_frame_ms : LIMIT.frame_ms
-  const slow = runs.filter((r) => r.p95 > budget + 1000 / 120).length
+  const slow = runs.filter(r => missesCadence(r, budget + 1000 / 120)).length
   if (slow)
-    missed.push(`${scene}: p95 frame time over ${round(budget, 1)} ms in ${slow} of ${RUNS} runs`)
+    missed.push(`${scene}: cadence over ${round(budget + 1000 / 120, 1)} ms in ${slow} of ${RUNS} runs`)
   if (errors.length) missed.push(`${scene}: ${errors.length} browser errors`)
 }
 // Other work on the machine shows up as late frames that are not the page's fault.
 const quiet = Math.max(...loads) < os.availableParallelism() / 2
 const report = {
-  command: 'npm --prefix apps/web exec -- node scripts/budget.mjs',
+  command: ['node apps/web/scripts/budget.mjs', ...args].join(' '),
   revision: source,
   machine: {
     system: `${os.platform()} ${os.release()} ${os.arch()}`,
@@ -441,7 +422,10 @@ const report = {
     runs: RUNS,
     warm_up_s: WARM_S,
     path_s: PATH_S,
-    frame_times: 'milliseconds between animation frames, headless, paced by the browser',
+    frame_times: 'WebGPU canvas submissions per wall second and intervals in ms. No compositor timing.',
+    animation: 'Browser animation callback intervals in ms, including callbacks without a draw.',
+    chart: 'Separate V-key maneuver chart, direct radar redraws per second with no hidden WebGPU draws.',
+    wheel: flightWheel,
     graphics_memory: 'WebGPU buffer and texture bytes until destroy or device loss, plus two swap images. Render targets include all renderable textures. Depth storage and swap count are estimates',
   },
   limits: LIMIT,
