@@ -6,7 +6,7 @@ import type { LightFrame } from '../sandbox/light/pipeline'
 import { Navigation } from './navigation.ts'
 import { flightShader } from './display.ts'
 import { SurfacePass, type Fields, type Lens } from './raster.ts'
-import { readLens, selectScale, type Scale } from './view.ts'
+import { LightingHistory, readLens, selectScale, type Scale } from './view.ts'
 
 type FlightRenderer = Renderer & { selectFlightView(): void }
 
@@ -25,6 +25,7 @@ export class RaySynapse {
   private readonly engine: ReturnType<typeof gpu>
   private readonly canvas: HTMLCanvasElement
   private readonly navigation: Navigation
+  private readonly history = new LightingHistory()
   private readonly surfaces: SurfacePass
   private readonly lifetime = new AbortController()
   private renderer?: FlightRenderer
@@ -70,7 +71,7 @@ export class RaySynapse {
       },
       lighting: { clear: [0, 0, 0, 1] },
       effects: {
-        feedback: .88,
+        feedback: .88, continuousLighting: true,
         // Map the middle of the daylight histogram to .14. Ignore the
         // brightest lights and deepest shadows. Gain is limited to 1–2.9.
         exposure: {
@@ -138,7 +139,7 @@ export class RaySynapse {
   }
 
   render(camera: Camera, frame: LightFrame, width: number, height: number, budget: number,
-         reset: boolean, layers: () => void) {
+         reset: boolean, view: number, layers: () => void) {
     const r = this.renderer!
     const scale = selectScale(width, height, budget, this.scale)
     if (this.scale !== scale) {
@@ -147,7 +148,8 @@ export class RaySynapse {
     }
     r.resize(width, height)
     const observer = camera.getWorldMatrix()
-    this.navigation.sync(r, observer, reset || !this.completed)
+    const cut = this.history.changed(frame, view) || reset || !this.completed
+    this.navigation.sync(r, observer, cut)
     const m = observer.m
     r.camera.position = [m[12], m[13], m[14]]
     r.camera.direction = [-m[8], -m[9], -m[10]]
@@ -155,17 +157,20 @@ export class RaySynapse {
     r.camera.fov = camera.fov
     r.camera.near = camera.minZ
     r.camera.far = camera.maxZ
-    if (reset || !this.completed) r.camera.cut()
+    if (cut) r.camera.cut()
     const sun = frame.sunward
     r.lighting.direction = [sun.x, sun.y, sun.z]
     r.lighting.radiance = [frame.sun.r, frame.sun.g, frame.sun.b]
     // Orbit, night and the flight deck have deliberate black levels.
     // Do not open the iris as the sky fills the frame during a roll.
-    const day = frame.haze[0] && !frame.cabin ? Math.min(1, Math.max(0, frame.sunward.y * 8 - .2)) : 0
+    const day = frame.haze[0] && !frame.cabin && !view ? Math.min(1, Math.max(0, frame.sunward.y * 8 - .2)) : 0
     const meter = r.effects.exposure
     meter.mode = day ? 'automatic' : 'manual'
     if (day) meter.minimum = .167 - 1.527 * day
-    r.effects.finish.bloom = Math.min(1, 4 * frame.bloom)
+    const finish = r.effects.finish
+    finish.filmic = !view
+    finish.sharpen = view ? 0 : .3
+    finish.bloom = view ? 0 : Math.min(1, 4 * frame.bloom)
     this.layers = layers
     this.supplied = this.entered = this.completed = false
     try {

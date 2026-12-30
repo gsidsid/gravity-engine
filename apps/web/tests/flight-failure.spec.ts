@@ -43,7 +43,7 @@ test('a World jump accepted after WebGPU fails reopens the chosen destination', 
   await expect(page.locator('.loading')).toHaveCount(0)
 })
 
-for (const failure of ['material', 'compute', 'cloud', 'unsupported']) {
+for (const failure of ['material', 'compute', 'camera', 'cloud', 'unsupported']) {
   test('flight reports launch failure for ' + failure, async ({ page }) => {
     test.setTimeout(120_000)
     await page.setViewportSize({ width: 640, height: 360 })
@@ -79,8 +79,14 @@ for (const failure of ['material', 'compute', 'cloud', 'unsupported']) {
           GPUDevice.prototype.createShaderModule = create
           return create.call(this, { ...descriptor, code: descriptor.code + '\nconst fault = rejected_flight_material;' })
         }
+      } else if (mode === 'camera') {
+        const create = GPUDevice.prototype.createRenderPipelineAsync
+        GPUDevice.prototype.createRenderPipelineAsync = function (detail) {
+          if (detail.label === 'RaySynapse • planetary surfaces') return Promise.reject(Error('Rejected flight camera'))
+          return create.call(this, detail)
+        }
       } else {
-        const label = mode === 'cloud' ? 'Cloud base' : 'Light • temporal resolve'
+        const label = mode === 'cloud' ? 'Cloud base' : 'Light • contact and sunlight'
         const create = GPUDevice.prototype.createComputePipelineAsync
         GPUDevice.prototype.createComputePipelineAsync = function (detail) {
           if (detail.label === label) return Promise.reject(Error('Rejected flight ' + mode))

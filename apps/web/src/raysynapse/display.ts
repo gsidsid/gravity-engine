@@ -26,7 +26,10 @@ fn flightDisplay(input: vec3f, pixel: vec2f, size: vec2u, frame: u32) -> vec3f {
 export function flightShader(name: string, source: string) {
   if (name !== 'output-ps.wgsl') return source
   const grade = 'qR(F,bo.rD)'
-  if (!source.includes(grade) || source.indexOf(grade) !== source.lastIndexOf(grade))
+  // A flight inspection channel already contains display values. Only
+  // these views turn off the finish, sharpening and adaptation together.
+  const raw = 'qQ(F)'
+  if ([grade, raw].some(site => !source.includes(site) || source.indexOf(site) !== source.lastIndexOf(site)))
     throw Error('Review the RaySynapse SDR output shader')
-  return display + source.replace(grade, 'flightDisplay(F,a,bo.jv.yz,bo.b.x)')
+  return display + source.replace(grade, 'flightDisplay(F,a,bo.jv.yz,bo.b.x)').replace(raw, 'F')
 }

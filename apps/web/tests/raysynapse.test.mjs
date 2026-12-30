@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { unpack } from 'raysynapse/dist/shaders.js'
 import { flightSource } from '../scripts/raysynapse.ts'
 import { flightShader } from '../src/raysynapse/display.ts'
-import { readLens, selectScale } from '../src/raysynapse/view.ts'
+import { LightingHistory, readLens, selectScale } from '../src/raysynapse/view.ts'
 import { lensMesh } from '../src/raysynapse/navigation.ts'
 import { withGPU } from './gpu-fixture.mjs'
 
@@ -31,6 +31,23 @@ test('the pinned port recognises the Wasm bridge and the output pack and refuses
   }
   assert.deepEqual(changed, ['output-ps.wgsl'])
   assert.throws(() => flightShader('output-ps.wgsl', 'changed'), /Review the RaySynapse/)
+})
+
+test('orbital sun drift keeps history, lighting jumps and inspection changes start a new take', () => {
+  const history = new LightingHistory()
+  const frame = (angle, gain, view = 0) => history.changed({
+    sunward: { x: Math.sin(angle), y: Math.cos(angle), z: 0 },
+    sun: { r: gain, g: gain * .97, b: gain * .7 },
+  }, view)
+  assert.equal(frame(0, 1), true)
+  for (let i = 1; i <= 128; i++) assert.equal(frame(.01*i, 1 + i/32), false)
+  assert.equal(frame(1.5, 5), true)
+  assert.equal(frame(1.5, .001), true)
+  assert.equal(frame(1.5, .005), false)
+  assert.equal(frame(1.5, .005, 3), true)
+  assert.equal(frame(1.5, .005, 3), false)
+  assert.equal(frame(1.5, .005, 2), true)
+  assert.equal(frame(1.5, .005), true)
 })
 
 test('native camera uploads are borrowed, upper-left, subpixel and exact-size', () => {
