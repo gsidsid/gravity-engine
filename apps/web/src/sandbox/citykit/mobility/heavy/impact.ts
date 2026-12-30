@@ -9,6 +9,7 @@ import { type Section, end, insert, grit, amber, oil, pin, shell, tail, vent, hy
 import { loadBrow } from './pressingReefer'
 import { formed } from './drawbarForm'
 import { foot } from './drawbarShield'
+import { tugBeam } from './tugBeam'
 
 // These lamps use the surveyed stop, turn and spill points on both
 // bumpers. The reflectors and contact faces stay proud of the seals.
@@ -174,6 +175,7 @@ export function impact(b:Car,s:number) {
         t.box(j===-2?tail:oil,at(j*.052,beam,.044),[.021+j*.001,.07,.012])
     }
   }
+  if(tractor&&front)return tugBeam(b)
   for(const q of sides){
     lamp(b,s,q)
     // The towing ears and toe plates are accessible with a damaged nose.
