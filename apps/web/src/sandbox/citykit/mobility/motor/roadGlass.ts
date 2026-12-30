@@ -1,3 +1,4 @@
+import { cabSun, cabExposure, cabContrast } from './cabExposure.ts'
 import { gtTrim } from '../workshop/gtTrim.ts'
 import { coupeForm, coupeRoll, coupeCarrier, coupeStays, coupeDash } from '../workshop/vesperCockpit.ts'
 import { namiForm, namiBolster, namiCover, namiGuides, namiHoop, namiMeter, namiSash } from '../workshop/namiUpholstery.ts'
@@ -230,6 +231,7 @@ const aperture = String.raw`
             nw=normalize(nw);nl=normalize(nl);
             D=tl*dot(tw,eye)+cross(nl,tl)*dot(cross(nw,tw),eye)+nl*dot(nw,eye);
           }
+          ${cabSun}
           float aa=clamp(.52*max(length(dl),length(du)),.002,.086);
           bool senTrim=cabinID==11&&aa<.029;
           if(senTrim)drive.zw=vec2(1.028,.622);
@@ -672,6 +674,7 @@ const chairs = String.raw`
                 // Glazed touring roof admits another lobe of light.
                 if(job==4&&cabinID!=12)exposure+=.104;
                 upholstery*=mix(1.,exposure,roadDay);
+                ${cabExposure}
               }
               cabin=upholstery*fill+stripTint*(.014+.06*float(coach))*night;
               closest=t;
@@ -1050,6 +1053,7 @@ export const roadGlass = String.raw`
               }
             }
           #endif
+          ${cabContrast}
           transmitted=mix(transmitted,clamp(cabin,vec3(.023),vec3(.917)),reach);
         }
         #endif
