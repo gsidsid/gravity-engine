@@ -1,3 +1,4 @@
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
@@ -15,6 +16,7 @@ import { grain, reach as projects, seen } from '../view/detail'
 import { forms } from '../view/forms'
 import { plotCache } from '../renderer/plotCache'
 import { grassArrivalMs, type GrassFlight } from '../renderer/grassFlight'
+import { plotWrap, type GrassSweep } from '../renderer/grassSweep'
 import {
   bladeBytes,
   channels,
@@ -86,7 +88,7 @@ const samples = (side: number) => Math.min(16, Math.max(4, side / 8))
 
 export function afar({ root, material, world, sample, height, room, grid, chart }: Land) {
   const scene = root.getScene(),
-    engine = scene.getEngine()
+    engine = scene.getEngine() as WebGPUEngine
   const entries = 2048
   const [east, south] = grid.map((axis) => [axis[0], axis[axis.length - 1]])
   const lines = new Float32Array(entries * 4)
@@ -109,6 +111,9 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   const per = (a: number[]) => (entries - 1) / (a[1] - a[0])
   const lined = new Vector4(east[0], south[0], per(east), per(south))
   const materials = rings.map((_, k) => material(k).setTexture('table', table).setVector4('grid', lined))
+  // The first two components carry the light chart. Use the spare
+  // third component for the wrapping 32 by 32 plot coverage map.
+  const nearLines = lines.subarray(0, 4 * plotWrap * plotWrap)
   const next = rings.map(({ from }, k) => new Vector2(rings[k + 1]?.from ?? 2 * from, ringEnd(k)))
   const reaches = rings.map(({ side, from, full }) => new Vector4(side, from, full, 1))
   const fields = new Map<string, Field>()
@@ -270,9 +275,16 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     resting = false,
     priority?: PlotPriority,
     flight?: GrassFlight,
+    sweep?: GrassSweep,
   ) {
     if (!resting && dormant.size) dormant.trim(8)
     const camera = scene.activeCamera
+    const texture = sweep && table.getInternalTexture()
+    if (texture && sweep) {
+      for (let k = 0; k < sweep.ready.length; k++) nearLines[4 * k + 2] = sweep.ready[k]
+      engine.updateTextureData(texture, nearLines, 0, 0, sweep.ready.length, 1)
+    }
+    materials[0].setFloat('fillLawn', texture && sweep ? sweep.weight : 0)
     // Heights use the same lens as other forms. Minimum blade width uses
     // real output pixels, independent of intermediate render targets.
     const { pixel } = seen()
@@ -291,6 +303,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     next[0].x = reaches[1].y = ringStart(1, stretch)
     rings.forEach(({ side }, ring) => {
       const from = reaches[ring].y
+      const fill = !ring && sweep
       const reach = Math.min(ringEnd(ring), far)
       if (above > reach || from > far) return
       const profile = priority && {
@@ -326,7 +339,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
             Math.max(Math.abs(i * side - x), Math.abs((i + 1) * side - x)) + margin,
             Math.max(Math.abs(j * side - z), Math.abs((j + 1) * side - z)) + margin,
           )
-          const aheadOnly = outside || Math.hypot(out, above) < from
+          const aheadOnly = outside || (!fill && Math.hypot(out, above) < from)
           if (aheadOnly) {
             if (!lead) continue
             const du = Math.max(i * side - lookX - margin, lookX - (i + 1) * side - margin, 0),
@@ -369,6 +382,8 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           if (p.count === undefined) p.rank = flight
             ? flight.field((i + .5) * side - x - flight.leadX, (j + .5) * side - z - flight.leadZ, side, reach)
             : p.near / rings[ring].from
+          if (fill && p.count === undefined)
+            p.rank = fill.rank((i + .5) * side - x, (j + .5) * side - z, side, p.rank)
           // A newly sown plot can leave the lens before the blades arrive.
           // Rank the whole sweep at arrival, even ahead of the current ring.
           if (!p.asked && (!priority || !flight || Number.isFinite(p.rank)))
@@ -376,11 +391,13 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           const total = p.count ?? p.previous?.count
           if (!p.mesh || !p.sight || !total) continue
           // Introduce scattered stalks over several frames, longest sight first.
-          const t = (p.arrived = Math.min(1, p.arrived + advance))
+          const t = (p.arrived = Math.min(1, p.arrived + (fill ? Math.max(fill.advance, advance) : advance)))
           if (t < 1) arriving = true
           const part = t * t * (3 - 2 * t)
           const count = aheadOnly || p.near > Math.min(reach, (far * p.tallest) / longest) ? 0
-            : Math.ceil(part * fieldCount(p.sight, ring, p.near, minimum))
+            // The usual prefix discards ranks hidden by the inner
+            // ramp. Retain them here so every real tuft can fill in.
+            : Math.ceil(part * (fill && p.near < reaches[0].z ? total : fieldCount(p.sight, ring, p.near, minimum)))
           p.mesh.setEnabled(count > 0)
           stats.bytes += total * bladeBytes
           if (!count) continue
@@ -462,7 +479,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
       }
     return ready.map((one) => ({
       rank: flight ? (one.p === first ? -.5 : one.p === second ? -.375 : one.p.rank)
-        : 5 + one.p.near / 4 + one.p.ring * 3,
+        : sweep && one.p.rank < 0 ? one.p.rank : 5 + one.p.near / 4 + one.p.ring * 3,
       go() {
         ready = ready.filter((r) => r !== one)
         send(one.task, (plot) => held(one.p) && receive(one.p, plot))
