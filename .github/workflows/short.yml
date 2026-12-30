@@ -1,103 +1,153 @@
-# A short check of what a branch changes, started by hand. It blocks nothing.
-name: Short check
+name: WebGPU expanded city tests
 on:
   workflow_dispatch:
-    inputs:
-      base:
-        description: Branch to compare with
-        default: main
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref_name }}
-  cancel-in-progress: true
-
 jobs:
-  changed:
+  flights:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: forest
+            routes: low-forest,forest-3,reverse-meadow
+          - group: ports
+            routes: low-dustport,copper-terminal-3,live-dustport
+          - group: range
+            routes: low-dune,range-04-3,live-station
+    runs-on: macos-15
+    timeout-minutes: 58
+    env:
+      ROUTES: ${{ matrix.routes }}
+      GRAVITY_WASM_PROFILE: release
+      GRAVITY_PACKAGE_ROADS: '1'
+      RUSTUP_TOOLCHAIN: 1.90.0
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Prepare tools
+        run: |
+          set -euo pipefail
+          sysctl hw.model hw.ncpu hw.memsize machdep.cpu.brand_string
+          sw_vers
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-aarch64-apple-darwin
+          mkdir -p .local
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+          tools/wasm.sh
+      - name: Prepare flight and production clients
+        working-directory: apps/web
+        run: |
+          npm run pack
+          node scripts/renderer-fixture.mjs --out "$RUNNER_TEMP/flight"
+          node_modules/.bin/vite build --logLevel error
+      - name: Check each launch and collect pacing, zoom and pictures
+        working-directory: apps/web
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p capture
+          failures=0
+          for kind in real visual; do
+            for route in ${ROUTES//,/ }; do
+              flags=()
+              if [ "$kind" = visual ]; then
+                case "$route" in
+                  live-*) flags+=(--visual --cameras) ;;
+                  *) flags+=(--visual --pace-visual) ;;
+                esac
+              fi
+              out=capture/$kind-$route
+              mkdir -p "$out"
+              node scripts/baseline.mjs >"$out/idle.json"
+              node scripts/frame-suite.mjs --fixture "$RUNNER_TEMP/flight" --dist dist --out "$out" --only "$route" ${flags[@]+"${flags[@]}"} || failures=1
+            done
+          done
+          exit "$failures"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: City-${{ matrix.group }}
+          path: apps/web/capture/
+          if-no-files-found: warn
+          retention-days: 7
+  tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 105
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [client, packages, worker]
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
-      # Same as in ci.yml. The key of the shared cache includes it.
       CARGO_BUILD_JOBS: 4
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: never
-      BASE: origin/${{ inputs.base }}
+      GRAVITY_BROWSER: chromium
+      GRAVITY_SOFTWARE: '1'
+      GRAVITY_WASM_PROFILE: release
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: |
-            apps/web/package-lock.json
-            apps/host/package-lock.json
       - name: Prepare tools
         run: |
+          set -euo pipefail
+          lscpu | head -25
+          free -m
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler
           rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          cargo fetch --locked
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      # Match the web branch of changed_checks. The client cache on main
-      # already contains wasm-bindgen and the worker dependencies.
-      - id: scope
+          tools/wasm.sh
+          python3 -m tools.notices --wasm apps/web/src/pkg/gravity_bg.wasm
+          (cd apps/web && npm run pack)
+      - name: Check WebGPU shaders, types and compressed client
+        if: matrix.task == 'client'
+        working-directory: apps/web
         run: |
-          base=$(git merge-base "$BASE" HEAD)
-          if git diff --quiet "$base" -- apps/web/; then
-            echo "suite=core" >> "$GITHUB_OUTPUT"
-          else
-            echo "suite=client" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ${{ steps.scope.outputs.suite }}
-          save-if: false
-      - if: steps.scope.outputs.suite == 'client'
-        run: cargo install wasm-bindgen-cli --locked --version 0.2.105
-      - name: Check what changed
-        run: tools/ci.sh changed "$BASE"
-
-  # Into the cockpit and out, a climb and the start of a landing, without a
-  # graphics card. The client job of ci.yml flies the landings to the ground.
-  flight:
-    name: flight, without touchdown
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      RUSTUP_TOOLCHAIN: 1.90.0
-      CARGO_INCREMENTAL: 0
-      GRAVITY_BROWSER: chromium
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: |
-            apps/web/package-lock.json
-            apps/host/package-lock.json
-      - id: built
-        uses: actions/cache@v6
-        with:
-          path: apps/web/src/pkg
-          key: web-engine-release-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock', 'tools/wasm.sh') }}
-      - name: Build the engine for the browser
-        if: steps.built.outputs.cache-hit != 'true'
+          set -euo pipefail
+          node_modules/.bin/playwright install --with-deps chromium
+          npm run test:webgpu
+          npm run typecheck
+          node_modules/.bin/vite build --logLevel error
+          node scripts/budget.mjs --size
+      - name: Exercise web packages
+        if: matrix.task == 'packages'
+        working-directory: apps/web
         run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          cargo install wasm-bindgen-cli --locked --version 0.2.105
-          GRAVITY_WASM_PROFILE=release tools/wasm.sh
-      - run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install --with-deps chromium
-      - name: Check WebGPU flight and device recovery on SwiftShader
-        env:
-          GRAVITY_SOFTWARE: '1'
-        run: npm run smoke --prefix apps/web
+          set -euo pipefail
+          node_modules/.bin/playwright install --with-deps chromium
+          npm test >test.log 2>&1 || { tail -160 test.log; exit 1; }
+          tail -14 test.log
+      - name: Exercise worker protocol and surfaces
+        if: matrix.task == 'worker'
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p gravity-aero --bin gravity-surface
+          GRAVITY_SURFACE=target/release/gravity-surface node --test apps/web/scripts/*-checks.mjs $(find apps/web/src -name '*.test.mjs') >apps/web/test.log 2>&1 || { tail -130 apps/web/test.log; exit 1; }
+          tail -14 apps/web/test.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Tests-${{ matrix.task }}
+          path: apps/web/test.log
+          if-no-files-found: ignore
+          retention-days: 7
