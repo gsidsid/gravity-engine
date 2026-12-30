@@ -1,13 +1,16 @@
 import { metal } from '../../port/metalwork'
-import { type Axes, type Coating, X, Y, Z } from '../../vessel/geometry'
+import { type Coating, Z } from '../../vessel/geometry'
 import { castText } from '../letterpress/cast'
 import type { Standard } from '../letterpress/measure'
-import { type Stand, charcoal, edge, honey, iron, rubber, sizes, tin, worktop } from './merchStand'
+import { type Stand, charcoal, edge, iron, sizes, tin } from './merchStand'
+import { desk } from './boxDesk'
+import { coda } from './boxDeskCoda'
+import { elsi } from './boxDeskElsi'
+import { opera } from './boxDeskOpera'
 
-const blue=metal.enamel(0x30474d),claret=metal.enamel(0x5e2c32),rust=metal.enamel(0x69382c)
-const black=metal.carbon(0x15191c),paper=metal.grit(0xd4c5a2)
+const blue=metal.enamel(0x394850),claret=metal.enamel(0x5e2c32),rust=metal.enamel(0x69382c)
+const black=metal.carbon(0x15191c)
 const brass=metal.satin(0xb08a59),lead=metal.satin(0x44494d),slate=metal.grit(0x434a50)
-const green=metal.enamel(0x428476),red=metal.enamel(0x9a352e)
 const amber=metal.optic(0xcb8241),ice=metal.optic(0x72b6c6),mint=metal.optic(0x87b6a0)
 const hot=metal.optic(0xda513e),warm=metal.optic(0xd5ac76),linen=metal.optic(0xcfbf9f)
 const digits=[63,6,91,79,102,109,125,7,127,111]
@@ -130,66 +133,16 @@ function closed(q:Stand,x:number,h:number,paint:Coating){
   box(brass,x-.734,bottom-.045,-.73,.168,.09,.072)
 }
 
-// Pass tray, customer-facing payment terminal and rounded intercom
-// grille. The recessed cash well stays accessible from the street side.
-function wicket(q:Stand,h:number,paint:Coating){
-  const {box,at,t}=q
-  const x=.222
-  box(lead,x,h+.021,-.829,1.272,.065,.796)
-  box(rubber,x,h+.053,-.793,1.039,.026,.591)
-  for(const k of sizes)box(edge,x+k*.59,h+.081,-.838,.113,.137,.863)
-  box(tin,x,h+.026,-.429,1.316,.079,.141)
-  const a=-1.116,v=h+.335
-  box(iron,a,h+.125,-.763,.169,.277,.191)
-  box(tin,a,h+.037,-.766,.461,.099,.394)
-  const s=.615,c=Math.sqrt(1-s*s),axes:Axes=[X,[0,c,-s],[0,s,c]]
-  const pad=(m:Coating,u:number,b:number,d:number,w:number,r:number,l:number)=>
-    t.box(m,at(a+u,v+c*b+s*d,-.731-s*b+c*d),[w,r,l],0,axes)
-  pad(paint,0,0,0,.467,.55,.181)
-  pad(black,0,.109,.09,.397,.201,.041)
-  pad(green,0,.112,.112,.346,.14,.018)
-  for(let i=0;i<3;i++)pad(i===2?edge:lead,-.063,-.056-.064*i,.096,.252,.046,.031)
-  pad(green,.131,-.144,.093,.084,.117,.042)
-  // Raised, perforated bronze cover over a dark acoustic cloth.
-  const u=2.581,y=h+.825,z=-.858
-  box(paint,u,h+.437,-1.05,.251,.898,.293)
-  box(tin,u,h+.06,-1.023,.499,.141,.451)
-  t.turn(brass,at(u,y,z),[[-.199,0],[-.199,.216],[-.083,.26],[.037,.24],[.037,0]],12,[Z,X,Y])
-  box(charcoal,u,y,z+.038,.316,.312,.022)
-  for(let i=-2;i<=2;i++)
-    box(lead,u,y+i*.057,z+.055,.26-.016*i*i,.024,.027)
-}
-
-// Rear spindle, roll, delivery slot and the first uncollected ticket.
-// The paper bends over the metal lip and hangs below the perforator.
-function printer(q:Stand,x:number,h:number,paint:Coating){
-  const {box,pipe,t,at}=q
-  box(iron,x,h+.052,-.977,1.159,.137,.85)
-  box(paint,x,h+.346,-1.023,1.013,.515,.761)
-  box(lead,x,h+.603,-1.026,1.107,.066,.823)
-  const y=h+.819,z=-1.091
-  for(const k of sizes)box(iron,x+k*.369,y-.091,z,.107,.464,.166)
-  pipe(brass,[x-.476,y,z],[x+.476,y,z],.053,8)
-  pipe(paper,[x-.24,y,z],[x+.24,y,z],.171,14)
-  box(black,x,h+.435,-.647,.762,.182,.113)
-  box(edge,x,h+.496,-.594,.667,.044,.103)
-  box(tin,x,h+.159,-.545,.857,.047,.327)
-  box(red,x+.409,h+.364,-.637,.077,.072,.062)
-  const slip=(a:number,b:number,c:number,d:number)=>{
-    const p=(k:number,v:number,z:number)=>at(x+k*.234,v,z)
-    t.face([p(-1,a,b),p(1,a,b),p(1,c,d),p(-1,c,d)],paper,[0,1,1])
-  }
-  slip(y,z+.169,h+.581,-.849)
-  slip(h+.416,-.608,h+.384,-.474)
-  slip(h+.384,-.474,h+.224,-.443)
-}
-
 export function boxOffice(q:Stand){
-  const h=.279
-  const paint=q.dry?rust:q.ice?blue:claret
-  worktop(q,h,4,q.ice?tin:q.dry?honey:lead)
-  closed(q,-3.266,h,paint)
+  // Visitor datum is 1.11 m above grade; the title and the four digits
+  // stay on their original centre lines. Only the two pylons run lower.
+  const h=.137,paint=q.dry?rust:q.ice?blue:claret
+  desk(q,h)
   feature(q,h,paint)
-  wicket(q,h,paint)
-  printer(q,3.711,h,paint)
+  if(q.ice)elsi(q,h)
+  else if(q.dry)opera(q,h)
+  else {
+    closed(q,-3.266,h,paint)
+    coda(q,h)
+  }
 }
