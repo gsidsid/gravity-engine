@@ -7,6 +7,7 @@ import { markSections } from './flight-passes.mjs'
 import { pathControls } from './path-controls.mjs'
 import { probeControls } from './observation-controls.mjs'
 import { materialControls } from './material-controls.mjs'
+import { bundleControls } from './bundle-controls.mjs'
 import { iceControl, recordIce, marker as iceMarker } from './ice-control.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -17,7 +18,7 @@ import assert from 'node:assert/strict'
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
   'ice-control': flag, work: flag,
-  'probe-control': string, 'material-control': string,
+  'probe-control': string, 'material-control': string, 'bundle-control': string,
   'path-control': string, 'path-light': flag,
   root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag, sourcemap: flag,
 } })
@@ -268,12 +269,14 @@ const fixture = {
 const paths = values['path-control']
 const probe = values['probe-control']
 const materials = values['material-control']
+const bundles = values['bundle-control']
+if(bundles)console.warn('Diagnostic WebGPU bundles',bundles)
 if(materials)console.warn('Diagnostic material variant',materials)
 if(probe)console.warn('Diagnostic observation variant',probe)
 if(paths)console.warn('Diagnostic light path variant',paths)
 const work = values.work && (await import('./work-scopes.mjs')).workScopes()
 const built = await build({ root, logLevel:'error', plugins:[paths && pathControls(paths), probe && probeControls(probe),
-  materials && materialControls(materials), fixture, work],
+  materials && materialControls(materials), bundles && bundleControls(bundles), fixture, work],
   build:{outDir,emptyOutDir:false,sourcemap:values.sourcemap?'hidden':false} })
 if(ice){
   for(const name of ['ocean/surface.ts','ocean/index.ts'])assert(seen.has(name),name)
