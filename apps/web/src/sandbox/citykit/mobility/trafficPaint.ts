@@ -460,9 +460,11 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
     // registered pigment with its baked shading through the clean areas.
     // Leave the charted exhibition finish and both work bodies alone.
     if(lot<0.&&motorLights.x<=3.5&&read>0.&&(lacquer.x<14.5||lacquer.x>16.5)){
-      float haze=smoothstep(.012,.178,film);
-      float spray=clamp(.76*film+.21*haze,0.,.8);
-      float seal=read*(1.-.76*spray);
+      // The varnish covers the corrosion and tool marks in the common
+      // enamel tile even when there is road dirt on top of the car.
+      float haze=smoothstep(.055,.24,film);
+      float spray=clamp(1.31*film+.047*haze,0.,.7);
+      float seal=read*(1.-.18*spray);
       vec3 base=pow(max(vColor.rgb,vec3(0.)),vec3(2.2));
       float face=smoothstep(-.29,.83,n.y);
       // A metal flake base under tinted resin. Flakes laid parallel
@@ -474,10 +476,13 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
       float pearl=smoothstep(.018,.209,chroma);
       vec3 flop=mix(vec3(.63,.61,.63),vec3(.94,.97,1.),grainLight);
       vec3 dye=base*mix(vec3(.902),flop,.48+.52*pearl)*(1.+.013*wash-.135*low);
-      // Retain the broad salt, ochre and wet wheel fans from cityCoat.
-      // Only the segregated particles widen the air interface appreciably.
-      colour=mix(colour,dye,seal*(.977-.74*haze));
-      slope*=1.-seal*(.957-.273*haze);
+      // Deposit on top of the actual pigment. Revealing the underlying
+      // chipped atlas here made dirt look like patches of missing paint.
+      vec3 grit=yard==0?vec3(.051,.046,.036):yard==1?vec3(.197,.21,.216):vec3(.154,.079,.034);
+      float dust=min(.37,film*(yard==0?.64:yard==1?.84:.93));
+      vec3 skin=mix(dye,grit,dust);
+      colour=mix(colour,skin,read*(.991-.072*dust));
+      slope*=1.-read*(.976-.115*spray);
       float spread=.562*lacquer.y+.009+.014*variation+.007*wash-.052*damp;
       if(lacquer.x>12.5&&lacquer.x<14.5)spread+=.026;
       rough=mix(rough,clamp(spread+spray*(yard==0?.389:.557),.138,.695),read);
@@ -695,6 +700,34 @@ float cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
   if(yard==2)roadFilm+=dirt*(.096*max(0.,n.y)*(.66+drops)+
     low*(.32*saltLine+.21*seam)*running*readable);
   if(yard==0)roadFilm+=dirt*.24*stripe*low;
+  // Passenger cars throw a thin cone from each tyre. Keep the top
+  // halves of the doors and the bonnet clean. The work fleet retains
+  // its broad unwashed streaks. Both fade into the same distant paint.
+  if((cab||estate)&&readable>0.){
+    float side=smoothstep(.4,.79,abs(n.x));
+    float height=smoothstep(.17,.57,p.y);
+    float rear=1.-smoothstep(.14,.55,p.y);
+    float bottom=1.-smoothstep(.215,.34+.07*seam,p.y);
+    float wet=yard==0?.71:yard==1?.84:1.18;
+    // Unsteered chassis coordinates. Contact spray stretches along
+    // the launch tangent, the much thinner run-off falls vertically.
+    float salt=roadRule(p.y-.291-.048*seam-.009*(drops-.5),.007,aa);
+    float jets=.0,grainMask=.107;
+    if(px<.019&&p.y<.82){
+      float form=1.-smoothstep(.0016,.019,px);
+      vec2 wake=vec2(skin.x+.81*skin.y,skin.y-.78*skin.x);
+      jets=form*smoothstep(.568,.893,lumenPick(wake*vec2(18.6,151.3)+unit));
+      grainMask=mix(grainMask,smoothstep(.675,.838,lumenPick(skin*vec2(192.,309.)+vec2(unit,.31*unit))),form);
+    }
+    float dustBand=running*bottom*(.11+.32*seam+.21*stripe);
+    float spatter=fan*side*(1.-.52*height)*(.219+.18*flecks+.76*jets+.65*grainMask);
+    float streaks=(bottom+.23*rear)*stripe*(.14+.37*grainMask);
+    float depositLine=salt*running*(.27+.43*flecks+.30*drops)*(yard==1?.36:.13);
+    float sky=.016*max(n.y,0.)*(yard==2?1.49:.32);
+    float residue=.033*low+.056*tail*rear+sky+dustBand+spatter+streaks+depositLine;
+    float coat=wet*(.174+.212*grain)*residue;
+    roadFilm=mix(roadFilm,coat,readable);
+  }
   // Keep the black gasket black and the edge of a turned lip legible.
   roadFilm=clamp(roadFilm,0.,.78)*(painted?1.:.54);
   colour=mix(colour,deposit,roadFilm);
