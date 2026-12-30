@@ -1,4 +1,4 @@
-name: Capital kerbdrawbench30 study
+name: Capital kerbrailjoint30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,81 +38,57 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: fleetcheck
+      - name: roadfit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 4 2>&1 | tee fleetcheck.txt
-      - name: roadpress
+          SHEET=1 THEMES=$name node tools/capital/dispatch/roadfit.mjs deck left right 2>&1 | tee roadfit.txt
+      - name: roadthroat
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/roadpress.mjs 0 2>&1 | tee roadpress.txt
-      - name: rivaBody
+          SHEET=1 THEMES=$name node tools/capital/dispatch/roadthroat.mjs seatplan/live.json 2>&1 | tee roadthroat.txt
+      - name: taperGap
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rivaBody.mjs 2>&1 | tee rivaBody.txt
-      - name: rivaFold
+          SHEET=1 THEMES=$name node tools/capital/dispatch/taperGap.mjs 2>&1 | tee taperGap.txt
+      - name: zincFaces
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rivaFold.mjs 2>&1 | tee rivaFold.txt
-      - name: ordoPlumb
+          SHEET=1 THEMES=$name node tools/capital/dispatch/zincFaces.mjs 2>&1 | tee zincFaces.txt
+      - name: girders
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoPlumb.mjs 2>&1 | tee ordoPlumb.txt
-      - name: ordoDatum
+          SHEET=1 THEMES=$name node tools/capital/dispatch/girders.mjs 2>&1 | tee girders.txt
+      - name: combSpan
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoDatum.mjs 2>&1 | tee ordoDatum.txt
-      - name: ordoHem
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoHem.mjs 2>&1 | tee ordoHem.txt
-      - name: ordoBrow
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoBrow.mjs 2>&1 | tee ordoBrow.txt
-      - name: ordoDraw
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoDraw.mjs 2>&1 | tee ordoDraw.txt
-      - name: ordoJoin
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoJoin.mjs 2>&1 | tee ordoJoin.txt
-      - name: rivaId
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 0 2>&1 | tee rivaCheck.txt
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/combSpan.mjs 2>&1|tee combSpan.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbdrawbench30-${{ matrix.mission }}
+          name: kerbrailjoint30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
