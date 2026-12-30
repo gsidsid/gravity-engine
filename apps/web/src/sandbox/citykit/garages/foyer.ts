@@ -1,3 +1,4 @@
+import { rainCase } from './rainCase'
 import { formedTube, metal } from '../../port/metalwork'
 import { tile } from '../../port/kit'
 import { boothWindow } from './regulator'
@@ -9,7 +10,10 @@ import { type Yard, iron, nickel, ochre, openLight, paper, seal, sides, steel } 
 // The reader is on the public side of the separation wall. An operator
 // facing -Z from the through walk can approach without crossing a lane.
 export function pay(b:Yard,x:number,z:number){
-  indoors(b.g,()=>machine(b,x,z))
+  indoors(b.g,()=>{
+    machine(b,x,z)
+    if(b.mid)rainCase(b,x,z)
+  })
 }
 
 function machine(b:Yard,x:number,z:number){

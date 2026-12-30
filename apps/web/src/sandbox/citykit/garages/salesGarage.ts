@@ -1,3 +1,4 @@
+import { revealLine } from './revealLine'
 import type { Works } from '../../port/kit'
 import type { PortTheme } from '../../berths/reserve'
 import { type Coating, Z, Y } from '../../vessel/geometry'
@@ -66,7 +67,10 @@ function envelope(a:Gallery){
   // The enclosed lift well behind the display spaces bears on the same
   // piers as the original lease. Covered public walk clear to x=3.38.
   slab(a.earth,3.38,u-.618,-v+.311,v-14.807,.012,3.671)
-  slab(wall,3.381,3.779,v-14.881,side-1.199,.019,3.69)
+  // The service liner sits within the existing public wall. Keep the
+  // rear finish of the partition and the side-door jamb at design depth.
+  slab(wall,mid?3.544:3.381,3.779,v-14.881,side-1.199,.019,3.69)
+  if(mid)indoors(a.g,()=>revealLine(a))
   slab(wall,3.384,3.784,side+1.209,v-3.062,.016,3.694)
   slab(frame,3.395,3.844,side-1.277,side+1.281,2.761,3.678)
   if(mid){

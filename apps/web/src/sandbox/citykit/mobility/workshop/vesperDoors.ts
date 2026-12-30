@@ -66,7 +66,7 @@ function pressing(b:Car,f:Frame,s:number){
 
 // The cooling cheek runs from the actual door return into the first
 // rib of the rear wheel arch. The outlet is an opening in the cheek,
-// with a dark collector, a lip and three replaceable deflectors.
+// with a side-fed filter and a single continuous splitter.
 function quarter(b:Car,s:number,shut:V[]){
   const {mid,fine,t}=b
   // Width at the covered arch tie and the exposed cheek. Lines are
@@ -78,8 +78,8 @@ function quarter(b:Car,s:number,shut:V[]){
     [.913,.945],[.916,.946],[.918,.94],[.899,.905],
     [.811,.817],[.789,.796],
   ]
-  const intervals=mid?[0,.087,.183,.29,.432,.572,.72,.832,.926,1]:
-    [0,.183,.457,.832,1]
+  const intervals=mid?[0,.052,.103,.259,.432,.572,.786,.903,.956,1]:
+    [0,.103,.457,.903,1]
   const shell=intervals.map(u=>{
     if(u===1)return shut
     return shut.map(([x,y,z],i):V=>{
@@ -117,44 +117,68 @@ function quarter(b:Car,s:number,shut:V[]){
   for(let i=left+1;i<=right;i++)perimeter.push(shell[i][top])
   for(let j=top-1;j>=underside;j--)perimeter.push(shell[right][j])
   for(let i=right-1;i>left;i--)perimeter.push(shell[i][underside])
-  const ring=(scale:number,offset:number)=>{
+  // The crease under the door carries through as the sill of a ram
+  // tunnel. Keep the rear collector tall. Downstream of the latch,
+  // bring the top in gently to meet the thinner leading edge.
+  const ring=(amount:number,land:number)=>{
     const row=perimeter.map(([x,y,z]):V=>{
-      const u=(z+.897)/.138,v=(y-.504)/.122
-      // Only the corner land is clipped. Preserve the long
-      // straight edge of the slat cut and its lower drain.
-      const chamfer=Math.max(0,Math.abs(u)+Math.abs(v)-1.54)
-      const inset=scale-chamfer*(1-scale)*.676
-      return [s*(x*s+offset),.504+(y-.504)*inset,-.897+(z+.897)*inset]
+      const u=Math.max(0,Math.min(1,(z+1.068)/.362))
+      const v=(y-.397)/.214,lead=Math.max(0,(u-.593)/.407)
+      const returnLine=Math.max(0,1-u/.282)
+      const cut=Math.max(0,Math.abs(2*u-1)+Math.abs(2*v-1)-1.728)
+      const heel=.432+.004*lead,head=.562-.028*lead
+      const h=heel+(head-heel)*v+.036*cut*(1-2*v)
+      const length=-1.045+.318*u+.036*cut*(1-2*u)
+      const bed=.891+.007*lead+.005*returnLine
+      const weight=Math.min(1,amount*1.32)
+      const foot=x*s+(.944-.019*lead-.001*returnLine-x*s)*weight
+      return [s*(foot*(1-land)+bed*land),y+(h-y)*amount,z+(length-z)*amount]
     })
     row.push(row[0])
     return row
   }
-  const well=ring(.752,-.026),rim=perimeter.concat([perimeter[0]])
+  const well=ring(1,1),rim=perimeter.concat([perimeter[0]])
   if(mid){
-    press(b,coal,[well,ring(.797,-.012),ring(.846,.001)],s)
-    press(b,flint,[ring(.846,.001),ring(.877,.004)],s)
-    press(b,b.ink,[ring(.877,.004),ring(.949,.004),rim],s)
+    const seam=ring(.518,0),lip=ring(.621,.103)
+    press(b,b.ink,[well,ring(.948,.538),lip],s)
+    press(b,flint,[lip,seam],s)
+    press(b,b.ink,[seam,ring(.278,.01),rim],s)
   }else press(b,coal,[well,rim],s)
-  const centre:V=[s*.894,.505,-.895]
+  const centre:V=[s*.888,.489,-.898]
   for(let i=1;i<well.length;i++)t.face([centre,well[i-1],well[i]],coal,[s,0,0])
-  if(!mid)return
 
-  // Every blade turns down into the collector at both ends. The inner
-  // edge extends into the backing and the exposed land catches light.
-  const stations=fine?[-1.003,-.981,-.923,-.838,-.802]:[-.998,-.914,-.807]
-  for(let j=0;j<3;j++){
-    const rows=stations.map((z,i)=>{
-      const tip=!i||i===stations.length-1
-      const h=.456+j*.046
-      const x=.933-(tip?.018:0)-.001*j
-      const p=(u:number,v:number):V=>[s*(x+u),h+v,z]
-      return [p(-.038,.004),p(-.008,-.008),p(0,-.006),
-        p(.002,0),p(-.005,.006),p(-.038,.015)]
-    })
-    press(b,cast,rows,-s,0,2)
-    press(b,j===2?steel:flint,rows,-s,2,4)
-    press(b,coal,rows,-s,4,5)
-    for(const i of [0,rows.length-1])t.face(rows[i],cast,[0,0,i?1:-1])
+  // A single hollow dividing blade. The outside crest is rigid over
+  // the open collector, then draws back into the duct at the leading
+  // edge. A folded land on the lower surface supports the filter pack.
+  const foil=fine?[
+    [-1.06,.905],[-1.049,.93],[-1.028,.949],[-1.003,.951],
+    [-.958,.95],[-.894,.941],[-.806,.916],[-.75,.904],[-.719,.9],
+  ]:mid?[[-1.06,.91],[-1.021,.949],[-.918,.945],[-.801,.916],[-.719,.9]]:
+    [[-1.054,.91],[-1.009,.95],[-.718,.902]]
+  const vanes=foil.map(([z,x])=>{
+    const w=Math.max(0,Math.min(1,(x-.9)/.036))
+    const p=(a:number,dy:number):V=>[s*(.882+(x-.882)*a),.487+dy*(.691+.309*w),z]
+    return [p(0,.011),p(.613,-.011),p(.89,-.012),p(.977,-.009),
+      p(1,-.003),p(.998,.003),p(.91,.012),p(0,.023)]
+  })
+  if(fine){
+    press(b,coal,vanes,-s,0,2)
+    press(b,cast,vanes,-s,2,4)
+    press(b,steel,vanes,-s,4,5)
+    press(b,flint,vanes,-s,5,7)
+    for(const j of [0,vanes.length-1])t.face(vanes[j],cast,[0,0,j?1:-1])
+    for(let i=0;i<7;i++){
+      const z=-1.03+.021*i
+      const post=(y:number)=>{
+        const p=(x:number,u:number):V=>[s*x,y,z+u]
+        return [p(.881,-.006),p(.903,-.003),p(.902,.002),p(.884,.005)]
+      }
+      press(b,i?coal:flint,[post(.418),post(.569)],s)
+    }
+  }else{
+    const blade=vanes.map(v=>mid?[v[0],v[2],v[4],v[6],v[7]]:[v[0],v[4],v[7]])
+    press(b,flint,blade,-s)
+    for(const j of [0,blade.length-1])t.face(blade[j],cast,[0,0,j?1:-1])
   }
 }
 
