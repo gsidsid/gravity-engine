@@ -3,9 +3,7 @@ import { type Car, iron, alloy, seal, sides, steel } from '../../../urban/fleet/
 import { projectorFace } from '../motor/lowOptic'
 import { brake, diode } from '../../../motorpool/shop'
 import { end, pin } from '../heavy/form'
-import { sheet, mix } from '../motor/die'
-import { press } from '../motor/pressingDie'
-import { liftback } from './namiEnds'
+import { sheet } from '../motor/die'
 import { draw } from '../heavy/pintleKit'
 import { coal, garnet } from './shop'
 import { cast, flint, fog, orbit, silver } from './marqueShell'
@@ -107,179 +105,79 @@ function coupe(b:Car,s:number,q:number){
   }
 }
 
-
-// Two pressure-sealed optics, split at the actual lid seam. The
-// fluted reversing window sits in the inner cell. Adjacent to the
-// wraparound guide an outsized oblique prism takes the turn signal.
-function delivery(b:Car,s:number) {
-  const course=liftback(b,s)
-  const rows=course.map(({x,h,toe,lip,low,top,p,lamp})=>{
-    const a=Math.min(1,Math.max(0,(x-.26)/.06))
-    const k=.006+.005*a
-    const pocket=h-k-lip
-    const root=(n:number,d:number)=>p(low+n*(toe-low),d)
-    const mid=(n:number,d:number)=>p(lip+n*pocket,d)
-    const ridge=(n:number,d:number)=>p(h+k+(top-h-k)*n,d)
-    return [root(.04,.019),root(.24,.014),root(.4,.009),root(.64,.009),
-      root(.83,.004),lamp(toe),lamp(lip),mid(.06,.004),mid(.14,.01),
-      mid(.23,.013),mid(.34,.006),mid(.53,.006),mid(.68,.011),
-      mid(.79,.012),mid(.91,.003),lamp(h-k),lamp(h+k),
-      ridge(.23,.003),ridge(.55,.008),ridge(.83,.008),ridge(.95,.021)]
-  })
-  const split=course.findIndex(cell=>cell.x===.612)
-  const tile=(m:typeof coal,a:V[][],i:number,j:number)=>{
-    if(split<0){press(b,m,a,-s,i,j);return}
-    press(b,m,a.slice(0,split+1),-s,i,j)
-    press(b,seal,a.slice(split,split+2),-s,i,j)
-    press(b,m,a.slice(split+1),-s,i,j)
-  }
-  const coat=(m:typeof coal,i:number,j:number)=>tile(m,rows,i,j)
-  for(let i=0;i<rows.length-1;i++){
-    const a=rows[i],c=rows[i+1]
-    const x=course[i].x
-    const active=(j:number,id:number)=>{
-      if(i===split||!id){
-        press(b,i===split?seal:orbit,[a,c],-s,j,j+1)
-        return
-      }
-      const light:V=[s*(c[j][2]-a[j][2]),0,-s*(c[j][0]-a[j][0])]
-      b.rig.skin(id===9?0xff9d34:0xff3528,[a[j],c[j],c[j+1],a[j+1]],light,id)
+// The running strip and stop guide are straight. The cassette turns
+// around the wing behind them. The inboard chamfer belongs to the dark
+// reveal, leaving a broad shoulder of painted metal above the lamps.
+function tourer(b:Car,s:number,q:number){
+  const {mid,fine,t}=b
+  const {at,strip,f}=chamber(b,s,q)
+  const front=s>0
+  // One smoked cover bonded into the painted return. The optic, light
+  // guide and indicator live on three steps, sharing the same brow.
+  // A shallow inward sweep connects each cassette to the centre panel.
+  const inner=front?.188:.27, cut=front?.243:.315
+  const rim:Rim=[[inner,.626],[cut,.544],[.766,.544],[.791,.559],
+    [.791,.64],[.774,.66],[cut,.66],[inner,.65]]
+  const hoop=(w:number,z:number)=>rim.map(([x,h])=>at(.55+(x-.55)*w,.604+(h-.604)*w,z))
+  let ring=hoop(1,2.381)
+  for(const [scale,z,m] of (mid?[
+      [1,2.43,seal],[.986,2.436,iron],[.964,2.438,cast],[.948,2.435,coal]
+    ] as const:[[1,2.434,coal]] as const)){
+    const next=hoop(scale,z)
+    for(let i=0;i<ring.length;i++){
+      const j=(i+1)%ring.length
+      const normal:V=[q*(ring[j][1]-ring[i][1]),q*(ring[i][0]-ring[j][0]),0]
+      sheet(b,m,ring[i],ring[j],next[j],next[i],z<Math.abs(ring[i][2])?mul(normal,-1):normal)
     }
-    active(5,x<.312?0:x<.688?brake:x<.706?0:x<.778?9:0)
-    active(15,x>=.294&&x<.88?brake:0)
+    ring=next
   }
-  if(!b.mid){
-    const simple=rows.map(r=>[r[0],r[2],r[5],r[6],r[15],r[16],r[20]])
-    tile(coal,simple,0,2);tile(orbit,simple,3,4)
-    tile(garnet,simple,5,6)
-    return
-  }
-  coat(seal,0,2);coat(flint,2,3);coat(orbit,3,4)
-  coat(garnet,4,5);coat(garnet,6,7);coat(coal,7,9)
-  coat(orbit,9,10)
-  if(b.fine){
-    // The three-sided returns are displaced inward at both margins
-    // of the clear lens, so they cannot cut into the adjacent LED.
-    for(let i=0;i+1<rows.length;i++){
-      const x=course[i].x
-      const a=rows[i],c=rows[i+1]
-      if(x<.342||x>=.612){
-        press(b,i===split?seal:orbit,[a,c],-s,10,11)
-        continue
-      }
-      const chamber=x<.484
-      const n=chamber?4:2
-      const slat=(u:number,d:number)=>{
-        const l=mix(a[10],c[10],u),r=mix(a[11],c[11],u)
-        const p=mix(l,r,.11),q=mix(l,r,.86)
-        p[2]+=d;q[2]+=d
-        return [l,p,q,r]
-      }
-      for(let j=0;j<n;j++){
-        const v=[slat(j/n,0),slat((j+.21)/n,.0024),
-          slat((j+.51)/n,.0021),slat((j+.62)/n,-.002),
-          slat((j+.73)/n,-.002),slat((j+1)/n,0)]
-        for(const [k,m] of [orbit,chamber?fog:coal,chamber?flint:orbit,
-            chamber?silver:garnet,orbit].entries())press(b,m,v.slice(k,k+2),-s)
-      }
+  t.face(ring,orbit,f[0])
+  if(front){
+    strip(.235,.632,.487,.016)
+    strip(.738,.59,.035,.036,0,true)
+    // A single rectangular projector per side. The aperture stays on
+    // the surveyed centre through every drawing and has its own UVs.
+    const main:Rim=[[.492,.577],[.612,.577],[.612,.611],[.492,.611]]
+    projectorFace(b,main.map(([x,h])=>at(x,h,2.445)))
+    for(let i=0;i<4;i++){
+      const [x,h]=main[i],[u,v]=main[(i+1)%4]
+      t.face([at(x,h,2.445),at(u,v,2.445),at(u,v,2.414),at(x,h,2.414)],
+        i===0?flint:iron,[q*(v-h),x-u,0])
     }
-  }else coat(fog,10,11)
-  coat(orbit,11,13);coat(coal,13,14)
-  coat(garnet,14,15);coat(garnet,16,18)
-  coat(orbit,18,20)
-}
-
-function hatch(b:Car,s:number,q:number){
-  if(s<0)return delivery(b,q)
-  const {fine,mid,t}=b
-  // A slim cassette slides in from the wheelhouse. Both guides stay
-  // on the beam datum across the road face. Round the corner in plan
-  // and leave a blind interval before the independent side repeater.
-  const sweep=[
-    [.302,2.392,0],[.319,2.424,0],[.334,2.438,0],[.347,2.445,0],
-    [.413,2.445,0],[.479,2.445,0],[.506,2.445,0],[.693,2.445,0],
-    [.714,2.445,0],[.769,2.445,0],[.792,2.443,.166],
-    [.815,2.437,.353],[.838,2.425,.551],[.857,2.409,.743],
-    [.871,2.39,.877],[.88,2.368,.961],[.884,2.344,.993],
-    [.885,2.306,1],[.885,2.289,1],[.885,2.196,1],
-    [.885,2.18,1],[.882,2.166,1],[.858,2.156,1],
-  ].filter((_,i)=>fine||!(mid?[1,10,14,16,20]:[1,2,4,5,10,11,13,15,17,20,21]).includes(i))
-  const rows=sweep.map(([x,z,u])=>{
-    const v=Math.sqrt(1-u*u)
-    // Compress the optics across the thinner side panel, leaving
-    // the deep mounting webs at their original bearing depth. This
-    // keeps a continuous dark lens over the repeater and its ends.
-    const at=(h:number,d:number):V=>{
-      const recess=d>.026?d:d*(1-.704*u*u)
-      return [q*(x-u*recess),h,z-v*recess]
+    if(!mid)return
+    // Matte black sunshade, a thin lower knife edge, three unpowered
+    // condensers and a graduated field of prisms at the inner end.
+    t.box(cast,at(.552,.595,2.427),[.148,.055,.022],.005)
+    t.box(silver,at(.552,.573,2.438),[.126,.004,.006])
+    const w=fine?22:10
+    for(const x of (fine?[.381,.439,.672]:[.403,.672])){
+      const c=at(x,.592,2.435)
+      t.turn(iron,c,[[-.016,.025],[.003,.025],[.005,.021],[.002,.018]],w,f)
+      t.turn(fog,c,[[-.012,.019],[.004,.018],[.008,.013],[.009,0]],w,f)
+      if(fine)t.beam(silver,at(x-.009,.603,2.441),at(x+.003,.605,2.442),.002,.002)
     }
-    // Trim the inner aperture and sweep the lower flange up below
-    // the repeater. Keep both light pipes exactly parallel.
-    const inner=Math.max(0,.347-x),toe=inner*.49+.014*u
-    const heel=.071-.041*u*u
-    const port=x<.506?.018:0
-    return [
-      at(.535+toe,heel),at(.551+toe,.018),at(.556+toe,.011),
-      at(.559+toe,.008),at(.563+toe,.009),at(.568+toe*.86,.016),
-      at(.578+toe*.19,.016),at(.584,.007),at(.585,port),at(.604,port),
-      at(.606,.007),at(.609,.015),at(.617,.019),at(.623,.011),
-      at(.63,.008),at(.635,.012),at(.644,.012),at(.649,.003),
-      at(.651,0),at(.667,0),at(.669,.004),at(.671,.01),
-      at(.675,.009),at(.679,.006),at(.683,.007),at(.686,.013),
-      at(.691,.026),at(.697,heel+.003),
-    ]
-  })
-  // Short light pipes sit directly between the dark flutes of the
-  // reflector. The same moulded lands close the non-luminous bays.
-  for(let j=1;j<rows.length;j++){
-    const [x,z]=sweep[j-1],a=rows[j-1],c=rows[j]
-    const guide=(k:number,id:number)=>{
-      if(!id){
-        press(b,orbit,[a,c],q,k,k+1)
-        return
-      }
-      if(k===8&&id===diode){
-        projectorFace(b,[a[k],c[k],c[k+1],a[k+1]])
-        return
-      }
-      const n:V=[q*(a[k][2]-c[k][2]),0,q*(c[k][0]-a[k][0])]
-      b.rig.skin(id===9?0xffac37:0xd6efff,[a[k],c[k],c[k+1],a[k+1]],n,id)
+    if(fine)for(let j=0;j<8;j++){
+      const x=.262+.011*j
+      t.beam(cast,at(x,.603-j*.004,2.435),at(x+.01,.622,2.438),.003,.007)
     }
-    guide(8,x===.506?diode:x===.714||z===2.289?9:0)
-    guide(18,x>=.347&&x<.838&&z>2.4?diode:0)
-  }
-  if(!mid){
-    const rough=rows.map(a=>[a[0],a[3],a[8],a[9],a[18],a[19],a[23],a[27]])
-    press(b,seal,rough,q,0,2)
-    press(b,orbit,rough,q,3,4)
-    press(b,coal,rough,q,5,7)
-    return
-  }
-  const coat=(m:typeof coal,i:number,j:number)=>press(b,m,rows,q,i,j)
-  coat(b.ink,0,1);coat(seal,1,3);coat(flint,3,4)
-  coat(orbit,4,7);coat(fog,7,8);coat(orbit,9,12)
-  coat(cast,12,13);coat(silver,13,14)
-  coat(orbit,14,17);coat(fog,17,18);coat(orbit,19,22)
-  coat(flint,22,23);coat(coal,23,26);coat(b.ink,26,27)
-  if(!fine)return
-  // Saw-cut microprisms below the projector, aluminium tongues in the
-  // upper shade. The first and last prism are recessed at the gasket.
-  for(let i=0;i<8;i++){
-    const x=.509+.0228*i
-    const p=(u:number,y:number,z:number):V=>[q*(x+u),y,z]
-    const ribs=[0,.016].map(u=>[
-      p(u,.564,2.424),p(u,.571,2.435),p(u,.574,2.435),p(u,.577,2.427),
-    ])
-    press(b,fog,ribs,q,0,1)
-    press(b,steel,ribs,q,1,2)
-    press(b,orbit,ribs,q,2,3)
-  }
-  // Front and side are one glazing. Two unpowered condensers read as
-  // lenses within the dark field rather than another row of emitters.
-  for(const x of [.38,.446]){
-    const a:V=[q*x,.594,2.438],f=end(1)
-    t.turn(iron,a,[[-.022,.021],[.003,.021],[.004,.019],[.004,.015]],16,f)
-    t.turn(fog,a,[[.003,.016],[.005,.014],[.006,.009],[.006,0]],16,f)
+  }else{
+    // Two levels of polished red light guides, cut exactly at the door
+    // gap. A clear ribbed reversing lens is set into the bottom step.
+    strip(.319,.581,.248,.023)
+    strip(.583,.581,.151,.023)
+    strip(.745,.585,.034,.045,0,true)
+    strip(.324,.635,.243,.011)
+    strip(.583,.635,.151,.011)
+    if(!mid)return
+    t.box(seal,at(.575,.606,2.426),[.009,.128,.027])
+    t.box(fog,at(.389,.566,2.43),[.127,.018,.019])
+    const count=fine?22:9
+    for(let j=0;j<count;j++){
+      const x=.47+.251*j/(count-1)
+      if(Math.abs(x-.575)<.014)continue
+      t.beam(j%4?garnet:coal,at(x,.61,2.434),at(x+.005,.632,2.439),fine?.006:.014,.009)
+    }
+    if(fine)for(let j=0;j<7;j++)t.box(flint,at(.34+.016*j,.566,2.44),[.003,.014,.005])
   }
 }
 
@@ -319,6 +217,6 @@ function trail(b:Car,s:number,q:number){
   }
 }
 export function coachLamps(b:Car,id:number){
-  const drawing=id===10?coupe:id===11?hatch:trail
+  const drawing=id===10?coupe:id===11?tourer:trail
   for(const s of sides)for(const q of sides)drawing(b,s,q)
 }
