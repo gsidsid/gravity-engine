@@ -37,3 +37,25 @@ if (process.argv.includes('--gpu')) test('native city optics retain signs, proje
     assert(frames.badlandsTimber.data !== frames.iceTimber.data)
   }
 })
+
+if (process.argv.includes('--gpu') && !process.argv.includes('--port')) test('counter glass, tyre loads and distant steel respond to their real scene inputs', async t => {
+  const { overlays,steel } = await withGPU(async () => (await import('/tests/gpu-city-optics-browser.mjs')).details(window.fixture))
+  for (const [name,row] of Object.entries(overlays)) {
+    t.diagnostic(name + ' pixels=' + row.pixels + ' power=' + row.power.toFixed(3))
+    assert.ok(row.pixels>10 && Number.isFinite(row.power) && row.power>.001,name)
+  }
+  const { openDay,openNight,acrossDay,acrossNight,straight,steered,loaded } = overlays
+  assert.ok(openDay.power > acrossDay.power && acrossDay.power > acrossNight.power)
+  assert.ok(openNight.data !== acrossNight.data, 'opposite windows visible at night')
+  assert.ok(straight.data !== steered.data, 'steering moves the contact patch')
+  assert.ok(steered.data !== loaded.data, 'loaded wheels change the sill shadow')
+  t.diagnostic(JSON.stringify(steel))
+  for (const [name,row] of Object.entries(steel)) {
+    assert.equal(row.valid,row.pixels,name)
+    if (name==='hidden') assert.equal(row.pixels,0)
+    else assert.ok(row.pixels>10 && row.colour>0,name)
+  }
+  assert.ok(steel.partial.pixels>steel.road.pixels*.4 && steel.partial.pixels<steel.road.pixels*.6)
+  assert.ok(steel.thinPier.pixels<steel.pier.pixels && steel.thinRoad.pixels<steel.road.pixels)
+  assert.ok(steel.thinPier.rough>steel.pier.rough && steel.thinRoad.rough>steel.road.rough)
+})

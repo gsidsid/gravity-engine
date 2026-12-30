@@ -1,5 +1,6 @@
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
+import { surfaceMaterial } from '../../../gpu/surfaces.ts'
 import { curveWGSL } from '../../land/curve.ts'
 import { RADIUS } from '../../simulation/body.ts'
 import { heatedFloorKind, portCoverage } from '../../light/shelter.wgsl.ts'
@@ -126,6 +127,7 @@ export function horizonSteel(decks: Prototype[], column: Prototype) {
     attributes: ['position', 'normal', 'color', 'portFace'],
     uniforms: ['world', 'viewProjection', 'projection', 'pixels', 'portShare', 'curvature'],
   })
+  surfaceMaterial(material, 'skyline')
   material.onBindObservable.add(mesh => {
     const effect = material.getEffect()
     if (!effect) return
