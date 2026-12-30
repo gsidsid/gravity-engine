@@ -10,7 +10,7 @@ import { d2Rails } from '../workshop/d2Plan.ts'
 import { micaRails } from '../workshop/micaPlan.ts'
 import { micaLoad } from '../workshop/micaCargo.ts'
 import { consulRails } from '../workshop/consulPlan.ts'
-import { consoleBox, insulation, outsidePlant } from '../heavy/drawbarOptics.ts'
+import { consoleBox, insulation, outsidePlant, haulDistance, haulOpening, haulStays, haulMeter } from '../heavy/drawbarOptics.ts'
 
 // The metallic pass already carries local metres in lumenP. For moving
 // road glass alone its second copy can supply a world-oriented offset,
@@ -256,6 +256,7 @@ const aperture = String.raw`
           if((cabinID!=0||soji||riva)&&(abs(D.z)<.0002||endStop<=0.))endStop=1.e5;
           float tz=min(min(zt.x,zt.y),endStop);
           float ty=((D.y<0.?floorY:sash.y+.021)-P.y)*inv.y;
+          ${haulDistance}
           ${reveal}
           float closest=max(.012,min(ty,min(tx,tz)));
           vec3 hit=P+D*closest;
@@ -388,8 +389,9 @@ const aperture = String.raw`
               }
             }
             cut=max(cut,.038-post);
+            ${haulOpening}
             float aperture=1.-smoothstep(-aa,aa,cut);
-            if(cut<0.&&compact&&!enclosed)exitPane=closest;
+            if(cut<0.&&((compact&&!enclosed)||plantWindow))exitPane=closest;
             float metal=1.-smoothstep(.005,.014+aa,abs(cut-.024));
             float sill=1.-smoothstep(.004,.031+aa,abs(hit.y-sash.x+.039));
             float seatRail=1.-smoothstep(.011,.049+aa,abs(hit.y-sash.x+.127));
@@ -404,7 +406,9 @@ const aperture = String.raw`
             // During compilation and beyond the thin-pane distance the
             // second window still attenuates the exterior. The sky is
             // visible only above the urban horizon, not behind the seats.
-            if(compact&&!enclosed){
+            // Until the paired film is ready or beyond its range, work
+            // glass faces the same urban horizon as the passenger fleet.
+            if((compact&&!enclosed)||plantWindow||(job==1&&single)){
               float altitude=eye.y+.049*siteNoise(eye.xz*7.);
               vec3 field=mix(vec3(.089,.094,.099),vec3(.173,.181,.184),
                 smoothstep(-.147,.061,altitude));
@@ -881,6 +885,10 @@ const controls = String.raw`
             // service positions retain a visible red isolation switch.
             vec3 terminal=vec3(single?drive.x+.329:0.,drive.z+(single?.066:-.036),drive.w+.017);
             size=vec3(job==2?.098:.121,single?.097:.081,.049);
+            if(plantWindow&&job==2){
+              terminal+=vec3(.0,.035,.092);
+              size.y+=.035;
+            }
             if(senTrim){
               terminal=vec3(.173,.989,.706);
               size=vec3(.157,.078,.047);
@@ -896,8 +904,10 @@ const controls = String.raw`
                 float lip=1.-smoothstep(.002,.008+aa,abs(v.z+.031));
                 cabin=vec3(.054,.063,.072)*fill+.134*lip*fill;
               }
-              ${coupeDash}${namiMeter}cabin+=phosphor*(v.z<-.048?.27+.34*row:.064)*face;
-              if((job==1&&!mica)||job==2)cabin+=vec3(.551,.076,.02)*(1.-smoothstep(.013,.018+aa,length(v.xy-vec2(.061,.046))));
+              ${haulMeter}else{
+                ${coupeDash}${namiMeter}cabin+=phosphor*(v.z<-.048?.27+.34*row:.064)*face;
+                if((job==1&&!mica)||job==2)cabin+=vec3(.551,.076,.02)*(1.-smoothstep(.013,.018+aa,length(v.xy-vec2(.061,.046))));
+              }
               closest=t;
             }
           }
@@ -995,6 +1005,7 @@ export const roadGlass = String.raw`
           ${namiGuides}
           ${coupeStays}
           ${consoleBox}
+          ${haulStays}
           ${vestibule}
           ${sojiEntry}
           // Interior mirror on the roof bracket. Its reflection is
