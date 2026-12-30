@@ -15,7 +15,11 @@ import {plazaBoxes,retired} from '../../citykit/projectors/plan.ts'
 export { width, steps }
 export const cells=width*width
 export type Field={x:number,z:number,unit:number}
-export type Catchment = (field: Field, radius: number) => { wards: Uint32Array; galleries: Uint32Array }
+export type Catchment = {
+  local(field: Field, radius: number): { wards: Uint32Array; galleries: Uint32Array }
+  /** Ordered height sums of occupied addresses, excluding retired corners. */
+  heights: Float64Array
+}
 
 export function tile(unit:number,x:number,z:number):Field{
   const block=width*unit/8
@@ -31,7 +35,7 @@ export type Profile={x:number,z:number,u:number,v:number,top:number}[]
 export function* survey(city:Capital, profiles:readonly Profile[], field:Field, draw:Volume, templates?:Uint16Array, catchment?:Catchment){
   const radius=field.unit*width*.5+420
   const distant=field.unit>=steps[2]
-  const local=distant?undefined:catchment?.(field,radius)
+  const local=distant?undefined:catchment?.local(field,radius)
   const inset=field.unit===steps[0]?1.6:0
   const plazas=plazaPlan(city).at
   let work=0
@@ -53,9 +57,9 @@ export function* survey(city:Capital, profiles:readonly Profile[], field:Field, 
     if(distant){
       // At this spacing the streets are narrower than a texel. A
       // representative cornice carries steep ridges into the far survey.
-      let mean=0
-      for(let j=start;j<start+count;j++)if(!plaza||!retired(plaza,j))mean+=address(city,j)[4]
-      if(count)draw(x,z,u-14,v-14,c,s,below,level+mean/count*.73)
+      let sum=catchment?.heights[i]??0
+      if(!catchment)for(let j=start;j<start+count;j++)if(!plaza||!retired(plaza,j))sum+=address(city,j)[4]
+      if(count)draw(x,z,u-14,v-14,c,s,below,level+sum/count*.73)
     }else for(let j=start;j<start+count;j++){
       if(plaza&&retired(plaza,j))continue
       const [a,b,w,l,h,f,k,turn]=address(city,j)
@@ -69,7 +73,7 @@ export function* survey(city:Capital, profiles:readonly Profile[], field:Field, 
         }
       }else draw(wx,wz,(turn%2?l:w)-inset,(turn%2?w:l)-inset,c,s,below,level+h+(f>=9&&f<=15?22:0))
     }
-    work+=count
+    if(!distant||!catchment)work+=count
   }
   if(city.gate)for(const {box} of gateBoxes(city.gate,{x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box

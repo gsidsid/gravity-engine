@@ -261,7 +261,7 @@ test('a rolling light well visits exactly the original wards and galleries in su
         plan.around({ x: -22000, z: 32000 }, 1640)
       return rows
     }
-    assert.deepEqual(project(plan.catchment), project(undefined))
+    assert.deepEqual(project({local:plan.catchment,heights:new Float64Array(city.wards.length)}), project(undefined))
   }
 })
 

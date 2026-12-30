@@ -81,7 +81,7 @@ export function districts(){
    ids.set(extra,at)
    return ids.sort()
  }
- const catchment:Catchment=(field,radius)=>{
+ const catchment:Catchment['local']=(field,radius)=>{
    const zones=around(field,radius+padding)
    // A paused chart cannot share the live camera's scratch sector list.
    // Preserve original order even for coincident roofs in adjacent sectors.

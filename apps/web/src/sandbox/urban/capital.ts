@@ -57,7 +57,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const sectors=districts()
   const cables:number[]=[]
   let extent=0
-  const sky=daylight(root,city,profiles,templates,archived?.paper,sectors.catchment)
+  const heights=new Float64Array(city.wards.length)
+  const sky=daylight(root,city,profiles,templates,archived?.paper,{local:sectors.catchment,heights})
   const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0)
   const streets=new Streets(root,hardware,sky,entry)
   const plazas=plazaPlan(city)
@@ -112,9 +113,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     place(blocks,j*32,x,y,z,c,s,u/168,1,v/102)
     const height=w[10]>=4?32:12
     place(blocks,j*32+16,x,y-height,z,c,s,u/168,(d-height)/100,v/102)
+    let total=0
     for(let i=start;i<start+n;i++){
       if(plaza&&retired(plaza,i))continue
       const a=address(city,i,frontageRow),lot=building(w,a,scratch),[,,width,depth,h,f]=a
+      total+=h
       const k=halls.orders.get(i)??(worksites.has(i)?1:select(w,a))
       if(f===15)skylineLots.push([...lot.slice(0,8),5,0,...lot.slice(10)] as UrbanLot)
       else if(f>=46&&f<=67)skylineLots.push([...lot])
@@ -140,6 +143,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(arrival&&nearby&&sharedWall(f,k)&&!occupied.has(type)&&
         wallDistance(stakes,i,arrival,width,depth,h)<wallReach(h)+streetMotion)occupied.add(type)
     }
+    heights[j]=total
     const sector=sectors.at(x,y,z,d,tallest[j])
     sector.streets.push(j)
     if(plaza||landmarks[j])sector.special.push(j)

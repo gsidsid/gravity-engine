@@ -2,7 +2,29 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { withGPU } from './gpu-fixture.mjs'
 import { lightVolumes, lightWells } from '../src/sandbox/urban/daylight/projection.ts'
-import { cells, tile, width } from '../src/sandbox/urban/daylight/plan.ts'
+import { cells, survey, tile, width } from '../src/sandbox/urban/daylight/plan.ts'
+
+test('the remote lighting page preserves exact shelf heights without revisiting addresses', () => {
+  const wards = [], houses = [], heights = new Float64Array(500)
+  const city = { wards, houses, walks: [], basins: [] }
+  for (let i = 0; i < heights.length; i++) {
+    const count = i % 11
+    wards.push([i * 67 - 3400, -117, 93, 69, 150, 28, 1, 0, houses.length, count, 0, i])
+    for (let j = 0; j < count; j++) {
+      const h = 100.02 + (i + j) % 7 / 3
+      houses.push([j * 8, 13, 2, 2, h, 0, 0, 0])
+      heights[i] += h
+    }
+  }
+  const collect = index => {
+    const rows = [], field = tile(72, 6100, 0)
+    for (const _ of survey(city, [], field, (...values) => rows.push(values), undefined, index)) {}
+    return rows
+  }
+  const reference = collect()
+  Object.defineProperty(city, 'houses', { get: () => assert.fail('full chart decoded') })
+  assert.deepEqual(collect({ heights, local: () => assert.fail('full chart used a local index') }), reference)
+})
 
 test('light-well projections retain the newest field and publish its origin only with its command', () => {
   const jobs = [], image = { schedule(job) { jobs.push(job) } }
