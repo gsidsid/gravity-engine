@@ -1,3 +1,4 @@
+import { releaseDetail } from './scripts/releaseDetail.ts'
 import { raySynapse } from './scripts/raysynapse.ts'
 import { releaseShaders } from './scripts/releaseShaders.ts'
 import { workerEntries } from './scripts/streetEntry.ts'
@@ -11,7 +12,7 @@ import { releaseGlobe } from './scripts/releaseGlobe.ts'
 
 export default defineConfig({
   define: { __GRAVITY_REVISION__: JSON.stringify(buildRevision()) },
-  plugins: [raySynapse(), releaseShaders(), react(), workerEntries(), releaseRoads(), developmentRoads(), releaseElevations(), releaseDistricts(), releaseGlobe(), releaseFurniture()],
+  plugins: [raySynapse(), releaseDetail(), releaseShaders(), react(), workerEntries(), releaseRoads(), developmentRoads(), releaseElevations(), releaseDistricts(), releaseGlobe(), releaseFurniture()],
   optimizeDeps: { exclude: ['raysynapse'], entries: ['index.html', 'compat.html', 'sandbox.html'] },
   worker: { format: 'es' },
   server: {

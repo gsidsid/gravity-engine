@@ -2,7 +2,7 @@ import { signal, navigation, type Lens } from '../vessel/navigation'
 import type { Scene } from '@babylonjs/core/scene'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Material } from '@babylonjs/core/Materials/material'
-import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { DetailMesh } from '../../raysynapse/detailMesh.ts'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { surfaces } from './surfaces'
 import { prepareStation } from './arrival'
@@ -11,8 +11,9 @@ import { tau } from './geometry'
 
 export const stationRange = 22_000
 
-function install(mesh: Mesh, solid: Hulls['dock']) {
+function install(mesh: DetailMesh, solid: Hulls['dock']) {
   Object.assign(new VertexData(), solid).applyToMesh(mesh)
+  mesh.prepareDetail(true)
 }
 
 /** Metres, right handed, Y up. The fixed forward collar faces local +Z. */
@@ -21,7 +22,7 @@ export function createStation(scene: Scene) {
   const rotor = new TransformNode('station.habitat', scene)
   rotor.parent = root
   function caster(parent: TransformNode) {
-    const mesh = new Mesh(parent.name + '.hull', scene)
+    const mesh = new DetailMesh(parent.name + '.hull', scene)
     mesh.parent = parent
     mesh.sideOrientation = Material.CounterClockWiseSideOrientation
     mesh.isPickable = false

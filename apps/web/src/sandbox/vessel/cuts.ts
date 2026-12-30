@@ -1,5 +1,7 @@
 import type { Part } from '../simulation/airframe'
 import type { Slices } from '../view/slices'
+import { finStump, wingStump } from './shape.ts'
+export { finStump, wingStump } from './shape.ts'
 import { trace } from './skin'
 import { flightPaint as paint } from './paint'
 import { add, type Coating, mul, Shell, type V } from './geometry'
@@ -33,9 +35,6 @@ export type Cuts = {
   caps: { part: number; beside: number; index: ArrayLike<number> }[]
 }
 
-// Wings break outside the engines that they carry, fins above them.
-export const wingStump = 6.75
-export const finStump = 2.05
 /** Chromate primer on what never sees daylight. */
 const primer: Coating = [0x5d5f42, 0.62, 0.12]
 const wall: Coating = [0x34362b, 0.7, 0.12]

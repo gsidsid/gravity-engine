@@ -1,7 +1,8 @@
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
+import { DetailMesh } from '../../raysynapse/detailMesh.ts'
 import { pipelineOf } from '../light/pipeline'
 import { webOf, type Painter } from '../light/web'
-import { registerReveal, setReveal } from './reveal'
+import { registerReveal, setReveal, visibility } from './reveal'
 import { attachCoating } from './environment'
 import { resolveHull, type HullShape } from './shape'
 export { defaultHull, resolveHull, type HullSection, type HullShape } from './shape'
@@ -49,6 +50,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   // Left and right elevon, then left and right rudder, as the flight reports
   // them. A mesh keeps the axes of the ship and turns about its hinge line.
   let surfaces: { mesh: Mesh; pivot: Vector3; axis: Vector3; angle: number; at?: Triple }[] = []
+  let intact = true
   function createChassis() {
     const body = new Shell(true)
     const side = () => ({ elevon: new Shell(true), rudder: new Shell(true) })
@@ -62,7 +64,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       expose(mesh)
       return { mesh, pivot: from, axis: to.subtract(from).normalize(), angle: 0 }
     })
-    const mesh = uploadShell(body, 'Kestrel • flight chassis', root, scene, coat.material, 'plates')
+    const mesh = uploadShell(body, 'Kestrel • flight chassis', root, scene, coat.material, 'plates', DetailMesh)
     expose(mesh)
     return mesh
   }
@@ -83,6 +85,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     }
   }
   function expose(mesh: Mesh) {
+    if (mesh instanceof DetailMesh) mesh.prepareDetail(false, () => intact && visibility(root) > 0)
     const web = webOf(scene)
     if (!web) return
     const color = mesh.getVerticesData('color')!,
@@ -215,7 +218,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     if (!modules.has(pod)) {
       const shell = new Shell(true)
       moduleShell(shell, pod, shape)
-      const mesh = uploadShell(shell, 'Kestrel • ' + pod, root, scene, coat.material, 'plates')
+      const mesh = uploadShell(shell, 'Kestrel • ' + pod, root, scene, coat.material, 'plates', DetailMesh)
       modules.set(pod, mesh)
       expose(mesh)
     }
@@ -245,6 +248,9 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     const hardware = wounds?.hardware
     scars.update(frame, wounds)
     flex += ((around?.flex ?? 0) - flex) * Math.min(1, 6 * frame)
+    // Elastic wing triangles are pinned at every detail level. Permanent
+    // bends or torn parts still need the complete authored geometry.
+    intact = !hardware?.parts?.some(p => p.away || p.bend?.some(a => a !== 0))
     const moved = folds.update((i) => hardware?.parts?.[i]?.bend, Math.abs(flex) < 1e-4 ? 0 : flex)
     if (around) pieces.prepare(frame, hardware)
     const broke = pieces.update(hardware, around, shed)

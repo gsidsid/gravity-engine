@@ -1,7 +1,7 @@
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Part } from '../simulation/airframe'
 import type { Triple } from '../simulation/schema'
-import { finStump, wingStump } from './cuts'
+import { finStump, wingSpring } from './shape.ts'
 
 // Wings and fins that bend: a little and evenly under every load, and for good close
 // to the root when they are overloaded. The skin follows in the vertex shader, so a
@@ -79,7 +79,7 @@ export function createFolds(material: ShaderMaterial) {
         const wing = span(2) > span(1)
         const foot = Math.min(...p.points_m.map((v) => Math.abs(v[2])))
         const root: Triple = wing
-          ? [0, mean[1], side * (wingStump - 0.25)]
+          ? [0, mean[1], side * wingSpring]
           : [0, finStump - 0.1, side * (foot + 0.5)]
         const out: Triple = wing ? [0, 0, side] : [0, 1, 0]
         return [

@@ -22,8 +22,9 @@ export function* shellMesh(
   scene: Scene,
   mat: Material,
   detail: ShellDetail = 'plain',
+  MeshType = Mesh,
 ) {
-  return installShell(yield* shellBuffers(shell, detail), name, parent, scene, mat)
+  return installShell(yield* shellBuffers(shell, detail), name, parent, scene, mat, true, MeshType)
 }
 
 export function installShell(
