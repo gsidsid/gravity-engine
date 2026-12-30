@@ -447,6 +447,38 @@ void main(){
   // Windows and panels wide enough to be seen as such are drawn by their own
   // surface. A marker lamp has none.
   float small=e.radius<.13?1.:1.-smoothstep(.4,.9,e.radius/(-v.z*pixel));
+  // Motorway tail guides are already resolved horizontally for a long
+  // time after their 18–22 mm ribbons disappear between pixel rows.
+  // Restore only part of the missing vertical coverage, in the frame
+  // of the actual guide. Its halo, beam and brake power are unchanged.
+  if(e.beat==.25&&e.radius>.15&&e.radius<.178&&e.color.r>3.9&&
+     e.color.g<.19&&e.color.b<.05&&small<1.&&lobe>.58){
+    float ribbon=1.-smoothstep(.42,1.16,.022/(-v.z*pixel));
+    float recover=ribbon*smoothstep(.58,.94,lobe);
+    if(recover>0.){
+      vec3 side=vec3(e.axis.z,0.,-e.axis.x)*mat3(observer);
+      vec2 axis=side.xy+side.z*(v.xy/-v.z);
+      float extent=max(.001,length(axis));
+      axis/=extent;
+      float rx=mix(max(pixel*.91,extent*e.radius/-v.z),wide,small);
+      float ry=mix(pixel*.84,wide,small);
+      // A guide sits eighteen millimetres beyond its painted carrier.
+      // Exclude a nearer blocker, even inside the broad marker depth bias.
+      float there=metres(texelFetch(depthMap,ivec2(clamp((.5*c+.5)*full,vec2(0.),full-1.)),0).r);
+      float visible=smoothstep(-.17,-.044,there+v.z);
+      float weight=mix(.265*recover*visible,1.,small);
+      float power=e.power*lobe*exp(-beam.x*d)/(d*d*3.14159*rx*ry);
+      if(power*weight<.004)return;
+      float cover=showing(c*.5+.5,-v.z,.0035)*weight;
+      if(cover<=0.)return;
+      vCore=e.color*min(power,400.)*cover;
+      vGlare=vec3(0.);vWide=1.;
+      vAcross=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+      vec2 span=axis*(rx*vAcross.x)+vec2(-axis.y,axis.x)*(ry*vAcross.y);
+      gl_Position=vec4(c+2.4*span/lens.xy,0.,1.);
+      return;
+    }
+  }
   if(small<=0.)return;
   float light=e.power*lobe*exp(-beam.x*d)/(d*d*3.14159*wide*wide);
   if(light<.004)return;
