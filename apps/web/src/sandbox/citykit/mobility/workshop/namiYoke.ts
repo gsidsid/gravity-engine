@@ -2,7 +2,7 @@ import { type Car, seal, iron } from '../../../urban/fleet/schedule'
 import type { V } from '../../../vessel/geometry'
 import { press } from '../motor/pressingDie'
 import { rib } from '../motor/monocoque'
-import { sheet } from '../motor/die'
+import { mix, sheet } from '../motor/die'
 import { type Body, cast, flint, orbit } from './marqueShell'
 import { coal } from './shop'
 
@@ -13,16 +13,42 @@ import { coal } from './shop'
 // [station, crown, height over glazing, inward draw at shoulder, detail]
 const loft=[
   [-1.326,1.473,.034,.034,0],
-  [-1.108,1.563,.04,.025,2],
-  [-.991,1.604,.033,.033,0],
-  [-.819,1.649,.046,.024,1],
-  [-.534,1.687,.05,.024,2],
-  [-.221,1.704,.04,.033,0],
-  [.374,1.681,.036,.025,1],
-  [.537,1.655,.028,.036,0],
-  [.694,1.612,.033,.026,2],
-  [.878,1.537,.029,.037,0],
+  [-1.202,1.499,.036,.032,0],
+  [-1.003,1.536,.043,.026,2],
+  [-.805,1.565,.037,.031,0],
+  [-.534,1.591,.043,.025,1],
+  [-.221,1.601,.039,.031,0],
+  [.144,1.587,.036,.025,1],
+  [.367,1.559,.031,.036,0],
+  [.529,1.522,.033,.026,2],
+  [.671,1.477,.029,.037,0],
 ]
+
+// The last cheek is a continuation of the painted wing. The upper
+// hem runs into the roof and its lower end splays over the wheel.
+// A short black return closes the inside of the fixed quarter.
+export function namiSail(b:Car,s:number,[a,c,d,e]:[V,V,V,V]){
+  const us=b.fine?[0,.113,.347,.688,.889,.957,1]:b.mid?[0,.23,.787,.941,1]:[0,.554,1]
+  const rows=us.map(u=>{
+    const top=mix(a,c,u),foot=mix(e,d,u)
+    const load=4*u*(1-u)
+    const at=(v:number,w:number):V=>{
+      const [x,y,z]=mix(top,foot,v)
+      return [x+s*load*w,y,z]
+    }
+    return b.fine?[top,at(.063,.009),at(.438,.024),at(.865,.031),at(.966,.016),foot]:
+      [top,at(.73,.026),foot]
+  })
+  press(b,b.ink,rows,s)
+  const rear=([x,y,z]:V):V=>[x-s*.021,y,z]
+  sheet(b,coal,rear(a),rear(c),rear(d),rear(e),[-s,0,0])
+  sheet(b,seal,c,d,rear(d),rear(c),[0,0,1])
+  sheet(b,seal,a,e,rear(e),rear(a),[0,0,-1])
+  if(b.mid){
+    sheet(b,coal,a,c,rear(c),rear(a),[0,1,0])
+    sheet(b,coal,d,e,rear(e),rear(d),[0,-1,0])
+  }
+}
 
 export function namiYoke(b:Car,s:number,body:Body){
   const {fine,mid,t}=b,{posts}=body

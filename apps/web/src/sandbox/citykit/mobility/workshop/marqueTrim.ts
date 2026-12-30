@@ -5,6 +5,7 @@ import { metal } from '../../../port/metalwork'
 import { roll, press } from '../motor/pressingDie'
 import { mix } from '../motor/die'
 import { cast, chalk, flint, orbit, silver, teal } from './marqueShell'
+import { namiWeb, webFoot, webLean, webX } from './namiPlan'
 
 const lining=metal.cord(0x393532), piping=metal.cord(0xb3a48b)
 const saddle=metal.cord(0x694c39), pull=metal.cord(0x996740)
@@ -62,21 +63,34 @@ function seat(b:Car,s:number,front:boolean){
   const lower=b.theme==='ice'?metal.cord(0x384958):b.theme==='badlands'?metal.cord(0x574c40):wool
   const cloth=b.theme==='ice'?metal.cord(0x616666):b.theme==='badlands'?metal.cord(0x87482a):saddle
   t.box(cast,at(0,.676,-.016),[.329,.146,.329])
-  neck(b,x,z,front?cloth:lower,front)
+  neck(b,x,z,cloth,front)
   if(!front){
     // A broad 60/40 rear bench. Each back hinges over its own squab.
     // Both leaves clear the travelling reel and the folded cargo cover.
     const centre=x+.0605-.0305*s,w=.3035-.0605*s
     t.box(lower,[centre,.771,z],[2*w,.112,.407])
-    t.loft(lower,[
+    const rows=[
       [.757,w-.012,.062,.032,0,-.116],[.849,w,.078,.036,0,-.131],
-      [1.083,w-.002,.072,.037,0,-.172],[1.145,w-.014,.061,.027,0,-.183],
+      [1.057,w-.002,.072,.037,0,-.169],[1.145,w-.014,.061,.027,0,-.183],
       [1.166,w-.035,.039,.021,0,-.186],
-    ],[centre,0,z],[Y,X,Z])
-    if(fine){
-      t.beam(lining,at(-x+centre-w+.035,1.093,-.105),at(-x+centre+w-.035,1.093,-.105),.008,.009)
-      t.beam(slate,at(-x+centre-w+.035,1.127,-.119),at(-x+centre+w-.035,1.127,-.119),.016,.011)
-    }
+    ].map(([y,u,h,k,,d])=>{
+      const p=(a:number,v:number,drop=0):V=>[centre+a,y-drop,z+d+v]
+      const l=-u+.055,r=u-.055
+      const seam=y===1.057
+      const lift=(a:number)=>seam?.164*Math.abs(centre+a-x):0
+      const first=p(-u,h-k)
+      return [first,p(-u+k,h),p(l,h,lift(l)),p(x-centre,h+(seam?.006:0)),
+        p(r,h,lift(r)),p(u-k,h),p(u,h-k),p(u,-h+k),p(u-k,-h),p(-u+k,-h),p(-u,-h+k),first]
+    })
+    // The webbing and break in the 60/40 leaves stay clear of the
+    // bound yoke. Centre each woven insert under its own headrest.
+    press(b,cloth,rows,-1,0,2)
+    press(b,lower,rows.slice(0,3),-1,2,4)
+    press(b,cloth,rows.slice(2),-1,2,4)
+    press(b,cloth,rows,-1,4,6)
+    press(b,slate,rows,-1,6)
+    t.face(rows[0].slice(0,-1),slate,[0,-1,0])
+    t.face(rows[4].slice(0,-1),cloth,Y)
     return
   }
   if(!fine){
@@ -152,9 +166,9 @@ function seat(b:Car,s:number,front:boolean){
 // The web sits in its unloaded position on the inside of the jamb.
 function belt(b:Car,s:number,front:boolean){
   const {t,fine}=b
-  const y=.769,h=front?.626:.581,low=front?-.129:-1.308,hi=front?-.165:-1.102
-  const pt=(u:number,d=0,w=0):V=>[s*(.612+.026*u*h+d),y+u*h,low+(hi-low)*u+w]
-  const ear:V=front?[s*.757,1.403,-.211]:[s*.692,1.358,-1.141]
+  const {span:h,low,high:hi,ear:post}=namiWeb(front),y=webFoot
+  const pt=(u:number,d=0,w=0):V=>[s*(webX+webLean*u*h+d),y+u*h,low+(hi-low)*u+w]
+  const ear:V=[s*post,y+h+.008,hi]
   t.beam(lining,ear,pt(1,-.009,-.015),.051,.052)
   t.beam(cast,pt(0,-.012),[s*.823,y+.006,low-.022],.052,.054)
   if(fine){

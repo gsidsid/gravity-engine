@@ -1,4 +1,4 @@
-name: Capital kerboffset1438 study
+name: Capital kerbpillar1445 study
 on:
   workflow_dispatch:
 permissions:
@@ -43,70 +43,52 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: coupe
+      - name: namiBodyFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
-      - name: fishtailFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiBodyFit.mjs 11 2>&1 | tee namiBodyFit.txt
+      - name: namiBrow
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/fishtailFit.mjs 2>&1 | tee fishtailFit.txt
-      - name: underwingFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiBrow.mjs 2>&1 | tee namiBrow.txt
+      - name: namiGauge
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/underwingFit.mjs 2>&1 | tee underwingFit.txt
-      - name: afterdeckGuides
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiGauge.mjs 2>&1 | tee namiGauge.txt
+      - name: shutFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/afterdeckGuides.mjs 2>&1 | tee afterdeckGuides.txt
-      - name: foredraftSkin
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/foredraftSkin.mjs 2>&1 | tee foredraftSkin.txt
-      - name: airgateFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/airgateFit.mjs 2>&1 | tee airgateFit.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/shutFit.mjs 2>&1 | tee shutFit.txt
       - name: lightSeat
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/lightSeat.mjs 2>&1 | tee lightSeat.txt
-      - name: afterdeckTie
+      - name: namiCanopy
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/afterdeckTie.mjs 2>&1 | tee afterdeckTie.txt
-      - name: afterdeckEdge
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiCanopy.mjs 2>&1 | tee namiCanopy.txt
+      - name: namiSight
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/afterdeckEdge.mjs 2>&1 | tee afterdeckEdge.txt
-      - name: sidewinderFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sidewinderFit.mjs 2>&1 | tee sidewinderFit.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiSight.mjs 2>&1 | tee namiSight.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerboffset1438-${{ matrix.mission }}
+          name: kerbpillar1445-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
