@@ -1,4 +1,4 @@
-name: Capital kerbquarter30 study
+name: Capital kerbglaze30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,44 +38,25 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: senRail
+      - name: combVerify
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/senRail.mjs 2>&1 | tee senRail.txt
-      - name: sumiRails
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sumiRails.mjs 2>&1 | tee sumiRails.txt
-      - name: senSpill
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/senSpill.mjs 2>&1|tee spill.txt;fi
-      - name: horizonPress
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/horizonPress.mjs 2>&1 | tee horizonPress.txt
-      - name: sailScan
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sailScan.mjs 2>&1 | tee sailScan.txt
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/combVerify.mjs 2>&1|tee combVerify.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbquarter30-${{ matrix.mission }}
+          name: kerbglaze30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
