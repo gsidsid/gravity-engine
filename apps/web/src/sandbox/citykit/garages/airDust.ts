@@ -1,4 +1,4 @@
-import { metal } from '../../port/metalwork'
+import { formedTube, metal } from '../../port/metalwork'
 import { X,Y,Z,roll,tilt } from '../../vessel/geometry'
 import { type Yard,iron,seal,steel,nickel,sides } from './yard'
 
@@ -42,15 +42,29 @@ export function collector(b:Yard,x:number,step:number,i:number){
   t.pipe(mill,[x+s*.779,1.461,v-.755],[tx+s*.215,1.461,v-.755],.13,fine?10:6)
   box(iron,tx,1.477,v-.804,.289,.408,.638)
   // Replaceable bottom skid with two recessed forklift sockets.
-  box(foundry,x,.761,v-.462,w-.144,.614,.417)
+  const pitch=w*.226
+  // The lift channels are open right through the skirt. Keep the
+  // dark rear plates a full 220 mm back from the steel scuff pads.
+  box(foundry,x,.926,v-.451,w-.144,.287,.383)
+  box(foundry,x,.497,v-.454,w-.137,.118,.384)
+  box(burn,x,.671,v-.46,2*pitch-.35,.349,.367)
   for(const sign of sides){
-    const u=x+sign*w*.275
-    box(mill,u,.681,v-.292,.592,.327,.223)
-    box(seal,u,.66,v-.199,.446,.193,.109)
+    const u=x+sign*pitch
+    const margin=w*.5-pitch-.237
+    box(foundry,u+sign*(margin*.5+.184),.673,v-.461,margin,.337,.389)
+    box(seal,u,.672,v-.434,.406,.319,.064)
+    box(mill,u,.787,v-.328,.497,.071,.262)
+    box(mill,u,.559,v-.326,.493,.069,.271)
+    for(const hand of sides)box(mill,u+hand*.196,.662,v-.33,.072,.246,.254)
     if(fine){
-      box(zinc,u,.549,v-.188,.472,.071,.101)
-      box(iron,u,1.189,v-.329,.177,.346,.236)
-      t.pipe(steel,[u-.118,1.218,v-.225],[u+.118,1.218,v-.225],.049,8)
+      t.box(zinc,[u,.565,v-.21],[.373,.037,.091],0,roll(.183))
+      box(iron,u,1.189,v-.329,.188,.337,.236)
+      box(leather,u,1.172,v-.212,.131,.203,.031)
+      t.pipe(steel,[u-.118,1.218,v-.225],[u+.118,1.218,v-.225],.034,8)
+      box(mill,u,1.168,v-.188,.073,.166,.039)
+      box(zinc,u,1.083,v-.226,.103,.037,.144)
+      t.pipe(foundry,[u,1.091,v-.246],[u,1.091,v-.14],.023,6)
+      box(foundry,u,.962,v-.267,.299,.032,.064)
     }
   }
   if(!fine)return
@@ -58,10 +72,18 @@ export function collector(b:Yard,x:number,step:number,i:number){
   // behind the skid. Service hose and anti-rattle block at the far leg.
   t.pipe(foundry,[x,1.482,v-.782],[x,1.482,v-.447],.177,12)
   t.pipe(zinc,[x,1.482,v-.483],[x,1.482,v-.409],.086,8)
+  t.pipe(iron,[x,1.482,v-.428],[x,1.482,v-.382],.044,6)
   t.beam(steel,[x,1.482,v-.444],[x-s*.426,1.614,v-.444],.071,.056)
   t.pipe(iron,[x-s*.426,1.614,v-.451],[x-s*.426,1.614,v-.304],.055,8)
-  t.pipe(leather,[tx,1.611,v-.517],[tx,2.257,v-.517],.043,8)
-  box(mill,tx,1.973,v-.584,.289,.087,.252)
+  // The hose takes a slight bow away from the pin. A hard elbow
+  // and two shoulders connect it to the existing pressure line.
+  const jack=tx-s*.041
+  formedTube(t,leather,[[jack,1.57,v-.643],[jack,1.692,v-.443],
+    [jack-s*.141,1.937,v-.398],[jack-s*.136,2.201,v-.468],
+    [jack-s*.107,2.337,v-.646]],.028,.093,6)
+  t.pipe(steel,[jack,1.624,v-.627],[jack,1.698,v-.464],.049,7)
+  box(mill,jack-s*.132,2.187,v-.499,.191,.084,.216)
+  box(zinc,jack-s*.107,2.249,v-.635,.129,.188,.112)
   // Rod wiper and the split collar of the hydraulic cylinder.
   const collar=x+s*.821
   t.pipe(iron,[collar-s*.062,1.461,v-.755],[collar+s*.061,1.461,v-.755],.156,12)
@@ -74,43 +96,82 @@ export function collector(b:Yard,x:number,step:number,i:number){
     t.pipe(iron,[x+j*w*.342,2.238,v-.432],[x+j*w*.342,2.238,v-.336],.034,6)
 }
 
-// Cabinet on the terminal pier. The upper handwheel isolates the line;
-// a separate shrouded breather at its foot keeps dust off the filter.
+// The breather sheds dust above the controls. A full palm can pass
+// behind the wheel at standing height, well clear of the ramp wall.
+// The wet return and drop bowl are separately serviceable from the front.
 export function diverter(b:Yard,x:number){
   const {v,t,box,fine}=b
+  const u=x-.264,h=1.512
   box(iron,x,2.216,v-.284,1.774,3.074,.258,.039)
-  box(mill,x,2.712,v-.21,1.582,1.814,.187)
-  box(seal,x,1.247,v-.215,1.485,.928,.144)
+  box(mill,x,1.591,v-.213,1.566,1.664,.122)
+  box(seal,x,2.967,v-.208,1.505,1.017,.143)
+  box(foundry,x,2.385,v-.175,1.594,.146,.186)
   for(const s of sides){
-    const u=x+s*.718
-    box(b.frame,u,1.229,v-.149,.117,.904,.152)
-    if(fine)t.pipe(iron,[u,1.923,v-.136],[u,1.923,v-.064],.042,6)
+    const a=x+s*.747
+    box(b.frame,a,2.949,v-.164,.118,1.088,.178)
+    box(iron,a,1.587,v-.156,.071,1.485,.079)
   }
-  const rollBlade=roll(.659)
-  for(let i=0;i<4;i++)
-    t.box(zinc,[x,.919+.196*i,v-.109],[1.367,.038,.156],0,rollBlade)
-  box(foundry,x,1.686,v-.147,1.589,.148,.196)
-  const u=x-.264,h=2.628
-  box(b.frame,u,h,v-.132,.798,.921,.094)
-  t.pipe(iron,[u,h,v-.117],[u,h,v-.057],.147,fine?12:7)
-  t.band(clay,[u,h,v],-.081,-.039,.344,.295,fine?.01:0,fine?20:10,[Z,X,Y])
-  for(const a of [-.183,Math.PI*.5-.183])
-    t.box(clay,[u,h,v-.064],[.631,.042,a>0?.032:.026],0,tilt(a))
-  box(iron,x+.429,h,v-.122,.329,1.393,.142)
+  // A rolled edge faces down, away from the air stream. The return
+  // stops just shy of each stile to allow for thermal movement.
+  const blade=roll(.58)
+  for(let i=0;i<5;i++){
+    const y=2.574+i*.187
+    t.box(i?mill:foundry,[x,y,v-.129],[1.445,.051,.221],0,blade)
+    if(fine){
+      const front=y+.105*blade[2][1]
+      box(i===2||i===3?zinc:burn,x,front-.018,v-.129+.105*blade[2][2],
+        1.372,.057,.031)
+    }
+  }
+  box(iron,u,h,v-.166,.746,.842,.054)
+  t.pipe(b.frame,[u,h,v-.231],[u,h,v-.119],.188,fine?12:8)
+  t.pipe(foundry,[u,h,v-.171],[u,h,v-.094],.148,fine?12:8)
+  t.pipe(steel,[u,h,v-.13],[u,h,v-.053],.059,fine?9:7)
+  t.band(clay,[u,h,v],-.069,-.024,.289,.251,fine?.009:0,fine?20:10,[Z,X,Y])
+  for(let j=0;j<3;j++){
+    const a=-.218+2*Math.PI*j/3,c=Math.cos(a),d=Math.sin(a)
+    t.box(clay,[u+.144*c,h+.144*d,v-.056],[.254,.034,.023+j*.002],0,tilt(a))
+  }
+  t.pipe(mill,[u,h,v-.087],[u,h,v-.031],.084,8)
+  const k=x+.406
+  box(iron,k,1.624,v-.143,.368,1.285,.123)
+  t.pipe(leather,[k,2.048,v-.113],[k,2.048,v-.054],.156,fine?14:8)
+  t.pipe(zinc,[k,2.048,v-.091],[k,2.048,v-.048],.128,fine?14:8)
+  box(leather,k,1.48,v-.098,.141,.655,.084)
+  t.pipe(mill,[k,1.166,v-.073],[k,1.813,v-.073],.046,fine?9:6)
+  box(b.paint,k,1.453,v-.051,.068,.093,.066)
+  for(const s of sides)box(steel,k,1.488+s*.306,v-.081,.238,.079,.104)
   if(!fine)return
-  t.pipe(nickel,[u,h,v-.092],[u,h,v-.026],.059,6)
-  // A covered sight flask with float and high / low stops beside the
-  // isolation wheel. The cup and jackets protect it from a passing bin.
-  t.pipe(leather,[x+.429,3.028,v-.088],[x+.429,3.028,v-.032],.124,12)
-  t.pipe(zinc,[x+.429,3.028,v-.044],[x+.429,3.028,v-.024],.091,12)
-  box(leather,x+.433,2.551,v-.067,.147,.524,.06)
-  t.pipe(mill,[x+.428,2.325,v-.059],[x+.428,2.789,v-.059],.042,9)
-  box(b.paint,x+.427,2.479,v-.051,.068,.093,.066)
-  for(const s of sides){
-    box(steel,x+.427,2.547+s*.249,v-.064,.213,.081,.068)
-    const q=x+.429+s*.121
-    t.pipe(zinc,[q,2.128,v-.073],[q,2.128,v-.032],.022,6)
+  // The trim sits on a steel pressing with a graphite well. A single
+  // clipped brass pointer is backed by a swept oxide fault sector.
+  t.pipe(nickel,[u,h,v-.051],[u,h,v-.017],.041,6)
+  t.pipe(foundry,[k,2.048,v-.059],[k,2.048,v-.038],.111,14)
+  t.box(nickel,[k+.023,2.077,v-.035],[.124,.011,.012],0,tilt(.889))
+  t.pipe(mill,[k,2.048,v-.043],[k,2.048,v-.021],.016,7)
+  for(let i=0;i<5;i++){
+    const a=.211+i*.684
+    t.box(i<2?clay:zinc,[k+.089*Math.cos(a),2.048+.089*Math.sin(a),v-.037],
+      [.023,.011,.009],0,tilt(a))
   }
-  box(mill,x+.429,3.21,v-.121,.374,.039,.182)
+  // Shaft housing keys into a cast isolation valve, with a flanged
+  // connection above and below. The small pipe stays behind the rim.
+  for(const s of sides){
+    const a=u+s*.291
+    for(const d of sides)t.pipe(steel,[a,h+d*.319,v-.16],[a,h+d*.319,v-.109],.028,6)
+    box(iron,a,3.534,v-.179,.127,.227,.153)
+    const p=x+s*.731
+    t.pipe(zinc,[p,2.385,v-.147],[p,2.385,v-.056],.041,7)
+    t.pipe(steel,[p,.885,v-.147],[p,.885,v-.081],.033,6)
+  }
+  t.pipe(iron,[u,.814,v-.215],[u,2.384,v-.215],.071,9)
+  for(const y of [1.006,2.09]){
+    t.pipe(b.frame,[u,y-.052,v-.171],[u,y+.056,v-.171],.11,10)
+    t.pipe(mill,[u,y-.032,v-.171],[u,y+.031,v-.171],.118,10)
+  }
+  box(foundry,x,3.508,v-.168,1.568,.119,.143)
   box(steel,x,3.584,v-.161,1.59,.066,.21)
+  box(mill,k,2.231,v-.12,.374,.041,.197)
+  box(iron,k,1.016,v-.111,.239,.156,.151)
+  t.pipe(zinc,[k,.84,v-.098],[k,.994,v-.098],.062,8)
+  box(leather,k,.869,v-.051,.098,.038,.043)
 }
