@@ -1,3 +1,4 @@
+import { facadeDetails } from '../../light/rooms.wgsl.ts'
 import { curveWGSL } from '../../land/curve.ts'
 import { encodeNormal } from '../../light/normal.wgsl.ts'
 import { decalColumns, decalRows, decalHeight, decalWidth, swatchSize } from './plates.ts'
@@ -112,37 +113,13 @@ var enamelSampler: sampler;
 ${encodeNormal}
 ${survey}
 
-fn hash(q: vec2f) -> f32 {
-  var a = fract(q.xyx*.1031);
-  a += dot(a,a.yzx+33.33);
-  return fract((a.x+a.y)*a.z);
-}
+${facadeDetails}
 
 fn pigment(display: vec3f) -> vec3f {
   let c = pow(max(display,vec3f(0.)),vec3f(2.2));
   return max(mix(vec3f(dot(c,vec3f(.2126,.7152,.0722))),c,.9)*.78,vec3f(.02));
 }
 
-// Integrate a repeated interval over a pixel. As the pitch goes below
-// a pixel even a grazing view converges to the correct area of glass.
-fn primitive(x: vec2f, a: vec2f, b: vec2f) -> vec2f {
-  return floor(x)*(b-a)+clamp(fract(x)-a,vec2f(0.),b-a);
-}
-fn coverage(x: vec2f, a: vec2f, b: vec2f, width: vec2f) -> vec2f {
-  let w = clamp(width,vec2f(.0001),vec2f(6.));
-  return saturate((primitive(x+.5*w,a,b)-primitive(x-.5*w,a,b))/w);
-}
-fn seams(q: vec2f, halfWidth: vec2f, px: vec2f) -> f32 {
-  let pair = coverage(q+.5,.5-halfWidth,.5+halfWidth,px);
-  return max(pair.x,pair.y);
-}
-fn rect(delta: vec2f, extent: vec2f, px: vec2f) -> f32 {
-  let c = saturate((extent-abs(delta))/px+.5);
-  return c.x*c.y;
-}
-fn line(offset: f32, radius: f32, px: f32) -> f32 {
-  return min(1.,radius*2./px)*saturate(.5+(radius-abs(offset))/px);
-}
 fn ink(id: f32, q: vec2f, px: f32) -> f32 {
   let grid = vec2f(${decalColumns}.,${decalRows}.);
   let cell = vec2f(id%grid.x,floor(id/grid.x));
