@@ -93,11 +93,12 @@ function shade(g:Brush,row:number,w:number,h:number,x:number,y:number) {
   const b=house(art[row])
   const fill=g.createRadialGradient(x,y,0,x,y,.91*Math.max(w,h))
   const narrow=row===3&&w<h
-  // The narrow cabinet has two additional downlights over the face.
-  // Use a darker, unbleached paper than the same broad wall print.
-  fill.addColorStop(0,narrow?'#c4a799':row===3?'#fff4de':b.far)
-  fill.addColorStop(.8,narrow?'#a78479':row===3?'#d9b1a0':b.near)
-  fill.addColorStop(1,narrow?'#9e7a70':row===3?'#b7897b':b.near)
+  // The marquee is backlit. Reserve headroom for the paper so that
+  // glare doesn't erase the pale ink. The narrow cabinet also has
+  // two downlights, and uses the darker unbleached sheet.
+  fill.addColorStop(0,narrow?'#c4a799':row===3?'#d0b3a3':b.far)
+  fill.addColorStop(.8,narrow?'#a78479':row===3?'#bc9484':b.near)
+  fill.addColorStop(1,narrow?'#9e7a70':row===3?'#ac7972':b.near)
   g.fillStyle=fill
   g.fillRect(0,0,w,h)
 }
@@ -128,20 +129,20 @@ function serial(g:Brush,row:number,x:number,y:number,w:number,h:number){
 
 function panorama(g:Brush,row:number) {
   const id=art[row],b=house(id),[title,line]=editions[row]
-  const colour=row===3?'#4d2221':b.light
+  const colour=row===3?'#301419':b.light
   shade(g,row,560,240,row===11?118:415,98)
   if(id===0){
     // Full bleed tissue engravings with an intentionally quiet imprint.
     const left=row===11
     const x=left?267:29
-    engraving(g,row,left?104:449,row===3?149:116,row===3?1.28:1.15,560,240)
+    engraving(g,row,left?104:row===3?440:449,row===3?138:116,row===3?1.12:1.15,560,240)
     if(!row){
       const dst:Stamp[]=[]
       word(dst,b,title,0,0,290,63,hex(colour),.15,4)
       marks(g,dst,170,104)
     }else if(row===3){
-      text(g,'One more',x,88,229,45,colour,roman)
-      text(g,'morning.',x+33,142,238,44,colour,lead)
+      text(g,'One more',x,88,229,45,colour,roman,1.18)
+      text(g,'morning.',x+33,142,238,44,colour,lead,1.23)
     }else{
       text(g,title,x,116,271,46,colour,lead)
     }
