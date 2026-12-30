@@ -163,7 +163,9 @@ function hatchGrip(b:Car,q:number) {
     [.621,.008,.011],[.632,.006,0],
   ]
   const rows=route.filter((_,j)=>b.fine||![1,3,6,8].includes(j)).map(([x,h,r])=>{
-    const rise=.856+.02*(x-.108),d=.053+.045*x*x
+    // Keep the 49 mm centre section half a millimetre behind the
+    // stop lenses. Preserve the seat where the rail meets the jamb.
+    const rise=.856+.02*(x-.108),d=.0545+.04125*x*x
     const at=(k:number,l:number):V=>[q*x,rise+k*h,d-l*(r+.003)-b.nose]
     return [at(-1.33,-.19),at(-1.19,.19),at(-.94,.25),at(-.52,.28),
       at(-.39,.51),at(-.42,.83),at(-.32,.96),at(-.11,1),at(.07,1),
