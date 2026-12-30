@@ -4,6 +4,22 @@ import { encodeNormal } from '../light/normal.wgsl.ts'
 import { crownSpan } from './crownLight.ts'
 import { terrainHeight } from './surface.wgsl.ts'
 
+export const skylight = /* wgsl */ `
+var exposure: texture_2d<f32>;
+var exposureSampler: sampler;
+
+fn skylight(grid: vec2f) -> vec2f {
+  let climate = uniforms.climateAir;
+  let light = textureSampleLevel(exposure,exposureSampler,grid,0.).rg;
+  let beam = light.r * (1. - .55*climate.x*climate.x - .42*climate.y);
+  var sky = light.g;
+#ifdef WOODLAND
+  sky *= 1. - .083 * smoothstep(.417,.89,.45*climate.x + .418*climate.y);
+#endif
+  return vec2f(beam,sky);
+}
+`
+
 // A root samples the same pair of triangles as the camera's contact
 // lattice, then the tile atlas. Only curvature depends on the world origin.
 export const plantGround = /* wgsl */ `
@@ -13,8 +29,7 @@ uniform nested: f32;
 uniform sun: vec3f;
 uniform extent: vec3f;
 var heightfield: texture_2d<f32>;
-var exposure: texture_2d<f32>;
-var exposureSampler: sampler;
+${skylight}
 var cover: texture_2d<f32>;
 var coverSampler: sampler;
 
@@ -53,17 +68,6 @@ fn glade(q: vec2f) -> f32 {
   return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
 }
 #endif
-
-fn skylight(grid: vec2f) -> vec2f {
-  let climate = uniforms.climateAir;
-  let light = textureSampleLevel(exposure,exposureSampler,grid,0.).rg;
-  let beam = light.r * (1. - .55*climate.x*climate.x - .42*climate.y);
-  var sky = light.g;
-#ifdef WOODLAND
-  sky *= 1. - .083 * smoothstep(.417,.89,.45*climate.x + .418*climate.y);
-#endif
-  return vec2f(beam,sky);
-}
 
 // Strength at the root, diffuse shade, and moving spots of direct sunlight.
 fn crownShade(p: vec3f, weight: f32) -> vec3f {

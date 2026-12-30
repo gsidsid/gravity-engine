@@ -592,7 +592,7 @@ export function createLand(
     const sun = last.lengthSquared() ? { x: last.x, y: last.y, z: last.z } : undefined
     const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture, sun, inherited)
     yield
-    if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, rays, terrain)
+    if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, defines, skinMap, coordinate, terrain)
     yield
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
     if (sunken) for (const mesh of hidden) if (mesh.material === sunken.material) mesh.isVisible = false

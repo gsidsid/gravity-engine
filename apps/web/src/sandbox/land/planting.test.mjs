@@ -91,7 +91,7 @@ test('empty woody patches retain flowers, grasses and ground shade without dry-b
   plants.cover.update = () => assert.fail('empty shade must not upload again')
   plants.shade(0, 1, 0)
   const meshes = scene.meshes.length, materials = scene.materials.length
-  assert.equal(finish(createDeadwood(root, data, common, texture, [x => x, z => z], false)), undefined)
+  assert.equal(finish(createDeadwood(root, data, common.defines, texture, [x => x, z => z])), undefined)
   assert.equal(scene.meshes.length, meshes)
   assert.equal(scene.materials.length, materials)
   plants.dispose()

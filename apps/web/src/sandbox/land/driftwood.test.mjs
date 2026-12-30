@@ -42,7 +42,7 @@ function fixture(t, data) {
   const engine = new NullEngine(), scene = new Scene(engine)
   const root = new TransformNode('Ground', scene)
   const tex = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
-  const growing = createDeadwood(root, data, { defines: [], uniforms: [], samplers: [] }, tex, [], true)
+  const growing = createDeadwood(root, data, [], tex, [])
   let wood
   for (;;) {
     const previous = scene.meshes.length
@@ -238,7 +238,7 @@ test('wet beds keep roots and age at a survey handoff, including the trailing ed
     data.south = data.axis.map(v => v + z)
     data.axis = data.axis.map(v => v + x)
     const coordinate = data.at.map(at => v => (Math.max(0, Math.min(48, (v - at) / 16 + 24)) + .5) / 49)
-    const wood = finish(createDeadwood(root, data, { defines: [], uniforms: [], samplers: [] }, tex, coordinate, true, terrain))
+    const wood = finish(createDeadwood(root, data, [], tex, coordinate, terrain))
     t.after(() => wood.dispose())
     const far = root.getChildMeshes().find(mesh => mesh.name === 'Distant dead wood')
     const rows = () => far.getVertexBuffer('stand').getData().slice(0, far.forcedInstanceCount * 18)

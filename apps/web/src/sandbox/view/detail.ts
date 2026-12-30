@@ -11,7 +11,7 @@
 export const fading = { from: 4, to: 2 } as const
 /** One form hands over to the next while its size falls from this many times
  * the limit to the limit. */
-const blend = 1.5
+export const blend = 1.5
 // This is a single engineering budget, not a renderer mode. It does not
 // track frame time, supersampling, temporal jitter or internal framebuffer size.
 export const flightSharpness = 2 / 3

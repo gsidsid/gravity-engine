@@ -2,7 +2,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { createDeadwood } from '../src/sandbox/land/deadwood.ts'
 import { emptySeat, grain } from '../src/sandbox/simulation/survey.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
-import { bend } from '../src/sandbox/land/curve.ts'
+import { fall } from '../src/sandbox/land/curve.ts'
 
 // Seed 6 plants one snag at these nine survey knots. Submit its actual
 // near mesh and its first distant trunk with the game's instance layout.
@@ -18,9 +18,7 @@ export async function exercise({ scene, engine, fragment, Matrix, RawTexture }) 
   const root = new TransformNode('Marsh', scene)
   const grit = RawTexture.CreateRGBATexture(Uint8Array.from({ length: 1024 }, (_,i) => i*47+27),16,16,scene,false)
   const exposure = RawTexture.CreateRGBATexture(Uint8Array.of(243,211,0,0),1,1,scene,false)
-  const common = { defines: [bend(),'#define WOODLAND'], uniforms: ['world','worldViewProjection','cameraPosition',
-    'climateAir','moisture','sun','viewDistance'], samplers: ['exposure','crownLight'] }
-  const wood = finish(createDeadwood(root,data,common,grit,[],true))
+  const wood = finish(createDeadwood(root,data,['#define WOODLAND'],grit,[]))
   wood.update({ x: 0,y: 2,z: 0 })
   const near = scene.getMeshByName('Dead wood snag 3')
   const far = scene.getMeshByName('Distant dead wood')
@@ -44,7 +42,7 @@ export async function exercise({ scene, engine, fragment, Matrix, RawTexture }) 
         engine.bindBuffers(attrs,mesh.geometry.getIndexBuffer(),effect)
         effect.setTexture('grit',grit)
         effect.setTexture('exposure',exposure)
-        effect.setTexture('crownLight',exposure)
+        effect.setFloat('curvature',fall(1))
         effect.setMatrix('world',Matrix.Identity())
         effect.setMatrix('worldViewProjection',projection)
         effect.setFloat3('cameraPosition',x,y,z+d)
