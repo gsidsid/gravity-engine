@@ -30,6 +30,39 @@ function pictureSizes(job, frames) {
   return sizes
 }
 
+// Depth-matched samples, distinct from the one column below the camera.
+// A reason explains a short sample. It never removes a quality warning.
+function terrainSamples(frames) {
+  const metres = {}
+  let measured = 0
+  function reason({ target, balanced, visited, range, radius, ready, sent, queued } = {}) {
+    if (target === false) return balanced ? 'balancing' : 'transition'
+    if (!target) return
+    if (visited === 0 && range > radius) return 'adaptive'
+    if (ready === 4) return 'resident'
+    if (sent) return 'inFlight'
+    if (queued) return 'queued'
+  }
+  for (const { grid } of frames) {
+    if (!grid?.rows) continue
+    measured++
+    for (const [step, row] of Object.entries(grid.rows)) {
+      const total = metres[step] ??= { tested: 0, short: 0, reasons: { unknown: 0 } }
+      total.tested += row.tested
+      total.short += row.short
+      total.reasons.unknown += row.short
+    }
+    for (const [name, count] of Object.entries(grid.shortGroups ?? {})) {
+      const cause = reason(grid.splits?.[name])
+      if (!cause) continue
+      const { reasons } = metres[name.split(':')[0]]
+      reasons[cause] = (reasons[cause] ?? 0) + count
+      reasons.unknown -= count
+    }
+  }
+  return { measured, unavailable: frames.length - measured, metres }
+}
+
 function motion(job, d, row, visual) {
   const { frames, params, path, summary, submissions } = d
   const stops = zoomPlan(job.zoom)
@@ -65,6 +98,7 @@ function motion(job, d, row, visual) {
       d.plates.map(p => p.at).join(',') === job.args[job.args.indexOf('--plates') + 1] &&
       d.plates.every(p => p.name), 'Incomplete picture sequence')
     row.plates = d.plates.map(p => p.name)
+    row.terrain = terrainSamples(moving)
   } else {
     row.cadence = routeRate(frames, submissions)
     assert(row.cadence?.count >= 2 && !row.cadence.missing && moving.every(f =>

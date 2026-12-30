@@ -189,7 +189,22 @@ test('visual flight aligns the Halton cycle and catches a wrong sample between t
   })
   Object.assign(d.start, { count: 64, film: 64, jitter: d.frames[0].jitter })
   d.plates = job.args[job.args.indexOf('--plates') + 1].split(',').map(at => ({ at: +at, name: 'waypoint-' + at + '.png' }))
-  assert.equal(measurement(job, d, true).status, 'captured')
+  const first = { rows: { 4: { tested: 12, short: 9 } },
+    shortGroups: { '4:0:0': 2, '4:0:1': 3, '4:1:0': 1, '4:1:1': 2, '4:2:1': 1 },
+    splits: {
+      '4:0:0': { target: true, visited: 4, sent: 1, queued: 1 },
+      '4:0:1': { target: true, visited: 4, queued: 1 },
+      '4:1:0': { target: false, balanced: true },
+      '4:1:1': { target: true, visited: 0, range: 500, radius: 300 },
+    } }
+  d.frames[0].grid = first // preflight
+  d.frames[1].grid = first
+  d.frames[2].grid = { rows: { 4: { tested: 8, short: 2 } } }
+  const row = measurement(job, d, true)
+  assert.equal(row.status, 'captured')
+  assert.deepEqual(row.terrain, { measured: 2, unavailable: job.steps - 1,
+    metres: { 4: { tested: 20, short: 11,
+      reasons: { unknown: 3, inFlight: 2, queued: 3, balancing: 1, adaptive: 2 } } } })
   d.start.count++
   assert.match(measurement(job, d, true).errors[0], /starting sample/)
   d.start.count--
