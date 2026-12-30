@@ -1,3 +1,4 @@
+import { streetFoot } from '../citykit/roadlights/kerbResident'
 import { kerbArm } from '../citykit/roadlights/kerbArm'
 import { kerbHousing, kerbChart } from '../citykit/roadlights/kerbHousing'
 import { bootDress, finder } from '../citykit/roadlights/kerbCabinet'
@@ -209,21 +210,24 @@ export function lantern(g: Works, theme: PortTheme, lod: number) {
   // A low, draining base with a continuous side recess for the sockets.
   // Even the distance mesh carries the foundation, collar and marker:
   // those are what read from the opposite kerb behind passing traffic.
-  t.loft(
-    pole,
-    [
-      [0, 0.38, 0.36, 0.107],
-      [0.19, 0.38, 0.36, 0.107],
-      [0.33, 0.27, 0.277, 0.08],
-      [1.09, 0.237, 0.258, 0.071],
-      [1.24, 0.181, 0.19, 0.05],
-    ],
-    [0, 0, 0],
-    [Y, X, Z],
-  )
-  bootDress(g,theme,lod)
-  distribution(g,theme,lod)
-  if(theme==='alpine' && lod) bootWeather(g,lod)
+  if (!lod) streetFoot(g,theme,pole)
+  else {
+    t.loft(
+      pole,
+      [
+        [0, 0.38, 0.36, 0.107],
+        [0.19, 0.38, 0.36, 0.107],
+        [0.33, 0.27, 0.277, 0.08],
+        [1.09, 0.237, 0.258, 0.071],
+        [1.24, 0.181, 0.19, 0.05],
+      ],
+      [0, 0, 0],
+      [Y, X, Z],
+    )
+    bootDress(g,theme,lod)
+    distribution(g,theme,lod)
+    if(theme==='alpine') bootWeather(g,lod)
+  }
   const sign = ice ? 2.73 : dry ? 2.38 : 2.57
   finder(g,theme,lod,sign)
   if (!lod) {
@@ -241,8 +245,6 @@ export function lantern(g: Works, theme: PortTheme, lod: number) {
       [Y,X,Z],
     )
     for (const s of sides) wayfinding(g,p.trim,sign,s)
-    t.box(p.dark,[0,.672,.262],[.303,.553,.075])
-    t.box(graphite,[0,.709,-.262],[.374,.603,.069])
     return
   }
   // A two-sided direction finder hangs in a tapering die casting. The
