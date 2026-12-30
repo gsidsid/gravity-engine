@@ -59,7 +59,7 @@ function mark(code, text, replacement) {
 
 function instrument(code, file) {
   if (file === 'view/crew') {
-    code = mark(code, 'queue.push(q);hand()', "globalThis.__flightWork.stone('ask',q);queue.push(q);hand()")
+    code = mark(code, 'ask(q:SurveyRequest){', "ask(q:SurveyRequest){globalThis.__flightWork.stone('ask',q);")
     code = mark(code, 'const [job]=queue.splice(best,1)',
       "const [job]=queue.splice(best,1);globalThis.__flightWork.stone('send',job)")
   }
