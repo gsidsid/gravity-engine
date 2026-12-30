@@ -1,5 +1,6 @@
 import { type Coating, type V } from '../../../vessel/geometry'
 import { type Fold, length, scuppers } from './drainSeat'
+import { endPress, girderSeal, hood, retaining } from './railLock'
 import { metal } from '../../../port/metalwork'
 import { type Shop, amber, boot, edge, mill, tape, zinc } from './steel'
 
@@ -23,7 +24,13 @@ function lid(a:Shop,l:number,r:number,i:number,last:boolean){
     i%3===0?manganese:i%3===1?zinc:p.flank
   const run=(x:number,u:number,metal:Coating,fold:Coating,side:Coating)=>
     length(a,x,u,[0,1.05],[[.22,1.05,metal],[.252,1.018,fold],[.252,.944,side]])
-  const left=l===-18?l:l+.088,right=last?r:r-.088
+  const left=l===-18?-17.779:l+.088,right=last?r:r-.088
+  if(l===-18){
+    run(-18,-17.926,sheet,mill,cast)
+    run(-17.926,-17.887,mill,edge,staple)
+    run(-17.887,-17.813,boot,seal,boot)
+    run(-17.813,left,zinc,mill,staple)
+  }
   run(left,right,sheet,dry?staple:edge,ice?shale:dry?mill:manganese)
   if(last)return
   const ferrule=ice?staple:dry?scale:mill
@@ -34,33 +41,16 @@ function lid(a:Shop,l:number,r:number,i:number,last:boolean){
   }else run(right,r+.088,boot,boot,cast)
 }
 
-// Mounting pad under the lid, a paired tie in slotted guides, and the
-// weep outlet below the kick. The anchors have a different upper and
-// lower gauge to leave room for vertical thermal travel of the plate.
-function splice(a:Shop,x:number){
-  const {side,ice,dry,fine,t,p,bolt}=a
-  const shoe=ice?shale:dry?scale:manganese
-  t.box(boot,side(x,.618,.2625),[.182,.279,.041])
-  t.box(shoe,side(x,.616,.289),[.131,.258,.049])
-  t.box(ice?p.flank:mill,side(x,.873,.232),[.143,.194,.069])
-  if(!fine)return
-  t.box(ironBand(a),side(x,.957,.263),[.133,.111,.037])
-  t.box(seal,side(x,.681,.315),[.045,.076,.014])
-  bolt(x,.689,.321,.016,true)
-  bolt(x,.531,.312,.02,true)
-}
-const ironBand=(a:Shop)=>a.ice?heat:a.dry?mill:zinc
-
 // Cable, heating and drainage are behind separate removable sections.
 // A removable section closes against the fixed bed at z=.262 m. Its
 // lower edge stops above the impact ramp. Nothing overhangs the toe.
 function shutter(a:Shop,l:number,r:number,i:number){
   const {ice,dry,fine,p}=a
-  const root=.248
+  const root=.239
   const hot=i%3===1, patched=a.event?.damage==='splice'&&i===2
   const face=ice?hot?shale:p.flank:dry?patched?ash:i%2?p.frame:scale:
     hot?manganese:p.frame
-  const cut=(start:number,rows:Fold[])=>length(a,l,r,[root,start],rows,true)
+  const cut=(start:number,rows:Fold[])=>endPress(a,l,r,root,start,rows,ice?.628:dry?.613:.623)
   if(ice){
     // Insulated removable jacket with a continuous trace in the return.
     if(!fine)return cut(.741,[[.299,.713,face],[.299,.646,face],[.279,.624,seal],
@@ -146,18 +136,26 @@ export function median(a:Shop){
     for(let i=1;i<cuts.length;i++){
       const l=cuts[i-1],r=cuts[i]
       lid(a,l,r,i,i===cuts.length-1)
-      const u=l+(l===-18?.133:.107),v=r-(r===18?.133:.107)
+      const u=l+(l===-18?.284:.107),v=r-(r===18?.133:.107)
       shutter(a,u,v,i)
       access(a,u,v,i)
-      if(i!==cuts.length-1)splice(a,r)
+      const service=(i+(a.s>0?1:0))%3===1
+      if(service&&![-12,0,12].some(x=>x>u-.27&&x<v+.392))hood(a,u+.052,v-.052)
+      if(i!==cuts.length-1)retaining(a,r,i)
     }
     for(const x of [-12,0,12])signal(a,x)
   }else press([0,1.05],[[.22,1.05,rail],[.252,1.018,edge],[.252,.944,rail]])
-  press([.252,.944],[[.209,.901,mill],[.209,.812,boot],[.262,.759,mill],
-    [.262,.478,p.rib],[.399,.341,p.rib]])
-  if(mid)scuppers(a,cuts)
-  else press([.399,.341],[[.399,.218,p.flank]])
-  press([.399,.218],[[.384,.203,p.frame],[.384,.171,boot],[.407,.148,p.frame],[.44,0,p.flank]])
+  const bed:Fold[]=[[.209,.901,mill],[.209,.812,boot],[.262,.759,mill],
+    [.262,.478,p.rib],[.399,.341,p.rib]]
+  const toe:Fold[]=[[.384,.203,p.frame],[.384,.171,boot],[.407,.148,p.frame],[.44,0,p.flank]]
+  if(mid){
+    girderSeal(a,bed,toe)
+    scuppers(a,cuts)
+  }else{
+    press([.252,.944],bed)
+    press([.399,.341],[[.399,.218,p.flank]])
+    press([.399,.218],toe)
+  }
 }
 
 // Central gusset under a handrail joint. It bridges to both halves of

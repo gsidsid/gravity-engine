@@ -261,11 +261,13 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
       vec4 left=sand?vec4(-16.3,-11.21,-7.09,-1.71):
         snow?vec4(-14.96,-10.44,-6.06,-2.49):vec4(-15.33,-10.78,-5.98,-1.38);
       vec4 right=sand?vec4(3.51,6.94,11.29,15.4):
-        snow?vec4(2.01,6.51,10.21,14.68):vec4(3.84,8.64,13.94,19.);
+        snow?vec4(2.01,6.51,10.21,14.68):vec4(3.84,8.64,13.94,99.);
       vec4 span=min(abs(u-left),abs(u-right));
       float gap=min(min(span.x,span.y),min(span.z,span.w));
-      delta=vec2(gap,y-(y>.61?.689:.531));
-      radius=.026;
+      float anchor=y>.61?.689:.531;
+      delta=vec2(gap,y-anchor);
+      radius=y>.61?.021:.025;
+      run=snow?.268:sand?.159:.329;
       float sill=abs(y-.486);
       float line=abs(y-.944);
       float recess=1.-smoothstep(.007,.133,min(sill,line));
@@ -275,6 +277,57 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
       dirt+=(.15+.492*drip)*(1.-smoothstep(.112,.374,y));
       if(onTop)wipe=.625*bare*smoothstep(.099,.233,z);
       bite=.342*(1.-smoothstep(.006,.026+pixel,abs(gap-.089)));
+      // The two mill edges are either side of the 74 mm road seal.
+      // Keep both sides uninterrupted across the height of the bed.
+      float motion=abs(u+17.85);
+      float railEdge=min(abs(motion-.037),abs(motion-.074));
+      float land=1.-smoothstep(.002,.012+pixel,railEdge);
+      join+=.45*(1.-smoothstep(.043,.135,motion));
+      wipe+=.88*land*(.54+.46*bare);
+      if(!onTop){
+        // A real notch at the top of the removable rail catches water.
+        // Dried fans run out along the ledge below it. Only the seam
+        // and the drain supports carry a full vertical wash.
+        float trickle=gap+(.022+.026*(1.-y))*(rain-.43);
+        float cut=1.-smoothstep(.072,.248+pixel,trickle);
+        float damp=smoothstep(.24,.79,rain+.196*oxide);
+        float under=max(0.,.91-y);
+        float trail=1.-smoothstep(.001,.044+pixel+.018*under,abs(trickle-.077));
+        float returnLip=min(abs(y-.345),abs(y-.76));
+        float catchment=1.-smoothstep(.008,.086+pixel,returnLip);
+        float shadow=1.-smoothstep(.002,.046+pixel,abs(y-.521));
+        dirt+=.398*cut*damp+.238*shadow+.314*catchment*drip;
+        rust+=wet*under*(.483*trail+.241*cut)*(.376+.607*damp);
+        join+=.23*catchment+.24*trail*cut;
+        // A shallow slot under the sliding washer, with the bright
+        // witness arc left by its last few millimetres of travel.
+        if(gap<.054&&abs(y-.681)<.055){
+          float r=length(vec2(gap,max(0.,abs(y-.681)-.016)));
+          float guide=1.-smoothstep(.001,.006+pixel,abs(r-.019));
+          float seat=1.-smoothstep(.012,.023+pixel,r);
+          join+=.6*seat;
+          indent+=.42*guide;
+          bite+=.65*guide;
+        }
+        if(y<.535){
+          // Rubber transfer follows the canted kick face. Slurry pools
+          // at its toe. Vary actual exposure along the road so the same
+          // rolled edge is never polished all the way along a viaduct.
+          float scar=(y-.385)+.032*(sheet-.5)+.009*(drip-.51);
+          float scrape=1.-smoothstep(.009,.048+pixel,abs(scar));
+          float load=smoothstep(.28,.676,.63*exposure+.37*sheet);
+          float polish=1.-smoothstep(.004,.012+pixel,abs(scar+.036));
+          float runout=smoothstep(.17,.37,y)*(1.-smoothstep(.434,.51,y));
+          float tyre=runout*load*(.31+.91*scrape);
+          float crust=1.-smoothstep(.148,.306,y+.079*(rain-.5));
+          albedo*=1.-.389*rangeFade*tyre;
+          vec3 powder=snow?vec3(.202,.209,.207):sand?vec3(.164,.084,.031):vec3(.077,.069,.053);
+          albedo=mix(albedo,powder,rangeFade*crust*(.034+.345*damp));
+          wipe+=.688*polish*load;
+          dirt+=.276*tyre+.341*crust*grit;
+          slope.y+=.094*polish*sign(scar+.036)*fine;
+        }
+      }
     }
     // Dark compression print against a washer, first millimetres of
     // staining, and the broken capillary trail below it. Top faces
