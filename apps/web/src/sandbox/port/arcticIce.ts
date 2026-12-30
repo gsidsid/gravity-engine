@@ -1,6 +1,6 @@
 import { polarFloor } from './workFloor'
 import { webOf } from '../light/web'
-import { InkPaint, Marking } from '../light/marks'
+import { Marking } from '../light/marks'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import { brine, rime } from './arcticSnow'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -10,12 +10,11 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { random } from '../land/field'
 import type { Flux, Site } from './irradiance'
-import { PortFinish, portMaterial } from './finish'
+import { Apron } from './apron/material.ts'
 import { tile, tau } from './kit'
 import { sides } from './arcticSkin'
 import { arcticBounds } from './arcticPlan'
 import { pressing } from '../berths/pressing'
-import { Shoulder } from '../berths/shoulder'
 
 const deck = String.raw`
   {
@@ -457,39 +456,23 @@ function* markings() {
 }
 
 export function* iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
-  const mat = portMaterial('Frost • brine-cured landing field', scene)
   const { marking, pixels } = yield* markings()
   yield
   const image = RawTexture.CreateRGBATexture(pixels, 2048, 2048, scene, true, false)
   image.name = 'Frost • independent thresholds and pad 72'
   image.wrapU = image.wrapV = Texture.CLAMP_ADDRESSMODE
   image.anisotropicFilteringLevel = 8
-  mat.diffuseTexture = image
-  new InkPaint(mat, scene, marking, 0.29)
-  mat.specularPower = 43
-  mat.specularColor.set(0.051, 0.063, 0.071)
   yield
   const relief = yield* brine(scene)
-  mat.detailMap.texture = relief
-  mat.detailMap.isEnabled = true
-  mat.detailMap.diffuseBlendLevel = 0.679
-  mat.detailMap.bumpLevel = 0.469
+  const mat = new Apron('Frost • brine-cured landing field',scene,flux,image,{kind:'FROST', marking, shade:.29, salt:relief})
   mat.zOffset = -1.06
   mat.zOffsetUnits = -2.16
-  new Shoulder(mat)
-  new PortFinish(mat, 'deck', flux)
   const mesh = new Mesh('Frost • landing surface', scene)
   const { p, n, idx, uv, weather } = pressing('ice', 0.012)
   mesh.setVerticesData('position', new Float32Array(p))
   mesh.setVerticesData('normal', new Float32Array(n))
   mesh.setVerticesData('uv', new Float32Array(uv))
   mesh.setVerticesData('vergeProfile', new Float32Array(weather), false, 3)
-  const reliefUV = new Float32Array(uv.length)
-  for (let i = 0; i < p.length; i += 3) {
-    reliefUV[(i / 3) * 2] = p[i] / 11.31
-    reliefUV[(i / 3) * 2 + 1] = p[i + 2] / 12.461
-  }
-  mesh.setVerticesData('uv2', reliefUV)
   mesh.setIndices(idx)
   mesh.material = mat
   mesh.isPickable = false

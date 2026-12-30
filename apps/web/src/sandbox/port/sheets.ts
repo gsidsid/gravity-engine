@@ -4,6 +4,7 @@ import { substances } from '../light/substance'
 import { TerminalMaterial } from './exterior/material.ts'
 import type { Flux, Site } from './irradiance'
 import { PortFinish, portMaterial } from './finish'
+import { Apron } from './apron/material.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
@@ -399,6 +400,11 @@ export function* sheets(scene: Scene, site?: Site) {
   for (const lit of [tile.windows, tile.offices, tile.ribbon, tile.transit])
     cellMean[lit * 4 + 3] = 0.25
   yield
+  // Flight reads the diffuse sheet and computes surface response directly.
+  // Only the independent inspection material needs two extra textures.
+  map.wrapU = map.wrapV = Texture.CLAMP_ADDRESSMODE
+  map.anisotropicFilteringLevel = 4
+  if (pipelineOf(scene)) return { map, lights: null, finish: null, marking }
   const emission = new Uint8Array((n * n) / 2),
     specular = new Uint8Array(emission.length)
   for (let z = 0; z < n / 2; z++)
@@ -442,7 +448,7 @@ export function* sheets(scene: Scene, site?: Site) {
   lights.name = 'Terminal • interior practicals'
   const finish = RawTexture.CreateRGBATexture(specular, n / 4, n / 2, scene, true, false)
   finish.name = 'Terminal • enamel, steel and glass'
-  for (const t of [map, lights, finish]) {
+  for (const t of [lights, finish]) {
     t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE
     t.anisotropicFilteringLevel = 4
   }
@@ -571,32 +577,32 @@ export function* fitting(scene: Scene, flux: Flux) {
   const relief = forward ? yield* rolledSteel(scene) : null
   const ink = inkTextures(scene, marking)
   const scale = [marking.ink.bounds[2], marking.ink.bounds[3]] as const
-  const create = (name: string, layer = 0) => {
-    const m = portMaterial(name, scene)
-    new PortFinish(m, layer ? 'street' : 'metal', flux)
+  const create = () => {
+    const m = portMaterial('Terminal • shell and glazing',scene)
+    new PortFinish(m,'metal',flux)
     m.diffuseTexture = map
-    new InkPaint(m, scene, ink, 1, scale)
+    new InkPaint(m,scene,ink,1,scale)
     m.emissiveTexture = lights
     m.specularTexture = finish
     m.useGlossinessFromSpecularMapAlpha = true
     m.specularPower = 102
     m.detailMap.texture = relief
-    m.detailMap.isEnabled = forward
-    m.detailMap.diffuseBlendLevel = layer ? 0.72 : 0.34
-    m.detailMap.bumpLevel = layer ? 0.45 : 0.24
-    if (layer) {
-      // Sampled relief and markings stay separate from the geodetic
-      // contact patch, even at a kilometre's grazing depth.
-      m.zOffset = -0.65 * layer
-      m.zOffsetUnits = -1.37 * layer
-    }
+    m.detailMap.isEnabled = true
+    m.detailMap.diffuseBlendLevel = .34
+    m.detailMap.bumpLevel = .24
     return m
   }
   const m = pipeline
-    ? new TerminalMaterial(scene, flux, pipeline, { map, ink, scale, ...substances(scene) })
-    : create('Terminal • shell and glazing')
-  const apron = create('Terminal • earthworks', 1)
-  const street = create('Terminal • transverse lanes', 2)
+    ? new TerminalMaterial(scene,flux,pipeline,{map,ink,scale,...substances(scene)})
+    : create()
+  const lane=(name:string,depth:number)=>{
+    const material=new Apron(name,scene,flux,map,{kind:'LANES',ink,scale})
+    material.zOffset=-.65*depth
+    material.zOffsetUnits=-1.37*depth
+    return material
+  }
+  const apron=lane('Terminal • earthworks',1)
+  const street=lane('Terminal • transverse lanes',2)
   return {
     material: m,
     apron,
@@ -609,8 +615,8 @@ export function* fitting(scene: Scene, flux: Flux) {
       ink.map.dispose()
       ink.small.dispose()
       map.dispose()
-      lights.dispose()
-      finish.dispose()
+      lights?.dispose()
+      finish?.dispose()
       relief?.dispose()
     },
   }

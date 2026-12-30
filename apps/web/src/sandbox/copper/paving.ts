@@ -1,11 +1,9 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { InkPaint, Marking } from '../light/marks'
-import { PortFinish, portMaterial } from '../port/finish'
+import { Marking } from '../light/marks'
+import { Apron } from '../port/apron/material.ts'
 import { pressing } from '../berths/pressing'
-import { Shoulder } from '../berths/shoulder'
 import type { SurfacePrint } from '../port/mount'
 import { type Site } from '../port/irradiance'
 import { tile, tau } from '../port/kit'
@@ -498,13 +496,7 @@ export const copperSheet: SurfacePrint = function* (scene, root, flux) {
   diffuse.name = 'Copper • blast paint and lane markings'
   diffuse.wrapU = diffuse.wrapV = Texture.CLAMP_ADDRESSMODE
   diffuse.anisotropicFilteringLevel = 12
-  const stone = portMaterial('Copper • pressure tiles', scene)
-  new Shoulder(stone)
-  new PortFinish(stone, 'deck', flux)
-  stone.diffuseTexture = diffuse
-  new InkPaint(stone, scene, marking, 0.3)
-  stone.specularPower = 49
-  stone.specularColor = new Color3(0.112, 0.093, 0.072)
+  const stone = new Apron('Copper • pressure tiles',scene,flux,diffuse,{ kind:'COPPER', marking, shade:.3 })
   stone.zOffset = -1.26
   stone.zOffsetUnits = -2
   const mesh = new Mesh('Copper • pressure apron', scene)

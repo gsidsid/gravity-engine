@@ -8,13 +8,18 @@ if (process.argv.includes('--gpu'))
   test('a lift craft compiles with its own surface attributes and wear', async () => {
     const ready = await withGPU(async () => {
       const { engine } = window.fixture
-      const { craft, craftAttributes, craftUniforms, craftSamplers } = await import('../src/sandbox/light/craft.ts')
-      const effect = engine.createEffect(craft, {
-        attributes: craftAttributes,
-        uniformsNames: craftUniforms,
-        samplers: [...craftSamplers],
-        defines: '',
-      }, engine)
+      const { craft, craftAttributes, craftUniforms, craftSamplers } =
+        await import('../src/sandbox/light/craft.ts')
+      const effect = engine.createEffect(
+        craft,
+        {
+          attributes: craftAttributes,
+          uniformsNames: craftUniforms,
+          samplers: [...craftSamplers],
+          defines: '',
+        },
+        engine,
+      )
       await effect.whenCompiledAsync()
       return effect.isReady()
     })
