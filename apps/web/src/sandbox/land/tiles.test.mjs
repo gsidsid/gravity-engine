@@ -660,12 +660,12 @@ test('the contact disk is ready for an immediate turn away from the opening 4 m 
   }
 })
 
-function coldCorner(t, start, bearing, velocity, budget, spare = 0) {
+function coldCorner(t, start, bearing, velocity, budget, spare = 0, terrain = packed[0]) {
   let now = 1000, paid = 0
   t.mock.method(performance, 'now', () => now)
   const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
   const {eye, tiles, root, queue, answer, engine} =
-    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .00112)
+    replay(t, [], 'mapped', k => decode(terrain, k, () => 0), survey, () => .00112)
   const canvas = {dataset:{launch:'preparing'}}
   t.mock.method(engine, 'getRenderingCanvas', () => canvas)
   eye.set(...start)
@@ -698,7 +698,7 @@ function coldCorner(t, start, bearing, velocity, budget, spare = 0) {
     assert.ok(patch && cell * 2 ** patch.level <= step, 'coarse bank at ' + [x,z,patch?.level])
   }
   delete canvas.dataset.launch
-  return {eye, queue, answer, draw, check}
+  return {eye, queue, answer, draw, check, tiles}
 }
 
 test('a high hover fills the visible ridge before the guessed departure route', t => {
@@ -1186,6 +1186,28 @@ test('a vertical start uses spare replies to cover a long first frame without de
     draw(new Vector3(vx,vy,vz))
     assert.ok(tiles.stats.focused && tiles.stats.metres <= (h <= 256 ? 2 : 4), 'coarse coast at ' + ms)
   }
+})
+
+for (const [rate, direction, limit] of [[.45,1,7], [.5,-1,4], [.75,1,0]])
+test('low corner at 535 m/s with ' + rate + ' replies per frame', t => {
+  // A ridge on every parent gives the shoulder measurable relief.
+  const ridge = packed[0].slice(), data = new DataView(ridge.buffer)
+  data.setFloat32(8, 188, true)
+  data.setFloat32(12 + 4 * (32 * 65 + 31), 188, true)
+  const {eye, queue, draw, check, answer, tiles} =
+    coldCorner(t, [-320 * direction,230,-2600], [direction,-.2,0], Vector3.Zero(), 410, 0, ridge)
+  const velocity = new Vector3(0,0,535)
+  let late = 0
+  for (let i = 1; i <= 176; i++) {
+    if (Math.floor(i * rate) > Math.floor((i - 1) * rate)) answer(queue[0])
+    eye.addInPlace(velocity.scale(1 / 30))
+    draw(velocity, 1000 / 30)
+    if (tiles.stats.metres > 2) late++
+    // The eye stays on one side of x=0 while looking across the z=0 corner.
+    // Slow replies must protect the direct path before this shoulder.
+    if (rate > .5) check(90 * direction, eye.z, 8)
+  }
+  assert.ok(late <= limit, late + ' frames late on the 2 m path')
 })
 
 test('a moving glance sees both 8 m shoulders at the split even while the queue is full', t => {

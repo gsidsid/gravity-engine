@@ -977,7 +977,14 @@ export function createTiles(
       const early = opening && sprint && contains(eye.x + lead * course.x, eye.z + lead * course.z)
       const here = contains(eye.x, eye.z) || contains(-root.position.x, -root.position.z)
       const stand = departure && n.level <= 3 ? departureRank(n) : Infinity
-      const front = Math.min(viewRank(n, range / detail, detail * n.size), sightline(n))
+      // At low altitude a fast turn can cross a coarse corner while the
+      // 2 m cells are on their way. Include one 512 m strip of support
+      // in the same forecast unless the relief one tile width away
+      // falls below the lens threshold. Protect imminent crossings.
+      const supportLead = lowPass && n.level <= 3 && closeHorizon > horizon &&
+        queueTravel < cell * quads / 2 && (n.error === undefined || n.error >= n.size * resolution)
+        ? Math.max(-.28, crossing(n, cell * quads, closeHorizon)) : Infinity
+      const front = Math.min(viewRank(n, range / detail, detail * n.size), sightline(n), supportLead)
       // Include the 8 m parent for the full sweep of the finer contact
       // meshes. Otherwise they can arrive before it and remain hidden.
       let path = horizon
@@ -1198,7 +1205,7 @@ export function createTiles(
   let horizon = 0, closeHorizon=0, nearLens=false, sightX=0, sightZ=0, shoulder=2*cell*quads, stationary=false
   const arc = flightArc()
   let turning = false
-  let delay = 0
+  let delay = 0, queueTravel = 0
   function support(n: Node) {
     // The stitched shoulder can bridge three levels during a fast
     // launch. A level 4 split supports the 1,024 m family at the eye,
@@ -1302,6 +1309,10 @@ export function createTiles(
     frame++
     // Issued includes jobs carried over from the previous update.
     const completed = issued - waiting
+    // Estimate metres per full queue of replies. If the next 2 m family
+    // arrives sooner, reserve the slots for the existing direct forecast.
+    queueTravel = issued >= flying && travel < cell * quads
+      ? (queueTravel + travel) / (1 + completed / flying) : 0
     delay = survey?.port ? 0 : queueDelay(delay, travel, speed, issued, waiting, flying)
     issued = waiting
     demand = active = 0
