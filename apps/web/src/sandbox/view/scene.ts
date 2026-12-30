@@ -38,6 +38,7 @@ import {lay,paved} from '../particles/ground'
 import {landingRange,snowAt,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight,sceneVisibility} from './lensLight'
 import {Pipeline} from '../light/pipeline'
+import {luminousShock} from '../light/shroud'
 import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
 import {fogOf,sightWithout,withoutDust} from '../light/dust'
 import {windscreen} from '../canopy'
@@ -750,9 +751,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const ahead=V.TransformNormal(from(horizon.project(run)),toBody).normalize()
     const mach=speed/Math.sqrt(401.8*(air?.environment?.temperature_k??230))
     frame.skin=h?[h.nose.temp_k,h.cabin.temp_k,h.pod.temp_k,h.drive.temp_k]:[290,290,290,290]
-    frame.flow={ahead:speed>1&&flight?[ahead.x,ahead.y,ahead.z]:[1,0,0],mach,time:t,
-      shock:intensity,vapour:damp*ease(.8,.97,mach)*(1-ease(1.04,1.2,mach))}
     const test=import.meta.env.DEV?(window as {__air?:Partial<typeof frame.flow>&{skin?:typeof frame.skin,ice?:number}}).__air:undefined
+    frame.flow={ahead:speed>1&&flight?[ahead.x,ahead.y,ahead.z]:[1,0,0],mach,time:t,
+      heat:test?.shock??intensity,shock:luminousShock(intensity,speed,env?.temperature_k,sample.skin?.recovery_k),
+      vapour:damp*ease(.8,.97,mach)*(1-ease(1.04,1.2,mach))}
     // Stand-in until the simulation reports ice on each part.
     const cold=air?.environment?.temperature_k??290
     frame.ice=test?.ice??(flight&&!!air?.environment?.011*ease(272,258,cold)*damp*Math.min(1,.35+speed/140)*(1-ease(275,320,frame.skin[0])):0)

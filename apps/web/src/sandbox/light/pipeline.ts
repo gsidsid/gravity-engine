@@ -269,7 +269,7 @@ export class Pipeline {
       shroud: stage(
         'hot air',
         shroudShader,
-        [...eye, 'low', 'extent', 'ahead', 'sunLight', 'skyLight', 'toShip', 'air', 'frame'],
+        [...eye, 'low', 'extent', 'ahead', 'sunLight', 'skyLight', 'toShip', 'air', 'heat', 'frame'],
         ['depthMap', 'hull'],
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
@@ -1317,6 +1317,7 @@ export class Pipeline {
       effect.setFloat3('skyLight', 0.3, 0.33, 0.37)
       effect.setMatrix('toShip', this.toShip)
       effect.setFloat4('air', flow.mach, flow.shock, flow.vapour, flow.time % 600)
+      effect.setFloat('heat', flow.heat)
       effect.setFloat('frame', this.count)
       this.draw()
       effect = this.bind('mingle', t.hazy)
