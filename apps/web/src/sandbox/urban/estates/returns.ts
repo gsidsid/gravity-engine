@@ -1,3 +1,4 @@
+import { eaveJamb, eaveCheek } from '../../citykit/fitout/eaveJamb'
 import { marketReturn } from '../../citykit/merchants/diningDirectory'
 import type { PortTheme } from '../../berths/reserve'
 import { tile, type Works } from '../../port/kit'
@@ -352,6 +353,7 @@ export function reveal(u: Room) {
       hot ? p.flank : stone,
       out,
     )
+    eaveCheek(u, s, end, inner)
     if (fine && s !== d.side) directory(u, s, end, inner)
   }
   if (fine && u.words) {
@@ -444,7 +446,7 @@ export function reveal(u: Room) {
 }
 
 export function jamb(d: District, a: number, c: number, corner: boolean) {
-  const { t, h, stone, deep, cladding, fine } = d
+  const { t, h, stone, deep, fine } = d
   const w = c - a,
     x = (c + a) * 0.5
   t.face(pane(a, c, 0, h, 0), corner ? stone : deep, Z)
@@ -452,10 +454,5 @@ export function jamb(d: District, a: number, c: number, corner: boolean) {
     crossStreet(d, x, w, corner, corner && d.ice ? warm : mist)
     return
   }
-  const r = w * (d.ice ? 0.356 : d.dry ? 0.186 : 0.26)
-  const q = h - (d.ice ? 0.614 : d.dry ? 0.311 : 0.432)
-  t.face(pane(x - r, x + r, 0, q, 0.008), cladding, Z)
-  const edge = pane(x - w * 0.458, x + w * 0.458, q, h, 0.008)
-  edge[0][2] = edge[1][2] = 0
-  t.face(edge, stone, Z)
+  eaveJamb(d, x, w, corner)
 }

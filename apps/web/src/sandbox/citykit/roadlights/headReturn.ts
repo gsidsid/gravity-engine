@@ -80,6 +80,23 @@ if(fitted.x>215.54&&fitted.x<227.46&&fitted.y> -124.&&fitted.y< -100.){
     vec3 specular=mix(tint,vec3(.696),edgeF)*brushed*cut;
     vec3 direct=laneTone*scatter*albedo*(1.-.64*metal)*ao;
     vec3 reflected=(laneTone*glancing+topTone*nightEdge)*specular;
+    // The crosshead blocks direct spill. The saddles and the cheeks
+    // just above it see the lane at a grazing angle on either side of
+    // the post. An upturned flange sees only the cooler open sky.
+    if(zHead<3.18){
+      float bridge=1.-smoothstep(1.095,3.18,zHead);
+      float underside=1.-smoothstep(-.81,.57,n.y);
+      float neck=1.-smoothstep(.12,1.97,abs(lumenP.y-lensDeck));
+      float louvre=smoothstep(.15,.95,abs(n.x))*(.44+.56*bead);
+      float receiver=(.38+.49*underside+.25*louvre)*(.82+.25*neck);
+      float faceSheen=1.-smoothstep(.039,.267+.30*rough,abs(horizon+.188));
+      float brush=(.23+.35*bead+.21*glint+.23*faceSheen)*(.76+.32*clean);
+      vec3 poolTint=laneTone*receiver+topTone*(.19+.34*max(n.y,0.));
+      vec3 paint=mix(vec3(.014),albedo,.826);
+      vec3 land=paint*(.044+.037*under)*(1.-.72*metal);
+      vec3 gloss=(mix(vec3(.046),tint,.76)+vec3(.081)*edgeF)*brush*(.133+.186*bead);
+      reflected+=poolTint*(land+gloss)*bridge*cut*(rustHead?1.28:snowHead?.733:1.);
+    }
     glow+=(direct+reflected)*(cover/gainHere);
   }
 }
