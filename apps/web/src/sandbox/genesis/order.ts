@@ -7,6 +7,8 @@ export type Eye = {
   cone: number
   /** Smallest effective pixel angle while this list may be used. */
   pixel?: number
+  /** Upper bound on individual branches in the preparation band. */
+  branchLimit?: number
   /** Inward unit normals of the four edges of a perspective view. */
   edges?: Float64Array
   /** Motion allowed around the centre of an ordered view. */

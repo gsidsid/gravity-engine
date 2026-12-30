@@ -38,6 +38,7 @@ export function crownMaterial(scene: Scene, flags: readonly string[], name: stri
     uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'climateAir',
       'moisture', 'curvature', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,
       ...(form === 'crowns' || form === 'crossed' ? ['prevailing', 'direction', 'planting'] : []),
+      ...(form === 'limbs' || form === 'crowns' ? ['branchLimit'] : []),
       ...(form === 'stock' ? ['meadowLayer', 'meadowLimit'] : []),
       ...(form === 'crossed' ? ['layer'] : ['tick', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', ...airUniforms])],
     samplers: ['exposure', 'heightfield', 'terrain', 'cover', ...textures,

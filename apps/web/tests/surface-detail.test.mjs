@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
+import { trackFlight } from '../src/sandbox/renderer/motionDetail.ts'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
@@ -357,6 +358,31 @@ test('a pull-up holds the refined family while waiting for a skipped parent', (t
     if (rocks.complete) break
   }
   assert.ok(rocks.complete && sent.has(3))
+
+  // Cross an uncached slope at speed. Every parent includes the two large
+  // rocks. The first two small-rock levels may warm only on braking.
+  sent.clear()
+  target.x = -1500
+  eye.copyFrom(target).addInPlace(new Vector3(1, 3, 1))
+  function pass(time, speed, visible) {
+    trackFlight(scene, time, [speed, 0, 0])
+    update()
+    for (let i = 0; i < 240 && !rocks.complete; i++) {
+      deliver()
+      update()
+      if (time) assert.equal(rocks.stats.triangles, 2)
+    }
+    assert.ok(rocks.complete)
+    assert.equal(rocks.stats.triangles, 2)
+    assert.equal(scene.meshes.find(m => m.isEnabled() && m.metadata?.node)?.metadata.node.level, visible)
+  }
+  pass(0, 300, 2)
+  assert.equal(Math.min(...sent), 2)
+  pass(.25, 190, 2)
+  assert.ok(sent.has(0))
+  pass(.5, 120, 1)
+  pass(.75, 0, 0)
+  pass(1, 300, 2)
 })
 
 test('gravel packs repeatable concave slopes in the gaps of the existing texture', () => {

@@ -146,7 +146,7 @@ function instrument(code, file) {
   if (file === 'land/stands') {
     code = mark(code, 'ready?.clumps(i, j) ?? growBed(i, j)',
       'globalThis.__flightWork.bed(ready?.clumps(i, j)) ?? growBed(i, j)')
-    const range = 'const range = shelf ? herbRange() : 0'
+    const range = 'const range = shelf && !preparing ? herbRange() : 0'
     code = mark(code, range, range + '\n    globalThis.__flightWork.stand({x,y,z,above,passing,passed,patches:patches.length,planted:planted.size,active:root.isEnabled(),focus:[focus.x,focus.y,focus.w],waiting:clumps?.waiting})')
     for (const [name, call] of [
       ['stands.plant', 'advance(planting, Math.min(8, 1.5 + behind / 6))'],

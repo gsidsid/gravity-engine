@@ -127,10 +127,13 @@ fn blade() {
   let ramp = smoothstep(ring.y,ring.z,rangeToEye);
   // While the parked camera swings, keep real tufts beneath the arriving blades.
   var fill = 0.f;
-  if (ring.x == ${real(rings[0].side)} && uniforms.fillLawn > 0. && rangeToEye < ring.z) {
-    let cell = vec2i(floor(xz / ${span}.)) & vec2i(${wrap-1});
-    let ready = textureLoad(table,vec2i(cell.x + cell.y * ${wrap},0),0).z;
-    fill = uniforms.fillLawn * (1. - ready) * smoothstep(3.,10.,rangeToEye) * (1. - ramp);
+  if (ring.x == ${real(rings[0].side)} && uniforms.fillLawn != 0. && rangeToEye < ring.z) {
+    var missing = 1.f;
+    if (uniforms.fillLawn > 0.) {
+      let cell = vec2i(floor(xz / ${span}.)) & vec2i(${wrap-1});
+      missing = uniforms.fillLawn * (1. - textureLoad(table,vec2i(cell.x + cell.y * ${wrap},0),0).z);
+    }
+    fill = missing * smoothstep(3.,10.,rangeToEye) * (1. - ramp);
   }
   let keep = share * (ramp + fill) * (1. - smoothstep(next.x,next.y,rangeToEye));
 #else

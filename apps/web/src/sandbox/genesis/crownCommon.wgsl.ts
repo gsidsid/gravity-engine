@@ -36,9 +36,14 @@ fn foliage(i: i32, seed: f32, stage: f32, turn: f32, tree: bool, age: f32) -> ve
 }
 
 ${neighbourLight}
+`
 
-fn branchEnd(height: f32) -> f32 {
-  return clamp(height/max(.000001,${pixels}.*uniforms.detailGrain),${handover.far[1]}.,${last}.);
+export const branchHandover = /* wgsl */ `
+uniform branchLimit: f32;
+fn branchEnd(height: f32, open: bool) -> f32 {
+  let normal = clamp(height/max(.000001,${pixels}.*uniforms.detailGrain),${handover.far[1]}.,${last}.);
+  let full = select(normal,${handover.open[1]}.,open);
+  return select(full,min(full,uniforms.branchLimit),uniforms.branchLimit > 0.);
 }
 
 // Both representations share a six-frame transition after the worker upload.

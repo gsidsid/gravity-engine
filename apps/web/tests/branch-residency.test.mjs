@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
+import { trackFlight } from '../src/sandbox/renderer/motionDetail.ts'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
@@ -47,7 +48,10 @@ function fixture(t) {
   })
   return (trees, ranks, prior) => {
     const stands = [{ x: 0, z: 192, yMin: 0, yMax: 16, trees, ...ranks }]
-    const mat = { setTexture(name, t) { t.getInternalTexture().label = name; return this } }
+    const mat = {
+      setTexture(name, t) { t.getInternalTexture().label = name; return this },
+      setFloat(name, value) { this[name] = value; return this },
+    }
     const view = woods(scene, stands, new Mesh('Trees', scene), mat, () => mat, 4101, undefined, undefined, prior?.stands)
     views.push(view)
     const sort = workers.get('order.worker.ts'), grow = workers.get('far.worker.ts')
@@ -76,7 +80,7 @@ function fixture(t) {
       }
       return done
     }
-    return { view, stands, advance, choose, finish, requests, arrivals, sort, spec }
+    return { scene, mat, view, stands, advance, choose, finish, requests, arrivals, sort, spec }
   }
 }
 
@@ -171,4 +175,32 @@ test('a sparse handoff waits for interrupted and fresh ranks on their own clocks
   assert.deepEqual(b.requests(), [])
   b.advance(22)
   assert.equal(b.view.stats.branches, 3)
+})
+
+test('speed caps branch production even during zoom and brakes warm slots without a premature handoff', t => {
+  const trees = new Float32Array(4100 * 8)
+  for (let i = 0; i < 4100; i++) trees.set(root([50, 130, 180, 330][i] ?? 4100, 42), i * 8)
+  const f = fixture(t)(trees)
+  f.scene.getEngine().getDeltaTime = () => 50
+  trackFlight(f.scene, 0, [300, 0, 0])
+  f.advance(32)
+  assert.equal(f.choose().branches, 1)
+  assert.deepEqual(f.finish(), [0, 1], 'only the near branch and next body')
+  f.advance(32)
+  assert.equal(f.mat.branchLimit, 100)
+  assert.equal(f.view.stats.branches, 1)
+
+  const brake = trackFlight(f.scene, .25, [190, 0, 0])
+  assert.equal(brake.tier, 2)
+  assert.equal(brake.preparing, 0)
+  f.advance(32)
+  assert.equal(f.choose().branches, 4)
+  f.finish()
+  f.advance(32)
+  assert.equal(f.view.stats.branches, 1)
+  assert.equal(f.view.stats.records, 4100)
+  trackFlight(f.scene, .5, [0, 0, 0])
+  for (let i = 0; i < 5; i++) f.advance(32)
+  assert.equal(f.view.stats.branches, 4)
+  assert.equal(f.sort.jobs.length, 0, 'the braking forecast already warmed every slot')
 })

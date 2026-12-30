@@ -4,7 +4,7 @@ import { crownReach } from '../light/trees.ts'
 import { fading } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
 import { handover } from './branchSurvey.ts'
-import { crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
+import { branchHandover, crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
 import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { across, tile } from './farview.ts'
 import { plantFrames, species } from './kinds.ts'
@@ -42,6 +42,7 @@ var roots: texture_2d<f32>;
 var plots: texture_2d<u32>;
 
 ${crownColor}
+${branchHandover}
 
 fn understory(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, plot: vec2f, cover: f32, d: f32) {
   let shape = PlantKinds.kindForm[i];
@@ -104,7 +105,7 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
   let reach = select(simple[min(3,i)],shape.x,genes);
   let green = select(0.,select(1.,2.,shape.z < .05),genes);
   let full = .665 + .691*fract(72.347*seed);
-  let end = branchEnd(tall);
+  let end = branchEnd(tall,round < -.5);
   let branchStart = end*(${handover.far[0]}./${handover.far[1]}.);
   var plot = slot;
   var arrival = 1.f;
@@ -113,7 +114,7 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
     arrival = branchArrival(first,d);
     plot.y = 1.;
   }
-  let start = select(select(branchStart,${handover.open[0]}.,round < -.5),${handover.near[0]}.,plot.y > 1.5);
+  let start = select(select(branchStart,end*(${handover.open[0]}./${handover.open[1]}.),round < -.5),${handover.near[0]}.,plot.y > 1.5);
   if (plot.y > .5 && d <= start && !(round > -.5 && uniforms.sprigCover > 0.) && arrival >= 1.) { return; }
 
   let bend = select(1.,shape.z,genes)*stemLean(foot,tall,seed);
@@ -405,7 +406,7 @@ fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   let leafy = !open && !conifer && !cone;
   if (own.y > .5) {
     var visible = smoothstep(form.z*(${handover.far[0]}./${handover.far[1]}.),form.z,plane.z);
-    if (open) { visible = smoothstep(${handover.open[0]}.,${handover.open[1]}.,plane.z); }
+    if (open) { visible = smoothstep(form.z*(${handover.open[0]}./${handover.open[1]}.),form.z,plane.z); }
     if (own.y > 1.5) { visible = smoothstep(${handover.near[0]}.,${handover.near[1]}.,plane.z); }
     let passed = (1. - visible)*select(1. - uniforms.sprigCover,1.,open)*(nearby.w - 1.);
     if (branchGrain(grain,passed,form.w,select(plane.z,0.,own.y > 1.5)) < passed) { discard; }

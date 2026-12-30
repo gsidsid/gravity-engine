@@ -10,6 +10,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { inSight, type sight } from '../land/footprint'
 import type { PlotPriority } from '../land/motionDetail'
+import type { DetailTier } from '../renderer/motionDetail.ts'
 import { canopyOf } from '../light/canopy'
 import { airflowOf } from '../particles/airflow'
 import { grain, reach as projects, seen } from '../view/detail'
@@ -276,6 +277,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     priority?: PlotPriority,
     flight?: GrassFlight,
     sweep?: GrassSweep,
+    tier: DetailTier = 0,
   ) {
     if (!resting && dormant.size) dormant.trim(8)
     const camera = scene.activeCamera
@@ -284,7 +286,9 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
       for (let k = 0; k < sweep.ready.length; k++) nearLines[4 * k + 2] = sweep.ready[k]
       engine.updateTextureData(texture, nearLines, 0, 0, sweep.ready.length, 1)
     }
-    materials[0].setFloat('fillLawn', texture && sweep ? sweep.weight : 0)
+    // A negative value covers the entire inner field without reading or
+    // uploading a blade-readiness table. No individual blades can be drawn.
+    materials[0].setFloat('fillLawn', tier ? -1 : texture && sweep ? sweep.weight : 0)
     // Heights use the same lens as other forms. Minimum blade width uses
     // real output pixels, independent of intermediate render targets.
     const { pixel } = seen()
@@ -303,7 +307,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     next[0].x = reaches[1].y = ringStart(1, stretch)
     rings.forEach(({ side }, ring) => {
       const from = reaches[ring].y
-      const fill = !ring && sweep
+      const fill = !ring && (tier || sweep)
       const reach = Math.min(ringEnd(ring), far)
       if (above > reach || from > far) return
       const profile = priority && {
@@ -382,16 +386,20 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           if (p.count === undefined) p.rank = flight
             ? flight.field((i + .5) * side - x - flight.leadX, (j + .5) * side - z - flight.leadZ, side, reach)
             : p.near / rings[ring].from
-          if (fill && p.count === undefined)
-            p.rank = fill.rank((i + .5) * side - x, (j + .5) * side - z, side, p.rank)
+          if (fill && sweep && p.count === undefined)
+            p.rank = sweep.rank((i + .5) * side - x, (j + .5) * side - z, side, p.rank)
           // A newly sown plot can leave the lens before the blades arrive.
           // Rank the whole sweep at arrival, even ahead of the current ring.
           if (!p.asked && (!priority || !flight || Number.isFinite(p.rank)))
             (rank === 2 || flight ? missing : later).push(p)
           const total = p.count ?? p.previous?.count
           if (!p.mesh || !p.sight || !total) continue
+          if (tier === 2) {
+            p.mesh.setEnabled(false)
+            continue
+          }
           // Introduce scattered stalks over several frames, longest sight first.
-          const t = (p.arrived = Math.min(1, p.arrived + (fill ? Math.max(fill.advance, advance) : advance)))
+          const t = (p.arrived = Math.min(1, p.arrived + (fill && sweep ? Math.max(sweep.advance, advance) : advance)))
           if (t < 1) arriving = true
           const part = t * t * (3 - 2 * t)
           const count = aheadOnly || p.near > Math.min(reach, (far * p.tallest) / longest) ? 0

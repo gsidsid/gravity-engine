@@ -30,6 +30,7 @@ import type { LandData } from './field'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import { stoneRows, type StoneRows } from './stoneRows.ts'
 import { prepareRockFace } from '../renderer/landing.ts'
+import { flightDetail } from '../renderer/motionDetail.ts'
 import { approachingLand, nearRockFaces } from '../renderer/shore.ts'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
@@ -135,7 +136,9 @@ export function createBoulders(
     step = 0,
     limit: number = split[0],
     width = 0,
-    heightOfView = 0
+    heightOfView = 0,
+    displayLevel = 0,
+    requestLevel = 0
   const last = new Vector3(Infinity, 0, 0)
   const forward = Vector3.Forward(scene.useRightHandedSystem)
   const gaze = new Vector3(),
@@ -408,13 +411,16 @@ export function createBoulders(
     // The child contains all inherited widths as well as the new ones.
     // Skip the redundant packet well inside a split, keeping the direct
     // column and glacier towers for immediate ground contact.
-    const direct = width > 0 && detail > 1 && n.level > 0 && n.level < top &&
+    // Level 1 contains every rock >=24 cm and level 2 every rock >=48 cm.
+    // Never skip the target packet. Existing finer children can cover an
+    // accelerating camera while a previously skipped parent is in flight.
+    const direct = width > 0 && detail > 1 && n.level > displayLevel && n.level < top &&
       !under && !n.ready && !n.asked && d < (detail - .5) * n.size
-    if (measured && !partial && !direct && !n.ready && !n.asked) {
+    if (measured && n.level >= requestLevel && !partial && !direct && !n.ready && !n.asked) {
       request(n, under ? -1 : rank)
     }
     const holding = !n.ready && branches.has(n.id)
-    if (n.level > 0 && (partial || holding || d < detail * n.size)) {
+    if (n.level > 0 && (partial || holding || n.level > requestLevel && d < detail * n.size)) {
       if (!partial && !direct && !holding && !n.ready) {
         let cached = false
         for (let k = 0; k < 4 && !cached; k++)
@@ -441,6 +447,13 @@ export function createBoulders(
         if (beyond(eye, u, v, n.size / 2, childReach)) continue
         const child = node(n.level - 1, u, v)
         whole = visit(child, eye, out, childWidth, priority, measured && (n.ready || partial || direct)) && whole
+      }
+      // Brake preparation shares the ordinary six-job budget but never
+      // replaces a displayed parent before the actual speed band changes.
+      if (n.ready && n.level === displayLevel && !partial) {
+        out.length = at
+        out.push(n)
+        return true
       }
       if (!n.ready && (direct || holding)) {
         if (out.length > at) nextBranches.add(n.id)
@@ -548,6 +561,12 @@ export function createBoulders(
   /** `eye` in site metres, `pixel` the angle of one pixel. */
   function update(eye: Vector3, pixel: number) {
     if (disposed) return
+    const { tier, preparing } = flightDetail(scene)
+    if (tier !== displayLevel || preparing !== requestLevel) {
+      displayLevel = tier
+      requestLevel = preparing
+      stale = true
+    }
     const target = scene.activeCamera ? splitFor() : 1
     if (grain() !== step) {
       step = grain()

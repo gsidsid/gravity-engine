@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
+import { trackFlight } from '../src/sandbox/renderer/motionDetail.ts'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
@@ -284,5 +285,30 @@ test('the two middle rings share the six flight slots under frequent chart turno
     }
     live.drain()
   }
+  live.dispose()
+})
+
+test('a speed reversal retires obsolete lawn work and exposes warm tufts only at cruise', t => {
+  const { scene, survey } = fixture(t)
+  const live = survey('active')
+  live.step(0, true)
+  assert.ok(live.jobs.length)
+  trackFlight(scene, 0, [300, 0, 0])
+  live.step(0)
+  assert.equal(live.grass.stats.plots, 0)
+  assert.equal(live.fields().length, 0, 'late replies cannot resurrect evicted plots')
+  live.step(1, true)
+  assert.equal(live.jobs.length, 0)
+  trackFlight(scene, .25, [190, 0, 0])
+  live.settle(2)
+  assert.ok(live.fields().length)
+  assert.ok(live.fields().every(m => !m.isEnabled()))
+  trackFlight(scene, 3, [120, 0, 0])
+  live.settle(2)
+  assert.ok(live.fields().some(m => m.isEnabled()))
+  assert.equal(live.grass.stats.plots, 0)
+  trackFlight(scene, 4, [0, 0, 0])
+  live.settle(2)
+  assert.ok(live.grass.stats.plots)
   live.dispose()
 })

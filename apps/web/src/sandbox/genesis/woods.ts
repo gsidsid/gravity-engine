@@ -9,13 +9,14 @@ import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, bundles, grownBit, handover, limbMesh, quadsFrom, tile } from './farview'
-import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
+import { branchEnd, branchLead, branchLimits, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
 import { canopyGPU } from './canopyGPU.ts'
 import { ahead, inFrame, misses, passage, reedSpan, shrubSpan, turn, type Eye } from './order'
 import { cameraEdges } from './sight'
 import { grain } from '../view/detail'
+import { flightDetail } from '../renderer/motionDetail.ts'
 import { inSight } from '../land/footprint'
 import { rankTag, resolved, settling, type Ranks } from '../land/standing'
 import { sprigmap } from './sprigmap'
@@ -198,7 +199,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   function covers(from: Eye, distance = from.travel ?? ahead, rotation = margin, allowance = from.swing ?? turn) {
     const g = latest.gaze
     const room = rotation - Math.max(0, latest.cone - from.cone)
-    return (from.pixel ?? 0) <= (latest.pixel ?? 0) * zoom &&
+    return from.branchLimit === latest.branchLimit && (from.pixel ?? 0) <= (latest.pixel ?? 0) * zoom &&
       inFrame(from, latest, allowance) &&
       room > 0 && g.x * from.gaze.x + g.y * from.gaze.y + g.z * from.gaze.z > Math.cos(room) &&
       (from.x - latest.x) ** 2 + (from.y - latest.y) ** 2 + (from.z - latest.z) ** 2 < distance ** 2
@@ -457,6 +458,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   // before it receives its first live reveal clocks from the land.
   let planting = source ? 0 : 1, elapsed = source ? 0 : settling
   let view = ''
+  let visibleReach: number = branchLimits[0]
   const frame: Pick<Eye, 'edges'> = {}
   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
     if (latest.edges) (frame.edges ??= new Float64Array(12)).set(latest.edges)
@@ -476,7 +478,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       const dx = table[k] - x, dy = table[k + 1] - y, dz = table[k + 2] - z
       const d2 = dx * dx + dy * dy + dz * dz
       const boughs = shaped[slot] === shapes.length
-      const end = boughs ? branchEnd(h, pixel) : handover.open[1]
+      const end = Math.min(visibleReach, boughs ? branchEnd(h, pixel) : handover.open[1])
       if (d2 > (end + 14) ** 2) continue
       const mid = dy + 0.5 * h
       const along = dx * gaze.x + mid * gaze.y + dz * gaze.z
@@ -577,6 +579,28 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     },
     /** Camera on the site chart, its direction, and half its widest angle. */
     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
+      const { tier, preparing } = flightDetail(scene)
+      const limit = branchLimits[preparing], target = branchLimits[tier]
+      // Never let a queued zoom or a late sorter refill the previous band.
+      // Resident limbs and the underlying canopy remain available throughout.
+      const initial = latest.branchLimit === undefined
+      if (!initial && latest.branchLimit !== limit) {
+        branching.clear()
+        deferred = undefined
+        cursor = wanted.length
+        resume = false
+        view = ''
+      }
+      latest.branchLimit = limit
+      if (visibleReach !== target) {
+        // Move the same dissolve band through both shaders before withdrawing
+        // a ring. A braking forecast can populate slots but cannot expose them.
+        const ratio = 2 ** (Math.max(1, Math.min(50, engine.getDeltaTime())) / 60)
+        visibleReach = initial ? target : Math.min(visibleReach * ratio, Math.max(visibleReach / ratio, target))
+        material.setFloat('branchLimit', visibleReach)
+        painted.setFloat('branchLimit', visibleReach)
+        changed = true
+      }
       // Keep the grower supplied even if the sorter falls behind.
       if (awaiting) {
         awaiting = false

@@ -26,6 +26,7 @@ import { reading } from '../land/reading'
 import { grassOrbit } from '../renderer/grassOrbit'
 import { grassArrivalMs, grassFlight } from '../renderer/grassFlight'
 import { grassSweep, plotIndex } from '../renderer/grassSweep'
+import { flightDetail } from '../renderer/motionDetail.ts'
 import { parkedCraft, plotCache } from '../renderer/plotCache'
 import { sharedSurvey } from '../land/shared'
 import { drying } from '../land/sere'
@@ -700,6 +701,8 @@ export function lawn(
   }
   function place(name: string, p: Held, material: ShaderMaterial) {
     const mesh = new Mesh(name, scene)
+    // A prewarmed plot may arrive after selection but before submission.
+    mesh.setEnabled(false)
     mesh.parent = root
     mesh.isPickable = false
     mesh.position.set(p.i * span, 0, p.j * span)
@@ -824,6 +827,7 @@ export function lawn(
     forward = Vector3.Forward(true)
   /** `x`, `y`, `z`: the camera in site metres. */
   function update(x: number, y: number, z: number, pixel = 0, priority?: PlotPriority) {
+    const { tier, preparing: prepareTier } = flightDetail(scene)
     const paved =
       port &&
       Math.abs(x - port.apron[0]) + margin + port.corner < port.apron[2] &&
@@ -848,9 +852,11 @@ export function lawn(
       far = lawnReach(stretch)
     // Start sowing before any blade can be seen on approach. In particular
     // the altitude ceiling must not cut a whole field during its fade.
-    const reach = !paved && Math.abs(above) < far + 2 * span ? far : 0
+    // Keep unbuilt blade, litter and field work out of the worker queue.
+    // The ordinary retirement pass also invalidates late responses.
+    const reach = !prepareTier && !paved && Math.abs(above) < far + 2 * span ? far : 0
     const movingEye = sweep(x, z, above, gaze, lens?.fov ?? 0, aspect, engine.getDeltaTime(),
-      !!reach && resting && !line && root.isEnabled(), stats.whole)
+      !tier && !!reach && resting && !line && root.isEnabled(), stats.whole)
     const litterRange = litterReach * stretch
     stats.blades = stats.triangles = stats.draws = stats.bytes = 0
     if (reach) {
@@ -1001,7 +1007,7 @@ export function lawn(
       // Cached plots outside the sowing circle retain their old near distance.
       // Every root lies within 3.54 m of its centre, including the 0.5 m skirt.
       // Keep the mesh ready for a reversal without submitting invisible plots.
-      const distant = off > reach + span
+      const distant = !!tier || off > reach + span
       // A confirmed empty plot also retires its temporary field.
       if (movingEye && p.level !== 99 && !p.blades) movingEye.ready[plotIndex(p.i, p.j)] = 1
       if (p.blades && p.ranks) {
@@ -1010,7 +1016,7 @@ export function lawn(
         let share = needed
         // Late answers add widely scattered ranks over several frames. A
         // denser plot never withdraws the blades of its predecessor.
-        if (p.arrived !== undefined && p.arrived < 1) {
+        if (!tier && p.arrived !== undefined && p.arrived < 1) {
           p.arrived = Math.min(1, p.arrived + Math.max(advance, movingEye?.advance ?? 0))
           share -= Math.max(0, share - (p.previous ?? 0)) * (1 - eased(p.arrived))
         }
@@ -1034,10 +1040,10 @@ export function lawn(
       }
     }
     wanted.push(
-      ...fields.update(x, y, z, !paved, stretch, advance, gaze, cone, (task, done) => {
+      ...fields.update(x, y, z, !paved && prepareTier < 2, stretch, advance, gaze, cone, (task, done) => {
         const id = turn++
         ask({ afar: { ...task, id } }, id, ({ plot }) => done(plot!))
-      }, resting, priority, line, movingEye),
+      }, resting, priority, line, movingEye, tier),
     )
     stats.draws += fields.stats.draws
     stats.blades += fields.stats.blades

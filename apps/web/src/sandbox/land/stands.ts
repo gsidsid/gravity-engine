@@ -13,6 +13,7 @@ import { established, resolved, settling, standing } from './standing'
 import { sow, type Sun } from './sowing'
 import { cameraEdges } from '../genesis/sight'
 import { passingGround } from './motionDetail'
+import { flightDetail } from '../renderer/motionDetail.ts'
 import { seedAhead, type Ahead } from './seedAhead'
 import { betterBeds, staleBeds } from './herbBeds'
 import { canopy, shootMap } from './canopy'
@@ -533,13 +534,16 @@ export function* stands(
     }
   function groves(x: number, y: number, z: number, angle: number | null) {
     if (!timber.length) return
+    const { tier, preparing } = flightDetail(scene)
     last.splice(0, 4, x, y, z, angle)
     const near: Near[] = []
     const herbs: Near[] = []
     const trees: number[][] = timber.map(() => [])
     const east = angle === null ? 0 : Math.cos(angle * 0.25),
       south = angle === null ? 0 : Math.sin(angle * 0.25)
-    for (const [patch, p] of patches.entries()) {
+    // The existing crown owns the entire tree until a real replacement
+    // is shown. Felled trees have no upright crown and must keep a body.
+    if (!wild || preparing < 2) for (const [patch, p] of patches.entries()) {
       if (Math.abs(p.x - x) > 272 || Math.abs(p.z - z) > 272) continue
       for (let i = 0; i < p.trees.length; i += 8) {
         if (p.trees[i + 7] === 7) continue
@@ -560,7 +564,7 @@ export function* stands(
         if (hire && kind >= genes) {
           // The selection centre moves on an 8 m grid. Bring in the next
           // strip before a root crosses the shader's fade interval.
-          if (far < (shrubReach(kind, tall) + 8) ** 2) herbs.push({ id, record: p.trees, at: i, far })
+          if (!preparing && far < (shrubReach(kind, tall) + 8) ** 2) herbs.push({ id, record: p.trees, at: i, far })
           continue
         }
         const bucket = trees[like(kind)]
@@ -578,12 +582,13 @@ export function* stands(
       /** The nearest in full, the rest in fewer quads. */
       const share = (list: Near[], fine: Plot, coarse: Plot, to: number, slots: number, small = false) => {
         list.sort((a, b) => a.far - b.far)
-        const first = list.filter((n) => n.far < to * to).slice(0, slots)
+        const first = preparing ? [] : list.filter((n) => n.far < to * to).slice(0, slots)
         fine.want(first)
-        const full = new Set(first.filter((n) => fine.has(n.id)).map((n) => n.id))
+        const full = new Set(tier ? [] : first.filter((n) => fine.has(n.id)).map((n) => n.id))
         const other = list.filter((n) => !full.has(n.id))
         coarse.want(other)
-        const live = other.filter((n) => coarse.has(n.id)).map((n) => n.id)
+        const enabled = !wild || tier < (small ? 1 : 2)
+        const live = other.filter((n) => (enabled || down.has(n.id)) && coarse.has(n.id)).map((n) => n.id)
         const ids = [...full, ...live]
         if (small) {
           const frame = scene.getFrameId()
@@ -627,10 +632,9 @@ export function* stands(
   }
   function distant(x: number, z: number, height: number, range: number) {
     if (!shelf) return
-    const next = ready?.arrivals()
     // Start preparing while still above their longest approach, before
     // nearby roots and contact shadows ask for time on the same frame.
-    if (height > range + 64) {
+    if (!range || height > range + 64) {
       if (horizon) {
         horizon = undefined
         centreRange = 0
@@ -639,6 +643,7 @@ export function* stands(
       outer = undefined
       return
     }
+    const next = ready?.arrivals()
     const a = Math.round(x / 16) * 16, b = Math.round(z / 16) * 16
     // Discard stale replies on turns or a zoom. A completed patch replaces
     // only a more distant one. The local generator can still finish if the
@@ -679,6 +684,7 @@ export function* stands(
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
     const above = Math.abs(y - h)
+    const { tier, preparing } = flightDetail(scene)
     const needed = passage.move(x, y, z, cameraEdges(scene.activeCamera, edges))
     // A brake, turn or camera cut invalidates the swept region even if
     // the eye stays in the same planting cell. Refill around the new
@@ -693,20 +699,20 @@ export function* stands(
     const c = Math.round(y / 8) * 8
     const low = Math.abs(c - h) < 52
     const radius = above <= 87 && turf && shelf ? passage.stockRadius(stockReach, low ? floorReach : 0) : undefined
-    const passed = radius === 0
+    const passed = !!tier || radius === 0
     // The outer seed heads, tall grass, tree crowns and shrubs keep
     // their own selection and continue even when the inner disk misses.
-    const range = shelf ? herbRange() : 0
+    const range = shelf && !preparing ? herbRange() : 0
     if (ready) {
       // A survey can be drawn for the first time many frames after its
       // creation. Put the ring under the live camera before that handoff.
-      const live = root.isEnabled()
-      ready.move(x, z, live && radius === undefined ? above : Infinity, live && below, above <= range + 64 ? range : 0)
+      const live = root.isEnabled() && !preparing
+      ready.move(x, z, live && radius === undefined ? above : Infinity, live && (below || !!tier && low), above <= range + 64 ? range : 0)
     }
     here.x = x
     here.y = y
     here.z = z
-    distant(x, z, above, range)
+    distant(x, z, above, tier ? 0 : range)
     if (close && (above > 87 || passed)) {
       blades?.([])
       leaves?.([])
@@ -731,7 +737,8 @@ export function* stands(
       }
     }
     stockOnly = radius !== undefined
-    if (above > 87) {
+    const asleep = preparing === 2 && wild && !down.size
+    if (above > 87 || asleep) {
       if (groveKey) {
         for (const draw of timber) draw([])
         close20?.show([])
@@ -751,7 +758,7 @@ export function* stands(
     const cull =
       Math.abs(gaze.y) < 0.49 && camera.fov < 0.91 && scene.getEngine().getAspectRatio(camera) < 2.15
     const angle = cull ? Math.round(Math.atan2(gaze.z, gaze.x) * 4) : null
-    const key = a + ' ' + b + ' ' + angle + ' ' + c
+    const key = a + ' ' + b + ' ' + angle + ' ' + c + ' ' + tier + preparing
     // These roots already exist. A fast camera can cross the entire close
     // ring while the nursery is still growing an earlier contact patch.
     if (key !== groveKey) {
@@ -961,7 +968,8 @@ export function* stands(
       const i = Math.round(x / branchStep),
         j = Math.round(z / branchStep),
         h = Math.round(y / branchStep)
-      const key = i + ' ' + j + ' ' + h
+      const floor = !flightDetail(scene).tier
+      const key = i + ' ' + j + ' ' + h + ' ' + floor
       const near = key === previous ? undefined : patches.filter(
         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
       )
@@ -969,7 +977,7 @@ export function* stands(
       if (batch) branches([batch])
       if (!near) return low()
       previous = key
-      const lower = near.some(
+      const lower = floor && near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
       if (!lower && below) {

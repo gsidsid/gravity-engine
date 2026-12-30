@@ -7,6 +7,9 @@ export const handover = { near: [38, 47], far: [92, 118], open: [250, 330] } as 
 // pixels a typical crown is eight or nine pixels wide. Keep those sprays
 // until their layers begin to merge, within the existing branch atlas.
 export const pixels = 22, last = 980
+// Full cards remain in the canopy even when an individual tree has no
+// branch slot. At speed, grow nearby sprays only, independent of zoom.
+export const branchLimits = [last, 200, 100] as const
 export function branchEnd(height: number, pixel: number) {
   return Math.max(handover.far[1], Math.min(last, height / (pixels * pixel)))
 }
@@ -49,15 +52,16 @@ export function branchLead(now: Eye, centre: Eye, prior?: Eye): Lead | undefined
  * trees there too, before its more distant sweep. A one-metre counting sort
  * avoids allocating and comparing thousands of objects per camera move. */
 export function branchSurvey(trees: Float32Array, { stands, kind, bodies, limbs }: Survey) {
-  const span = 470, margin = 14, step = last + margin + 1
+  const margin = 14, step = last + margin + 1
   const heads = new Int32Array(step * 5)
   // Grow only as far as the densest neighbourhood visited in this survey.
   let links = new Int32Array(2048), ids = new Uint32Array(2048)
-  return ({ x, y, z, edges, pixel = 0.001 }: Eye, lead?: Lead): Selection => {
+  return ({ x, y, z, edges, pixel = 0.001, branchLimit = last }: Eye, lead?: Lead): Selection => {
     const moving = edges && lead
     heads.fill(-1)
     let n = 0
-    const reach = lead ? step + 136 : step
+    const span = Math.min(470, 1.5 * branchLimit)
+    const reach = Math.max(span, branchLimit + margin + 1 + (lead ? 136 : 0))
     for (let j = 0; j < stands.length; j++) {
       const s = stands[j]
       if (Math.abs(x - s.x) > reach + 192 || Math.abs(z - s.z) > reach + 192 || y > s.yMax + reach || y < s.yMin - reach) continue
@@ -69,13 +73,13 @@ export function branchSurvey(trees: Float32Array, { stands, kind, bodies, limbs 
         const r2 = a * a + b * b + c * c
         if (r2 >= reach * reach) continue
         const d = Math.sqrt(r2), h = trees[k + 3]
-        const end = form === 1 ? branchEnd(h, pixel) : handover.open[1]
+        const end = Math.min(branchLimit, form === 1 ? branchEnd(h, pixel) : handover.open[1])
         const close = d < end + margin
         if (!close && d >= span && (!lead || d > end + 136)) continue
         // Put the picture ahead of the wide rim kept for turns. Preserve
         // all nearby forms even when a lens turns away for one frame.
         const middle = b + 0.5 * h
-        const near = d < (form === 1 ? handover.far[1] : handover.open[1]) + margin
+        const near = d < Math.min(branchLimit, form === 1 ? handover.far[1] : handover.open[1]) + margin
         let rank = near && !moving || close && (!edges || !misses(edges, a, middle, c, h)) ? 0 : 3
         let distance = d
         // Share the first batches with the turn reserve. Sorting strictly
