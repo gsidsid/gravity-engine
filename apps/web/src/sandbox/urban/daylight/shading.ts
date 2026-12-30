@@ -273,14 +273,19 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
 #endif
 
 
-// Each pair encodes decimetres above the lowest surveyed basin. Decoding is
-// linear, so hardware filtering of the four bytes preserves metric height.
+// The survey carries two packed 16-bit decimetre elevations. Filter in
+// high precision. A filter that rounds the high byte independently can
+// put a 25.6 m staircase across the mouth of a building.
 vec2 cityLevels(vec2 pos,vec4 page,float row) {
   vec2 uv=(pos-page.xy)*page.z+.5;
   if(max(abs(uv.x-.5),abs(uv.y-.5))>.498)return vec2(-512.);
-  // A single bilinear survey page. Adjacent rays stop at different
-  // buildings, so no implicit screen gradient exists inside the march.
-  vec4 h=textureLod(citySurvey,vec2(uv.x,(uv.y+row)/4.),0.);
+  ivec2 size=textureSize(citySurvey,0);
+  vec2 q=vec2(uv.x,.25*(uv.y+row))*vec2(size)-.5;
+  ivec2 index=ivec2(floor(q));
+  vec2 f=fract(q);
+  vec4 a=mix(texelFetch(citySurvey,index,0),texelFetch(citySurvey,index+ivec2(1,0),0),f.x);
+  vec4 b=mix(texelFetch(citySurvey,index+ivec2(0,1),0),texelFetch(citySurvey,index+ivec2(1),0),f.x);
+  vec4 h=mix(a,b,f.y);
   return vec2(dot(h.rg,vec2(6528.,25.5)),dot(h.ba,vec2(6528.,25.5)))-512.;
 }
 float cityCover(vec2 levels,float height,float softness){
