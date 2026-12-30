@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {visibleGrids} from '../scripts/flight-grid.mjs'
 import {delivery} from '../scripts/flight-paths.mjs'
 import {spring} from '../src/sandbox/land/morph.ts'
+import {terrainError} from '../scripts/terrain-error.mjs'
 
 // Look down. Positive screen X covers the coarser eastern patch.
 // Camera-space depth equals altitude, even at the outside of the lens.
@@ -91,4 +92,49 @@ test('split evidence follows the actual coarse tile at submission without excusi
   assert.deepEqual(grid.splits,{'2:0:0':{tile:0,ready:2}})
   assert.equal(inspect(gaze,depths().fill(0),16,8).splits,undefined)
   assert.equal(reads,2)
+})
+
+test('a density miss and projected relief are independent, including after a rebase',async()=>{
+  const calls=[]
+  const audit=terrainError(async()=>(world,key)=>{
+    calls.push([JSON.parse(world).seed,key])
+    return new Float32Array(65*65).fill(JSON.parse(world).seed===2 && key.x<0 ? 10 : 0)
+  })
+  const frames=[]
+  for(const seed of [1,2,2]){
+    const f={...gaze,at:frames.length,outputWidth:1920}
+    const measure=visibleGrids([patch(-1,-1),patch(0,-1)],null,Infinity,.001,audit.frame({seed},Infinity))
+    f.grid=measure(f,depths(),16,8)
+    assert.equal(f.grid.short,2)
+    frames.push(f)
+  }
+  assert.equal(calls.length,0)
+  const result=await audit.finish()
+  assert.equal(calls.length,4)
+  assert.deepEqual(calls[0],[1,{level:-2,x:-1,z:0}])
+  assert.equal(result.sampled,6)
+  assert.equal(result.unknown,0)
+  assert.equal(result.metres[2].over16,2)
+  assert.equal(frames[0].grid.displacement.peak,0)
+  // View vertically down. The sample moves radially by (120/110 - 1)
+  // of its offset from screen centre, accounting for depth change.
+  const radial=Math.hypot((4.5/16-.5)*1920,(4.5/8-.5)*1080)
+  assert.ok(Math.abs(result.peak-radial/11)<1e-5)
+  assert.equal(result.worst.at,1)
+})
+
+test('account for thinned interiors and do not guess the topology of a boundary fan',async()=>{
+  const audit=terrainError(async()=>()=>new Float32Array(65*65))
+  const frame=audit.frame({seed:1},Infinity)
+  const mesh={}, tile={y:k=>k%2 ? 5 : 0}
+  frame.tile(mesh,tile)
+  audit.stride(mesh,2)
+  const f={...gaze,grid:{},at:1,outputWidth:1920}
+  frame.sample(f,tile,20,64,4,2)
+  frame.sample(f,tile,4,64,4,2)
+  const result=await audit.finish()
+  assert.equal(result.sampled,1)
+  assert.equal(result.unknown,1)
+  assert.equal(result.peak,0)
+  assert.deepEqual(result.omitted,{'boundary fan':1})
 })

@@ -119,6 +119,12 @@ function motion(job, d, row, visual) {
       d.plates.every(p => p.name), 'Incomplete picture sequence')
     row.plates = d.plates.map(p => p.name)
     row.terrain = terrainSamples(moving)
+    if (d.terrainError) {
+      const { sampled, unknown } = d.terrainError
+      const short = Object.values(row.terrain.metres).reduce((n, v) => n+v.short, 0)
+      assert(sampled+unknown === short, 'Missing terrain displacement probes')
+      row.terrain.displacement = d.terrainError
+    }
   } else {
     row.cadence = routeRate(frames, submissions)
     assert(row.cadence?.count >= 2 && !row.cadence.missing && moving.every(f =>

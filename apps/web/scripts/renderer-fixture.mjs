@@ -11,6 +11,7 @@ import { bundleControls } from './bundle-controls.mjs'
 import { moduleControl } from './module-control.mjs'
 import { workerJobs } from './worker-jobs.mjs'
 import { iceControl, recordIce, marker as iceMarker } from './ice-control.mjs'
+import { terrainError } from './terrain-error.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,7 +20,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  'ice-control': flag, work: flag, 'worker-jobs': flag,
+  'ice-control': flag, 'terrain-error': flag, work: flag, 'worker-jobs': flag,
   'probe-control': string, 'material-control': string, 'bundle-control': string,
   'module-control': string,
   'path-control': string, 'path-light': flag,
@@ -27,6 +28,8 @@ const { values } = parseArgs({ options: {
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const ice = values['ice-control']
+const relief = values['terrain-error']
+assert(!relief || values.cover, 'Measure terrain displacement only with --cover on a separate visual flight')
 const root = resolve(values.root || fileURLToPath(new URL('../',import.meta.url)))
 const outDir = resolve(values.out)
 const plans = ['simulation/sites.ts','urban/chart.ts'].every(file => existsSync(resolve(root, 'src/sandbox', file)))
@@ -133,6 +136,12 @@ const fixture = {
 ${draw}`)
         break
       }
+      case 'illumination/tiles.ts': {
+        if(!relief)return
+        const thin='submit(mesh, sub, grid.buffer, coarse.start, coarse.count)'
+        code=replace(code,thin,thin+'\n        globalThis.__terrainError.stride(mesh,stride)')
+        break
+      }
       case 'land/tileStream.ts': {
         const draw = '    tile.getScene()._activeIndices.addCount(count, false)'
         const work = values.work ? 'if (globalThis.__telemetry) globalThis.__telemetry.gridDraws = (globalThis.__telemetry.gridDraws || 0) + 1' : ''
@@ -197,6 +206,7 @@ ${draw}`)
         if(code.includes('    get contactShare()'))code=replace(code,'    get contactShare()', '    get auditContact(){return fine?aperture.asArray():undefined},\n    get contactShare()')
         break
       case 'view/surface.ts':
+        if(relief)code=replace(code,'return {weather,sounding,','return {weather,sounding,auditWorld:chart,')
         // Reproduce recorded asynchronous survey boundaries in a fixture.
         // Requests still pass through the workers, fit and readiness gates.
         if(code.includes('const at=nextSurvey(')&&code.includes('const settled=()=>{')){
@@ -206,6 +216,14 @@ ${draw}`)
         code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditContact:land?.auditContact,auditContactShare:land?.contactShare,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,auditNext:coming?.at,auditStage:coming?(coming.stop?3:coming.land?2:1):0,')
         break
       case 'view/scene.ts':
+        if(relief)code=`
+          import {gridTile as referenceGrid} from '../land/tile.ts'
+          globalThis.__terrainError=(${terrainError.toString()})(async()=>{
+            const {default:init,ground_tile}=await import('../../pkg/gravity.js')
+            await init()
+            return (world,key)=>referenceGrid(ground_tile(world,key.level,key.x,key.z),key,()=>0).heights
+          })
+        `+code
         // Failures can precede both the first delivered frame and recorder setup.
         if(code.includes('const lumen=new Pipeline(scene,bay)'))code=replace(code,
           'const lumen=new Pipeline(scene,bay)',
@@ -239,6 +257,7 @@ ${draw}`)
           // by the time the canvas is read. Record heights submitted now.
           globalThis.__probeLand?.({
             focus:[chartE,chartS], low, chart:planetScene?.auditChart,
+            ${relief?'world:planetScene?.auditWorld,':''}
             observer:planetScene?.ground?eye.subtract(planetScene.ground.position).asArray():undefined,
             patches:planetScene?.auditGrid, aperture:planetScene?.auditContact, radius:RADIUS, grain:auditGrain(),
             contactShare:planetScene?.auditContactShare,
@@ -327,6 +346,7 @@ if(ice){
     'Built fixture lacks the frozen ocean control')
   console.warn('Diagnostic only. Frozen sea shading disabled')
 }
+if(relief)assert(seen.has('illumination/tiles.ts'),'Missing primary terrain stride observation')
 if(values.cover || sampling){
   if(values.cover)assert(seen.has('light/images.ts'))
   for(const name of ['light/temporal.wgsl.ts','light/temporal.ts'])assert(seen.has(name),name)

@@ -277,6 +277,14 @@ test('visual flight aligns the Halton cycle and catches a wrong sample between t
   assert.deepEqual(row.terrain, { measured: 2, unavailable: job.steps - 1,
     metres: { 4: { tested: 20, short: 11,
       reasons: { unknown: 3, inFlight: 2, queued: 3, balancing: 1, adaptive: 2 } } } })
+  d.terrainError = { sampled: 10, unknown: 1, over1: 0 }
+  d.summary.delivery.problems = { 'visible coarse terrain': { frames: 2 } }
+  const graded = measurement(job,d,true)
+  assert.deepEqual(graded.terrain.displacement,d.terrainError)
+  assert.equal(graded.status,'degraded')
+  d.terrainError.sampled--
+  assert.match(measurement(job,d,true).errors[0], /Missing terrain displacement/)
+  delete d.terrainError
   d.start.count++
   assert.match(measurement(job, d, true).errors[0], /starting sample/)
   d.start.count--

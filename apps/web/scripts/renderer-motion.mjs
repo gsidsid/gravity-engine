@@ -284,7 +284,7 @@ function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTi
   }
   let terrain,submitted,recorder,finished=false
   let surveyOwner,surveyRevision,rays
-  window.__probeLand=({focus,observer,low,active,chart,survey,sampleLand,patches,aperture,contactShare,radius,grain})=>{
+  window.__probeLand=({focus,observer,low,active,chart,world,survey,sampleLand,patches,aperture,contactShare,radius,grain})=>{
     const on=low&&active&&focus.every(Number.isFinite)
     const probes=on&&String(submitted?.r.chart)===String(chart)
       ? (submitted?.anchors??[]).map(([x,z])=>sampleLand(x,z)[0]) : []
@@ -293,7 +293,7 @@ function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTi
       const x=focus[0]+(i%3-1)*128,z=focus[1]+(Math.floor(i/3)-1)*128
       anchors.push([x,z,sampleLand(x,z)[0]])
     }
-    const sampleGrid=on&&depth&&patches?grid(patches,aperture,radius,grain):undefined
+    const sampleGrid=on&&depth&&patches?grid(patches,aperture,radius,grain,window.__terrainError?.frame(world,radius)):undefined
     // Match the camera position passed to the live tile scheduler. The
     // active chart may have changed since positioning the ship.
     const below=on&&observer?sampleLand(observer[0],observer[2])[0]:undefined
@@ -440,6 +440,8 @@ function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTi
       const end=count=>{
         if(count!==frames.length)telemetry.captureError='Missing pictures in flight sequence'
         if(film&&frames.length%64)saveSheet()
+        if(window.__terrainError)encodes.push(window.__terrainError.finish()
+          .then(summary=>{telemetry.terrainError=summary},error=>'Terrain reference: '+error))
         Promise.all([...encodes,frameTimer?.close()]).then(results=>{
           const error=results.find(Boolean)
           if(error)telemetry.captureError=error

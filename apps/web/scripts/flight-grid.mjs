@@ -1,7 +1,7 @@
 // This diagnostic runs in the recording page. Keep the drawn lattice from
 // the submission, not the worker's next goal. The depth fence may arrive
 // after the tile has moved or a whole survey has retired.
-export function visibleGrids(patches, aperture, radius, grain) {
+export function visibleGrids(patches, aperture, radius, grain, audit) {
   if (!patches || !(radius > 0) || !(grain > 0)) return
   const levels = new Map()
   const key = (x,z) => x*8192+z // largest chart has at most 2,048 cells across
@@ -13,10 +13,12 @@ export function visibleGrids(patches, aperture, radius, grain) {
     // the needed knots from its immutable endpoints. CPU morphs write in place.
     const spring=patch.spring && {...patch.spring}
     const h=patch.start && !spring ? patch.heights.slice() : patch.heights
-    levels.get(step).set(key(tile.x,tile.z),{
+    const grid={
       y:spring ? i=>spring.at(i) : i=>h[i], preview:!!tile.provisional,
       split:patches.splitState?.(tile),
-    })
+    }
+    levels.get(step).set(key(tile.x,tile.z),grid)
+    audit?.tile(tile.mesh,grid)
   }
   const sizes = [...levels.keys()].sort((a,b)=>a-b)
   const four = Math.min(512,8/(6*grain))
@@ -63,6 +65,7 @@ export function visibleGrids(patches, aperture, radius, grain) {
       if(step<=required && !grid.preview)continue
       counts.short++
       row.short++
+      audit?.sample(f,grid,x,t,step,required)
       // A split requires all four siblings. Keep every failing parent
       // from this submission, even when another gap is more severe.
       const span=128*required
