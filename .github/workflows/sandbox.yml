@@ -1,4 +1,4 @@
-name: Capital kerbcuff1549 study
+name: Capital kerbshop1553 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,39 +38,81 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: rivaBody2
+      - name: garage
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=$([ "$MISSION" = snowport ] && echo 1 || printf 0) THEMES=$name node tools/capital/dispatch/rivaBody2.mjs 2>&1 | tee rivaBody2.txt
-      - name: rivaFold
+          SHEET=1 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee garage.txt
+      - name: salesfit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rivaFold.mjs 2>&1 | tee rivaFold.txt
-      - name: rivaWell
+          SHEET=1 THEMES=$name node tools/capital/dispatch/salesfit.mjs 2>&1 | tee salesfit.txt
+      - name: spanGate
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rivaWell.mjs 2>&1 | tee rivaWell.txt
-      - name: rivaDrawFit2
+          PLATES=1 THEMES=$name node tools/capital/dispatch/spanGate.mjs seatplan/live.json 2>&1 | tee spanGate.txt
+      - name: intakeSurvey
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=$([ "$MISSION" = snowport ] && echo 1 || printf 0) THEMES=$name node tools/capital/dispatch/rivaDrawFit2.mjs 2>&1 | tee rivaDrawFit2.txt
+          PLATES=1 THEMES=$name node tools/capital/dispatch/intakeSurvey.mjs seatplan/live.json 2>&1 | tee intakeSurvey.txt
+      - name: intakeBlade
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/intakeBlade.mjs 2>&1 | tee intakeBlade.txt
+          fi
+      - name: intakeStroke
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/intakeStroke.mjs 2>&1|tee intakeStroke.txt;fi
+      - name: boothShift
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/boothShift.mjs 2>&1 | tee boothShift.txt
+          fi
+      - name: ticketBladeFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ticketBladeFit.mjs 2>&1 | tee ticketBladeFit.txt
+          fi
+      - name: boothGlass
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/boothGlass.mjs 2>&1 | tee boothGlass.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcuff1549-${{ matrix.mission }}
+          name: kerbshop1553-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
