@@ -1,3 +1,5 @@
+import { backlots } from '../citykit/landscape/backlots'
+import { plantBacklots } from '../citykit/landscape/plan'
 import { arcadeLinks } from '../citykit/access/frostArches'
 import { walkWidth } from '../citykit/access/frostWalks'
 import { registerWinterSeats } from '../citykit/access/frostSites'
@@ -237,6 +239,7 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   const repairs = repairStock(theme, entries)
   return {
     theme,
+    landscape: backlots(theme),
     street: streetInventory(entries),
     layers,
     courts,
@@ -657,6 +660,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
   // and the two lateral approaches are already clear of fixtures.
   bookRepair(w, shoulder, kit.repairs, ground)
   streetServices(kit.theme, kit.street, c, w, shoulder, cross, seats, ground)
+  plantBacklots(kit.theme,c,w,kit.landscape,lots,vacant,doors,ground)
   return seats
 }
 
@@ -670,7 +674,7 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme, g
   const available: Visible[] = []
   const hall = city.gate ? boardingFixtures(theme) : []
   const remote = new Map<Piece, Prototype>()
-  for (const p of [kit.lighting, ...kit.lobbies, ...kit.shelters, ...kit.flags]) {
+  for (const p of [kit.lighting, ...kit.lobbies, ...kit.shelters, ...kit.flags, ...kit.landscape]) {
     if (p.far) remote.set(p, streets.part('civic silhouette ' + (p.model??p.id), p.far))
   }
   const outlines = new Map<Piece, Prototype>()
@@ -717,7 +721,19 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme, g
         continue
       const r = cos[seat.turn],
         t = sin[seat.turn]
-      available.push({ x: a, y: h, z: b, c: c * r - s * t, s: c * t + s * r, d: Math.sqrt(d2), p })
+      const cosWorld = c * r - s * t, sinWorld = c * t + s * r
+      // Bed centres can be nearly 50 m away while the observer is
+      // touching a retaining wall. Refine by the closest point on the
+      // actual rotated plot, with a small priority for nearby furniture.
+      const dx = a - eye.x, dz = b - eye.z
+      const d = kit.landscape.includes(p)
+        ? 4 + Math.hypot(
+            Math.max(0, Math.abs(dx * cosWorld - dz * sinWorld) - p.width * .5),
+            Math.max(0, Math.abs(dx * sinWorld + dz * cosWorld) - p.depth * .5),
+            Math.max(0, Math.abs(h - eye.y + p.height * .5) - p.height * .5),
+          )
+        : Math.sqrt(d2)
+      available.push({ x: a, y: h, z: b, c: cosWorld, s: sinWorld, d, p })
     }
     return seats
   }
