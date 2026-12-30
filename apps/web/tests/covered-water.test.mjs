@@ -22,6 +22,8 @@ const branch = src.slice(start, end)
 
 test('the early water draw follows displacement and uses the same coverage and surface as the bank', () => {
   assert.ok(start > src.indexOf('p.xz=meet(') && end > start)
+  const crowns = branch.indexOf('vec2 canopy=overhead(')
+  assert.ok(crowns >= 0 && crowns < branch.indexOf('if(pooled>'), 'read across mixed water and land quads')
   assert.ok(branch.includes('if(mere.water>=1.)'))
   const water = branch.slice(branch.indexOf('gTone=mere.tone;'), branch.indexOf('gRough=max(gRough,.5);') + 'gRough=max(gRough,.5);'.length)
   assert.ok(water.length > 100 && src.slice(end).includes(water))
@@ -111,7 +113,8 @@ function checkWater(branch) {
   for (const edge of [{ depth: -.45 }, { share: .99999 }, { share: 0 }, { temp: 273 }, { mean: 271 },
     { ice: .02 }, { snow: .02 }, { height: 12 }, { distance: 2000, woods: .016 }, { probe: 1 },
     { lava: .02 }, { hot: .01 }]) draw(0, edge)
-  for (const other of ['STREETS', 'YARD_EDGE', 'GRADED_SITE']) program([...tile, other])(0)
+  for (const other of ['STREETS', 'YARD_EDGE', 'GRADED_SITE', 'FOREST_FLOOR']) program([...tile, other])(0)
+  program([...tile, 'FOREST_FLOOR', 'CHARTED'])(5)
   const close = program(['CONTACT_GROUND', 'CHARTED', 'NO_DESERT_TILE', 'WARM_TILE'])
   close(5, { mean: 280 })
   close(0, { mean: 280, distance: 321 })

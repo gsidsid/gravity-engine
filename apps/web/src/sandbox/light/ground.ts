@@ -101,10 +101,9 @@ const dimSoil = `
 // shadows and reflected sky as the long path. Test after heave and before
 // the soil noise. The real roof of a distant forest can cover a pool.
 const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_DESERT_TILE) && (defined(NO_GROUND_SNOW) || defined(WARM_TILE)) && !defined(YARD_EDGE)
-  vec2 canopy=overhead(p,range,1.-n.y);
   #define READ_CROWNS
   bool openWater=range<=320.&&1.-smoothstep(270.,277.,yearly())<=.01;
-#elif defined(TILED) && defined(GLOBE) && !defined(YARD_EDGE) && !defined(STREETS) && !defined(GRADED_SITE)
+#elif defined(TILED) && defined(GLOBE) && !defined(YARD_EDGE) && !defined(STREETS) && !defined(GRADED_SITE) && (defined(CHARTED) || !defined(FOREST_FLOOR))
   // Judge liquid water by the current season. An annual mean below 277 K
   // can still describe a warm, snow-free floodplain. Leave cold ground,
   // ice, geothermal sites, shore wash and probe captures on the full path.
@@ -114,16 +113,17 @@ const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_
 #ifdef SHORE
   openWater=openWater&&p.y>(SHORE)+2.2;
 #endif
-  #define POOL_TILE
+  #define READ_CROWNS
 #endif
-#if defined(READ_CROWNS) || defined(POOL_TILE)
+#ifdef READ_CROWNS
+  // The crown map uses neighbouring positions for its mip level. Read it
+  // while the bank and water still share a quad. An uncharted forest floor
+  // also needs derivatives of the soil and stays on the long path above.
+  vec2 canopy=overhead(p,range,1.-n.y);
   if(pooled>-.45&&openWater){
     float salt=salinity(p.y);
     Mere mere=waterAt(p,pooled,footing,range,salt);
     if(mere.water>=1.){
-#ifdef POOL_TILE
-      vec2 canopy=overhead(p,range,1.-n.y);
-#endif
       float shade=canopy.x;
       float woodShade=timber(pooled,range,1.,salt,0.);
       vec2 roots=rootShade(shadows,focus,p.xz,range,canopy.y);
