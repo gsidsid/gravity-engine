@@ -1,4 +1,4 @@
-name: Capital kerbeyeline30 study
+name: Capital kerbgirder30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,44 +38,46 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: sashbackPane
+      - name: oppositeFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sashbackPane.mjs 2>&1 | tee sashbackPane.txt
-      - name: clearSight
+          PLATES=1 THEMES=$name node tools/capital/dispatch/oppositeFit.mjs seatplan/live.json 2>&1 | tee oppositeFit.txt
+      - name: fitout
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=0 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/clearSight.mjs 2>&1 | tee clearSight.txt
-      - name: beltGlass
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fitout.mjs seatplan/live.json 2>&1 | tee fitout.txt
+      - name: fronts
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/beltGlass.mjs 2>&1 | tee beltGlass.txt
-      - name: cabWindow
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fronts.mjs 2>&1 | tee fronts.txt
+      - name: shopDoors
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/cabWindow.mjs 2>&1 | tee cabWindow.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/shopDoors.mjs 2>&1 | tee shopDoors.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbeyeline30-${{ matrix.mission }}
+          name: kerbgirder30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
