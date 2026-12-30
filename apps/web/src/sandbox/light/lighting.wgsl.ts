@@ -1,6 +1,6 @@
 import { leafLight } from './leaf.wgsl.ts'
 import { lampLimit } from './lamps.ts'
-import { COARSE } from './haze.ts'
+import { COARSE } from './haze.wgsl.ts'
 import { hotSkin } from './heat.wgsl.ts'
 
 /** The same response to sunlight and airborne sources for both

@@ -72,7 +72,8 @@ import { minglesShader, shroudShader } from './shroud.wgsl.ts'
 import { Survey, SurveyBudget } from './survey.ts'
 import { SurveyMaps, sunSpread } from './sunmap.ts'
 import { clearAir, dustDepth, withoutDust, type DustyAir } from './dust'
-import { COARSE, Haze, mistShader, type Air } from './haze'
+import { Haze, type Air } from './haze'
+import { COARSE, mistShader } from './haze.wgsl.ts'
 import { openWeb, type Web } from './web'
 
 /** A volume drawn over the shaded frame, such as valley haze. */
@@ -330,7 +331,7 @@ export class Pipeline {
         [...eye, 'low', 'extent', 'ahead', 'sunLight', 'skyLight', 'toShip', 'air', 'heat', 'frame'],
         ['depthMap', 'hull'],
       ),
-      mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
+      mist: screen('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
       cloudsOver: screen('clouds over the ground', cloudsOverShader,
         [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'airMass', 'overview'],
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),

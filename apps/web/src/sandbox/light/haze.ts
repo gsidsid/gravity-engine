@@ -9,7 +9,8 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
-import { camera, response } from './glsl'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
+import { coreFragment, coreVertex, haloFragment, haloVertex, poolFragment, poolVertex } from './haze.wgsl.ts'
 import { candelaOf, EMBER, Hearth, Kindling, placeEmbers } from './embers'
 import { writeTexels } from './upload.ts'
 import type { Web } from './web'
@@ -99,30 +100,6 @@ export function adaptation(air: Air, under = 1, local = 1) {
   }
 }
 
-const sources = String.raw`
-uniform highp sampler2D embers;
-uniform mat4 siteToWorld;
-uniform vec4 beam;       // extinction per metre, forward share, scene units per candela, faintest halo
-uniform float clock;
-struct Ember{vec3 at;float power;vec3 color;float radius;vec3 axis;float beat;};
-Ember emberAt(int i){
-  int w=textureSize(embers,0).x/3;
-  ivec2 p=ivec2((i%w)*3,i/w);
-  vec4 a=texelFetch(embers,p,0),b=texelFetch(embers,p+ivec2(1,0),0),c=texelFetch(embers,p+ivec2(2,0),0);
-  Ember e;
-  e.at=(siteToWorld*vec4(a.xyz,1.)).xyz;e.power=a.w*beam.z;
-  e.color=b.rgb;e.radius=b.a;e.axis=mat3(siteToWorld)*c.xyz;e.beat=c.w;
-  // The same beat as the lamps on the ground.
-  float level=1.;
-  if(e.beat>2.5)level=.72+1.02*pow(max(0.,cos((e.beat-3.)*18.84956+clock*9.)),9.);
-  else if(e.beat>1.5)level=.89+.145*cos(clock*3.);
-  else if(e.beat>.5)level=.28+.82*pow(max(0.,cos(clock*4.+(e.beat-1.)*12.56637)),8.);
-  e.power*=level;
-  return e;
-}
-`
-/** Render pixels per halo pixel, each way. */
-export const COARSE = 4
 /** Phase function of the grains summed over the angle seen from a lamp, and the
  * same times the angle, for a forward and a wide lobe. */
 function sums() {
@@ -145,237 +122,6 @@ function sums() {
   }
   return data
 }
-
-const vertexHead = `
-precision highp float;
-precision highp int;
-precision highp sampler2D;
-uniform highp sampler2D depthMap;
-uniform vec2 full;
-`
-const seen = String.raw`
-// How much of the source shows past the things in front of it. A wide ring of
-// samples lets it fade behind an edge instead of going out.
-float showing(vec2 uv,float depth,float ring){
-  float sum=0.,all=0.;
-  for(int i=0;i<12;i++){
-    float a=2.39996*float(i),r=ring*sqrt((float(i)+.5)/12.);
-    vec2 p=uv+r*vec2(cos(a)*full.y/full.x,sin(a));
-    if(any(lessThan(p,vec2(0.)))||any(greaterThanEqual(p,vec2(1.))))continue;
-    all+=1.;
-    sum+=step(depth*.985-.6,metres(texelFetch(depthMap,ivec2(p*full),0).r));
-  }
-  return all>0.?sum/all:1.;
-}
-`
-
-/** Light that the air around a source sends to the lens. */
-const haloVertex = vertexHead + camera + sources + seen + String.raw`
-flat varying vec3 vAt,vLight,vAxis;
-flat varying vec4 vSpan;     // radius, reach, share that shows, distance
-void main(){
-  Ember e=emberAt(gl_InstanceID);
-  vec3 eye=observer[3].xyz,to=e.at-eye;
-  vec3 v=to*mat3(observer);            // view axes: x right, y up, -z ahead
-  float d=length(to);
-  float lost=exp(-.45*beam.x*d);
-  // Distance from the source at which its halo is no longer worth drawing.
-  float reach=beam.x*e.power*lost*.55/beam.w;
-  reach=min(reach,min(4./beam.x,900.));
-  vSpan=vec4(max(.05,e.radius),reach,1.,d);
-  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;
-  vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
-  if(reach<.4||v.z>reach){gl_Position=vec4(2.,2.,2.,1.);return;}
-  // Smaller than a pixel, the lamp itself says it all.
-  if(-v.z>reach*1.25+clip.x){
-    vec2 c=v.xy/-v.z/lens.xy-lens.zw,r=1.16*reach/(-v.z-reach*.8)/lens.xy;
-    // Too small for the coarse grid of the halos.
-    if(r.y*full.y<6.){gl_Position=vec4(2.,2.,2.,1.);return;}
-    vSpan.z=showing(c*.5+.5,-v.z,clamp(1.5*e.radius/(-v.z*lens.y),.004,.05));
-    gl_Position=vec4(c+corner*r,0.,1.);
-  }else{
-    if(v.z<-clip.x){
-      vec2 c=v.xy/-v.z/lens.xy-lens.zw;
-      if(all(lessThan(abs(c),vec2(1.))))vSpan.z=showing(c*.5+.5,-v.z,.02);
-    }
-    gl_Position=vec4(corner,0.,1.);
-  }
-}`
-const haloFragment = String.raw`
-precision highp float;
-precision highp int;
-uniform highp sampler2D depthMap,phaseSums;
-uniform vec2 full;
-uniform vec4 beam;
-flat varying vec3 vAt,vLight,vAxis;
-flat varying vec4 vSpan;
-layout(location=0) out vec4 outColor;
-` + camera + String.raw`
-vec4 upTo(float a){
-  float x=clamp(a/3.14159265+.5,0.,1.)*255.;
-  int i=int(min(x,254.));
-  return mix(texelFetch(phaseSums,ivec2(i,0),0),texelFetch(phaseSums,ivec2(i+1,0),0),x-float(i));
-}
-void main(){
-  ivec2 q=ivec2(gl_FragCoord.xy)*COARSE+COARSE/2;
-  vec2 uv=(vec2(q)+.5)/full;
-  float depth=metres(texelFetch(depthMap,min(q,ivec2(full)-1),0).r);
-  vec3 ray=mat3(observer)*viewRay(uv);
-  float along=length(ray),wall=depth*along;ray/=along;
-  vec3 to=vAt-observer[3].xyz;
-  float b=dot(to,ray),off=sqrt(max(1e-6,dot(to,to)-b*b));
-  if(off>=vSpan.y)discard;
-  float D=max(off,vSpan.x*.5);
-  // What stands in front of the source also shades the air before it.
-  float open=mix(vSpan.z,1.,smoothstep(-1.5,1.5,wall-b));
-  if(open<.004)discard;
-  // Seen from the source, light along the ray is even over the angle, so the
-  // sum over the grains' phase function can be looked up. Losses on the way and
-  // the direction of the lamp are taken at the middle of that light.
-  float from=atan(-b,D),upto=atan(min(wall,b+6.*vSpan.y)-b,D);
-  vec4 sum=upTo(upto)-upTo(from);
-  vec2 s=mix(sum.zw,sum.xy,beam.y);
-  if(s.x<=0.)discard;
-  float a=clamp(s.y/s.x,from,upto),t=b+D*tan(a);
-  vec3 w=to-ray*t;float r=max(length(w),1e-3);
-  float lobe=max(0.,-dot(vAxis,w/r))+.25*(1.-length(vAxis));
-  float edge=1.-off*off/(vSpan.y*vSpan.y);
-  // Light scattered a little aside still arrives, so less than half of the
-  // extinction is lost to a halo.
-  outColor=vec4(vLight*(lobe*s.x*exp(-.45*beam.x*(max(t,0.)+r))*beam.x*edge*edge*open/D),1.);
-}`.replaceAll('COARSE', String(COARSE))
-
-/** Light that the lamps send to the ground, walls and snow around them, and where
- * it comes from. Drawn on the same coarse grid as the halos, so it must not know
- * the slope: that differs in every pixel, and rough snow would show the grid. */
-const poolVertex = vertexHead + camera + sources + String.raw`
-flat varying vec3 vAt,vLight,vAxis;
-flat varying vec2 vSpan;     // radius, reach
-// The tangents between which a ball is seen along one axis of the view, where
-// z runs ahead. The first is larger than the second when it lies behind.
-vec2 seenFrom(float x,float z,float r){
-  float d=length(vec2(x,z));
-  if(d<=r*1.001)return vec2(-99.,99.);
-  float a=atan(x,z),h=asin(r/d);
-  if(a-h>1.55||a+h<-1.55)return vec2(1.,-1.);
-  return vec2(tan(max(a-h,-1.55)),tan(min(a+h,1.55)));
-}
-void main(){
-  Ember e=emberAt(gl_InstanceID);
-  vec3 to=e.at-observer[3].xyz,v=to*mat3(observer);
-  float reach=min(sqrt(e.power/.12),90.);
-  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;vSpan=vec2(e.radius,reach);
-  gl_Position=vec4(2.,2.,2.,1.);
-  if(reach<.6||v.z>reach)return;
-  vec2 x=seenFrom(v.x,-v.z,reach),y=seenFrom(v.y,-v.z,reach);
-  if(x.x>x.y||y.x>y.y)return;
-  vec2 low=vec2(x.x,y.x)/lens.xy-lens.zw,high=vec2(x.y,y.y)/lens.xy-lens.zw;
-  if((high.y-low.y)*full.y<10.||any(greaterThan(low,vec2(1.)))||any(lessThan(high,vec2(-1.))))return;
-  gl_Position=vec4(clamp(mix(low,high,vec2(gl_VertexID&1,gl_VertexID>>1)),-1.,1.),0.,1.);
-}`
-const poolFragment = String.raw`
-precision highp float;
-precision highp int;
-uniform highp sampler2D depthMap;
-uniform vec2 full;
-flat varying vec3 vAt,vLight,vAxis;
-flat varying vec2 vSpan;
-layout(location=0) out vec4 outColor;
-layout(location=1) out vec4 outWay;   // direction times brightness, brightness
-` + camera + String.raw`
-void main(){
-  ivec2 q=min(ivec2(gl_FragCoord.xy)*COARSE+COARSE/2,ivec2(full)-1);
-  float far=texelFetch(depthMap,q,0).r;
-  if(far>=.999999)discard;
-  vec3 P=worldAt((vec2(q)+.5)/full,metres(far)),L=vAt-P;
-  float d2=dot(L,L),d=sqrt(d2);
-  if(d>=vSpan.y)discard;
-  L/=max(d,1e-3);
-  float window=1.-pow(d/vSpan.y,4.);
-  float lobe=max(0.,-dot(vAxis,L))+.25*(1.-length(vAxis));
-  vec3 sent=vLight*(lobe*window*window/(d2+vSpan.x*vSpan.x+.3));
-  float bright=dot(sent,vec3(.2126,.7152,.0722));
-  outColor=vec4(sent,1.);outWay=vec4(L*bright,bright);
-}`.replaceAll('COARSE', String(COARSE))
-
-/** The lamps themselves. One that is smaller than a pixel is drawn as large as
- * a pixel, with the light it has. By day a point that small would go unseen, so
- * marker lamps also dazzle the lens a little, with the same angle at any
- * distance. After dark their halos and the bloom take over. */
-const coreVertex = vertexHead + camera + sources + seen + String.raw`
-uniform float glare;
-varying vec2 vAcross;
-flat varying vec3 vCore,vGlare;
-flat varying float vWide;    // size of the drawn square against the lamp
-void main(){
-  Ember e=emberAt(gl_InstanceID);
-  vec3 to=e.at-observer[3].xyz,v=to*mat3(observer);
-  float d=max(.2,length(to));
-  gl_Position=vec4(2.,2.,2.,1.);
-  if(v.z>-clip.x*1.5)return;
-  float share=length(e.axis),lobe=max(0.,-dot(e.axis,to/d))+.25*(1.-share);
-  // Tangent of the angle that one drawn pixel covers.
-  float pixel=2.*lens.y/full.y;
-  // The burner of a marker lamp is smaller than its housing.
-  float wide=max((e.radius<.13?.35:1.)*e.radius/-v.z,.9*pixel);
-  vec2 c=v.xy/-v.z/lens.xy-lens.zw;
-  if(any(greaterThan(abs(c),vec2(1.05))))return;
-  // Windows and panels wide enough to be seen as such are drawn by their own
-  // surface. A marker lamp has none.
-  float small=e.radius<.13?1.:1.-smoothstep(.4,.9,e.radius/(-v.z*pixel));
-  if(small<=0.)return;
-  float light=e.power*lobe*exp(-beam.x*d)/(d*d*3.14159*wide*wide);
-  if(light<.004)return;
-  float shows=showing(c*.5+.5,-v.z,.0035)*small;
-  if(shows<=0.)return;
-  vAcross=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
-  vCore=e.color*min(light,400.)*shows;
-  // Panels and windows shine to one side, marker lamps all around. Fades out
-  // before the limit above, where a lamp is no longer drawn.
-  float dazzle=glare*smoothstep(.004,.02,light)*(1.-smoothstep(.02,.2,share))*min(1.6,pow(.25*e.power/(beam.z*2200.),.35))*exp(-beam.x*d);
-  vGlare=e.color*dazzle*shows;
-  float span=max(2.4*wide,dazzle>.01?.0085+min(.03,.7/d):0.);
-  vWide=span/(2.4*wide);
-  gl_Position=vec4(c+vAcross*span/lens.xy,0.,1.);
-}`
-const coreFragment = String.raw`
-precision highp float;
-varying vec2 vAcross;
-flat varying vec3 vCore,vGlare;
-flat varying float vWide;
-layout(location=0) out vec4 outColor;
-void main(){
-  // A soft point with the light of an even disc of the lamp's own size.
-  float r=dot(vAcross,vAcross),d=r*vWide*vWide*5.76;
-  vec3 dazzle=vGlare*max(0.,.19*exp(-4.8*r)+1.05*exp(-34.*r)-.00157);
-  outColor=vec4(vCore*max(0.,exp(-d)-.00315)+dazzle,1.);
-}`
-
-/** Adds both to the shaded frame. */
-export const mistShader = String.raw`
-precision highp float;
-precision highp int;
-in vec2 vUV;
-layout(location=0) out vec4 outColor;
-uniform sampler2D lit,halo,core;
-uniform highp sampler2D depthMap;
-uniform vec2 full;
-` + camera + response + String.raw`
-void main(){
-  ivec2 q=ivec2(gl_FragCoord.xy),size=textureSize(halo,0);
-  float z=metres(texelFetch(depthMap,q,0).r);
-  vec2 at=(vec2(q)+.5)/float(COARSE)-.5,f=fract(at);
-  ivec2 i=ivec2(floor(at));
-  vec3 sum=vec3(0.);float w=0.;
-  for(int j=0;j<4;j++){
-    ivec2 s=ivec2(j&1,j>>1),t=clamp(i+s,ivec2(0),size-1);
-    float y=metres(texelFetch(depthMap,min(t*COARSE+COARSE/2,ivec2(full)-1),0).r);
-    float k=(s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)/(.02+abs(1./y-1./z)*min(y,z)*4.)+1e-5;
-    sum+=texelFetch(halo,t,0).rgb*k;w+=k;
-  }
-  vec4 seen=texelFetch(lit,q,0);
-  outColor=vec4(pack(unpack(seen.rgb)+sum/w+texelFetch(core,q,0).rgb),seen.a);
-}`.replaceAll('COARSE', String(COARSE))
 
 const HALOS = 3072,
   CORES = 8192,
@@ -423,7 +169,7 @@ export class Haze {
     this.web = web
     const make = (name: string, vertexShader: string, fragmentShader: string, uniformNames: string[]) =>
       new EffectWrapper({
-        name: 'Light • ' + name, engine, vertexShader, fragmentShader, uniformNames, attributeNames: [],
+        name: 'Light • ' + name, engine, shaderLanguage: ShaderLanguage.WGSL, vertexShader, fragmentShader, uniformNames, attributeNames: [],
         samplerNames: name === 'halo' ? ['depthMap', 'embers', 'phaseSums'] : ['depthMap', 'embers'],
         onError: (_e, message) => console.error('Haze', message),
       })
