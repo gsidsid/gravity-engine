@@ -1,103 +1,72 @@
-# A short check of what a branch changes, started by hand. It blocks nothing.
-name: Short check
+name: WebGPU flight workload
 on:
   workflow_dispatch:
-    inputs:
-      base:
-        description: Branch to compare with
-        default: main
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref_name }}
-  cancel-in-progress: true
-
 jobs:
-  changed:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: forest
+            routes: low-forest,forest-3
+          - group: ports
+            routes: low-dustport,copper-terminal-3
+          - group: range
+            routes: low-dune,range-04-3
+    runs-on: macos-15
+    timeout-minutes: 90
     env:
+      ROUTES: ${{ matrix.routes }}
+      GRAVITY_WASM_PROFILE: release
+      GRAVITY_PACKAGE_ROADS: '1'
       RUSTUP_TOOLCHAIN: 1.90.0
-      # Same as in ci.yml. The key of the shared cache includes it.
-      CARGO_BUILD_JOBS: 4
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: never
-      BASE: origin/${{ inputs.base }}
     steps:
+      - name: Isolate the benchmark from Spotlight on this disposable macOS runner
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted'
+        run: |
+          sw_vers
+          sysctl hw.model hw.ncpu hw.memsize machdep.cpu.brand_string
+          sudo /usr/bin/mdutil -a -i off || true
+          /usr/bin/mdutil -as || true
+          mkdir -p "$RUNNER_TEMP/flight.noindex"
+          echo "TMPDIR=$RUNNER_TEMP/flight.noindex/" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: |
-            apps/web/package-lock.json
-            apps/host/package-lock.json
       - name: Prepare tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
-          rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      # Match the web branch of changed_checks. The client cache on main
-      # already contains wasm-bindgen and the worker dependencies.
-      - id: scope
-        run: |
-          base=$(git merge-base "$BASE" HEAD)
-          if git diff --quiet "$base" -- apps/web/; then
-            echo "suite=core" >> "$GITHUB_OUTPUT"
-          else
-            echo "suite=client" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ${{ steps.scope.outputs.suite }}
-          save-if: false
-      - if: steps.scope.outputs.suite == 'client'
-        run: cargo install wasm-bindgen-cli --locked --version 0.2.105
-      - name: Check what changed
-        run: tools/ci.sh changed "$BASE"
-
-  # Into the cockpit and out, a climb and the start of a landing, without a
-  # graphics card. The client job of ci.yml flies the landings to the ground.
-  flight:
-    name: flight, without touchdown
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env:
-      RUSTUP_TOOLCHAIN: 1.90.0
-      CARGO_INCREMENTAL: 0
-      GRAVITY_BROWSER: chromium
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: |
-            apps/web/package-lock.json
-            apps/host/package-lock.json
-      - id: built
-        uses: actions/cache@v6
-        with:
-          path: apps/web/src/pkg
-          key: web-engine-release-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock', 'tools/wasm.sh') }}
-      - name: Build the engine for the browser
-        if: steps.built.outputs.cache-hit != 'true'
-        run: |
+          set -euo pipefail
+          sysctl hw.model hw.ncpu hw.memsize machdep.cpu.brand_string
+          sw_vers
           rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          cargo install wasm-bindgen-cli --locked --version 0.2.105
-          GRAVITY_WASM_PROFILE=release tools/wasm.sh
-      - run: |
+          folder=wasm-bindgen-0.2.105-aarch64-apple-darwin
+          mkdir -p .local
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install --with-deps chromium
-      - name: Check WebGPU flight and device recovery on SwiftShader
-        env:
-          GRAVITY_SOFTWARE: '1'
-        run: npm run smoke --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+          tools/wasm.sh
+      - name: Trace CPU, workers and pacing separately
+        working-directory: apps/web
+        run: |
+          set -eu
+          npm run pack
+          mkdir -p traces
+          node scripts/renderer-fixture.mjs --out "$RUNNER_TEMP/live" --sourcemap
+          node scripts/renderer-fixture.mjs --out "$RUNNER_TEMP/marked" --worker-jobs --sourcemap
+          node scripts/renderer-fixture.mjs --out "$RUNNER_TEMP/scope" --work
+          node scripts/measure-worker-activity.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Motion-${{ matrix.group }}
+          path: apps/web/traces/
+          if-no-files-found: warn
+          retention-days: 7
