@@ -19,7 +19,7 @@ function lateIce(source) {
 
 // True material attachments, fixed plane. Vary metres per output pixel,
 // camera grazing angle, sunlight, thickness, latitude and the ice boundary.
-export async function compare({ scene, fragment, RawTexture, Constants }) {
+export async function compare({ scene, fragment, RawTexture, Constants }, capture = false) {
   const width = 128, height = 80
   const sea = seas.ocean, patchAt = [], textures = {}
   const waves = new WaveMaps(scene, sea)
@@ -99,7 +99,8 @@ export async function compare({ scene, fragment, RawTexture, Constants }) {
       tags[tag] = (tags[tag] ?? 0) + 1
       if (tag === 1 && reference[3][i - 2] < 250) shadow++
     }
-    reports.push({ metres, x, z, low, tags, exact, shadow })
+    const planes = capture && next.map(a => new Uint8Array(a.buffer,a.byteOffset,a.byteLength).toBase64())
+    reports.push({ metres, x, z, low, tags, exact, shadow, planes })
   }
   original.dispose()
   ordered.dispose()
