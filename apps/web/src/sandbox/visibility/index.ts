@@ -1,4 +1,5 @@
 import { Camera } from '@babylonjs/core/Cameras/camera'
+import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -8,6 +9,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { orderParts } from './islands'
 import { instanceBatch } from './instances'
 import { groundBatch } from './ground'
+import { offChart } from './charts'
 
 // Cluster by material inside each opaque layer. Cover buildings and pavement
 // before shading obscured ground and sky. The separate shadow, cube, alpha
@@ -141,8 +143,27 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
   // Reuse the storage, and make the decision from the live hierarchy.
   const source = scene.getActiveMeshCandidates
   const candidates = { data: [] as AbstractMesh[], length: 0 }
+  const clip = Matrix.Identity(), guard = Matrix.Identity(), planes = Frustum.GetPlanes(clip)
+  // Shadow and reflection consumers can ask for candidates while the pilot
+  // is still the active camera. Restrict the crop to its actual evaluation.
+  let evaluating = false, primaryView = false
+  const enter = scene.onBeforeActiveMeshesEvaluationObservable.add(() => { evaluating = true })
+  const leave = scene.onAfterActiveMeshesEvaluationObservable.add(() => { evaluating = false })
   function enabledMeshes() {
     const { data, length } = source.call(scene)
+    const primary = evaluating && scene.activeCamera === camera && !camera.cameraRigMode &&
+      !scene.activeCameras?.length && camera.mode === Camera.PERSPECTIVE_CAMERA &&
+      !scene.skipFrustumClipping && !scene.customLODSelector && !scene.metadata?.portCapture &&
+      scene.getEngine().currentRenderPassId === camera.renderPassId
+    if (evaluating) primaryView = primary
+    if (primary) {
+      // The temporal pass shifts this projection after active evaluation.
+      // One output pixel encloses a half-sample at the 60% resolution floor.
+      const engine = scene.getEngine(), w = engine.getRenderWidth(true), h = engine.getRenderHeight(true)
+      Matrix.ScalingToRef(w / (w + 2), h / (h + 2), 1, guard)
+      scene.getTransformMatrix().multiplyToRef(guard, clip)
+      Frustum.GetPlanesToRef(clip, planes, engine.isNDCHalfZRange)
+    }
     let count = 0
     for (let i = 0; i < length; i++) {
       const mesh = data[i]
@@ -152,13 +173,16 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
       // sources and intersection participants active even when invisible.
       if (!mesh.isVisible && mesh.metadata?.gravityMobile &&
           !mesh.hasInstances && !mesh.isAnInstance && !mesh.actionManager) continue
+      if (primary && offChart(mesh, planes, camera.globalPosition)) continue
       candidates.data[count++] = mesh
     }
     candidates.length = candidates.data.length = count
     return candidates
   }
   scene.getActiveMeshCandidates = enabledMeshes
-  const batches = new Map<Mesh, NonNullable<ReturnType<typeof prepare>>>()
+  type Batch = NonNullable<ReturnType<typeof prepare>>
+  const batches = new Map<Mesh, Batch>()
+  const prepared: Batch[] = []
   const add = (mesh: AbstractMesh) => {
     if (
       !(mesh instanceof Mesh) ||
@@ -201,16 +225,28 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
         engine.getRenderHeight(true) * Math.abs(lens[5]),
       ) * 0.5
     const eye = camera.getViewMatrix()
-    for (const [mesh, batch] of batches) {
-      if (!mesh.isVisible || !mesh.isEnabled() || !(mesh.layerMask & camera.layerMask)) continue
+    const draw = (batch: Batch, mesh: Mesh) => {
+      if (!mesh.isVisible || !mesh.isEnabled() || !(mesh.layerMask & camera.layerMask)) return
       mesh.getWorldMatrix().multiplyToRef(eye, view)
       batch.draw(view, focus)
+      prepared.push(batch)
     }
+    // Only compute instance and detail prefixes for meshes dispatched
+    // by this camera. Keep independent draws outside evaluation intact.
+    if (primaryView) {
+      const { data, length } = camera.getActiveMeshes()
+      for (let i = 0; i < length; i++) {
+        const mesh = data[i] as Mesh, batch = batches.get(mesh)
+        if (batch) draw(batch, mesh)
+      }
+    } else batches.forEach(draw)
   })
   // Restore the complete range before a subsequent shadow, reflection,
   // picking, or alternate camera pass can inspect this instance batch.
   const after = scene.onAfterDrawPhaseObservable.add(() => {
-    for (const batch of batches.values()) batch.restore()
+    primaryView = false
+    for (const batch of prepared) batch.restore()
+    prepared.length = 0
   })
   if (order) scene.setRenderingOrder(0, opaque)
   let disposed = false
@@ -219,11 +255,14 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
       if (disposed) return
       disposed = true
       if (scene.getActiveMeshCandidates === enabledMeshes) scene.getActiveMeshCandidates = source
+      enter.remove()
+      leave.remove()
       before.remove()
       after.remove()
       added.remove()
       removed.remove()
       for (const batch of batches.values()) batch.dispose()
+      prepared.length = 0
       batches.clear()
       if (order) scene.setRenderingOrder(0)
     },

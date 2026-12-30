@@ -9,6 +9,8 @@ import { webOf } from '../light/web'
 import { writeDrive, powered } from '../motorpool/traction'
 import { finish, inAdvance, patient } from '../view/slices'
 import { shellBaked } from '../vessel/upload'
+import { rigidFootprint } from '../visibility/charts'
+import { prepareWorks } from './prepared'
 import { earthContact } from './contact'
 import { pitch, type Yard } from './fabrication'
 import { Fronts } from './fronts'
@@ -16,7 +18,7 @@ import { instanceBounds } from './instanceBounds'
 import { Blocks, outside, stretch } from './blocks'
 import { Works } from './kit'
 import { portPaint } from './sheets'
-import { bakeWorks, installWorks, uploadWorks, worksMesh, type ShellMaterial } from './upload'
+import { bakeWorks, installWorks, uploadWorks, type ShellMaterial } from './upload'
 import { wholeDeck } from './weathering'
 
 // Apart from fabrication.ts, so that a thread which only plans a port does
@@ -170,9 +172,9 @@ class Raised {
         name === 'District streets' || name === 'Quay • stands' || name.startsWith('Surface • service lanes')
       const surface = pavement ? materials.apron : road ? materials.street : materials.material
       yield
-      const mesh = part.prepared
-        ? installWorks(part.prepared, surface, root, name)
-        : yield* worksMesh(g, surface, root, name, pavement || road)
+      const ready = part.prepared ?? (yield* prepareWorks(g, pavement || road))
+      const mesh = installWorks(ready, surface, root, name)
+      if (ready.rigid && !tracks && !pavement && !road) rigidFootprint(mesh)
       // The source bound is still local here, before the first array of
       // transforms expands it to cover every placement across the site.
       const sphere = mesh.getBoundingInfo().boundingSphere

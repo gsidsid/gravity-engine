@@ -13,6 +13,7 @@ import { copyPlacement,place,type Placements,type Source } from './placements'
 import { grain } from '../view/detail'
 import { streetView } from './distantView'
 import { fall } from '../land/curve'
+import { rigidFootprint } from '../visibility/charts'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -186,15 +187,9 @@ export class Streets {
       // Measure the finished local drawings before thin instances can
       // enlarge their bounds. Leave swinging fittings and crew on the
       // complete draw. Their shader can put them outside the static box.
-      const uv=mesh.getVerticesData('uv')
-      let rigid=!mesh.isVerticesDataPresent('motorPhase')
-      if(uv)for(let i=1;i<uv.length;i+=2)if(uv[i]<-1.87&&uv[i]>-3.45){
-        rigid=false
-        break
-      }
-      const {center:c,extendSize:e}=mesh.getBoundingInfo().boundingBox
       // The road switch can turn these on again without another survey.
-      if(rigid)model.bounds={x:c.x,y:c.y,z:c.z,u:e.x,v:e.y,w:e.z,fixtures:!!model.sources}
+      if(part.rigid&&!mesh.isVerticesDataPresent('motorPhase'))
+        model.bounds={...rigidFootprint(mesh),fixtures:!!model.sources}
     }
     mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,streetInstances:true,daylight:this.daylight,cityEntry:this.entry}
     mesh.alwaysSelectAsActiveMesh=true

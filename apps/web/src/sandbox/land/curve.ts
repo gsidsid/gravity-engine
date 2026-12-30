@@ -1,4 +1,4 @@
-import { RADIUS } from '../simulation/schema.ts'
+import { RADIUS } from '../simulation/body.ts'
 
 /** How far the ground falls below the horizontal plane of the ship, `far`
  * metres away from it. Heights, contact and everything placed on the ground

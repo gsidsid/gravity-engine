@@ -35,6 +35,7 @@ const { installWorks, uploadWorks } = await import('../src/sandbox/port/upload.t
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
 const { finish } = await import('../src/sandbox/view/slices.ts')
 const { installVisibility } = await import('../src/sandbox/visibility/index.ts')
+const { fall } = await import('../src/sandbox/land/curve.ts')
 const { openWeb } = await import('../src/sandbox/light/web.ts')
 const { fixedPlacements } = await import('../src/sandbox/optics/placements.ts')
 hooks.deregister()
@@ -202,6 +203,65 @@ test('turning and rebasing a port transforms just the two visible placement clus
   }
   assert.deepEqual(walks.map(read => read()), [0, 0])
   release()
+})
+
+test('the terminal crops only rigid views and accounts for planet drop and banked corners', t => {
+  const { root, camera, scene } = setup(t)
+  const yard = new Yard(new Works())
+  const z = 81000, y = fall(z)
+  yard.order('tower', body, [0, y, z, .28, 3, 1.2, .82, -.1, .3])
+  yard.motion('crane', body, () => [0, 0, -2000])
+  yard.order('crew', g => g.articulated(-2.5, () => body(g), .4), [0, 0, -2500])
+  const material = new StandardMaterial('metal', scene)
+  material.terminalSurface = true
+  openWeb(scene).hide(root)
+  const site = raiseAtOnce(yard, root, { ...plain, material })
+  const renderer = installVisibility(scene, camera)
+  t.after(() => renderer.dispose())
+  camera.position.setAll(0)
+  camera.maxZ = 96000
+  camera.fov = .001
+  const mounts = root.getChildMeshes().filter(m => m.hasThinInstances)
+  const tower = mounts.find(m => m.name.startsWith('tower'))
+  assert.equal(mounts.length, 3)
+  const visited = new Set()
+  for (const m of mounts) {
+    const ready = m.isReady.bind(m)
+    m.isReady = (...args) => { visited.add(m); return ready(...args) }
+  }
+  const view = () => {
+    scene.incrementRenderId()
+    scene.setTransformMatrix(camera.getViewMatrix(true), camera.getProjectionMatrix(true))
+    site.update(0)
+    scene.getEngine().currentRenderPassId = camera.renderPassId
+    visited.clear()
+    scene._evaluateActiveMeshes()
+    for (const m of mounts) {
+      if (m !== tower) assert.ok(visited.has(m), m.name)
+      assert.ok(scene.getActiveMeshCandidates().data.includes(m), 'complete independent view')
+    }
+    return visited.has(tower)
+  }
+  assert.ok(view(), 'the bent tower is centred despite a high unbent origin')
+  let visible = 0, rejected = 0
+  for (let i = -300; i <= 300; i += 3) {
+    root.position.x = i
+    const kept = view()
+    // Check the actual shader positions independently of the box test.
+    const row = Matrix.FromArray(tower._thinInstanceDataStorage.matrixData)
+    const vertices = tower.getVerticesData('position')
+    for (let v = 0; v < vertices.length; v += 3) {
+      const p = Vector3.TransformCoordinates(Vector3.FromArray(vertices, v), row)
+      p.x += i
+      p.y -= fall(Math.hypot(p.x, p.z))
+      if (scene.frustumPlanes.every(plane => plane.dotCoordinate(p) > 0)) {
+        visible++
+        assert.ok(kept)
+      }
+    }
+    if (!kept) rejected++
+  }
+  assert.ok(visible > 100 && rejected > 40, JSON.stringify({ visible, rejected }))
 })
 
 test('a shorter unchanged prefix, a new pose and a restored buffer get the exact local bounds', t => {

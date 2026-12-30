@@ -35,7 +35,12 @@ export function* prepareWorks(works: Works, pavement = false, transferable = fal
   }
   let panel: Float32Array | undefined
   let optical = 0
+  let rigid = true
   for (let i = 0; i < paint.length; i += 4) {
+    // The terminal vertex shader can move articulated crew beyond this
+    // model's box. Check the final tag here, before transferring the mesh.
+    const tag = tags[i / 2 + 1]
+    if (tag < -1.87 && tag > -3.45) rigid = false
     const q = (i / 4) * 3
     const x = local[q],
       y = local[q + 1],
@@ -91,7 +96,7 @@ export function* prepareWorks(works: Works, pavement = false, transferable = fal
   // Keep lamps and the elevation survey, release large authoring arrays.
   works.clear()
   return {
-    data: { ...data, indices }, optical, panel, relief: works.relief, lamps: works.lamps, pavement,
+    data: { ...data, indices }, optical, panel, relief: works.relief, lamps: works.lamps, pavement, rigid,
     ...(parts && { bands: parts.bands }),
   }
 }

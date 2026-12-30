@@ -6,6 +6,8 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import '@babylonjs/core/Meshes/instancedMesh.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 
@@ -20,6 +22,8 @@ const hooks = registerHooks({
 })
 const { fittingCount, orderFittings, orderParts } = await import('../src/sandbox/visibility/islands.ts')
 const { installVisibility } = await import('../src/sandbox/visibility/index.ts')
+const { rigidFootprint } = await import('../src/sandbox/visibility/charts.ts')
+const { GroundBounds } = await import('../src/sandbox/land/bounds.ts')
 hooks.deregister()
 
 test('authored fitting runs keep 32-bit winding, stagger equal parts and always round up', () => {
@@ -164,6 +168,115 @@ test('only dormant published batches leave camera candidates, with no extra fram
     scene.dispose()
     engine.dispose()
   }
+})
+
+function chart(t) {
+  const engine = new NullEngine({ renderWidth: 1280, renderHeight: 720 })
+  const scene = new Scene(engine), root = new TransformNode('chart', scene)
+  const camera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  const other = new FreeCamera('scout', Vector3.Zero(), scene)
+  const material = new StandardMaterial('terminal', scene)
+  material.terminalSurface = true
+  const visited = []
+  const geometry = () => {
+    const mesh = new Mesh('stock', scene)
+    mesh.material = material
+    mesh.parent = root
+    mesh.setVerticesData('position', [-1, -1, 0, 1, -1, 0, 0, 1, 0])
+    mesh.setIndices([0, 1, 2])
+    const ready = mesh.isReady.bind(mesh)
+    mesh.isReady = (...args) => { visited.push(mesh); return ready(...args) }
+    return mesh
+  }
+  const renderer = installVisibility(scene, camera)
+  const evaluate = (view = camera, pass = view.renderPassId) => {
+    scene.activeCamera = view
+    scene.incrementRenderId()
+    scene.setTransformMatrix(view.getViewMatrix(true), view.getProjectionMatrix(true))
+    engine.currentRenderPassId = pass
+    visited.length = 0
+    scene._evaluateActiveMeshes()
+    return visited.length
+  }
+  t.after(() => { renderer.dispose(); scene.dispose(); engine.dispose() })
+  return { scene, camera, other, root, geometry, evaluate }
+}
+
+test('an extra lamp placement behind the pilot remains in the survey, never in the primary draw', t => {
+  const { scene, camera, other, root, geometry, evaluate } = chart(t)
+  const mesh = geometry(), poses = new Float32Array(32)
+  rigidFootprint(mesh)
+  mesh.alwaysSelectAsActiveMesh = true
+  Matrix.Translation(25, 0, 80).copyToArray(poses, 0)
+  Matrix.Translation(0, 0, -120).copyToArray(poses, 16)
+  mesh.thinInstanceSetBuffer('matrix', poses, 16, false)
+  camera.fov = .09
+  assert.equal(evaluate(), 0, 'neither pose should even ask the material for readiness')
+  assert.equal(scene.getActiveMeshes().length, 0)
+  assert.equal(scene.getActiveMeshCandidates().data[0], mesh, 'independent shadow list')
+  assert.equal(mesh.thinInstanceCount, 2)
+  assert.equal(evaluate(other), 1)
+  assert.equal(evaluate(camera, other.renderPassId), 1, 'independent render pass')
+  scene.metadata = { portCapture: true }
+  assert.equal(evaluate(), 1)
+  scene.metadata = {}
+  scene.activeCameras = [camera]
+  assert.equal(evaluate(), 1)
+  scene.activeCameras = null
+  camera.fov = 1
+  assert.equal(evaluate(), 1)
+  camera.fov = .09
+  assert.equal(evaluate(), 0)
+  root.position.x = -25
+  assert.equal(evaluate(), 1, 'chart rebase')
+  root.position.x = 0
+  root.rotation.y = Math.PI
+  assert.equal(evaluate(), 1, 'other side of the same chart')
+  root.rotation.y = 0
+  assert.equal(evaluate(), 0)
+  poses[30] = 12
+  mesh.thinInstanceBufferUpdated('matrix')
+  assert.equal(evaluate(), 1, 'same-tick placement edit')
+  mesh.thinInstanceCount = 1
+  assert.equal(evaluate(), 0, 'inactive tail')
+  camera.fov = .8
+  camera.maxZ = 64000
+  const depth = 28000
+  const edge = depth / Math.abs(camera.getProjectionMatrix(true).m[0])
+  const pixel = 2 * edge / scene.getEngine().getRenderWidth(true)
+  poses[14] = depth
+  poses[12] = edge + .45 * pixel
+  mesh.thinInstanceBufferUpdated('matrix')
+  assert.equal(evaluate(), 1, 'the following temporal sample can still cover the edge pixel')
+  poses[12] = edge + 2 * pixel
+  mesh.thinInstanceBufferUpdated('matrix')
+  assert.equal(evaluate(), 0)
+  root.scaling.setAll(1e-6)
+  assert.equal(evaluate(), 1, 'hidden rehearsal')
+})
+
+test('translated terrain uses the same curved survey and lens before and after mesh evaluation', t => {
+  const { scene, camera, root, geometry, evaluate } = chart(t)
+  const mesh = geometry()
+  const bounds = new GroundBounds(mesh, { x: 0, z: 0, size: 512 }, -20, 30)
+  mesh.setBoundingInfo(bounds)
+  let hidden = 0
+  for (let i = 0; i < 90; i++) {
+    camera.fov = [.05, .37, 1.4][i % 3]
+    camera.position.set(i % 12 - 6, 0, 0)
+    root.position.set(830 * Math.cos(i), 25 - i, 1200 * Math.sin(i))
+    const count = evaluate()
+    mesh.computeWorldMatrix(true)
+    assert.equal(count, +bounds.isInFrustum(scene.frustumPlanes))
+    assert.equal(count, scene.getActiveMeshes().length)
+    if (!count) hidden++
+  }
+  assert.ok(hidden > 20 && hidden < 85)
+  root.position.set(0, 0, -800)
+  assert.equal(evaluate(), 0)
+  mesh.position.z = 1600
+  assert.equal(evaluate(), 1, 'transformed child leaves the chart path')
+  assert.equal(scene.getActiveMeshes().length, 1)
 })
 
 function batch(scene) {
