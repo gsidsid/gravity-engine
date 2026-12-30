@@ -201,7 +201,7 @@ export function imageDifference(a,b,width,height) {
 // Exact swap image of the selected pose, before returning control to the
 // browser. This proof runs only on picture runs. It needs no additional
 // render, waits for the engine to submit, and preserves top-down rows.
-export async function readCanvas(engine, region) {
+export async function readCanvas(engine, region, jpeg = false) {
   const image = engine._context.getCurrentTexture()
   const { format } = image
   const { x = 0, y = 0, width, height } = region ?? image
@@ -234,6 +234,7 @@ export async function readCanvas(engine, region) {
       }
     }
     pen.putImageData(pixels, 0, 0)
+    if (jpeg) return { width, height, format, jpeg: canvas.toDataURL('image/jpeg', .93).split(',')[1] }
     return { width, height, format, png: canvas.toDataURL('image/png').split(',')[1] }
   } finally { buffer.destroy() }
 }

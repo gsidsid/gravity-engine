@@ -85,6 +85,32 @@ function terrainSamples(frames) {
   return { measured, unavailable: frames.length - measured, metres }
 }
 
+// Keep the actual applied bands, including any oscillation or jump
+// straight from fast to stopped. Movement is sampled once per submission.
+export function speedBands(frames, visual) {
+  const changes = []
+  let lead, last
+  for (const f of frames) {
+    const m = f.motionDetail
+    if (!m || !Number.isFinite(m.speed) || ![0,1,2].includes(m.tier)) return
+    if (m.tier !== last) {
+      changes.push({ tier: m.tier, sim: f.sim, speed: m.speed, count: 0,
+        prefetchSeconds: lead == null ? 0 : f.sim - lead })
+      lead = undefined
+      last = m.tier
+    }
+    if (m.preparing < m.tier) lead ??= f.sim
+    else lead = undefined
+    const part = changes.at(-1)
+    part.count++
+    if (!visual && Number.isFinite(f.submittedIntervalMs)) {
+      part.worstMs = Math.max(part.worstMs ?? 0, f.submittedIntervalMs)
+      part.stalls = (part.stalls ?? 0) + +(f.submittedIntervalMs > 100)
+    }
+  }
+  return changes
+}
+
 function motion(job, d, row, visual) {
   const { frames, params, path, summary, submissions } = d
   const stops = zoomPlan(job.zoom)
@@ -105,6 +131,14 @@ function motion(job, d, row, visual) {
   row.problems = summary.delivery.problems
   row.warnings.push(...Object.keys(row.problems))
   const moving = frames.filter(f => f.at >= 0)
+  assert(!!params.reel === job.args.includes('--reel'), 'Wrong reel setting')
+  assert(!!params.brake === !!job.brake, 'Wrong speed profile')
+  row.bands = speedBands(moving, visual)
+  if (job.brake) {
+    assert(path[1].targetMps === job.speed && path.at(-1).targetMps === 0,
+      'Braking run did not slow to a stop')
+    if (row.bands?.map(b => b.tier).join(',') !== '2,1,0') row.warnings.push('incomplete speed handover')
+  }
   assert(!!params.paceVisual === job.args.includes('--pace-visual'), 'Wrong visual pace mode')
   if (visual) {
     if (params.paceVisual) row.visualTiming = visualTiming(frames,path)
@@ -298,8 +332,10 @@ export async function runSuite(options, invoke = execute) {
   assert(!options.cameras || (visual && options.fixture), 'Use --cameras with --visual and --fixture')
   const pace = options['pace-visual']
   assert(!pace || visual && !options.cameras, 'Use --pace-visual only with --visual motion recordings')
+  assert(!options.reel || visual && !options.cameras, 'Use --reel only for visual motion jobs')
   const jobs = frameCases({ visual, suite, shard, shards })
     .filter(job => (!ids || ids.includes(job.id)) && (!options.cameras || job.kind === 'live'))
+    .map(job => options.reel && job.kind === 'motion' ? { ...job, args: [...job.args, '--reel'] } : job)
     .map(job => pace && job.kind === 'motion' ? { ...job, args: [...job.args, '--pace-visual'] } : job)
     .map(job => options.cameras ? { ...job, cameras: true, args: job.args.map(arg => arg === '--inspect' ? '--cameras' : arg) } : job)
   assert(jobs.length && (!ids || jobs.length === ids.length), 'Empty selection or unknown, duplicate or off-shard --only id')
@@ -358,7 +394,7 @@ export async function runSuite(options, invoke = execute) {
 if (import.meta.main) {
   const s = { type: 'string' }, flag = { type: 'boolean' }
   const { values } = parseArgs({ options: { out: s, dist: s, fixture: s, only: s, suite: s, shard: s,
-    shards: s, timeout: s, resume: flag, visual: flag, 'pace-visual': flag, cameras: flag, baseline: s } })
+    shards: s, timeout: s, resume: flag, visual: flag, reel: flag, 'pace-visual': flag, cameras: flag, baseline: s } })
   const report = await runSuite(values)
   if (Object.values(report.results).some(r => !complete(r))) process.exitCode = 1
 }

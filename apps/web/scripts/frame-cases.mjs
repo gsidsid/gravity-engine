@@ -82,6 +82,13 @@ function* survey(d) {
 
 function* cases(suite) {
   const controls = smoke()
+  if (suite === 'braking') {
+    for (const job of controls.filter(j => j.id.startsWith('low-'))) {
+      yield { ...job, id: job.id + '-brake', speed: 320, steps: 420, brake: true,
+        zoom: 'ship,distant,close,ship,close,distant,ship,close' }
+    }
+    return
+  }
   yield* controls
   if (suite === 'smoke') return
   // Isolate zoom and speed at the same three sites. Keep metres per
@@ -137,13 +144,14 @@ function command(job, visual) {
   // The hold profile is stationary and the CLI requires a positive speed.
   args.push('--profile', profile, '--speed', String(speed || cruise), '--margin', String(margin),
     '--steps', String(steps), '--rate', String(rate), '--seed', String(seed), '--camera', camera, '--zoom', zoom)
+  if (job.brake) args.push('--brake')
   if (visual) args.push('--align-phase', '--noFilm', '--plates', Array.from({ length: 13 }, (_, i) => Math.round(i * steps / 12)).join(','))
   else args.push('--realtime', '--telemetry')
   return { ...job, script: 'scripts/renderer-motion.mjs', args: [...args, site] }
 }
 
 export function frameCases({ suite = 'smoke', shard = 0, shards = 1, visual = false } = {}) {
-  if (!['smoke', 'full'].includes(suite)) throw RangeError('Use smoke or full')
+  if (!['smoke', 'full', 'braking'].includes(suite)) throw RangeError('Use smoke, full or braking')
   if (![shard, shards].every(Number.isSafeInteger) || shard < 0 || shard >= shards)
     throw RangeError('Use a zero-based shard below the shard count')
   return [...cases(suite)].filter((_, i) => i % shards === shard).map(job => command(job, visual))

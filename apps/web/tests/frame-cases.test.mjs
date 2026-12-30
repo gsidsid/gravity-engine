@@ -163,3 +163,36 @@ test('clear forest inspects both directions through the midrange', () => {
   assert.ok(ship.level < mid.level && mid.level < far.level)
   assert.equal(mid.level, returning.level)
 })
+
+test('braking flights include a sustained fast pass and a stopped close inspection', async () => {
+  const { course, followSurvey } = await import('../scripts/flight-paths.mjs')
+  const { speedBands } = await import('../scripts/frame-suite.mjs')
+  const { trackFlight } = await import('../src/sandbox/renderer/motionDetail.ts')
+  const jobs = frameCases({suite:'braking'})
+  assert.deepEqual(jobs.map(j => j.id), ['low-forest-brake','low-dustport-brake','low-dune-brake'])
+  for (const job of jobs) {
+    assert.ok(job.args.includes('--brake') && job.zoom.endsWith(',close'))
+    const scene = {}, path = followSurvey(course(job), (x,z) => 120+Math.cos(x/140)*50+z*.02,
+      174, job.speed, job.margin, undefined, true)
+    let previous = job.speed
+    const frames = path.slice(1).map((p,i) => {
+      const a = path[i], dt = p.seconds - a.seconds
+      assert.ok(dt > 0 && Number.isFinite(dt))
+      const motionDetail = {...trackFlight(scene, p.seconds,
+        [(p.east-a.east)/dt, (p.up-a.up)/dt, (p.south-a.south)/dt])}
+      assert.ok(Math.abs(motionDetail.speed-p.targetMps)<1e-6)
+      assert.ok(motionDetail.speed <= previous+1e-6)
+      assert.ok(previous-motionDetail.speed <= 44*dt+1e-6)
+      previous = motionDetail.speed
+      return {sim:p.seconds, motionDetail, submittedIntervalMs:i===384?190:25}
+    })
+    const bands = speedBands(frames, false)
+    assert.deepEqual(bands.map(b => b.tier), [2,1,0])
+    assert.ok(bands.slice(1).every(b => b.prefetchSeconds > .5))
+    assert.equal(bands[2].stalls,1)
+    assert.equal(bands[2].worstMs,190)
+    assert.equal(speedBands(frames,true)[2].worstMs,undefined)
+    assert.ok(frames.slice(-60).every(f => f.motionDetail.speed === 0))
+    assert.equal(speedBands([{}],false),undefined)
+  }
+})

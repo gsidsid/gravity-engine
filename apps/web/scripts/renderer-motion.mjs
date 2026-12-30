@@ -39,7 +39,7 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
   'trace-pacing':{type:'boolean'},'in-flight':str,'pace-visual':{type:'boolean'},
-  geometry:{type:'boolean'},bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},zoom:str,'profile-frame':str,'tile-counts':{type:'boolean'},'align-phase':{type:'boolean'},
+  reel:{type:'boolean'},brake:{type:'boolean'},geometry:{type:'boolean'},bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},zoom:str,'profile-frame':str,'tile-counts':{type:'boolean'},'align-phase':{type:'boolean'},
   passes:{type:'boolean'},gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
@@ -106,7 +106,8 @@ const cameraMode=o.camera??'default'
 assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
 const zoomStops=zoomPlan(o.zoom)
 assert(zoomStops.length<=steps,'Use at least one waypoint per zoom request')
-const settings={paceVisual,geometry:o.geometry,align,bank,cameraMode,zoomStops,handoffs,track,dpr,timeGPU,frameProfile,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+assert(!o.reel || pixels && !realtime && !handoffs, 'Use --reel only for fixed visual runs')
+const settings={paceVisual,reel:!!o.reel,brake:!!o.brake,geometry:o.geometry,align,bank,cameraMode,zoomStops,handoffs,track,dpr,timeGPU,frameProfile,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -121,7 +122,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({headless:!process.env.GRAVITY_HEADED,channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
 const W=256,H=144
 
-function record({paceVisual,geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,profileTimer,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait,exposure}){
+function record({reel,paceVisual,geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,profileTimer,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait,exposure}){
   const frames=[],stills=[],faults=[]
   let inspect,holding=false,waited=0,zoomLeg,visualStart
   if(track){
@@ -353,6 +354,13 @@ function record({paceVisual,geometry,align,bank,opacity,coverSamples,edgeCheck,t
       return shot
     }
     if(!holding&&!inspect&&plates.includes(at))telemetry.plates.push(plate({at,frame:frames.length}))
+    if(reel&&at>=0){
+      // Copy each presented colour target before the next frame. Preserve
+      // the full-size PNG probes separately and never time these draws.
+      const index=at
+      const image=portraitPromise??portrait(engine,undefined,true)
+      encodes.push(image.then(({png,jpeg})=>window.__saveFlightImage(index,jpeg??png,!!png)).catch(String))
+    }
     if(!terrain)throw Error('Use a renderer fixture with pre-render terrain capture')
     const {probes,anchors,ground,survey}=terrain
     if(terrain.aperture)r.contact={bounds:terrain.aperture,share:terrain.contactShare}
@@ -371,6 +379,8 @@ function record({paceVisual,geometry,align,bank,opacity,coverSamples,edgeCheck,t
         else inspect=pair
       }
     }
+    // Snapshot the policy now. The renderer reuses its state object.
+    if(f.motionDetail)r.motionDetail={...f.motionDetail}
     r.surveyOrigin=scene?.auditCentre
     r.surveyNext=scene?.auditNext
     r.surveyStage=scene?.auditStage
@@ -586,12 +596,25 @@ async function flight(site,n){
   const path=course(params)
   const key=[site.replace(site.startsWith('?')?/[^a-z0-9.,-]+/gi:/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')+
     (zoomStops.length?'-zoom-'+zoomStops.map(z=>z.name).join('-'):'')+(frameProfile?'-profile-'+frameProfile:'')+(tileCounts?'-tiles':'')+(o.geometry?'-geometry':'')
-  const out=join(root,key+(inFlight?'-queue-'+inFlight:'')+(o['trace-pacing']?'-tasks':'')+(paceVisual?'-paced':''))
+  const out=join(root,key+(o.brake?'-braking':'')+(inFlight?'-queue-'+inFlight:'')+(o['trace-pacing']?'-tasks':'')+(paceVisual?'-paced':''))
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
   const errors=[]
   const counters=[]
   let baselineCpuPercent, meter
+  const recorded=new Set()
+  if(o.reel){
+    const directory=join(out,'reel')
+    mkdirSync(directory,{recursive:true})
+    await page.exposeFunction('__saveFlightImage',async (index,data,png)=>{
+      assert(Number.isInteger(index)&&index>=0&&index<=steps&&!recorded.has(index))
+      recorded.add(index)
+      const bytes=Buffer.from(data,'base64')
+      const file=join(directory,String(index).padStart(5,'0')+'.jpg')
+      if(png)await sharp(bytes).jpeg({quality:93}).toFile(file)
+      else writeFileSync(file,bytes)
+    })
+  }
   if(!pixels)await page.addInitScript(observeCanvas)
   await watchRenderer(page,e=>{
     if(errors.length<12)errors.push(String(e).slice(0,500))
@@ -603,10 +626,10 @@ async function flight(site,n){
     const cpu=(frameProfile==='cpu'||frameProfile==='launch')&&await startCpuProfile(page,o.dist,out,frameProfile)
     const workers=frameProfile==='workers'&&await startWorkers(page)
     const trace=o['trace-pacing']&&await startPacingTrace(page)
-    const args=JSON.stringify({paceVisual,align,bank,cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
+    const args=JSON.stringify({reel:o.reel,paceVisual,align,bank,cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(o.geometry?',geometry:('+installGeometryAudit.toString()+')()':'')+(bank?',opacity:'+cloudSample.toString():'')+
       (depth?',coverSamples:'+coverSamples.toString()+',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
-      (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+
+      (plates.length||handoffs||o.reel?',portrait:'+readCanvas.toString():'')+
       (pixels?',capture:'+flightCapture.toString()+',exposure:'+exposure.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
       (frameProfile==='cpu'?',profileTimer:'+cpuTimer.toString():frameProfile==='gpu'?',profileTimer:('+installGpuProfile.toString()+')(false,'+tileCounts+')':'')+
       (frameProfile==='launch'?',profileTimer:('+launchTimer.toString()+')()':'')+
@@ -621,7 +644,7 @@ async function flight(site,n){
       meter=setInterval(()=>counters.push({ms:Date.now(),v:cpuMeter()}),250)
     }
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html'+query,{waitUntil:'domcontentloaded'})
-    await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
+    await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(o.reel?720000:300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
     if(o.geometry)await page.evaluate(()=>window.__geometryReady())
     const report=await page.evaluate(()=>window.__telemetry)
     assert(report)
@@ -632,6 +655,7 @@ async function flight(site,n){
     }
     report.device=await rendererDevice(page,errors)
     if(report.graphicsLosses?.length)errors.push('Graphics context lost '+report.graphicsLosses.length+' time(s)')
+    if(o.reel&&recorded.size!==path.length)errors.push('Incomplete motion reel')
     if(report.captureError)errors.push(report.captureError)
     const canvas=report.submissions&&routeRate(report.frames,report.submissions)
     if(frameProfile){

@@ -20,7 +20,8 @@ export function visualTiming(frames, path) {
 
 // The input is a deterministic camera course, independent of how fast a
 // particular GPU renders it. Distances are metres and velocities are m/s.
-export function course({seed,steps,speed,profile,rate=30}){
+export function course({seed,steps,speed,profile,rate=30,brake=false}){
+  if(brake && profile!=='contour')throw Error('Use a low contour flight for braking')
   let x=seed>>>0
   const random=()=>((x=(Math.imul(x,1664525)+1013904223)>>>0)/4294967296)
   const heading=random()*2*Math.PI, turn=(random()<.5?-1:1)*Math.PI
@@ -34,7 +35,10 @@ export function course({seed,steps,speed,profile,rate=30}){
     // traverse. Long orbital sweeps use a coarser simulated step than
     // flights near the ground. Record both intervals with the evidence.
     let climb=.38*Math.sin(u*2*Math.PI)+.08*Math.sin(u*6*Math.PI)
-    let distance=speed/rate
+    // Sustained fast pass, constant deceleration, then a full stop. Make
+    // the hold part of both timed and visual runs so a deferred burst counts.
+    const targetMps=brake ? speed*Math.min(1,Math.max(0,(.84-u)/.54)) : speed
+    let distance=targetMps/rate
     if(['orbit','entry','cloud','return'].includes(profile)){
       const extent=profile==='orbit'?155000:profile==='return'?19000:profile==='entry'?11000:4600
       const next=extent*(1-Math.cos(Math.PI*2*i/steps))*.5
@@ -59,7 +63,8 @@ export function course({seed,steps,speed,profile,rate=30}){
     const prev=points[i-1]
     points.push({
       east:prev.east+Math.cos(yaw)*across,south:prev.south+Math.sin(yaw)*across,
-      up:prev.up+distance*climb,seconds:prev.seconds+(distance?distance/speed:1/rate)
+      up:prev.up+distance*climb,seconds:prev.seconds+(distance?distance/targetMps:1/rate),
+      ...(brake?{targetMps}:{})
     })
   }
   return points
@@ -310,7 +315,7 @@ export function followSurvey(path,ground,height,speed,margin,roofs,contour=false
     const low=contour&&Number.isFinite(m.floor)?-.58*m.distance:p.up
     const up=Math.max(low,Math.min(climb*m.distance,m.floor))
     const length=i?Math.hypot(up-a.up,p.east-a.east,p.south-a.south):0
-    plan.push({...p,up,seconds:i?a.seconds+(length?length/speed:p.seconds-path[i-1].seconds):0})
+    plan.push({...p,up,seconds:i?a.seconds+(length?length/(p.targetMps??speed):p.seconds-path[i-1].seconds):0})
   }
   return plan
 }
