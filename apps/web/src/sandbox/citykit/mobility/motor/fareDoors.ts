@@ -19,6 +19,8 @@ const column=-.169
 const knot=[.116,.231,.356,.539,.774,.898,.967]
 const road=[.207,.398,.72,.907]
 const far=[.25,.558,.802]
+const gripHeight=.732
+const latch=(aft:boolean)=>aft?-.749:.064
 function die(s:number,f:Frame,aft:boolean,k:number,b:Car):Row{
   const a=aft?k:1-k
   const v=1-a
@@ -45,7 +47,15 @@ function die(s:number,f:Frame,aft:boolean,k:number,b:Car):Row{
     const high=edge+.009
     const crown=2*(radius-.0018*bowl)-.5*(face+high)
     const width=face*(1-t)*(1-t)+2*t*(1-t)*crown+t*t*high
-    return p(width,level,draw)
+    const q=p(width,level,draw)
+    if(b.mid){
+      // The draw pitches with the door. Cut the shallow hand pocket
+      // in road coordinates so it does not follow the swept rear post.
+      const u=Math.min(1,Math.max(0,(.109-Math.abs(q[2]-latch(aft)))/.049))
+      const v=Math.min(1,Math.max(0,(.033-Math.abs(level-gripHeight))/.023))
+      q[0]-=s*.0076*u*v
+    }
+    return q
   }
   const stops=b.fine?knot:b.mid?road:far
   return [
@@ -100,9 +110,12 @@ function jamb(b:Car,s:number,rail:Row,hand:number,centre=false){
   face([f,run(.292,.119),run(.672,.562),run(1,1)])
 }
 
+// The four short chords on each door bound the ends of the pull.
+const rearKnots=[0,.032,.086,.173,.29,.373,.421,.539,.583,.721,.852,.947,1]
+const frontKnots=[0,.033,.087,.122,.221,.257,.356,.514,.692,.844,.939,.974,1]
 function outer(b:Car,s:number,f:Frame,aft:boolean){
-  const levels=b.fine?[0,.032,.086,.166,.299,.51,.691,.827,.914,.974,1]:
-    b.mid?[0,.059,.163,.311,.637,.842,.93,1]:[0,.502,1]
+  const levels=!b.mid?[0,.502,1]:b.fine?(aft?rearKnots:frontKnots):aft?
+    [0,.134,.373,.421,.539,.583,.826,.939,1]:[0,.087,.122,.221,.257,.509,.819,.932,1]
   const skin=levels.map(k=>die(s,f,aft,k,b))
   if(!b.mid){
     const rails=skin.map(row=>[row[0],row[2],row[6],row[8],row[11],row[13],row[14]])
@@ -164,24 +177,29 @@ function reader(b:Car,s:number){
   t.pipe(redBrass,p(.942,-.019,0),p(.9445,-.019,0),.00235,8)
 }
 
-// Finger clearance behind a bowed satin palm release. Press the recess
-// to a thin perimeter that dies into the metal beneath the handle.
+// Carry the pivot and spring on separate pads. Leave an uninterrupted
+// opening behind the pull, right through to the depression in the door.
 function handle(b:Car,s:number,aft:boolean){
-  const {t,fine}=b,z=aft?-.749:.064,y=.738
+  const {t,fine}=b,z=latch(aft),y=gripHeight
   const at=(x:number,h:number,v:number):V=>[s*x,y+h,z+v]
-  const ferrule=[[-.12,.007,.927],[-.11,.021,.933],[-.088,.024,.934],
-    [.086,.024,.934],[.11,.021,.933],[.12,.008,.928]].map(([v,h,x])=>
-      [at(.899,-h*.8,v),at(x-.003,-h,v),at(x,-h*.83,v),at(x,h*.731,v),
-       at(x-.003,h*.863,v),at(.899,h*.78,v)])
-  press(b,polymer,ferrule,-s,0,2)
-  press(b,black,ferrule,-s,2,3)
-  press(b,b.ink,ferrule,-s,3,5)
-  const grip=[-.11,-.098,-.079,-.056,.056,.078,.098,.11].map((v,i)=>{
+  for(const end of [-1,1]){
+    const pad=[-.021,-.014,.014,.021].map((d,j)=>{
+      const v=end*.099+d,h=j===0||j===3?.009:.018
+      const x=j===0||j===3?.925:.933
+      return [at(.904,-h,v),at(x-.004,-h,v),at(x,-.74*h,v),
+        at(x,.66*h,v),at(x-.005,h,v),at(.904,h,v)]
+    })
+    press(b,polymer,pad,-s,0,2)
+    press(b,black,pad,-s,2,4)
+    press(b,b.ink,pad,-s,4,5)
+    for(const k of [0,3])t.face(pad[k],polymer,[0,0,k?1:-1])
+  }
+  const grip=[-.111,-.099,-.083,-.063,.063,.083,.099,.111].map((v,i)=>{
     const j=Math.min(i,7-i)
-    const d=[.935,.945,.958,.965][j]
-    const x=j<=1?.925:d-.018
-    return [at(x,-.004,v),at(d-.005,-.008,v),at(d,-.004,v),
-      at(d,.006,v),at(d-.006,.011,v),at(x,.008,v),at(x,-.004,v)]
+    const d=[.937,.948,.961,.965][j]
+    const x=[.922,.926,.943,.948][j]
+    return [at(x,-.006,v),at(d-.005,-.01,v),at(d,-.006,v),
+      at(d,.006,v),at(d-.006,.012,v),at(x,.009,v),at(x,-.006,v)]
   })
   press(b,iron,grip,-s,0,1)
   press(b,fine?alloy:steel,grip,-s,1,3)
@@ -195,8 +213,8 @@ function handle(b:Car,s:number,aft:boolean){
     t.pipe(redBrass,at(.959,.001,.043),at(.968,.001,.043),.005,8)
   }
   if(!aft&&s<0&&fine){
-    t.pipe(steel,at(.919,0,.089),at(.956,0,.089),.009,10)
-    t.pipe(black,at(.955,0,.089),at(.959,0,.089),.004,8)
+    t.pipe(steel,at(.924,0,.098),at(.954,0,.098),.009,10)
+    t.pipe(black,at(.953,0,.098),at(.956,0,.098),.004,8)
   }
 }
 
