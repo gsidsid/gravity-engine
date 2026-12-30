@@ -6,13 +6,14 @@ import { press, roll } from '../motor/pressingDie'
 import { coal, edge, garnet } from './shop'
 import { namiEnds } from './namiEnds'
 import { namiDoors } from './namiDoors'
+import { namiWing } from './namiWell'
 
 // Forward control with a deep screen, slim rear post and minimal hood.
 // The second hinge lies above the rear window, under the ceramic spoiler.
 export const nami:Body={
   ink:teal,accent:chalk,paintwork,
   frame:{
-    rear:-2.061,front:1.611,arch:.386,welt:.034,
+    rear:-2.061,front:1.611,arch:.386,welt:.034,wing:namiWing,
     // The rail lands and posts are the production glazing hard points.
     // Use a separate, level outer ledge through both doors. The belt
     // can return into the glazing without dragging the pressing with it.

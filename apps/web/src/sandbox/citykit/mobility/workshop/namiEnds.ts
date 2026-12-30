@@ -153,7 +153,10 @@ export function liftback(b:Car,s:number){
 // rests deep in the return, with an opaque well behind the reversing
 // louvres. The service split crosses paint, rubber and light guides.
 function casework(b:Car,s:number) {
-  const course=liftback(b,s)
+  // Flat portion of the sealed lamp housing. Only the service seam
+  // and two ends need stations here. The independent optical strips
+  // retain all marker splits and sockets.
+  const course=liftback(b,s).filter(({x})=>x<=.312||x>=.755||x===.612||x===.618)
   const rows=course.map(({x,cap,rim,top,low,p})=>{
     const joint=x===.612||x===.618?.003:0
     return [
@@ -174,11 +177,21 @@ function casework(b:Car,s:number) {
     press(b,m,rows.slice(divide+1),-s,i,j)
   }
   if(!b.mid){
-    const draw=rows.map(r=>[r[0],r[3],r[6],r[8],r[11],r[12],r[15],r[19]])
-    press(b,cast,draw,-s,0,2)
-    press(b,b.ink,draw,-s,2,3)
-    press(b,orbit,draw,-s,3,6)
-    press(b,b.ink,draw,-s,6)
+    const draw=rows.map(r=>[r[0],r[6],r[8],r[11],r[12],r[19]])
+    press(b,cast,draw,-s,0,1)
+    press(b,b.ink,draw,-s,1,2)
+    press(b,orbit,draw,-s,2,4)
+    press(b,b.ink,draw,-s,4)
+    return
+  }
+  if(!b.fine){
+    const form=rows.map(r=>[r[0],r[3],r[4],r[6],r[8],r[11],r[12],r[14],r[15],r[18],r[19]])
+    press(b,cast,form,-s,0,2)
+    press(b,seal,form,-s,2,3)
+    press(b,b.ink,form,-s,3,4)
+    press(b,orbit,form,-s,4,7)
+    press(b,flint,form,-s,7,8)
+    press(b,b.ink,form,-s,8)
     return
   }
   stamp(coal,0,3);stamp(flint,3,4)
@@ -194,13 +207,16 @@ function charging(b:Car){
   // in the skyline drawing. The die underneath drops into its pocket.
   const {t,mid,fine}=b
   const face=end(1),lip=[
-    [0,.735],[.173,.735],[.203,.731],[.218,.723],[.227,.711],[.23,.692],
+    [0,.749],[.179,.749],[.203,.748],[.218,.741],[.227,.724],[.23,.698],
     [.23,.605],[.226,.585],[.218,.575],[.176,.538],[.158,.529],[.138,.527],[0,.527],
   ].filter((_,i)=>fine||!(mid?[1,4,7,10]:[1,3,4,6,7,9,11]).includes(i))
   const contour=[...lip,...lip.slice(1,-1).reverse().map(([x,y])=>[-x,y])]
   const perimeter=contour.map(([x,y])=>{
-    const p=(k:number,z:number):V=>[x*(1-4.3*k),.631+(y-.631)*(1-9.6*k),z]
-    return [p(0,2.389),p(0,2.408),p(.002,2.41),p(.005,2.404),
+    // The debossed badge occupies y=.651… .7372. Fold a narrower
+    // hinge bead at the top and extend its return under the bonnet.
+    const taper=y>.631?5.4:9.6
+    const p=(k:number,z:number):V=>[x*(1-4.3*k),.631+(y-.631)*(1-taper*k),z]
+    return [p(0,y>.734?2.316:2.389),p(0,2.408),p(.002,2.41),p(.005,2.404),
       p(.009,2.404),p(.011,2.411),p(.013,2.412)]
   })
   const closed=[...perimeter,perimeter[0]]
@@ -303,16 +319,19 @@ function bonnet(b:Car){
     [2.372,.46,.758],[2.373,.45,.752],[2.369,.438,.74],
   ]
   for(const s of sides){
-    const ribs=sections.map(([z,w,y])=>{
+    const ribs=sections.filter((_,i)=>fine||!(mid?[2,8]:[1,2,4,6,8]).includes(i)).map(([z,w,y])=>{
       const p=(k:number,h:number):V=>[s*w*k,y+h,z]
       return [p(0,0),p(.47,-.005),p(.748,-.014),p(.76,-.018),p(.776,-.015),
         p(.82,-.007),p(.877,-.007),p(.913,-.012),p(.983,-.033),p(1,-.061),p(.864,-.099)]
     })
+    if(!mid){
+      press(b,b.ink,ribs.map(r=>[r[0],r[2],r[6],r[9],r[10]]),s)
+      continue
+    }
     press(b,b.ink,ribs,s,0,2)
-    press(b,mid?iron:b.ink,ribs,s,2,4)
+    press(b,iron,ribs,s,2,4)
     press(b,b.ink,ribs,s,4,8)
     press(b,b.ink,ribs,s,8)
-    if(!mid)continue
     const points:V[]=[[.132,.892,1.628],[.298,.886,1.646],[.468,.878,1.674]]
     for(let i=1;i<points.length;i++){
       const [x,y,z]=points[i-1],[u,h,k]=points[i]
@@ -404,7 +423,7 @@ function loading(b:Car){
   }
   // The lower screen is recessed into the door. Its folded seals
   // stop at both side columns, below the swept main rear window.
-  const n=fine?18:mid?10:4
+  const n=fine?12:mid?8:4
   const edgeLoop=(j:number,v:number,d=0):V=>{
     const u=2*j/n-1
     return [(.585+.086*v)*u,.902+.125*v-.009*u*u,-2.399+.024*u*u+.284*v+d]
