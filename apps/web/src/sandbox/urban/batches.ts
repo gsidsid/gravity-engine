@@ -1,3 +1,4 @@
+import { flightDetail, type DetailTier } from '../renderer/motionDetail.ts'
 import { bakeWorks, installWorks } from '../port/upload'
 import { prepareWorks, type Prepared } from '../port/prepared'
 import type { StreetModel } from '../view/streetModels'
@@ -105,6 +106,8 @@ export class Streets {
   private sheltered=false
   private camera?:number
   private tick=0
+  tier:DetailTier=0
+  preparing:DetailTier=0
   private crossing=false
   private singleView=false
   private sample=NaN
@@ -349,6 +352,12 @@ export class Streets {
     this.vessel.x=-(world[0]*this.ox+world[2]*this.oz)
     this.vessel.y=-this.oy
     this.vessel.z=-(world[8]*this.ox+world[10]*this.oz)
+    // The visible band and the orders being prepared have independent
+    // lifetimes. A braking event can invalidate the queue even on a held view.
+    const {tier,preparing}=flightDetail(scene)
+    const changed=this.tier!==tier||this.preparing!==preparing
+    this.tier=tier
+    this.preparing=preparing
     const dt=flightTime-this.sample
     this.sample=flightTime
     const flying=dt>0&&dt<.2&&Math.hypot(this.vessel.x-x,this.vessel.y-y,this.vessel.z-z)>150*dt
@@ -363,7 +372,7 @@ export class Streets {
     const clip=camera.getTransformationMatrix()
     const motion=Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)
     const singleView=!camera.cameraRigMode&&!scene.activeCameras?.length
-    let change=rotated||camera.uniqueId!==this.camera||singleView!==this.singleView||
+    let change=changed||rotated||camera.uniqueId!==this.camera||singleView!==this.singleView||
       dockVisible!==this.dockVisible||sheltered!==this.sheltered||
       Math.abs(grain()-this.pixel)>.05*this.pixel
     // Moving traffic also queries the current lens between surveys.
@@ -391,7 +400,7 @@ export class Streets {
       Math.abs(this.xx*this.xx+this.xz*this.xz-1)<1e-5&&this.xx===this.zz&&this.xz===-this.zx&&
       Math.abs(this.xx*eye.x+this.zx*eye.z+this.ox-p.x)<1&&Math.abs(eye.y+this.oy-p.y)<1&&
       Math.abs(this.xz*eye.x+this.zz*eye.z+this.oz-p.z)<1
-    if(this.retained&&(!this.aligned||rotated||camera.uniqueId!==this.camera||dockVisible!==this.dockVisible||
+    if(this.retained&&(changed||!this.aligned||rotated||camera.uniqueId!==this.camera||dockVisible!==this.dockVisible||
        this.flyby&&!flying||
        !this.retained.holds(eye,this.vessel,a,grain(),fall(1)))){
       this.retained=undefined
@@ -431,7 +440,7 @@ export class Streets {
       // Leave room for the longest wall approach (954 m) plus the
       // entire 120 m sweep. At one metre per detail pixel beyond
       // that allowance the full travel budget is available.
-      const spare=Math.min(1,Math.max(0,clearance-1100)*this.pixel)
+      const spare=tier===2?1:Math.min(1,Math.max(0,clearance-1100)*this.pixel)
       this.flyby=streetView(eye,this.vessel,a,this.pixel,this.curve,48+72*spare)
       this.expires=flightTime+.09+.12*spare
     }

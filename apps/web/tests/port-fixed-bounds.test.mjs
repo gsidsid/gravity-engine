@@ -31,6 +31,7 @@ const hooks = registerHooks({
 })
 const { Works, tile } = await import('../src/sandbox/port/kit.ts')
 const { Yard, pitch } = await import('../src/sandbox/port/fabrication.ts')
+const { trackFlight } = await import('../src/sandbox/renderer/motionDetail.ts')
 const { Blocks } = await import('../src/sandbox/port/blocks.ts')
 const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { raiseAtOnce: raiseFlight } = await import('../src/sandbox/port/raise.ts?flight')
@@ -148,6 +149,36 @@ test('a fast pass keeps entering static rows, checks the real lens and never fre
   assert(again)
   scene.getEngine().onContextRestoredObservable.notifyObservers(scene.getEngine())
   assert.notEqual(view(11, 200), again, 'device restoration')
+})
+
+test('flyby keeps ordinary models through repeated zoom and only builds the close yard after braking', t => {
+  const { root, camera, scene } = setup(t)
+  openWeb(scene).hide(root)
+  const yard = new Yard(new Works())
+  let built = 0
+  yard.order('Berths', body, ...Array.from({ length: 40 }, (_, i) => [i * 23, 0, 40]))
+  yard.detail('Berths', g => { built++; body(g) }, 100)
+  const port = raiseFlight(yard, root, plain)
+  const shown = () => scene.meshes.filter(m => m.name.startsWith('Berths') && m.isVisible && m.thinInstanceCount)
+  let time = 1
+  for (const speed of [535, 400, 250, 212, 194, 131, 94, 71]) {
+    trackFlight(scene, time, [speed, 0, 0])
+    camera.fov = time % 2 ? .22 : 1.4
+    camera.getProjectionMatrix(true)
+    port.update(time++, true)
+    assert.equal(built, 0)
+    assert.ok(shown().length, 'the ordinary representation must stay visible')
+  }
+  trackFlight(scene, time, [53, 0, 0])
+  port.update(time, true)
+  assert.equal(built, 1)
+  assert.ok(shown().some(m => m.name.includes(' • close')))
+  trackFlight(scene, time + 1, [160, 0, 0])
+  port.update(time + 1, true)
+  assert.ok(shown().every(m => !m.name.includes(' • close')))
+  port.update(time + 1, false)
+  assert.ok(shown().some(m => m.name.includes(' • close')), 'uncropped survey stays independent')
+  assert.equal(built, 1, 'resident geometry survives the next approach')
 })
 
 test('shared cells reject only placements already excluded by the full curved frustum', () => {

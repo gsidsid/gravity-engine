@@ -1,3 +1,4 @@
+import { flightDetail, type DetailTier } from '../renderer/motionDetail.ts'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -97,6 +98,8 @@ class Raised {
   private unitScale = 1
   /** Pixels per metre at one metre, and whether small things may be left out. */
   private focal = 0
+  private tier: DetailTier = 0
+  private preparing: DetailTier = 0
   // Retain recently seen large close-ups only. A player flying around an
   // entire port should not pin every high-resolution tractor in the fleet.
   // Visible models always win, even when a dense yard needs more than eight.
@@ -117,6 +120,12 @@ class Raised {
     // can keep distant fixed draw lists from a previous survey.
     this.culling = false
     this.recording = undefined
+    const detail = scene && singleObserver && camera && !camera.cameraRigMode && !scene.activeCameras?.length
+      ? flightDetail(scene) : undefined
+    const tier = detail?.tier ?? 0, preparing = detail?.preparing ?? 0
+    if (this.tier !== tier || this.preparing !== preparing) this.flyby.current = undefined
+    this.tier = tier
+    this.preparing = preparing
     if (
       singleObserver &&
       world &&
@@ -320,6 +329,11 @@ class Raised {
             const source = fixed ?? buffer
             const bend = lensOnly ? fall(1) : 0
             const approach = !hero && detail?.approach
+            // Keep the complete ordinary prototype for near fly-bys. Do
+            // not synchronously construct a detailed cabin for a fraction
+            // of a second. Moving poses and lights still use absolute time.
+            const promote = !this.tier && detail
+            const quality = this.tier === 2 ? .38 : this.tier ? .67 : 1
             let nearest = Infinity
             instances: for (let i = 0; i < buffer.length; i += 16) {
               if (cells && !cells[i / 16].visible) continue
@@ -336,7 +350,7 @@ class Raised {
               const dz = world[2] * x + world[6] * y + world[10] * z + world[14] - p.z
               const distance2 = dx * dx + dy * dy + dz * dz
               if ((approach || pass) && distance2 < nearest) nearest = distance2
-              if (detail && close && distance2 < detail.radius ** 2) {
+              if (promote && close && distance2 < promote.radius ** 2) {
                 if (tracks && pose && closeDrive)
                   writeDrive(tracks[i / 16], seconds, pose, closeDrive, near / 4, closeDemand)
                 if (closeRows && !compiled) closeRows[near / 16] = i
@@ -355,7 +369,7 @@ class Raised {
                     const distance = Math.sqrt(distance2)
                     const lens = this.focal / distance
                     if (radius * this.focal < 0.8 * (distance - lead)) continue instances
-                    const pixels = girth * scale * lens
+                    const pixels = girth * scale * lens * quality
                     const step = steps.find((s) => pixels < s.below)
                     if (step) {
                       const at = step.used
@@ -386,7 +400,7 @@ class Raised {
               simple.thinInstanceCount = used / 16
               if (used) upload()
             }
-            const ready = approach && approach(nearest, near > 0)
+            const ready = approach && approach(this.preparing ? Infinity : nearest, near > 0)
             if (near && !hero && detail && close) {
               if (ready) hero = installWorks(ready, surface, root, name + ' • close')
               else {

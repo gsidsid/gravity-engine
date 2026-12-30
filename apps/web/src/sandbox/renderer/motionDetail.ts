@@ -44,7 +44,9 @@ export function trackFlight(scene: object, time: number, velocity: readonly [num
     const rate = (speed - s.speed) / dt
     s.acceleration += (rate - s.acceleration) * -Math.expm1(-dt / .22)
   } else {
-    s.tier = 0
+    // A missed frame must not defeat hysteresis. Only a different
+    // simulation state at the same or an earlier timestamp resets it.
+    if (dt <= 0) s.tier = 0
     s.acceleration = 0
   }
   s.time = time

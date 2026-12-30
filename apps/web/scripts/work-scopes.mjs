@@ -95,9 +95,9 @@ function instrument(code, file) {
     code = mark(code, 'let distant=false', 'let distant=false,awaiting=-1')
     code = mark(code, 'if(dist<reach&&near(j,dist,h,ward))continue',
       'if(dist<reach){if(near(j,dist,h,ward))continue;if(sharedWall(type>>2,type&3))awaiting=dist}')
-    const profile = 'if(!distant)stand(mass[type],j)'
-    code = mark(code, profile, 'if(!distant){const before=mass[type].count;stand(mass[type],j);' +
-      'if(awaiting>=0&&mass[type].count>before)globalThis.__flightWork.wall(type,0,awaiting)}')
+    const profile = 'stand(profile,j)'
+    code = mark(code, profile, 'const before=profile.count;stand(profile,j);' +
+      'if(awaiting>=0&&profile.count>before)globalThis.__flightWork.wall(type,0,awaiting)')
     code = mark(code, '    const wall=streetLens()', "    globalThis.__flightWork.run('city.wards',()=>{\n    const wall=streetLens()")
     code = mark(code, '      seen.set(settled)', "      globalThis.__flightWork.run('city.reuse',()=>seen.set(settled))")
     code = mark(code, '      if(capture){', "      if(capture){globalThis.__flightWork.run('city.distant',()=>{")

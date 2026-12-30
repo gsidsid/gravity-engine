@@ -61,6 +61,7 @@ import {regionals} from '../citykit/mobility/regional'
 import {lines} from '../citykit/mobility/lines'
 import {orbitSteps} from '../citykit/orbits/survey'
 import {districts,horizonBench,silhouette,type Sector} from './horizon'
+import {flightDetail} from '../renderer/motionDetail.ts'
 import {distantStreet} from './distantView'
 import {carriageways} from './carriageways'
 import {furnishings} from './fittings'
@@ -262,7 +263,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(!streets.request(mesh,priority))return false
       stand(mesh,i)
       if(f===86&&k===3)post(i,book.matrix,distance,level,glazing)
-      if(distance<260){
+      if(!streets.tier&&distance<260){
         book.matrix(placed,0,i)
         if(distance<94){
           diningGlass(glazing,placed,0,theme,f,k)
@@ -277,6 +278,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       }
       return true
     }
+    // On a fly-by the resident profiles keep the footprint and silhouette.
+    // Cruise can use the shared middle stock without ordering a close
+    // interior for every address that briefly passes beneath the camera.
+    if(streets.tier)return use(1)
     const commission=f>=9&&f<=15&&!hallFor(f,k)
     return (distance<(commission?260:Math.max(96,h*.47))&&use(2))||(!commission&&use(1))
   }
@@ -286,22 +291,26 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   function reserve(time:number){
     const ship=streets.vessel,next=approach(ship,time)
     const target=next??ship
+    const braking=streets.tier>0&&streets.preparing===0
     for(const zone of sectors.around(target,1640))for(const i of zone.streets){
       const w=wards[i],x=w[0],z=w[1]
       if((target.x-x)**2+(target.z-z)**2>1640**2)continue
       const end=w[8]+w[9],plaza=plazas.at.get(w)
       for(let j=w[8];j<end;j++){
-        const type=templates[j]
-        if(!sharedWall(type>>2,type&3)||middle[type]?.mesh||plaza&&retired(plaza,j))continue
+        const type=templates[j],f=type>>2,k=type&3
+        const missing=sharedWall(f,k)&&!middle[type]?.mesh
+        if((!braking&&!missing)||plaza&&retired(plaza,j))continue
         const [,,u,v,h]=address(city,j,frontageRow)
         const distance=wallDistance(stakes,j,target,u,v,h)
-        if(distance<wallReach(h))streets.request(wallFor(type),distance*.3+64)
+        if(missing&&distance<wallReach(h))streets.request(wallFor(type),distance*.3+64)
+        if(braking&&distance<Math.max(170,h*.47))
+          streets.request(asset(f,k,2,true,f<3&&secondHouse(w,j)),1640+distance)
       }
     }
   }
   function deck(i:number,use:number,distance:number,eye:Eye,quarter:boolean){
     if(use>=4)return upper(i,distance,eye,quarter)
-    const near=distance<921,close=distance<167
+    const near=streets.tier<2&&distance<921,close=!streets.tier&&distance<167
     for (let t=0;t<2;t++){
       const offset=i*32+t*16
       if(near){
@@ -336,11 +345,13 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     const vicinity=sectors.visible(eye,streets)
     const wall=streetLens()
     const paving=pavementLens()
+    const tier=streets.tier
+    const skyline=tier===2?1560:tier===1?3100:7300
     function survey(sector:Sector){
       // A wholly visible remote street only contributes its two persistent
       // placements. Preserve the order of plaza and landmark draws. From
       // inside a bay, each street still needs its own panel test.
-      const remote=sector.whole&&sector.nearest>7300&&!covered
+      const remote=sector.whole&&sector.nearest>skyline&&!covered
       if(remote)for(const i of sector.streets)seen[i]=street.skyline
       for(const i of remote?sector.special:sector.streets){
         const ward=wards[i],x=ward[0],z=ward[1],u=ward[2],v=ward[3],y=ward[4],d=ward[5]
@@ -350,7 +361,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         const start=ward[8],count=ward[9],plaza=plazas.at.get(ward)
         if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
         if(covered?.(x-eye.x,z-eye.z,Math.sqrt(u*u+v*v),y-d,y+high))continue
-        if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>7300**2){
+        if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>skyline**2){
           seen[i]=street.skyline
           if(landmarks[i])for(let j=start;j<start+count;j++){
             if(plaza&&retired(plaza,j))continue
@@ -361,10 +372,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         }
         const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
         const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
-        const level=seen[i]=paving(i,previous[i],distance)
+        const level=seen[i]=tier===2?street.quarter:paving(i,previous[i],distance)
         if(previous[i]===street.skyline)horizonBase.set(i,false)
         deck(i,use,distance,eye,level===street.quarter)
-        if(use>=4&&distance<530&&eye.y>=y-48){
+        if(!tier&&use>=4&&distance<530&&eye.y>=y-48){
           const seats=streetLife.visit(i,eye)
           walkers.visit(i,eye,seats)
           signs.visit(i,eye)
@@ -376,11 +387,13 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
           if(far){
             // Keep every footprint, even below two pixels. A projected-size
             // transition replaces just the wall model with its surveyed roof.
-            const range=wall(sizes[type],errors[type]??Infinity,j,!!slots[j])
+            const range=tier===2
+              ? Math.max(480,3*sizes[type])*(slots[j]?1:1.15)
+              : wall(sizes[type],errors[type]??Infinity,j,!!slots[j])
             distant=(eye.x-stakes[p])**2+(eye.z-stakes[p+2])**2+(eye.y-stakes[p+1])**2>range*range
             far.set(j,distant)
           }
-          if(r2<1640**2){
+          if(tier<2&&r2<1640**2&&(!tier||sharedWall(type>>2,type&3))){
             const arriving=ahead&&sharedWall(type>>2,type&3)&&!middle[type]?.mesh
             if(distant&&!arriving)continue
             const [,,u,v,h]=address(city,j,frontageRow),reach=wallReach(h)
@@ -402,7 +415,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
               if(next<reach)streets.request(wallFor(type),1640+next)
             }
           }
-          if(!distant)stand(type<12&&secondHouse(ward,j)?paired[type]:mass[type],j)
+          if(!distant){
+            const profile=type<12&&secondHouse(ward,j)?paired[type]:mass[type]
+            stand(profile,j)
+          }
         }
       }
     }
@@ -467,10 +483,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       let clearance=overhead?eye.y-dock.position.y:0
       if(clearance>1100)for(const zone of sectors.around(eye,distantStreet))
         clearance=Math.min(clearance,eye.y-zone.high)
-      if(streets.begin(eye,installed,!!cover,overhead?time:NaN,clearance)){
+      const flight=flightDetail(scene)
+      if(streets.begin(eye,installed,!!cover,overhead||flight.tier?time:NaN,clearance)){
         heat.begin(eye)
         populate(eye,cover,lead(eye,time,streets.newView))
-        reserve(time)
+        if(flight.preparing<2)reserve(time)
         heat.publish()
         streets.end()
       }
