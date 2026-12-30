@@ -1,4 +1,4 @@
-name: Capital kerbpupil1410 study
+name: Capital kerbpost1434 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,117 +38,35 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: fleetcheck
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 0 4 2>&1 | tee fleetcheck.txt
       - name: coachbodies
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 10 11 2>&1 | tee coachbodies.txt
-      - name: towlinePupil
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PROJECTORS=1 THEMES=$name node tools/capital/dispatch/towlinePupil.mjs 2>&1 | tee towlinePupil.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 11 2>&1 | tee coachbodies.txt
       - name: namiBrow
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/namiBrow.mjs 2>&1 | tee namiBrow.txt
-      - name: vesperFit
+      - name: namiGauge
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/vesperFit.mjs 2>&1 | tee vesperFit.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiGauge.mjs 2>&1 | tee namiGauge.txt
       - name: shutFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/shutFit.mjs 2>&1 | tee shutFit.txt
-      - name: coupe
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
-      - name: airgateFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/airgateFit.mjs 2>&1 | tee airgateFit.txt
-      - name: Bounce
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/dryLamp.mjs seatplan/live.json 2>&1|tee alley.txt
-      - name: depotAim
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/depotAim.mjs 2>&1 | tee depotAim.txt
-      - name: depotFocal
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/depotFocal.mjs 2>&1 | tee depotFocal.txt
-      - name: hackneyAxis
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/hackneyAxis.mjs 2>&1 | tee hackneyAxis.txt
-      - name: depotCrest
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/depotCrest.mjs 2>&1 | tee depotCrest.txt
-      - name: depotClamp
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/depotClamp.mjs 2>&1 | tee depotClamp.txt
-      - name: depotPane
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/depotPane.mjs 2>&1 | tee depotPane.txt
-      - name: backstopSignal
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then THEMES=alpine,ice,badlands node tools/capital/dispatch/backstopSignal.mjs 2>&1 | tee backstopSignal.txt;fi
       - name: lightSeat
         if: success() || failure()
         shell: bash
@@ -158,7 +76,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbpupil1410-${{ matrix.mission }}
+          name: kerbpost1434-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

@@ -7,55 +7,55 @@ import { coal, edge } from './shop'
 import { namiEnds } from './namiEnds'
 import { namiDoors } from './namiDoors'
 import { namiWing } from './namiWell'
+import { namiRails } from './namiPlan'
+import type { Rib } from '../motor/monocoque'
 
-// Forward control with a deep screen, slim rear post and minimal hood.
-// The second hinge lies above the rear window, under the ceramic spoiler.
+// The glass sits 11 mm down into the rail. Register each door with
+// its actual seal, including the start of the tapered rear quarter.
+function landing(i:number,heel:number,width:number,ledge:number,shoulder:number,recess=0):Rib{
+  const [z,y,x]=namiRails[i]
+  return [z,heel,width,ledge,shoulder,x,y+.011,recess]
+}
+
+// Carry the hatch hinge through the rear sail into the cant rail.
+// The gently rising shoulder clears the rolled front door glass.
 export const nami:Body={
-  ink:teal,accent:chalk,paintwork,
+  ink:teal,accent:chalk,paintwork,blind:1,
   frame:{
-    rear:-2.061,front:1.611,arch:.386,welt:.034,wing:namiWing,
-    // The rail lands and posts are the production glazing hard points.
-    // Use a separate, level outer ledge through both doors. The belt
-    // can return into the glazing without dragging the pressing with it.
+    rear:namiRails[0][0],front:namiRails[5][0],arch:.386,welt:.034,wing:namiWing,
     ribs:[
       [-2.097,.29,.821,.874,.951,.766,1.026,0],
-      [-2.061,.265,.836,.884,.966,.776,1.054,.004],
-      [-1.93,.254,.864,.905,.882,.811,1.022,0],
-      [-1.712,.25,.883,.921,.826,.839,.994,0],
-      [-1.51,.25,.888,.922,.814,.843,.974,0],
-      [-1.09,.25,.894,.919,.812,.838,.95,0],
-      [-.937,.25,.893,.91,.812,.837,.942,.013],
-      [-.63,.25,.895,.907,.812,.833,.924,.017],
-      [-.184,.25,.896,.906,.812,.828,.899,.018],
-      [.108,.25,.896,.906,.812,.829,.901,.018],
-      [.944,.25,.894,.91,.812,.831,.906,.013],
-      [1.07,.25,.889,.919,.812,.838,.911,0],
-      [1.49,.25,.878,.923,.81,.816,.882,0],
-      [1.611,.25,.864,.922,.796,.798,.859,0],
-      [1.91,.261,.854,.892,.763,.778,.822,0],
+      landing(0,.265,.836,.884,.966,.004),
+      [-1.93,.254,.864,.905,.937,.811,1.046,0],
+      landing(1,.25,.883,.921,.914),
+      [-1.51,.25,.888,.922,.903,.843,1.020,0],
+      [-1.09,.25,.894,.919,.895,.838,1.000,0],
+      landing(2,.25,.893,.91,.891,.013),
+      [-.63,.25,.895,.907,.883,.833,.980,.017],
+      landing(3,.25,.896,.906,.872,.018),
+      [.108,.25,.896,.906,.869,.829,.958,.018],
+      landing(4,.25,.894,.91,.857,.013),
+      [1.07,.25,.889,.919,.855,.838,.946,0],
+      landing(5,.25,.878,.923,.844),
+      [1.611,.25,.864,.922,.831,.798,.921,0],
+      [1.91,.261,.854,.892,.773,.778,.848,0],
       // Keep the crown outboard all the way through the lamp saddle.
       // Only the bumper pressing turns the corner into the front face.
       [2.058,.265,.853,.887,.745,.769,.803,.0014],
       [2.144,.267,.85,.878,.733,.752,.792,0],
     ],
   },
-  posts:[
-    [-2.061,-1.326,.608,1.393],
-    [-1.51,-.991,.673,1.511],
-    [-.184,-.221,.734,1.599],
-    [.944,.537,.706,1.589],
-    [1.611,.878,.632,1.486],
-  ],
+  posts:namiRails.map(([z,,,head,y,x])=>[z,head,x,y]),
 }
 
 function roof(b:Car){
   const {t,mid,fine}=b
   // Small ceramic aerial and compliant rearward whip on a rubber boot.
-  edge(b,[0,1.714,-.491],top,coal,.152,.254,.086,.032)
-  t.pipe(coal,[0,1.683,-.536],[0,1.79,-.604],.034,mid?12:6,.017)
-  t.pipe(flint,[0,1.781,-.603],[0,1.851,-.711],.011,mid?10:6,.006)
+  edge(b,[0,1.615,-.491],top,coal,.152,.254,.086,.032)
+  t.pipe(coal,[0,1.584,-.536],[0,1.691,-.604],.034,mid?12:6,.017)
+  t.pipe(flint,[0,1.682,-.603],[0,1.752,-.711],.011,mid?10:6,.006)
   if(!mid)return
-  if(fine)for(const s of sides)pin(b,[s*.059,1.715,-.478],top,.008)
+  if(fine)for(const s of sides)pin(b,[s*.059,1.616,-.478],top,.008)
 }
 
 // Bridge the lower demister and the main screen with one swept hinge
@@ -119,10 +119,11 @@ function liftgate(b:Car){
 function lining(b:Car){
   if(b.theme!=='alpine'||b.fine)return
   const n:[number,number,number]=[-1,0,0]
-  b.t.face([[.814,.887,-.201],[.703,1.598,-.221],[.682,1.586,.547],
-    [.817,.887,.96]],orbit,n)
-  b.t.beam(coal,[.795,.951,-.209],[.797,.955,.932],.041,.028)
-  b.t.beam(iron,[.71,1.558,-.229],[.684,1.548,.55],.021,.034)
+  const [a,y,x,c,h,w]=namiRails[3],[d,k,m,e,l,v]=namiRails[4]
+  b.t.face([[x-.014,y-.001,a],[w-.031,h-.001,c],[v-.024,l-.003,e],
+    [m-.014,k-.008,d]],orbit,n)
+  b.t.beam(coal,[x-.033,y+.063,a-.025],[m-.034,k+.06,d-.012],.041,.028)
+  b.t.beam(iron,[w-.024,h-.041,c-.008],[v-.022,l-.041,e+.013],.021,.034)
 }
 
 function paintwork(b:Car){

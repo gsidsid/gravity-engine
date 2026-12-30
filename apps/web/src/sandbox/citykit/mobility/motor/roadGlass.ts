@@ -2,6 +2,7 @@ import { cabSun, cabExposure, cabContrast } from './cabExposure.ts'
 import { gtTrim } from '../workshop/gtTrim.ts'
 import { coupeForm, coupeRoll, coupeCarrier, coupeStays, coupeDash } from '../workshop/vesperCockpit.ts'
 import { namiForm, namiBolster, namiCover, namiGuides, namiHoop, namiMeter, namiSash } from '../workshop/namiUpholstery.ts'
+import { namiRails } from '../workshop/namiPlan.ts'
 import { sojiWindows, sojiShoulder, sojiBack, sojiRack, sojiEntry } from '../workshop/sojiCabin.ts'
 import { h82Rails, h82X } from '../workshop/h82Plan.ts'
 import { coupeRails } from '../workshop/coupePlan.ts'
@@ -35,13 +36,7 @@ const stations:Rail[][]=[
     [-1.012,.88624,.81027, -.776,1.312,.651],
     [-.642,.865,.802, -.552,1.353,.667],
     [1.158,.826,.811, .404,1.301,.616],
-  ],[
-    [-2.061,1.043,.776, -1.326,1.393,.608],
-    [-1.510,.963,.843, -.991,1.511,.673],
-    [-.184,.888,.828, -.221,1.599,.734],
-    [.944,.895,.831, .537,1.589,.706],
-    [1.611,.848,.798, .878,1.486,.632],
-  ],[
+  ],namiRails,[
     [-2.017,1.021,.849, -1.896,1.618,.736],
     [-1.277,.98737,.84752, -1.293,1.651,.764],
     [-.111,.928,.839, -.173,1.653,.762],
@@ -65,7 +60,7 @@ const sidelights=stations.map((rails,i)=>{
   const panels:string[]=[]
   const span=(a:Rail,b:Rail,k:number)=>Math.hypot(a[k]-b[k],a[k+1]-b[k+1],a[k+2]-b[k+2])
   const height=(p:Rail)=>Math.hypot(p[0]-p[3],p[1]-p[4],p[2]-p[5])
-  for(let j=i===0||i===3||i===4||i===7?2:1;j<rails.length;j++){
+  for(let j=i===0||rails===namiRails||i===3||i===4||i===7?2:1;j<rails.length;j++){
     const a=rails[j-1],b=rails[j]
     const slope=(b[3]-b[0])/(b[4]-b[1])
     const test=j===rails.length-1?'':'if(at.z<'+b[0]+'+(at.y-'+b[1]+')*'+slope.toFixed(6)+')'
