@@ -61,7 +61,7 @@ import {regionals} from '../citykit/mobility/regional'
 import {lines} from '../citykit/mobility/lines'
 import {orbitSteps} from '../citykit/orbits/survey'
 import {districts,horizonBench,silhouette,type Sector} from './horizon'
-import {flightDetail} from '../renderer/motionDetail.ts'
+import {flightDetail,groupTier,type DetailTier} from '../renderer/motionDetail.ts'
 import {distantStreet} from './distantView'
 import {carriageways} from './carriageways'
 import {furnishings} from './fittings'
@@ -255,15 +255,18 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       heat.roofs(vents,placed,0)
     }
   }
-  const near=(i:number,distance:number,h:number,w:Ward)=>{
+  const near=(i:number,distance:number,h:number,w:Ward,tier:DetailTier)=>{
     const type=templates[i],f=type>>2,k=type&3
     const use=(level:number)=>{
       const mesh=level===1&&sharedWall(f,k)?wallFor(type):asset(f,k,level,true,f<3&&secondHouse(w,i))
       const priority=level===1&&sharedWall(f,k)?distance-1024:distance+(level===2?3:0)
+      // Acceleration may briefly retain a model that is on screen, but
+      // must not put new close orders ahead of the active flight band.
+      if(tier<streets.tier&&!mesh.mesh)return false
       if(!streets.request(mesh,priority))return false
       stand(mesh,i)
       if(f===86&&k===3)post(i,book.matrix,distance,level,glazing)
-      if(!streets.tier&&distance<260){
+      if(!tier&&distance<260){
         book.matrix(placed,0,i)
         if(distance<94){
           diningGlass(glazing,placed,0,theme,f,k)
@@ -281,7 +284,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     // On a fly-by the resident profiles keep the footprint and silhouette.
     // Cruise can use the shared middle stock without ordering a close
     // interior for every address that briefly passes beneath the camera.
-    if(streets.tier)return use(1)
+    if(tier)return use(1)
     const commission=f>=9&&f<=15&&!hallFor(f,k)
     return (distance<(commission?260:Math.max(96,h*.47))&&use(2))||(!commission&&use(1))
   }
@@ -309,9 +312,9 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       }
     }
   }
-  function deck(i:number,use:number,distance:number,eye:Eye,quarter:boolean){
+  function deck(i:number,use:number,distance:number,eye:Eye,quarter:boolean,tier:DetailTier){
     if(use>=4)return upper(i,distance,eye,quarter)
-    const near=streets.tier<2&&distance<921,close=!streets.tier&&distance<167
+    const near=tier<2&&distance<921,close=!tier&&distance<167
     for (let t=0;t<2;t++){
       const offset=i*32+t*16
       if(near){
@@ -321,6 +324,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
             build(g,use,theme,false)
             if(fine)build(g,use,theme,true)
           })
+          if(tier<streets.tier&&!model.mesh)return false
           if(!streets.request(model,distance+47))return false
           streets.add(model,blocks,offset)
           return true
@@ -346,7 +350,6 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     const vicinity=sectors.visible(eye,streets)
     const wall=streetLens()
     const paving=pavementLens()
-    const tier=streets.tier
     const skyline=skylineLens()
     function survey(sector:Sector){
       // A wholly visible remote street only contributes its two persistent
@@ -373,9 +376,12 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         }
         const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
         const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
+        // All the floor plates, walls, roof and paving of a ward change
+        // on the same draw. Adjacent wards join on different draws.
+        const tier=groupTier(streets.handover,i)
         const level=seen[i]=tier===2?street.quarter:paving(i,previous[i],distance)
         if(previous[i]===street.skyline)horizonBase.set(i,false)
-        deck(i,use,distance,eye,level===street.quarter)
+        deck(i,use,distance,eye,level===street.quarter,tier)
         if(!tier&&use>=4&&distance<530&&eye.y>=y-48){
           const seats=streetLife.visit(i,eye)
           walkers.visit(i,eye,seats)
@@ -400,7 +406,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
             const [,,u,v,h]=address(city,j,frontageRow),reach=wallReach(h)
             if(!distant){
               const dist=wallDistance(stakes,j,eye,u,v,h)
-              if(dist<reach&&near(j,dist,h,ward))continue
+              if(dist<reach&&near(j,dist,h,ward,tier))continue
               // Even the resident shell contains the complete display stages.
               // Use their ordinary fleet while both new walls are in flight.
               // A successful near() above has already offered the lot once.

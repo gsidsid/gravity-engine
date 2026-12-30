@@ -108,6 +108,7 @@ export class Streets {
   private camera?:number
   private tick=0
   tier:DetailTier=0
+  handover=0
   preparing:DetailTier=0
   private crossing=false
   private singleView=false
@@ -356,8 +357,9 @@ export class Streets {
     this.vessel.z=-(world[8]*this.ox+world[10]*this.oz)
     // The visible band and the orders being prepared have independent
     // lifetimes. A braking event can invalidate the queue even on a held view.
-    const {tier,preparing}=flightDetail(scene)
-    const changed=this.tier!==tier||this.preparing!==preparing
+    const {tier,preparing,handover}=flightDetail(scene)
+    const changed=this.tier!==tier||this.preparing!==preparing||this.handover!==handover
+    this.handover=handover
     this.tier=tier
     this.preparing=preparing
     const dt=flightTime-this.sample

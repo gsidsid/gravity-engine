@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { flightDetail, trackFlight } from './motionDetail.ts'
+import { flightDetail, groupTier, trackFlight } from './motionDetail.ts'
 
 test('speed bands use ground velocity including vertical motion and never follow the lens', () => {
   const scene = {}, other = {}
@@ -39,4 +39,46 @@ test('braking prepares both handovers before display and coasts through a missed
     assert.equal(trackFlight(scene, 0, [0,0,0]).tier, 0)
     assert.equal(trackFlight(scene, 1, [NaN,0,0]).tier, 0)
   }
+})
+
+test('neighbouring blocks release detail progressively, even at unequal draw intervals', () => {
+  for (const fps of [8, 30, 144]) {
+    const scene = {}
+    const wards = Array.from({length: 400}, (_, i) => i)
+    const read = (time, speed) => {
+      const { handover } = trackFlight(scene, time, [speed,0,0])
+      return wards.map(i => groupTier(handover, i))
+    }
+    let before = read(0, 535)
+    assert.ok(before.every(tier => tier === 2))
+    for (const [second, speed, target] of [[0,165,1],[1,50,0],[2,100,1],[3,260,2]]) {
+      let exchanges = 0
+      for (let n=1; n<=fps; n++) {
+        const now = read(second+n/fps, speed)
+        const changed = now.filter((v,i) => v !== before[i]).length
+        assert.ok(changed < 150, 'no mass exchange')
+        assert.ok(now.every((v,i) => v === before[i] || v === target))
+        exchanges += changed
+        before = now
+      }
+      assert.ok(before.every(v => v === target))
+      assert.equal(exchanges, wards.length)
+    }
+  }
+})
+
+test('turning a camera or reversing a braking manoeuvre does not restart the ward handover', () => {
+  const scene = {}
+  trackFlight(scene, 0, [535,0,0])
+  trackFlight(scene, .3, [169,0,0])
+  const stage = flightDetail(scene).handover
+  assert.ok(1 < stage && stage < 2)
+  for (const fov of [.2,.95,.5]) {
+    scene.fov = fov
+    assert.equal(trackFlight(scene, .3, [169,0,0]).handover, stage)
+  }
+  const reversed = trackFlight(scene, .34, [225,0,0]).handover
+  assert.ok(reversed > stage && reversed < 2)
+  assert.equal(trackFlight(scene, .74, [212,0,0]).handover, 2)
+  assert.equal(trackFlight(scene, .1, [35,0,0]).handover, 0)
 })

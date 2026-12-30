@@ -4,15 +4,17 @@
 export type DetailTier = 0 | 1 | 2
 export type FlightDetail = {
   tier: DetailTier
+  /** A short ramp for resident groups which should not all change on one draw. */
+  handover: number
   /** May request this finer representation during braking, without drawing it. */
   preparing: DetailTier
   speed: number
   acceleration: number
 }
 
-type Sample = FlightDetail & { time: number }
+type Sample = FlightDetail & { time: number; progress: number }
 const samples = new WeakMap<object, Sample>()
-const resting: Readonly<FlightDetail> = Object.freeze({ tier: 0, preparing: 0, speed: 0, acceleration: 0 })
+const resting: Readonly<FlightDetail> = Object.freeze({ tier: 0, handover: 0, preparing: 0, speed: 0, acceleration: 0 })
 
 export function flightDetail(scene: object): Readonly<FlightDetail> {
   return samples.get(scene) ?? resting
@@ -22,6 +24,14 @@ function tierFor(speed: number, prior: DetailTier): DetailTier {
   if (speed >= 220 || (prior === 2 && speed > 170)) return 2
   if (speed >= 90 || (prior >= 1 && speed > 62)) return 1
   return 0
+}
+
+/** Keep complete blocks together. A stable address assigns one point in
+ * the transition to each group, independent of view order or frame rate. */
+export function groupTier(handover: number, address: number): DetailTier {
+  if (Number.isInteger(handover)) return handover as DetailTier
+  const offset = (Math.imul(address, 0x9e3779b1) >>> 0) / 4294967296
+  return Math.floor(handover + offset) as DetailTier
 }
 
 /** Update once before the land, streets and vehicles share the flight frame.
@@ -35,7 +45,7 @@ export function trackFlight(scene: object, time: number, velocity: readonly [num
   }
   let s = samples.get(scene)
   if (!s) {
-    s = { ...resting, time: -Infinity }
+    s = { ...resting, time: -Infinity, progress: 0 }
     samples.set(scene, s)
   }
   const dt = time - s.time
@@ -52,6 +62,15 @@ export function trackFlight(scene: object, time: number, velocity: readonly [num
   s.time = time
   s.speed = speed
   s.tier = tierFor(speed, s.tier)
+  // Limit the time resident drawings overlap a new speed band. Advance
+  // by simulation time, so a slow display skips straight to the newest
+  // group. Reversing direction continues from the current coverage.
+  const delta = s.tier - s.progress
+  s.progress = dt > 0 && dt < 1
+    ? s.progress + Math.max(-dt / .75, Math.min(dt / .4, delta))
+    : s.tier
+  // At most ten rounds of work per band even at a very high refresh rate.
+  s.handover = Math.round(s.progress * 10) / 10
   // Approximately one second to warm a new model. Keep an in-flight
   // preparation through small changes in the braking slope.
   const lead = s.preparing < s.tier ? 1.4 : 1
