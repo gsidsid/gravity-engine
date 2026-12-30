@@ -119,7 +119,7 @@ export function railworks(
       root.getScene(),
       material,
     )
-    if (material?.options.attributes.includes('wallSpan')) wallStreams(mesh)
+    wallStreams(mesh)
     if (fine) markReturns(mesh)
     mesh.alwaysSelectAsActiveMesh = true
     mesh.isPickable = false

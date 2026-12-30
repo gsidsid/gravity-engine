@@ -2,6 +2,7 @@ import { curveWGSL } from '../../land/curve.ts'
 import { encodeNormal } from '../../light/normal.wgsl.ts'
 import { decalColumns, decalRows, decalHeight, decalWidth, swatchSize } from './plates.ts'
 import { equipment } from './equipment.wgsl.ts'
+import { inspection } from './inspection.wgsl.ts'
 import { rooms } from './rooms.wgsl.ts'
 import { survey } from './survey.wgsl.ts'
 
@@ -157,6 +158,9 @@ struct Surface {
 
 ${rooms}
 ${equipment}
+#ifdef INSPECTION
+${inspection}
+#endif
 
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
@@ -225,6 +229,26 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   if (window || clear) {
     let side = floor(atan2(bn.z,bn.x)*1.273+.5);
     s = glazing(s,p,size,eye,sun,px,kind,part,select(variation+3.*side,variation,ring),look,clear);
+    if (kind==20 && wide<.22) {
+      // A laminated pressure window frosts around its perimeter first.
+      // Frost accumulates on the bottom seal, independently of the lens.
+      let at = input.local.xy-vec2f(0.,.11);
+      let fine = textureSampleLevel(alloy,alloySampler,at/.57,log2(wide*${swatchSize}./.57));
+      let noise = .72*weather.a+.48*fine.b+.35*streak.a-.76;
+      let edge = vec2f(1.269,1.15)-abs(at);
+      let gap = min(edge.x,edge.y);
+      let radius = max(.007,.007+(.043+.15*noise)*frost+.09*frost*smoothstep(.78,1.11,-at.y));
+      let focus = 1.-smoothstep(.037,.22,wide);
+      let rim = 1.-smoothstep(.54*radius,radius+.028+wide,gap);
+      let grime = (.078+.24*oxide)*smoothstep(-.02,.48,noise);
+      let marks = ink(7.,(at-vec2f(.997,-1.023))/vec2f(.308,.127),wide/.27);
+      let crust = focus*saturate(rim*(.23+.59*frost)+grime+.93*marks);
+      let powder = mix(vec3f(.36,.31,.235),vec3f(.66,.79,.87),frost);
+      s.base = mix(s.base,powder,crust);
+      s.rough += .33*crust;
+      s.slope += .008*(weather.rg-.5)*focus;
+      s.light *= 1.-.84*crust;
+    }
   } else if (hall && upright && kind==1) {
     // Short glazed returns have no room for a full bay.
     s.base = vec3f(.11,.12,.125);
@@ -320,10 +344,14 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     normal += direction*sign(dot(x,slopeX))*.72*bevel;
     s.light *= 1.-.46*bevel;
   }
+#ifdef INSPECTION
+  fragmentOutputs.color = vec4f(inspect(s,normalize(normal)),1.);
+#else
   fragmentOutputs.fragData0 = vec4f(pow(max(s.light,vec3f(0.)),vec3f(1./2.2)),0.);
   fragmentOutputs.fragData1 = encodeNormal(normalize(normal));
   fragmentOutputs.fragData2 = vec4f(sqrt(saturate(s.base)),clamp(s.rough,.04,1.));
   fragmentOutputs.fragData3 = vec4f(s.metal,s.sun,s.sky,select(1.,2.,s.glass>.5)/255.);
+#endif
 }
 `
 

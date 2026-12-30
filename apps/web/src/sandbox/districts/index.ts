@@ -175,9 +175,7 @@ function* assemble(
     root.getScene(),
     material,
   )
-  if (pipelineOf(root.getScene())) {
-    wallStreams(mesh, wallsOf(shell, radius / 10))
-  }
+  wallStreams(mesh, wallsOf(shell, radius / 10))
   if (treatment?.edges || family === 'yards') markReturns(mesh)
   mesh.isPickable = false
   mesh.metadata = { skipRadiance: true }

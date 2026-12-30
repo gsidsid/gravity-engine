@@ -157,11 +157,10 @@ fn glazing(surface: Surface, p: vec2f, size: vec2f, eye: vec3f, sun: vec3f, px: 
     room = Room(point+extent+vec2f(0.,select(.1,0.,lobby)),vec3f(extent*2.,select(4.72,6.8,lobby)),
                 id,lamp,mix(vec3f(1.,.62,.31),vec3f(.64,.87,1.),hash(id)));
     let gap = min(ext.x-abs(point.x),ext.y-abs(point.y));
-    let edge = 1.-smoothstep(.011,.05+.09*uniforms.season.x+wide,gap);
-    let frost = edge*uniforms.season.x*(1.-smoothstep(.05,.35,wide));
-    transmission = (.73-.31*edge)*(1.-.62*frost);
-    s.base = mix(s.base,vec3f(.02,.025,.028)+.13*frost,pane);
-    s.rough = mix(s.rough,.07+.29*frost,pane);
+    let edge = 1.-smoothstep(.011,.05+wide,gap);
+    transmission = .73-.31*edge;
+    s.base = mix(s.base,vec3f(.02,.025,.028),pane);
+    s.rough = mix(s.rough,.07,pane);
     s.metal = .09*(1.-pane);
     s.glass = pane;
   } else {

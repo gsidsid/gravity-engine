@@ -60,9 +60,8 @@ export function districtFinish(
     .setArray4('frontMin', neighbours.lower)
     .setArray4('frontMax', neighbours.upper)
     .setFloat('frontCount', 0)
-  // The picture of the surroundings comes late. Another shader for it would be the
-  // largest of all a second time, so until then it is an empty one with no share.
-  // An engine that draws nothing, as in the tests, can't make one.
+  // WebGPU validates every declared binding, even before a camera has
+  // published its first cube. The neutral texture belongs to this scene.
   const nothing = !scene.getEngine().getRenderingCanvas()
     ? undefined
     : new RawCubeTexture(

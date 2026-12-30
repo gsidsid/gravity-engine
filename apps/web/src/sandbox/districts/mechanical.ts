@@ -410,7 +410,7 @@ function layer(
   const g = new Shell(true)
   draw(g, region)
   const mesh = uploadShell(g, 'District • ' + name, root, root.getScene(), mat)
-  if (mat?.options.attributes.includes('wallSpan')) wallStreams(mesh)
+  wallStreams(mesh)
   markReturns(mesh)
   mesh.isPickable = false
   mesh.alwaysSelectAsActiveMesh = true

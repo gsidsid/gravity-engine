@@ -64,7 +64,9 @@ fn equipment(surface: Surface, q: vec2f, px: vec2f, kind: i32, part: i32, paint:
     let flash = exp(-48.*beat)+exp(-117.*abs(beat-.156));
     lamp = paint*(1.09+flash*3.24);
   } else if (kind==7) {
-    lamp = paint*(1.18-.37*smoothstep(.04,.47,uniforms.sun.y));
+    let strip = gate || part==4 || part==7 || part==8 || part==15 || part==16 || entry;
+    let gain = select(select(1.,1.28,strip),select(1.45,1.71,vehicle),vehicle || part==13);
+    lamp = paint*(1.18-.37*smoothstep(.04,.47,uniforms.sun.y))*gain;
   } else if (kind==18) {
     stand(point.xz,fragmentInputs.grade.z,wide,&s);
   } else if (kind==8) {
