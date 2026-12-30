@@ -103,7 +103,14 @@ impl Contacts {
                 rows[*start as usize] = i;
             }
         }
-        Some(Self { left, top, width, height, starts, rows })
+        Some(Self {
+            left,
+            top,
+            width,
+            height,
+            starts,
+            rows,
+        })
     }
 
     pub(super) fn at(&self, (x, z): Key) -> Option<&[usize]> {
@@ -120,9 +127,13 @@ impl Contacts {
 
 fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
     let bad = || "incompatible port package".to_string();
-    let Some((size, _)) = bytes.split_first_chunk::<4>() else { return Err(bad()) };
+    let Some((size, _)) = bytes.split_first_chunk::<4>() else {
+        return Err(bad());
+    };
     let start = u32::from_le_bytes(*size) as usize;
-    let Some(header) = bytes.get(4..start) else { return Err(bad()) };
+    let Some(header) = bytes.get(4..start) else {
+        return Err(bad());
+    };
     let (version, at, pads, decks, mut town): Archive =
         serde_json::from_slice(header).map_err(|e| e.to_string())?;
     let data = &bytes[start..];
@@ -130,8 +141,12 @@ fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
     // Roads and leases are static. A globe flight on a later day has a
     // different weather key, but still uses its own live terrain chart.
     let matches = at == key || (key.globe && at == WorldKey { day: 0, ..key });
-    if !matches || version != FORMAT || decks.len() != town.landings.len()
-        || data.len() % ROW != 0 || count == 0 || count > 2_000_000
+    if !matches
+        || version != FORMAT
+        || decks.len() != town.landings.len()
+        || data.len() % ROW != 0
+        || count == 0
+        || count > 2_000_000
     {
         return Err(bad());
     }
@@ -139,11 +154,15 @@ fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
     town.bins.records.reserve(count);
     for i in 0..count {
         let values: [f64; 7] = std::array::from_fn(|column| {
-            f64::from_le_bytes(std::array::from_fn(|byte| data[(column * 8 + byte) * count + i]))
+            f64::from_le_bytes(std::array::from_fn(|byte| {
+                data[(column * 8 + byte) * count + i]
+            }))
         });
         let [x, z, u, v, c, s, h] = values;
-        if !values.iter().all(|n| n.is_finite()) || x.abs().max(z.abs()) > 1_000_000.
-            || !(0.0..=16_384.).contains(&u) || !(0.0..=16_384.).contains(&v)
+        if !values.iter().all(|n| n.is_finite())
+            || x.abs().max(z.abs()) > 1_000_000.
+            || !(0.0..=16_384.).contains(&u)
+            || !(0.0..=16_384.).contains(&v)
             || (c * c + s * s - 1.).abs() > 1e-5
         {
             return Err(bad());
@@ -201,9 +220,21 @@ mod tests {
         let mut site = Site::empty(key.theme);
         site.pads.push([-12., 35., 15.]);
         site.town.landings.push([-12., 35., 20., 1., 0., 0.]);
-        site.town.decks.push(vec![[-24., 25.], [0., 25.], [0., 45.], [-24., 45.]]);
+        site.town
+            .decks
+            .push(vec![[-24., 25.], [0., 25.], [0., 45.], [-24., 45.]]);
         site.town.add(Rect::flat(-724., 918., 55., 11.), 52.83);
-        site.town.add(Rect { x: -724.1, z: 918.3, u: 6., v: 28., c: 0.6, s: -0.8 }, 340.7);
+        site.town.add(
+            Rect {
+                x: -724.1,
+                z: 918.3,
+                u: 6.,
+                v: 28.,
+                c: 0.6,
+                s: -0.8,
+            },
+            340.7,
+        );
         (key, site)
     }
 
@@ -230,7 +261,17 @@ mod tests {
         for n in -24..25 {
             let x = f64::from(n) * 128.;
             let z = f64::from(n % 7) * 92.;
-            original.town.add(Rect { x, z, u: 205., v: 47., c: 0.8, s: 0.6 }, 600. + x);
+            original.town.add(
+                Rect {
+                    x,
+                    z,
+                    u: 205.,
+                    v: 47.,
+                    c: 0.8,
+                    s: 0.6,
+                },
+                600. + x,
+            );
             original.town.add(Rect::flat(x, z, 128., 64.), 150. - x);
         }
         let bytes = original.package(key).unwrap();
@@ -239,32 +280,46 @@ mod tests {
         assert!(loaded.bins.cells.is_empty());
         for i in -30..=30 {
             for j in -10..=10 {
-                assert_eq!(loaded.bins.indices((i,j)), original.town.bins.indices((i,j)));
+                assert_eq!(
+                    loaded.bins.indices((i, j)),
+                    original.town.bins.indices((i, j))
+                );
                 for delta in [-0.001, 0., 0.001, 64.] {
                     let x = f64::from(i) * 128. + delta;
                     let z = f64::from(j) * 128. - delta;
-                    let r = Rect { x, z, u: 12., v: 55., c: 0.6, s: -0.8 };
+                    let r = Rect {
+                        x,
+                        z,
+                        u: 12.,
+                        v: 55.,
+                        c: 0.6,
+                        s: -0.8,
+                    };
                     assert_eq!(loaded.bins.blocked(r), original.town.bins.blocked(r));
                     assert_eq!(loaded.bins.top(r), original.town.bins.top(r));
-                    assert_eq!(loaded.roof(x,z,0.,0.), original.town.roof(x,z,0.,0.));
+                    assert_eq!(loaded.roof(x, z, 0., 0.), original.town.roof(x, z, 0., 0.));
                 }
             }
         }
         // Extending a loaded survey must keep its previous contacts.
         loaded.add(Rect::flat(0., 0., 1., 1.), 7000.);
         assert!(loaded.bins.ready.is_none());
-        assert_eq!(loaded.roof(0.,0.,0.,0.), 7000.);
-        assert_eq!(loaded.roof(-724.,918.,0.,0.), 340.7);
+        assert_eq!(loaded.roof(0., 0., 0., 0.), 7000.);
+        assert_eq!(loaded.roof(-724., 918., 0., 0.), 340.7);
     }
 
     #[test]
     fn widely_separated_contacts_keep_the_sparse_map() {
         let (key, mut original) = example();
-        original.town.add(Rect::flat(640_000., 640_000., 5., 8.), 100.);
-        let loaded = read_chart(&original.package(key).unwrap(), key).unwrap().town;
+        original
+            .town
+            .add(Rect::flat(640_000., 640_000., 5., 8.), 100.);
+        let loaded = read_chart(&original.package(key).unwrap(), key)
+            .unwrap()
+            .town;
         assert!(loaded.bins.ready.is_none());
-        assert_eq!(loaded.roof(640_000.,640_000.,0.,0.), 100.);
-        assert_eq!(loaded.roof(-724.,918.,0.,0.), 340.7);
+        assert_eq!(loaded.roof(640_000., 640_000., 0., 0.), 100.);
+        assert_eq!(loaded.roof(-724., 918., 0., 0.), 340.7);
     }
 
     #[test]
@@ -274,8 +329,26 @@ mod tests {
         let later = WorldKey { day: 78, ..key };
         let chart = read_chart(&payload, later).unwrap();
         assert_eq!(chart.key, later);
-        assert!(read_chart(&payload, WorldKey { globe: false, ..later }).is_err());
-        assert!(read_chart(&payload, WorldKey { place: None, ..later }).is_err());
+        assert!(
+            read_chart(
+                &payload,
+                WorldKey {
+                    globe: false,
+                    ..later
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            read_chart(
+                &payload,
+                WorldKey {
+                    place: None,
+                    ..later
+                }
+            )
+            .is_err()
+        );
         assert!(read_chart(&payload, WorldKey { seed: 701, ..later }).is_err());
     }
 

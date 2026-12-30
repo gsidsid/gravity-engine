@@ -782,7 +782,14 @@ impl Descent<'_> {
         let environment = self
             .world
             .as_ref()
-            .map(|world| world.sensors(s.body.r_m, s.body.v_m_s, self.epoch + s.elapsed, self.weather))
+            .map(|world| {
+                world.sensors(
+                    s.body.r_m,
+                    s.body.v_m_s,
+                    self.epoch + s.elapsed,
+                    self.weather,
+                )
+            })
             .transpose()?;
         let airframe = self
             .frame

@@ -135,7 +135,10 @@ impl Rect {
     fn bounds(self) -> (Key, Key) {
         let [u, v] = self.extent();
         let bin = |d: f64| (d / 128.).floor() as i32;
-        ((bin(self.x - u), bin(self.z - v)), (bin(self.x + u), bin(self.z + v)))
+        (
+            (bin(self.x - u), bin(self.z - v)),
+            (bin(self.x + u), bin(self.z + v)),
+        )
     }
     fn cells(self) -> impl Iterator<Item = Key> {
         let ((a, b), (x, z)) = self.bounds();

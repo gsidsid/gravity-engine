@@ -5,12 +5,12 @@
 //! block in its own frame, fixed to the ground. A coarser tile leaves out
 //! stones that would be a few pixels wide there and draws the rest with fewer
 //! triangles. Each stone stands on the ground that ships touch.
+#[cfg(test)]
+use super::read;
 use super::{
     RELIEF_M, SPACING_M, World, drawing,
     seracs::{self, ICE},
 };
-#[cfg(test)]
-use super::read;
 use gravity_contact::strike::{Isometry, Obstacle, SharedShape};
 use gravity_environment::planet::{
     Patch, SEA_M, Shape, Soil,
@@ -552,8 +552,12 @@ const ROW: usize = 24;
 pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     let size = TILE_M * f64::from(1_u32 << level.min(TOP));
     let low = [f64::from(x) * size, f64::from(z) * size];
-    let w=drawing(input)?;
-    let bounds=if w.key.port {-131_072. ..131_072.} else {-20_000. ..19_900.};
+    let w = drawing(input)?;
+    let bounds = if w.key.port {
+        -131_072. ..131_072.
+    } else {
+        -20_000. ..19_900.
+    };
     if level > TOP || low.iter().any(|v| !bounds.contains(v)) {
         return Err("invalid stone tile".into());
     }

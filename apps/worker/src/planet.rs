@@ -16,8 +16,8 @@ pub(crate) mod solid;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{
-    Bench, Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Patch, Planet, Rivers, SEA_M,
-    Sand, Shape, Shores, Soil, Storm, Systems, VERSION, Volcanoes,
+    Bench, Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Patch, Planet,
+    Rivers, SEA_M, Sand, Shape, Shores, Soil, Storm, Systems, VERSION, Volcanoes,
     globe::SPIN_RAD_S,
     terra,
     water::{Sea, Wave},
@@ -126,8 +126,11 @@ impl DrawingSurvey {
         if self.port.key == key {
             return Ok(Some(self.port.clone()));
         }
-        if key.port || key.seed != self.port.key.seed || key.globe != self.port.key.globe
-            || key.theme == Theme::Ocean || (key.town && key.place.is_none())
+        if key.port
+            || key.seed != self.port.key.seed
+            || key.globe != self.port.key.globe
+            || key.theme == Theme::Ocean
+            || (key.town && key.place.is_none())
             || (!key.globe && !key.town)
         {
             return Ok(None);
@@ -169,7 +172,11 @@ const HALF: i32 = 2568;
 const PROVINCE: i32 = 16384;
 impl WorldKey {
     fn up(self) -> Result<Vec3, String> {
-        Ok(self.place.map(Seat::new).transpose()?.map_or(Vec3::x(), |s| s.up))
+        Ok(self
+            .place
+            .map(Seat::new)
+            .transpose()?
+            .map_or(Vec3::x(), |s| s.up))
     }
 
     /// A globe station sees the closest named port regardless of its own
@@ -193,8 +200,12 @@ impl WorldKey {
         }
     }
 
-    fn extent(self) -> i32 {if self.port {PROVINCE} else {HALF}}
-    fn terrain_top(self) -> u8 {if self.port {8} else {6}}
+    fn extent(self) -> i32 {
+        if self.port { PROVINCE } else { HALF }
+    }
+    fn terrain_top(self) -> u8 {
+        if self.port { 8 } else { 6 }
+    }
 }
 
 impl WorldKey {
@@ -401,7 +412,10 @@ impl WorldKey {
                 Some(port) if self.port => {
                     let plan = settlement::Plan::of(port)?;
                     let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
-                    let roads = LAID.take().filter(|(key, _)| *key == port).map(|(_, roads)| roads);
+                    let roads = LAID
+                        .take()
+                        .filter(|(key, _)| *key == port)
+                        .map(|(_, roads)| roads);
                     let mut site = settlement::Site::design(&plan, &mut recipe, &axis, roads)?;
                     let planet = recipe.build()?;
                     site.grow(port, &planet)?;
@@ -431,7 +445,11 @@ impl WorldKey {
         let land = if self.theme == Theme::Ocean {
             None
         } else {
-            Some(planet.lattice(seat.map_or(Vec3::x(), |s| s.up), CELL_M, self.extent() as u32)?)
+            Some(planet.lattice(
+                seat.map_or(Vec3::x(), |s| s.up),
+                CELL_M,
+                self.extent() as u32,
+            )?)
         };
         // Away from the coast there is no sea to think of.
         let sea = self
@@ -685,7 +703,13 @@ impl World {
         }
         Ok(g)
     }
-    pub fn sensors(&self, r: Vec3, velocity: Vec3, seconds: f64, level: WeatherLevel) -> Result<Sensors, String> {
+    pub fn sensors(
+        &self,
+        r: Vec3,
+        velocity: Vec3,
+        seconds: f64,
+        level: WeatherLevel,
+    ) -> Result<Sensors, String> {
         let g = self.support(r, seconds)?;
         let (air, weather) = level.observe(self, r, (seconds * 1e6).round() as i64)?;
         let deck =
@@ -818,10 +842,12 @@ pub fn rubble_plan(input: &str) -> Result<String, String> {
 }
 
 fn excavate(key: WorldKey, planet: Planet, cuts: Vec<[i32; 7]>) -> Result<Planet, String> {
-    let metres=|v:i32| f64::from(v)/10.;
-    let rows=cuts.into_iter().map(|[x,z,u,v,turn,lo,hi]|Bench{
-        centre_m:[metres(x),metres(z)],half_extent_m:[metres(u),metres(v)],
-        yaw_rad:f64::from(turn)/1e6,levels_m:[metres(lo),metres(hi)],
+    let metres = |v: i32| f64::from(v) / 10.;
+    let rows = cuts.into_iter().map(|[x, z, u, v, turn, lo, hi]| Bench {
+        centre_m: [metres(x), metres(z)],
+        half_extent_m: [metres(u), metres(v)],
+        yaw_rad: f64::from(turn) / 1e6,
+        levels_m: [metres(lo), metres(hi)],
     });
     planet.with_benches(key.up()?, rows)
 }
@@ -832,7 +858,7 @@ fn excavate(key: WorldKey, planet: Planet, cuts: Vec<[i32; 7]>) -> Result<Planet
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn terrain_plan(input: &str) -> Result<String, String> {
     let w = read(input)?;
-    let d=w.planet.definition();
+    let d = w.planet.definition();
     serde_json::to_string(&(w.key, d, w.facilities.benches(d.relief_m))).map_err(|e| e.to_string())
 }
 
@@ -842,16 +868,25 @@ pub fn lay_terrain(input: &str, plan: &str) -> Result<(), String> {
         return Err("invalid terrain plan".into());
     }
     let key: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
-    let (source, d, cuts): (WorldKey, Definition, Vec<[i32;7]>) =
+    let (source, d, cuts): (WorldKey, Definition, Vec<[i32; 7]>) =
         serde_json::from_str(plan).map_err(|e| e.to_string())?;
-    if key != source || !key.port || key.theme == Theme::Ocean
-        || d.seed != key.seed || d.globe.is_some() != key.globe
+    if key != source
+        || !key.port
+        || key.theme == Theme::Ocean
+        || d.seed != key.seed
+        || d.globe.is_some() != key.globe
         || key.visible_port(d.radius_m)? != Some(key)
     {
         return Err("terrain plan belongs to another site".into());
     }
-    let port = key.world(excavate(key, d.build()?, cuts)?, settlement::Site::empty(key.theme))?;
-    SURVEY.set(Some(DrawingSurvey { port, stations: Vec::new() }));
+    let port = key.world(
+        excavate(key, d.build()?, cuts)?,
+        settlement::Site::empty(key.theme),
+    )?;
+    SURVEY.set(Some(DrawingSurvey {
+        port,
+        stations: Vec::new(),
+    }));
     Ok(())
 }
 
@@ -1408,7 +1443,10 @@ pub fn outlook(input: &str) -> Result<String, String> {
         .filter(|_| activity > 0.)
         .map(|mut storm| {
             storm.severity *= activity;
-            Nearby { center_m: center_m(storm.direction), storm }
+            Nearby {
+                center_m: center_m(storm.direction),
+                storm,
+            }
         })
         .collect();
     let lightning: Vec<_> = w
@@ -1594,7 +1632,12 @@ mod tests {
     fn streamed_contact_packets_match_the_complete_landing_surface() {
         let key = json!({"theme":"badlands","seed":39,"port":false}).to_string();
         let w = drawing(&key).unwrap();
-        let surface = w.land.as_ref().unwrap().relief(SPACING_M, RELIEF_M).unwrap();
+        let surface = w
+            .land
+            .as_ref()
+            .unwrap()
+            .relief(SPACING_M, RELIEF_M)
+            .unwrap();
         let edge = f64::from(w.key.extent()) * CELL_M - 128.;
         for (east, south) in [
             (0., 0.),
@@ -1641,7 +1684,10 @@ mod tests {
             serde_json::to_string(&(port, &d, cuts)).unwrap()
         };
         let height = |w: &World| {
-            w.planet.view(Vec3::x(), CELL_M, &mut Memo::default()).unwrap().height_m
+            w.planet
+                .view(Vec3::x(), CELL_M, &mut Memo::default())
+                .unwrap()
+                .height_m
         };
         let visit = |lon| drawing(&input(station(lon))).unwrap();
         lay_terrain(&input(port), &plan(1730)).unwrap();
@@ -1708,26 +1754,52 @@ mod tests {
         };
         let key = town.visible_port(RADIUS_M).unwrap().unwrap();
         let planet = key.recipe().unwrap().build().unwrap();
-        let port = key.world(planet, settlement::Site::empty(key.theme)).unwrap();
-        let mut survey = DrawingSurvey { port, stations: Vec::new() };
+        let port = key
+            .world(planet, settlement::Site::empty(key.theme))
+            .unwrap();
+        let mut survey = DrawingSurvey {
+            port,
+            stations: Vec::new(),
+        };
         for other in [
             WorldKey { seed: 51, ..town },
-            WorldKey { theme: Theme::Alpine, ..town },
-            WorldKey { town: false, ..town },
+            WorldKey {
+                theme: Theme::Alpine,
+                ..town
+            },
+            WorldKey {
+                town: false,
+                ..town
+            },
             WorldKey { port: true, ..town },
-            WorldKey { globe: true, ..town },
-            WorldKey { place: None, ..town },
+            WorldKey {
+                globe: true,
+                ..town
+            },
+            WorldKey {
+                place: None,
+                ..town
+            },
         ] {
             assert!(survey.chart(other).unwrap().is_none());
         }
-        assert!(survey.chart(WorldKey { place: Some([i32::MIN, 0]), ..town }).is_err());
+        assert!(
+            survey
+                .chart(WorldKey {
+                    place: Some([i32::MIN, 0]),
+                    ..town
+                })
+                .is_err()
+        );
         assert!(survey.stations.is_empty());
     }
 
     #[test]
     fn drawing_survey_uses_the_named_ports_axis_and_home_seed() {
         LAST.take();
-        let mut ports = home::places().unwrap().iter()
+        let mut ports = home::places()
+            .unwrap()
+            .iter()
             .filter(|p| p.kind == "spaceport")
             .map(|p| p.at.map(|v| (v * 1e6).round() as i32));
         let at = ports.next().unwrap();
@@ -1751,16 +1823,32 @@ mod tests {
         lay_terrain(&input(port), &plan).unwrap();
 
         let station = drawing(&input(nearby)).unwrap();
-        let height = station.planet.view(port.up().unwrap(), CELL_M, &mut Memo::default()).unwrap();
+        let height = station
+            .planet
+            .view(port.up().unwrap(), CELL_M, &mut Memo::default())
+            .unwrap();
         assert_eq!(height.height_m, 173.);
         assert!(Rc::ptr_eq(&station, &drawing(&input(nearby)).unwrap()));
         assert!(LAST.with_borrow(Vec::is_empty));
         let mut survey = SURVEY.take().unwrap();
         for key in [
-            WorldKey { place: Some(other), ..nearby },
-            WorldKey { seed: nearby.seed + 1, ..nearby },
-            WorldKey { globe: false, town: true, ..nearby },
-            WorldKey { theme: Theme::Ocean, ..nearby },
+            WorldKey {
+                place: Some(other),
+                ..nearby
+            },
+            WorldKey {
+                seed: nearby.seed + 1,
+                ..nearby
+            },
+            WorldKey {
+                globe: false,
+                town: true,
+                ..nearby
+            },
+            WorldKey {
+                theme: Theme::Ocean,
+                ..nearby
+            },
         ] {
             assert!(survey.chart(key).unwrap().is_none());
         }
@@ -1793,7 +1881,10 @@ mod tests {
                 if i % 7 == 0 && j % 7 == 0 {
                     let x = 2. * i as f64 - 128.;
                     let z = 2. * j as f64;
-                    let y = relief.contact(land.direction(x, z).unwrap()).unwrap().height_m;
+                    let y = relief
+                        .contact(land.direction(x, z).unwrap())
+                        .unwrap()
+                        .height_m;
                     assert_eq!(height(&near, i, j), y as f32);
                 }
             }
@@ -1962,7 +2053,10 @@ mod tests {
                 g.offset,
                 h.offset
             );
-            let [p, q] = [&a, &b].map(|w| w.sensors(at, Vec3::zeros(), time, WeatherLevel::default()).unwrap());
+            let [p, q] = [&a, &b].map(|w| {
+                w.sensors(at, Vec3::zeros(), time, WeatherLevel::default())
+                    .unwrap()
+            });
             assert_eq!(p.relative_air_m_s, q.relative_air_m_s);
         }
     }
@@ -2063,7 +2157,10 @@ mod tests {
                 "reach_m":60000.,"span_s":2.});
             let out: Value = serde_json::from_str(&outlook(&ask.to_string()).unwrap()).unwrap();
             let storms = out["storms"].as_array().unwrap();
-            let here = w.sensors(at, Vec3::zeros(), time_s, WeatherLevel::default()).unwrap().weather;
+            let here = w
+                .sensors(at, Vec3::zeros(), time_s, WeatherLevel::default())
+                .unwrap()
+                .weather;
             // A storm at this point is in the list and covers the point.
             if here.storm.is_some() {
                 stormy += 1;

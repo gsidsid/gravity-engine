@@ -535,7 +535,9 @@ mod tests {
                     // A point exactly at the waterline is land. A world
                     // without water cannot lose any part of its surface.
                     for level in [Some(s.height_m), None] {
-                        let got = p.chart_sample(n, spacing, &mut chart, level, centre).unwrap();
+                        let got = p
+                            .chart_sample(n, spacing, &mut chart, level, centre)
+                            .unwrap();
                         assert_eq!(got.land, Some(s));
                     }
                 }
