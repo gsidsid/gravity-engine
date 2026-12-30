@@ -75,6 +75,22 @@ export function fall(panel: Panel, t: number) {
   return 4 * f * (1 - f) * panel.drop
 }
 
+/** Reserve a retained street survey's full 224 m of travel. At eight
+ * metres per detail pixel, even the 1.34 m guard rail is under a fifth
+ * of a pixel. Keep the drawing through minor zoom reversals and braking. */
+export function distantDecks() {
+  const active = new WeakSet<Panel>()
+  return (panel: Panel, nearest: number, pixel: number) => {
+    const held = active.has(panel)
+    if (nearest > 1070 && (nearest - 224) * pixel > (held ? 7 : 8)) {
+      if (!held) active.add(panel)
+      return true
+    }
+    if (held) active.delete(panel)
+    return false
+  }
+}
+
 /** Keep both ends of every bend. Once the 71 cm diagonal braces are
  * thinner than a quarter of a detail pixel, only the continuous deck
  * and sagging lower chords define the outline. A linear chord on this

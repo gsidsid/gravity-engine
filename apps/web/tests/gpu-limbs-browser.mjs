@@ -7,9 +7,9 @@ import { natives } from '../src/sandbox/genesis/natives.ts'
 import { draw, sprigmap } from '../src/sandbox/genesis/sprigmap.ts'
 import { jetLimit, wakeLimit } from '../src/sandbox/particles/airflow.ts'
 
-export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }) {
+export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }, probe) {
   if (!(await draw())) throw Error('Missing generated leaf sheets')
-  const size = 112, seed = .42, tall = 12
+  const size = probe ? 96 : 112, seed = .42, tall = 12
   const texel = (...v) => RawTexture.CreateRGBATexture(Uint8Array.from(v),1,1,scene,false,false,1)
   const textures = {
     cover: texel(60,48,0,0), terrain: texel(0,0,0,0), exposure: texel(255,228,0,0),
@@ -24,7 +24,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     defines: ['#define WOODLAND'], outputs: ['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
   })
   const rows = {}
-  for (const id of ['spruce','larch','aspen','oak','pine','palm','fanpalm','bamboo','column']) {
+  for (const id of probe ? [probe.id] : ['spruce','larch','aspen','oak','pine','palm','fanpalm','bamboo','column']) {
     const species = natives.findIndex(row => row.id === id)
     const compact = natives[species].form === 'boughs'
     const data = pack({ species, x:0, z:0, height:tall, seed },4101)
@@ -33,11 +33,11 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     if (id !== 'column') modes.push('wet')
     if (id === 'larch' || id === 'oak') modes.push('winter')
     if (compact) modes.push('arriving','delayed')
-    for (const mode of modes) {
-      const d = ({exchange:42,gone:1200,far:compact?460:280,arriving:240})[mode] ?? 75
-      const pitch = mode === 'overhead' ? 1.27 : .19
+    for (const mode of probe?.stages ?? modes) {
+      const d = probe?.d ?? ({exchange:42,gone:1200,far:compact?460:280,arriving:240})[mode] ?? 75
+      const pitch = probe ? .18 : mode === 'overhead' ? 1.27 : .19
       const s = Math.sin(pitch), c = Math.cos(pitch)
-      const zoom = mode === 'far' ? .58 : 1.45, k = zoom/tall
+      const zoom = probe ? 1.5 : mode === 'far' ? .58 : 1.45, k = zoom/tall
       const projection = Matrix.FromArray([k,0,0,0, 0,k*c,0,0, 0,-k*s,0,0, 0,-.48*c*zoom,.5,1])
       const bends = mode === 'exchange' ? 2 : 1, per = compact ? 1 : bends + 1
       const quads = compact ? quadsFrom(d - 14) : 4 + Math.max(0,data.count - 1)*per
@@ -45,7 +45,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       const index = engine.createIndexBuffer(shape.index)
       const corner = new VertexBuffer(engine,Float32Array.from(shape.corner),'corner',false,false,4)
       const plot = new VertexBuffer(engine,Float32Array.of(mode === 'exchange' ? grownBit : 0),'plot',false,false,1,true)
-      textures.roots.update(Float32Array.of(0,0,0,tall, .45,.63,seed,species+(mode === 'winter' ? .37 : 0), fullness(seed),data.leaf,0,0))
+      textures.roots.update(Float32Array.of(0,0,0,tall, .45,.63,seed,species+(probe ? mode : mode === 'winter' ? .37 : 0), fullness(seed),data.leaf,0,0))
       program.draw(effect => {
         engine.setState(false)
         engine.bindBuffers({corner,plot},index,effect)
@@ -54,7 +54,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
         effect.setMatrix('world',Matrix.Identity())
         effect.setFloat('curvature',fall(1))
         effect.setMatrix('worldViewProjection',projection)
-        effect.setFloat3('cameraPosition',0,d*s,d*c)
+        effect.setFloat3('cameraPosition',0,(probe ? .478*tall : 0)+d*s,d*c)
         effect.setFloat3('climateAir',0,mode === 'wet' ? .7 : 0,1)
         effect.setFloat4('moisture',mode === 'wet' ? 1 : 0,1,1,0)
         effect.setFloat3('sun',.6,.8,0)

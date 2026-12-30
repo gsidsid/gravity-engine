@@ -21,7 +21,7 @@ function body(oak, seed) {
   return data
 }
 
-export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }) {
+export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }, probe) {
   const size = 96, seed = .42
   const kind = id => natives.findIndex(s => s.id === id)
   const texel = (...v) => RawTexture.CreateRGBATexture(Uint8Array.from(v),1,1,scene,false,false,1)
@@ -34,7 +34,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     roots: RawTexture.CreateRGBATexture(new Float32Array(12),1,3,scene,false,false,1,C.TEXTURETYPE_FLOAT),
     plots: new RawTexture(new Uint16Array(2),1,1,C.TEXTUREFORMAT_RG_INTEGER,scene,false,false,1,C.TEXTURETYPE_UNSIGNED_SHORT),
     habits: RawTexture.CreateRGBATexture(firstHabits(),natives.length,levels,scene,false,false,2),
-    bodies: new RawTexture(body(kind('oak'),seed),tile.wide*tile.across,tile.high*tile.down,C.TEXTUREFORMAT_RG,scene,false,false,2),
+    bodies: new RawTexture(body(kind(probe?.id ?? 'oak'),seed),tile.wide*tile.across,tile.high*tile.down,C.TEXTUREFORMAT_RG,scene,false,false,2),
   }
   const buffers = {
     position: new VertexBuffer(engine, Float32Array.of(-.5,0,0,.5,0,0,.5,1,0,-.5,1,0), 'position', false, false, 3),
@@ -47,7 +47,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     defines: ['#define WOODLAND'], outputs: ['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
   })
   const rows = {}
-  for (const id of ['spruce','larch','oak','palm','reed']) {
+  for (const id of probe ? [probe.id] : ['spruce','larch','oak','palm','reed']) {
     const modes = ['side','overhead','snow','wet','wind','gone']
     if (id !== 'reed') modes.push('middle','far','branch','exchange')
     if (id === 'larch' || id === 'oak') modes.push('winter')
@@ -59,8 +59,8 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       const zoom = mode === 'middle' ? .42 : mode === 'far' ? .16 : 1.5
       const k = zoom / tall
       const projection = Matrix.FromArray([k,0,0,0, 0,k*c,0,0, 0,-k*s,0,0, 0,-.48*c*zoom,.5,1])
-      textures.records.update(Float32Array.of(0,0,0,tall,.45,.63,seed,kind(id)+(mode === 'winter' ? .37 : 0)))
-      textures.plots.update(Uint16Array.of(+(mode === 'body'),slot))
+      textures.records.update(Float32Array.of(0,0,0,tall,.45,.63,seed,kind(id)+(probe ? mode : mode === 'winter' ? .37 : 0)))
+      textures.plots.update(Uint16Array.of(+(!!probe || mode === 'body'),slot))
       program.draw(effect => {
         engine.setState(false)
         engine.bindBuffers(buffers,index,effect)
@@ -95,8 +95,8 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       const normal = await program.read(1), base = await program.read(2), meta = await program.read(3)
       return [normal,base,meta]
     }
-    for (const mode of modes) {
-      const distance = ({ gone: 4400, branch: 28, exchange: 42, arriving: 320, middle: 450, far: 2400 })[mode] ?? 85
+    for (const mode of probe?.stages ?? modes) {
+      const distance = probe?.d ?? ({ gone: 4400, branch: 28, exchange: 42, arriving: 320, middle: 450, far: 2400 })[mode] ?? 85
       const slot = mode === 'arriving' ? 3 : ['branch','exchange'].includes(mode) ? 2 : 0
       rows[id+'.'+mode] = (await capture(mode,distance,slot)).map(bytes => bytes.toBase64())
     }

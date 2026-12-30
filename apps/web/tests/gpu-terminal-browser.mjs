@@ -220,6 +220,25 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
   driving.thinInstanceSetBuffer('motorPhase', new Float32Array(4), 4, true)
   driving.thinInstanceSetBuffer('motorDemand', new Float32Array([0, 0, 1, 1]), 4, true)
   samples.vehicle = await shot(driving, 7.2)
+  // The courier has a bowed windscreen assembled from eight strips.
+  // Reuse its actual traffic mesh across the lighting and zoom changes.
+  const { roadModel } = await import('../src/sandbox/urban/fleet.ts')
+  const { roadDemand, roadLot } = await import('../src/sandbox/citykit/mobility/trafficPaint.ts')
+  const courier = new Works()
+  roadModel(courier, { theme: 'badlands', vehicle: 6, level: 2 })
+  const car = uploadWorks(courier, material, root, 'Urban • traffic 6/2')
+  car.metadata = { gravityMobile: true, skipRadiance: true, city: true }
+  const pose = Matrix.RotationY(Math.PI).setTranslationFromFloats(0, -1.25, 0)
+  car.thinInstanceSetBuffer('matrix', Float32Array.from(pose.m), 16, true)
+  car.thinInstanceSetBuffer('motorPhase', new Float32Array(4), 4, true)
+  car.thinInstanceSetBuffer('motorSpeed', new Float32Array(1), 1, true)
+  for (const [key, status] of [['running', 1], ['parked', 3], ['showroom', 4]]) {
+    const demand = [0, 0, status, roadDemand(roadLot('badlands', 1), 29, 0)]
+    car.thinInstanceSetBuffer('motorDemand', new Float32Array(demand), 4, true)
+    samples[key] = await shot(car, 7.5, { night: true })
+    if (status === 3) samples.zoomed = await shot(car, 7.5, { night: true, zoom: 1.5 })
+  }
+  car.dispose()
   const horizon = wall(tile.rib, 2.5, 2.5, { urban: true })
   const coordinates = horizon.getVerticesData('position')
   horizon.setVerticesData(
@@ -325,9 +344,11 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
   material.dispose()
   const stats = {}
   for (const [name, { emission, normal, base, meta }] of Object.entries(samples)) {
+    const road = ['running', 'parked', 'zoomed'].includes(name)
     const paints = new Set()
     const luminance = new Set()
-    let solid = 0,
+    let lit = 0,
+      solid = 0,
       glass = 0,
       glow = 0,
       colour = 0,
@@ -336,8 +357,8 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
       toward = 0
     for (let i = 0; i < meta.length; i += 4) {
       if (meta[i + 3] === 1) solid++
-      else if (meta[i + 3] === 2) glass++
-      else if ([7, 249].includes(meta[i + 3])) solid++
+      else if (meta[i + 3] === 2 || (road && meta[i + 3] === 250)) glass++
+      else if ([7, 249].includes(meta[i + 3]) || (name === 'showroom' && meta[i + 3] === 255)) solid++
       else if (meta[i + 3] !== 0) throw Error('Invalid surface code ' + meta[i + 3])
       else continue
       const nx = Math.abs((2 * (256 * normal[i] + normal[i + 2])) / 65535 - 1)
@@ -349,12 +370,14 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
       sky += meta[i + 2]
       colour += base[i] + base[i + 1] + base[i + 2]
       glow += emission[i] + emission[i + 1] + emission[i + 2]
+      if (Math.max(emission[i], emission[i + 1], emission[i + 2]) > .4) lit++
     }
     if (!emission.every(Number.isFinite)) throw Error('Non-finite emission')
     stats[name] = {
       solid,
       glass,
       glow,
+      lit,
       colour,
       paints: paints.size,
       codes: [...new Set(meta.filter((_, i) => i % 4 === 3))],
