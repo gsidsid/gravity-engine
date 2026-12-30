@@ -7,6 +7,7 @@ import { glasshouse } from '../motor/glasshouse'
 import { mix, nrm, sheet } from '../motor/die'
 import { type Body, cast, chalk, orbit, silver, teal } from './marqueShell'
 import { namiSail, namiYoke } from './namiYoke'
+import { namiBack, namiDisplayY } from './namiPlan'
 
 type Hole=[V,V,V,V]
 const leather=metal.cord(0x63392b)
@@ -30,8 +31,8 @@ function lowered(b:Car,p:Hole){
     t.beam(seal,at(q,0,-.026),at(q,1,-.026),q?.048:.064,q?.047:.061,mid?.009:0)
     t.beam(iron,a,c,.029,.037)
     if(fine)t.beam(steel,at(x,.01,-.004),at(x,.993,-.004),.009,.016)
-    // The front return supports the fixed quarter. It only needs
-    // the folded guide. Keep the wide roll bar on the B post.
+    // The forward guide seats directly against the windscreen pillar.
+    // Keep the wide restraint on the B post.
     const lining=q?-.036:-.051
     t.beam(fibre,at(q,0,lining),at(q,1,lining),q?.046:.083,q?.044:.079,mid?(q?.008:.014):0)
   }
@@ -66,7 +67,7 @@ export function canopy(b:Car,id:number,body:Body){
   // The near-upright D7 door retains its ordinary single-bend laminate.
   const bow=id===10?.0145:id===11?.0195:0
   const roof=id===11?(_:Car,s:number)=>namiYoke(b,s,body):undefined
-  const trim=id===11?{sail:(s:number,p:Hole)=>namiSail(b,s,p),divider:4}:undefined
+  const trim=id===11?{sail:(s:number,p:Hole)=>namiSail(b,s,p),divider:-1}:undefined
   glasshouse(id===11?{...b,ink:orbit,accent:cast}:b,body.frame,body.posts,body.blind,opening,roof,undefined,bow,id===11?-.0045:0,trim)
 }
 
@@ -76,30 +77,30 @@ export function lining(b:Car,id:number){
   if(id!==11||!b.mid&&b.theme!=='alpine')return
   const {t,mid,fine}=b
   if(!mid){
-    t.box(fibre,[0,.735,.853],[1.126,.629,.269])
+    t.box(fibre,[0,.61,.853],[1.126,.587,.269])
     for(const s of sides){
-      t.box(wool,[s*.337,.819,-.077],[.416,.813,.144],.031)
-      t.box(iron,[s*.337,1.245,-.094],[.139,.067,.071])
-      t.box(wool,[s*.337,1.338,-.09],[.265,.151,.122],.029)
+      t.box(wool,[s*.337,.697,-.077],[.416,.788,.144],.031)
+      t.box(iron,[s*.337,namiBack,-.094],[.139,.081,.071])
+      t.box(wool,[s*.337,namiBack+(s<0?.101:.065),-.09],[.265,.132,.122],.029)
     }
     return
   }
   openTrim(b)
   // A folding binnacle with a tactile shortcut bank and a driver-side
   // defroster strip. No always-on illumination on the exposed fascia.
-  t.box(fibre,[.173,.983,.727],[.345,.178,.082],.017)
-  t.box(iron,[.173,.989,.683],[.317,.143,.032],.009)
-  t.box(fibre,[.173,.991,.667],[.296,.123,.004])
-  if(fine)t.box(cast,[.153,.86,.686],[.283,.065,.081],.009)
+  t.box(fibre,[.173,namiDisplayY-.006,.727],[.345,.178,.082],.017)
+  t.box(iron,[.173,namiDisplayY,.683],[.317,.143,.032],.009)
+  t.box(fibre,[.173,namiDisplayY+.002,.667],[.296,.123,.004])
+  if(fine)t.box(cast,[.153,.748,.686],[.283,.065,.081],.009)
   for(let j=0;j<4;j++){
     const x=.054+j*.066
-    t.beam(j===2?chalk:teal,[x,.957,.663],[x+.022,.957,.663],.005,.006)
-    if(fine)t.pipe(steel,[x,.865,.667],[x,.865,.621],.016,7)
+    t.beam(j===2?chalk:teal,[x,.845,.663],[x+.022,.845,.663],.005,.006)
+    if(fine)t.pipe(steel,[x,.753,.667],[x,.753,.621],.016,7)
   }
   if(!fine)return
   const f:[V,V,V]=[Y,X,sub([0,0,0],Z)]
-  t.box(iron,[.025,.936,.266],[.085,.148,.243],.015,f)
-  t.box(cast,[.025,.974,.265],[.047,.113,.139],.011,f)
-  t.pipe(steel,[.037,.98,.231],[.024,1.026,.219],.019,12)
-  t.box(leather,[.019,1.035,.213],[.061,.037,.058],.009)
+  t.box(iron,[.025,.824,.266],[.085,.148,.243],.015,f)
+  t.box(cast,[.025,.862,.265],[.047,.113,.139],.011,f)
+  t.pipe(steel,[.037,.868,.231],[.024,.914,.219],.019,12)
+  t.box(leather,[.019,.923,.213],[.061,.037,.058],.009)
 }

@@ -1,27 +1,25 @@
-// Nami's sealed glass and its view out through the opposite side use
-// this same set of hard points. Foot Z,Y,X then head Z,Y,X in metres.
-// The first pair bound the solid tail cheek. The quarter light begins
-// at the second and ends at the rear door shut.
+// Coordinates in metres, foot Z,Y,X followed by head Z,Y,X. The same
+// chords locate the glazing, the roof gutters, the belts and the far
+// openings of the optical cabin. From the hatch forward the bays are
+// painted D-post, fixed luggage light, rear door, full front door.
 export const namiRails:[number,number,number,number,number,number][]=[
-  [-2.061,1.043,.776, -1.326,1.393,.608],
-  [-1.712,1.018,.839, -1.202,1.416,.637],
-  [-.940,.982,.837, -.805,1.477,.690],
-  [-.184,.950,.828, -.221,1.521,.731],
-  [.944,.938,.831, .367,1.489,.693],
-  [1.490,.926,.816, .671,1.419,.632],
+  [-2.036,.969,.776, -1.479,1.318,.612],
+  [-1.703,.957,.822, -1.345,1.336,.649],
+  [-.974,.938,.831, -.823,1.369,.688],
+  [-.213,.916,.831, -.258,1.377,.685],
+  [1.062,.904,.803, .291,1.35,.634],
 ]
 
-// Finished floor over the sealed .386 m traction cassette, and the
-// horizontal centre of the squab. The shoulders and neck supports
-// stay on their original axes beside the lowered glass.
-export const namiFloor=.428,namiSquab=.555
-
-// Locate the belt beneath the cant rail and inside the retractor post.
-// Extend that line below the sill to the lower roller on the same web.
-export const webFoot=.595,webX=.69,webLean=-.039
+// Low touring pack, mat and seat carriage. The top of the backrest
+// follows the cushion while retaining the full guide-pin travel.
+export const namiFloor=.318,namiSquab=.439
+export const namiBack=1.107,namiBench=1.054
+export const namiMeterY=.916,namiDisplayY=.877
+export const namiShelf=.873
+export const webFoot=.563,webX=.69,webLean=-.039
 export const namiWeb=(front:boolean)=>{
   const [a,y,w,c,h,x]=namiRails[front?3:2]
-  const span=(front?1.395:1.35)-webFoot
+  const span=(front?1.255:1.222)-webFoot
   const t=(webFoot+span-y)/(h-y)
   const low=a+(c-a)*(webFoot-y)/(h-y)
   return {span,low,high:a+(c-a)*t,ear:w+(x-w)*t-.019}

@@ -7,70 +7,71 @@ import { upright, rotor } from './rimBrake'
 import { tyre } from './rimTyre'
 import { type Jig, jig, voidCoat, graphite, satin, smoked, lightCut } from './rimTool'
 
-const salt=metal.satin(0xa6b1b1), silver=metal.turned(0xb9bdb3)
-const dust=metal.satin(0xa0937d), shadow=metal.carbon(0x23282a)
-const cap=metal.enamel(0x295854)
+const salt=metal.satin(0x9ca6aa), silver=metal.turned(0xb9bdb3)
+const dust=metal.satin(0x80725d), shadow=metal.carbon(0x1b2024)
+const cap=metal.enamel(0x193838),slate=metal.satin(0x475158)
 
-// Same bearings, brake and tyre seat on all three exchanges. A split
-// forging for the valley, handed snow shields that pump water out of
-// the winter rim, and an open six-arm centre on the rough-road wheel.
-// Each radial course gives radius, external land, width and offset.
+// Five broad forged spokes. The cut grows out of a thin root at the
+// five-bolt hub and opens into the turned lip. The seven frost shields
+// and six rough-road webs use the same bearing, brake and bead seat.
+// Each course gives radius, external land, angular half-width and lead.
 type Section=[radius:number,x:number,half:number,bend:number]
-const split:Section[]=[
-  [.124,.109,.132,.15],[.142,.112,.096,.166],[.173,.116,.067,.214],
-  [.197,.113,.074,.257],[.214,.108,.117,.252],
+const forged:Section[]=[
+  [.098,.103,.393,-.022],[.139,.106,.277,.027],[.16,.112,.277,.027],
+  [.185,.116,.277,.027],[.215,.109,.382,.062],
 ]
 const winter:Section[]=[
-  [.137,.108,.363,-.1],[.155,.116,.351,-.054],[.176,.118,.329,-.013],
-  [.191,.116,.291,.041],[.213,.109,.285,.133],
+  [.122,.106,.404,-.026],[.149,.111,.336,-.004],[.165,.115,.336,-.004],
+  [.191,.117,.336,-.004],[.214,.11,.301,.066],
 ]
 const quarry:Section[]=[
-  [.108,.105,.358,.054],[.129,.109,.276,.028],[.162,.112,.184,0],
-  [.192,.115,.159,-.037],[.213,.109,.23,-.043],
+  [.105,.103,.354,0],[.135,.108,.219,0],[.162,.112,.219,0],
+  [.183,.115,.219,0],[.216,.109,.281,0],
 ]
 
 function cover(q:Jig){
   const {fine,mid,b,s,centre,turn,axis,at,count}=q
   const ice=b.theme==='ice',dry=b.theme==='badlands'
   const arms=ice?7:dry?6:5
-  const splitWheel=!ice&&!dry
-  const coat=ice?salt:dry?dust:silver
-  const land=ice?.144:dry?.116:.132
+  const coat=ice?salt:dry?dust:slate
+  const land=ice?.129:dry?.113:.108
   if(!mid){
-    turn(coat,[[.107,.252],[.116,.214]])
+    turn(dry?dust:silver,[[.107,.252],[.116,.214]])
     for(let j=0;j<count;j++){
       const p=(i:number,k:number)=>at(k?.11:.116,k?land-.005:.214,tau*i/count)
       const u=(j+.5)*arms/count
-      const open=Math.abs(u-Math.round(u))<(ice?.095:.271)
-      sheet(b,open?graphite:coat,p(j,0),p(j+1,0),p(j+1,1),p(j,1),axis[0])
+      const open=Math.abs(u-Math.round(u))<(ice?.113:.268)
+      sheet(b,open?graphite:ice||dry?coat:silver,p(j,0),p(j+1,0),p(j+1,1),p(j,1),axis[0])
     }
-    turn(ice?coat:satin,[[.11,land-.005],[.106,.066]])
-    turn(cap,[[.106,.066],[.112,0]])
+    turn(smoked,[[.11,land-.005],[.106,.049]])
+    turn(cap,[[.106,.049],[.112,0]])
     return
   }
   // The carrier turns inside the same bearing tube. The polished lip
   // and recessed ring outside the caliper keep their original sweep.
   turn(graphite,[[-.068,.05],[-.008,.064],[.083,.062],[.092,.052]],fine?24:12)
   turn(shadow,[[.107,.252],[.117,.249],[.119,.242]])
-  turn(lightCut,[[.119,.242],[.119,.232],[.115,.224]])
-  turn(dry?smoked:coat,[[.115,.224],[.111,.211],[.098,.205]])
+  turn(lightCut,[[.119,.242],[.119,.237],[.116,.234]])
+  turn(dry?smoked:coat,[[.116,.234],[.113,.216],[.098,.205]])
   turn(smoked,[[.098,.205],[.078,.205],[.077,.223],[-.085,.224]])
-  turn(ice?coat:dry?dust:satin,[[.073,land],[.108,land],[.115,land-.007],[.115,land-.016],[.105,.082]])
-  turn(dry?graphite:satin,[[.105,.082],[.1,.075],[.098,.062],[.085,.055],[.085,.039]])
+  turn(coat,[[.073,land],[.103,land],[.107,land-.005],[.107,land-.014],[.101,.082]])
+  turn(dry?graphite:satin,[[.101,.082],[.1,.075],[.098,.062],[.085,.055],[.085,.039]])
   turn(graphite,[[.085,.039],[.101,.037],[.103,.035]],fine?24:16)
   turn(cap,[[.103,.035],[.106,.031],[.106,0]],fine?24:16)
 
-  const ribs=ice?winter:dry?quarry:split
-  for(let i=0;i<arms*(splitWheel?2:1);i++){
-    const anchor=splitWheel?tau*(i>>1)/arms:tau*(i+.5)/arms
-    const hand=splitWheel?(i%2?-1:1):s
+  const ribs=ice?winter:dry?quarry:forged
+  for(let i=0;i<arms;i++){
+    const anchor=tau*(i+.5)/arms
     const rails=ribs.filter((_,k)=>fine||k!==2).map(([r,x,w,d])=>{
-      const p=(u:number,h:number):V=>at(x+h,r,anchor+hand*d+u*w)
-      if(splitWheel){
-        // Deeper undercut behind the leading rolled edge. Opposed
-        // arms separate at the hub and open to a full-width throat.
-        return fine?[p(-.91,-.027),p(-1,-.006),p(-.735,0),p(.327,.002),p(.87,0),p(1,-.007),p(.93,-.027)]:
-          [p(-.91,-.027),p(-1,-.006),p(.847,.001),p(1,-.027)]
+      const p=(u:number,h:number):V=>at(x+h,r,anchor+s*(d+u*w))
+      if(!ice&&!dry){
+        // A diagonal diamond-cut face opens over a dark inner barrel.
+        // Keep one uninterrupted throat behind each web, with no fake
+        // lugs or separate plates in the swept caliper cavity.
+        const knee=.581-1.129*(r-.098)/.117
+        return fine?[p(-.93,-.026),p(-1,-.007),p(-.902,-.002),
+          p(knee-.116,-.003),p(knee,.001),p(.823,.002),p(1,-.005),p(.912,-.026)]:
+          [p(-.94,-.026),p(-1,-.003),p(knee,0),p(1,.001),p(.91,-.026)]
       }
       if(ice){
         const row=[p(-.947,-.028),p(-1,-.008),p(-.899,-.003)]
@@ -87,7 +88,9 @@ function cover(q:Jig){
       const a=rails[n-1],c=rails[n]
       for(let k=1;k<a.length;k++){
         const face=k===1||k===a.length-1?shadow:
-          dry&&fine&&k>=4&&k<=6?smoked:k===2&&fine?lightCut:coat
+          dry&&fine&&k>=4&&k<=6?smoked:
+          !ice&&!dry?(k===(fine?5:3)?silver:fine&&k===4?lightCut:slate):
+          ice&&k===3?slate:k===2&&fine?lightCut:coat
         const side=k===1?sub(a[0],a.at(-1)!):k===a.length-1?sub(a.at(-1)!,a[0]):axis[0]
         sheet(b,face,a[k-1],c[k-1],c[k],a[k],side)
       }
