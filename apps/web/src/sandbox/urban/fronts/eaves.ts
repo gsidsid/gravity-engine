@@ -1,3 +1,4 @@
+import { courtDeck } from '../../citykit/fitout/rainDeck'
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import type { Course } from './plans'
 import { type Site, nickel, rubber } from './site'
@@ -86,11 +87,10 @@ export function coping(b: Site, course: Course, cap: V[]) {
     cap[i][2] - u * turns[i][2],
   ]
   const deck = ice ? 0.667 : dry ? 0.537 : 0.586
-  t.face(
-    cap.map((_, i) => point(i, deck, 0)),
-    apron,
-    Y,
-  )
+  const field = cap.map((_, i) => point(i, deck, 0))
+  const cress = b.id === 0
+  if (cress) courtDeck(b, field, b.plan.courts?.find(seat => seat[2] === y))
+  else t.face(field, apron, Y)
   const limits = mid ? walls(b, course) : []
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n
@@ -101,7 +101,10 @@ export function coping(b: Site, course: Course, cap: V[]) {
       t.face([point(i, l, h), point(j, l, h), point(j, r, k), point(i, r, k)], m, Y)
     }
     if (!mid) {
-      fold(0, 0, deck, 0, publicDeck ? flashing : b.shade)
+      if (cress && ice) {
+        fold(0, 0, 0.372, 0, flashing)
+        b.g.heatedFloor(() => fold(0.372, 0, deck, 0, rubber))
+      } else fold(0, 0, deck, 0, publicDeck ? flashing : b.shade)
       continue
     }
     const [x, , z] = normals[i]
@@ -109,7 +112,8 @@ export function coping(b: Site, course: Course, cap: V[]) {
       inward: V = [-x, 0, -z]
     fold(0, 0, 0.322, 0, flashing)
     fold(0.322, 0, 0.372, -0.083, p.frame)
-    fold(0.372, -0.083, deck - 0.041, -0.083, rubber)
+    if (cress && ice) b.g.heatedFloor(() => fold(0.372, -0.083, deck - 0.041, -0.083, rubber))
+    else fold(0.372, -0.083, deck - 0.041, -0.083, rubber)
     fold(deck - 0.041, -0.083, deck, 0, p.flank)
     const at = (u: number, h: number, t: number): V => {
       const a = point(i, u, h),

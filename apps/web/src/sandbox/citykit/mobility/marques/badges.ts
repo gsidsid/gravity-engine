@@ -1,6 +1,6 @@
 import { metal } from '../../../port/metalwork'
 import type { Car } from '../../../urban/fleet/schedule'
-import type { V } from '../../../vessel/geometry'
+import type { Axes, V } from '../../../vessel/geometry'
 import { device } from '../../merchants/marks'
 import { datum } from '../../merchants/paint'
 import { manufacturer, salesMark } from './registry'
@@ -43,11 +43,21 @@ export function crest({t,theme,fine}:Car,id:number){
   for(const s of [-1,1]){
     const [h,z,d]=stamps[id][s<0?1:0]
     const n:V=[0,0,s],at=datum([0,h,s*z],n)
-    const wide=s<0||!urban
-    const span=wide?(luxury?.198:.151):.082
-    t.box(gum,at(0,0,-d*.5),[span,.073,d],fine?.002:0)
-    t.box(luxury?edge:zinc,at(0,0,-.0005),[span-.004,.07,.004],fine?.0012:0)
-    t.box(paint,at(0,0,.0019),[span-.008,.065,.0026])
+    const wide=id!==11&&(s<0||!urban)
+    if(id===11){
+      // The Nami carries the round porcelain pin at both ends. The
+      // gasket keys into the press and a rolled zinc bezel traps the
+      // ceramic, with the standard tidal mark proud of its surface.
+      const face:Axes=[n,[s,0,0],[0,1,0]],c=at(0,0,0),count=fine?24:12
+      t.turn(gum,c,[[-d,.036],[-.002,.038]],count,face)
+      t.turn(zinc,c,[[-.002,.038],[.0025,.036],[.003,.033]],count,face)
+      t.turn(paint,c,[[.003,.033],[.0025,.032],[.0025,0]],count,face)
+    }else{
+      const span=wide?(luxury?.198:.151):.082
+      t.box(gum,at(0,0,-d*.5),[span,.073,d],fine?.002:0)
+      t.box(luxury?edge:zinc,at(0,0,-.0005),[span-.004,.07,.004],fine?.0012:0)
+      t.box(paint,at(0,0,.0019),[span-.008,.065,.0026])
+    }
     device(t,m.device,datum(at(0,0,.0053),n),n,0,.057,relief,ash,.0039,fine)
     if(fine&&wide){
       for(const a of [-1,1]){

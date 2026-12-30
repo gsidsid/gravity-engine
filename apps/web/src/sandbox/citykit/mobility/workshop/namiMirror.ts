@@ -83,9 +83,17 @@ export function namiMirror(b:Car,s:number){
   if(!mid)return
   t.pipe(edge,eye(.085),eye(.088),.012,n,.011)
   t.pipe(obsidian,eye(.087),eye(.09),.008,n)
-  // A recessed amber telltale follows the lower edge of the cap.
-  t.beam(rubber,at(.071,-.004,-.055),at(.067,-.003,.012),.016,.011,.002)
-  t.beam(orange,at(.076,-.004,-.052),at(.071,-.003,.009),.007,.005)
+  // The repeater follows the changing section of the cap. Its rim
+  // and lens roll into the housing together at both ends.
+  const strip=[[-.056,.076,-.003],[-.053,.0762,.001],[-.026,.077,.001],
+    [.009,.071,.001],[.012,.0695,-.003]].map(([z,x,h])=>{
+    const p=(v:number,a:number)=>at(x+h+a,v,z)
+    return [p(-.012,-.005),p(-.012,0),p(-.008,0),p(-.007,.001),
+      p(-.001,.001),p(0,0),p(.002,0),p(.002,-.005)]
+  })
+  press(b,rubber,strip,-s,0,2)
+  press(b,orange,strip,-s,2,5)
+  press(b,rubber,strip,-s,5)
   if(!fine)return
   if(theme==='ice'){
     for(const k of [-1,1])t.box(bronze,at(-.003,.027*k,-.0825),[.091,.0018,.002])

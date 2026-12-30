@@ -9,6 +9,9 @@ import { type Jig, jig, voidCoat, graphite, satin, smoked } from './rimTool'
 
 const salt=metal.satin(0x464d52),slate=metal.satin(0x343c43)
 const dust=metal.satin(0x594f42),shadow=metal.carbon(0x1b2024)
+// Coarse anti-chip powder on the inner barrel. Keep it in the carbon
+// family as both flexible stocks receive rolling tread and bead wear.
+const barrel:Coating=[0x0e1316,.902,68]
 const fillet=metal.satin(0x666d70),edge=metal.satin(0x9d9b92)
 const curb=metal.elastic(0x242728),heel=metal.elastic(0x16191b)
 const cap=metal.enamel(0x183332)
@@ -57,7 +60,7 @@ function cover(q:Jig){
   turn(graphite,[[.114,.235],[.116,.231],[.118,.227]])
   turn(edge,[[.118,.227],[.118,.224]])
   turn(coat,[[.118,.224],[.111,.216],[.102,.208]])
-  turn(shadow,[[.102,.208],[.078,.208],[.077,.223],[-.085,.224]])
+  turn(barrel,[[.102,.208],[.078,.208],[.077,.223],[-.085,.224]])
 
   const hub=fine?24:16
   turn(graphite,[[-.068,.05],[-.008,.064],[.074,.061],[.078,land]],fine?20:12)
