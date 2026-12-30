@@ -238,7 +238,8 @@ test('loss trace includes pre-camera work, bounded history and submission callba
   const gpu = new GPUDevice(), queue = new GPUQueue(), view = new GPUTexture().createView()
   for (let i = 0; i < 27; i++) {
     const commands = gpu.createCommandEncoder()
-    const pass = commands.beginRenderPass({ colorAttachments: [{ view }] })
+    const label = ['Survey • roof', 'Survey • sun', 'another pass'][i % 3]
+    const pass = commands.beginRenderPass({ label, colorAttachments: [{ view }] })
     pass.setScissorRect(0, 0, 120, 200)
     pass.drawIndexed(12, 3)
     commands.beginComputePass().dispatchWorkgroups(2, 3, 5)
@@ -262,6 +263,9 @@ test('loss trace includes pre-camera work, bounded history and submission callba
   assert.equal(timeline.length, 27)
   for (const [i, point] of timeline.entries()) {
     assert.equal(point.id, i + 1)
+    if (i % 3 === 2) assert.equal(point.projectedTriangles, undefined)
+    else assert.deepEqual({ ...point.projectedTriangles }, i % 3
+      ? { roof: 0, sun: 12 } : { roof: 12, sun: 0 })
     assert.ok(point.callback >= point.at && point.submitMs >= 0)
   }
 })

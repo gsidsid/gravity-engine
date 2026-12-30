@@ -3,9 +3,11 @@
 // Re-run a timing route with --profile-frame cpu, launch (fixture --sourcemap)
 // or --profile-frame gpu. For direct main-thread spans build a separate
 // fixture with --work and run --profile-frame work. All incur overhead.
+// Use --profile-frame workers on a normal fixture for Chrome thread tasks.
 // Add --tile-counts to gpu to snapshot indirect arguments and tile coverage.
 import { cpuTimer, launchTimer, startCpuProfile } from './flight-profile.mjs'
 import { installWork, workSummary } from './flight-work.mjs'
+import { startWorkers } from './flight-workers.mjs'
 import { installGpuProfile, gpuSummary } from './flight-gpu-profile.mjs'
 import { webGPUArgs } from './gpu-observer.mjs'
 import { cloudSample } from './flight-cloud.mjs'
@@ -41,8 +43,8 @@ const frameProfile=o['profile-frame']
 const tileCounts=!!o['tile-counts']
 assert(!o.geometry||(o.telemetry&&!o.strict&&!timeGPU&&!frameProfile),'Run --geometry separately with --telemetry')
 assert(!tileCounts||frameProfile==='gpu','Use --tile-counts with --profile-frame gpu')
-assert(frameProfile===undefined||(['cpu','launch','gpu','work'].includes(frameProfile)&&!timeGPU&&!o.strict),
-  'Run --profile-frame cpu, launch, gpu or work separately from --gpu, --passes and --strict')
+assert(frameProfile===undefined||(['cpu','launch','gpu','work','workers'].includes(frameProfile)&&!timeGPU&&!o.strict),
+  'Run --profile-frame cpu, launch, gpu, workers or work separately from --gpu, --passes and --strict')
 assert(!o.passes||!o.strict,'Use a separate full-frame flight for the strict check')
 assert(dpr>=.5&&dpr<=4,'Use --dpr between 0.5 and 4')
 const root=resolve(o.out||'artifacts/motion')
@@ -101,6 +103,8 @@ assert(['sweep','contour','climb','entry','orbit','hold','cloud','return'].inclu
 assert(o.dist)
 assert.equal(frameProfile==='work',existsSync(join(o.dist,'frame-work.json')),
   'Use --profile-frame work only with a dedicated renderer-fixture.mjs --work build and vice versa')
+const jobMarks=existsSync(join(o.dist,'worker-jobs.json'))
+assert(!jobMarks||frameProfile==='workers','Use --worker-jobs fixtures only with --profile-frame workers')
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(o.dist)},preview:{host:'127.0.0.1',port:0}})
 const browser=await chromium.launch({headless:!process.env.GRAVITY_HEADED,channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
 const W=256,H=144
@@ -270,6 +274,7 @@ function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTi
     return {...base,craft,air}
   }
   let terrain,submitted,recorder,finished=false
+  let surveyOwner,surveyRevision,rays
   window.__probeLand=({focus,observer,low,active,chart,survey,sampleLand,patches,aperture,contactShare,radius,grain})=>{
     const on=low&&active&&focus.every(Number.isFinite)
     const probes=on&&String(submitted?.r.chart)===String(chart)
@@ -360,6 +365,15 @@ function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTi
     if(terrain.observer&&r.surveyOrigin)r.surveyOffset=Math.max(
       Math.abs(terrain.observer[0]-r.surveyOrigin[0]),Math.abs(terrain.observer[2]-r.surveyOrigin[1]))
     if(holding)r.hold=true
+    // Resident geometry, distinct from the indexed draws recorded in the
+    // submission timeline. A dry site may have no ray texture at all.
+    const web=lumen.web
+    if(web!==surveyOwner||web.revision!==surveyRevision){
+      surveyOwner=web
+      surveyRevision=web.revision
+      rays=0
+      if(web.texture)for(const shape of web.shapes)rays+=shape.tree.order.length
+    }
     const clearance=contactGap(elev,ground[0])
     const {height,required}=measureGrid(terrain.observer,terrain.below,f.viewHeight,ground[0],
       f.detailGrain||6*Math.tan(camera.fov*.5)/canvas.height,tiles?.metres)
@@ -377,7 +391,8 @@ function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTi
       detail:canvas.dataset.detail,whole:!!scene?.whole,
       survey,active:scene?.auditActive,port:scene?.auditPort,sketch:scene?.auditSketch,chart:scene?.auditChart,coming:scene?.auditComing,
       width:lumen.targets?.w,internalHeight:lumen.targets?.h,tiles,mesh:f.scene.meshes.length,draws:f.scene.getEngine()._drawCalls?.current,
-      rays:lumen.web.triangles,shadow:lumen.mapped,shadowRefresh:lumen.maps.refreshing,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),
+      rays,surveyInputs:web.triangles,posedSurveyTriangles:lumen.maps.projection?.triangles??0,
+      shadow:lumen.mapped,shadowRefresh:lumen.maps.refreshing,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),
       view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m)})
     if(at>=0&&(submitted?.r.at??-1)<0&&corridor&&!telemetry.obstacles.forecastDuringStartup)r.obstacleForecastMs=telemetry.obstacles.forecastMs
     const roof=corridor?.segments[leg]
@@ -559,6 +574,7 @@ async function flight(site,n){
   })
   try{
     const cpu=(frameProfile==='cpu'||frameProfile==='launch')&&await startCpuProfile(page,o.dist,out,frameProfile)
+    const workers=frameProfile==='workers'&&await startWorkers(page)
     const args=JSON.stringify({align,bank,cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(o.geometry?',geometry:('+installGeometryAudit.toString()+')()':'')+(bank?',opacity:'+cloudSample.toString():'')+
       (depth?',coverSamples:'+coverSamples.toString()+',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
@@ -593,9 +609,12 @@ async function flight(site,n){
       info.mode=frameProfile
       info.instrumented=true
       if(cpu)info.cpu=await cpu().catch(e=>({unavailable:String(e)}))
+      else if(workers)info.workers=await workers(report.frames).catch(e=>({unavailable:String(e)}))
       else if(frameProfile==='work')info.work=workSummary(report.frames)
       else info.gpu=gpuSummary(report.frames)
       if(info.cpu?.unavailable)errors.push(info.cpu.unavailable)
+      if(info.workers?.unavailable)errors.push(info.workers.unavailable)
+      if(jobMarks&&!info.workers?.launch?.jobs&&!info.workers?.flight?.jobs)errors.push('Missing terrain job timings')
       if(info.work?.unavailable)errors.push(info.work.unavailable)
       if(info.gpu&&!info.gpu.counts.submits)errors.push('No GPU submissions in the selected route')
     }

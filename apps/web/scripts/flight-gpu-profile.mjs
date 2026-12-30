@@ -77,6 +77,12 @@ export function installGpuProfile(history = false, tileCounts = false) {
       point = { id: item.id, at: item.at, submitMs: item.at - started, film: item.film, state: item.state }
       timeline.push(point)
       for (const buffer of item.buffers ?? []) for (const pass of buffer.passes ?? []) {
+        // Count actual indexed draws, including repeated instances. A
+        // frame's budget snapshot can appear in multiple submissions.
+        if (pass.label === 'Survey • roof' || pass.label === 'Survey • sun') {
+          const chart = point.projectedTriangles ??= { roof: 0, sun: 0 }
+          chart[pass.label.endsWith('roof') ? 'roof' : 'sun'] += (pass.elements ?? 0) / 3
+        }
         if (!pass.target?.includes('_surfaces-Texture0_') || !pass.elements) continue
         point.elements = (point.elements ?? 0) + pass.elements
         if (item.state === 'preparing') continue

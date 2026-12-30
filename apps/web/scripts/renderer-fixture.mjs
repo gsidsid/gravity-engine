@@ -9,6 +9,7 @@ import { probeControls } from './observation-controls.mjs'
 import { materialControls } from './material-controls.mjs'
 import { bundleControls } from './bundle-controls.mjs'
 import { moduleControl } from './module-control.mjs'
+import { workerJobs } from './worker-jobs.mjs'
 import { iceControl, recordIce, marker as iceMarker } from './ice-control.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -18,7 +19,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  'ice-control': flag, work: flag,
+  'ice-control': flag, work: flag, 'worker-jobs': flag,
   'probe-control': string, 'material-control': string, 'bundle-control': string,
   'module-control': string,
   'path-control': string, 'path-light': flag,
@@ -280,7 +281,8 @@ if(probe)console.warn('Diagnostic observation variant',probe)
 if(paths)console.warn('Diagnostic light path variant',paths)
 const work = values.work && (await import('./work-scopes.mjs')).workScopes()
 const built = await build({ root, logLevel:'error', plugins:[paths && pathControls(paths), probe && probeControls(probe),
-  materials && materialControls(materials), bundles && bundleControls(bundles), modules && moduleControl(modules), fixture, work],
+  materials && materialControls(materials), bundles && bundleControls(bundles), modules && moduleControl(modules),
+  values['worker-jobs'] && workerJobs(), fixture, work],
   build:{outDir,emptyOutDir:false,sourcemap:values.sourcemap?'hidden':false} })
 if(ice){
   for(const name of ['ocean/surface.ts','ocean/index.ts'])assert(seen.has(name),name)
