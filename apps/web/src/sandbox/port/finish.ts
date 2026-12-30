@@ -317,8 +317,13 @@ function terminalSheet(mesh: AbstractMesh, site?: string) {
   // its city street batches opt in, never other site-less traffic.
   if (site === undefined ? !meta?.streetInstances :
       site !== 'FROST' && site !== 'RANGE' && site !== 'COPPER') return false
-  if (!meta?.gravityMobile || (!meta.streetInstances && meta.movingRoof === undefined) ||
-      meta.cityShapes || !mesh.hasThinInstances) return false
+  if (meta?.cityShapes || !mesh.hasThinInstances) return false
+  // Fixed abutments with a pair of placements bypass the moving roof
+  // and street uploaders. The long bearing tracks on them have exactly
+  // the same grazing angles as the bridges resting on those tracks.
+  const fixed = (site === 'FROST' || site === 'COPPER') && !meta?.gravityMobile &&
+    !meta?.city && !meta?.streetInstances && meta?.movingRoof === undefined
+  if (!fixed && !(meta?.gravityMobile && (meta.streetInstances || meta.movingRoof !== undefined))) return false
   const box = mesh.geometry?.extend
   return !!box && Math.max(box.maximum.x - box.minimum.x, box.maximum.z - box.minimum.z) >= 1000
 }
