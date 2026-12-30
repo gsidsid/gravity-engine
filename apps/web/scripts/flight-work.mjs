@@ -26,6 +26,22 @@ export function installWork(now = () => performance.now(), host = globalThis) {
       const time = this.enter()
       try { return fn() } finally { this.leave(name, time) }
     },
+    // Query coordinates are texels for gravel and integer keys for rubble.
+    // Keep queueing separate from turnaround, which can include cache hits.
+    stone(stage, q, owner) {
+      if (!bucket || (q.kind !== 'gravel' && q.kind !== 'rubble')) return
+      const {x, z, level} = q.tile ?? q
+      ;(bucket.stones ??= []).push({stage, at:now(), kind:q.kind, to:q.to ?? 0,
+        place:q.world?.place, x, z, level, owner})
+    },
+    // This measures support beneath the eye. Other points in the view can
+    // still sample the old map after the eye leaves it.
+    gravel(root, eye, height, map) {
+      if (!bucket || bucket === startup) return
+      const offset = Math.max(Math.abs(eye.x-map.x), Math.abs(eye.z-map.y))
+      ;(bucket.gravel ??= []).push({owner:root.uniqueId, active:root.isEnabled(),
+        x:eye.x, z:eye.z, height, map:map.w ? [map.x,map.y,map.z] : null, offset:map.w ? offset : null})
+    },
     stand(state) { if (bucket !== startup) bucket?.stands.push(state) },
     bed(value) {
       if (bucket && bucket !== startup) {

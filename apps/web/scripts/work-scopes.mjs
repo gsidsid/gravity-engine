@@ -58,6 +58,22 @@ function mark(code, text, replacement) {
 }
 
 function instrument(code, file) {
+  if (file === 'view/crew') {
+    code = mark(code, 'queue.push(q);hand()', "globalThis.__flightWork.stone('ask',q);queue.push(q);hand()")
+    code = mark(code, 'const [job]=queue.splice(best,1)',
+      "const [job]=queue.splice(best,1);globalThis.__flightWork.stone('send',job)")
+  }
+  if (file === 'view/surface') {
+    for (const name of ['receiveRubble', 'receiveGravel']) {
+      code = mark(code, 'groundOf(reply.to)?.' + name,
+        "const target=groundOf(reply.to);globalThis.__flightWork.stone('reply',reply,target?.root.uniqueId??null);target?." + name)
+    }
+  }
+  if (file === 'land/index') {
+    code = mark(code, 'const high = eye.y - (tiles?.height(eye.x, eye.z) ?? -Infinity) > 300',
+      'const clearance = eye.y - (tiles?.height(eye.x, eye.z) ?? -Infinity), high = clearance > 300\n' +
+      '    globalThis.__flightWork.gravel(root,eye,clearance,pebbledFrame)')
+  }
   if (file === 'urban/daylight/projection') {
     code = mark(code, 'width * .29) job = undefined',
       "width * .29) {globalThis.__flightWork.daylight('drop',job.field,eye); job = undefined}")

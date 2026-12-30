@@ -97,6 +97,32 @@ test('direct spans separate frame work, incoming work, nested calls and worker t
   assert.ok(workSummary([{ at: 0, work: { draw: { spans: {} } } }]).unavailable)
 })
 
+test('stone work separates queue, delivery and map ownership through a survey handoff', () => {
+  let now = 1
+  const host = {}, trace = {}, frame = {}
+  const timer = installWork(() => now++, host)({}, trace)
+  const work = host.__flightWork
+  const q = { kind:'gravel', to:2, world:{place:[3,4]}, x:-16, z:32 }
+  work.stone('ask', q)
+  work.stone('send', q)
+  work.stone('send', { kind:'tile' })
+  timer.begin()
+  timer.end({})
+  work.stone('reply', q, null)
+  work.stone('reply', {kind:'rubble', tile:{level:1,x:2,z:3}}, 7)
+  timer.begin()
+  const map = { x:-48, y:96, z:576, w:1 }
+  work.gravel({uniqueId:7, isEnabled:()=>true}, {x:100,z:50}, 40, map)
+  map.x = 0
+  timer.end(frame)
+  assert.deepEqual(trace.startup.stones.map(({stage,at})=>[stage,at]), [['ask',1],['send',2]])
+  assert.deepEqual(frame.work.incoming.stones.map(({to,x,z,level,owner})=>[to,x,z,level,owner]),
+    [[2,-16,32,undefined,null],[0,2,3,1,7]])
+  assert.deepEqual(frame.work.draw.gravel, [
+    {owner:7, active:true, x:100, z:50, height:40, map:[-48,96,576], offset:148},
+  ])
+})
+
 test('only measured operations are wrapped and missing, duplicate or async scopes fail loudly', () => {
   const scopes = workScopes()
   const transform = source => scopes.transform(source, '/src/sandbox/land/morph.ts')
