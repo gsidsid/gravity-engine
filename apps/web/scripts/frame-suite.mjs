@@ -215,6 +215,9 @@ export function pair(before, after) {
   if (after.job.plot || before?.job.plot) return { excluded: 'direct maneuver chart only' }
   if (!before) return { excluded: 'no baseline' }
   if (before.job.site !== after.job.site && after.job.change) return { excluded: after.job.change }
+  if (after.job.kind === 'motion' && before.adapter === 'hardware' && after.adapter === 'hardware' &&
+      before.route && after.route && before.route !== after.route)
+    return { excluded: 'different route, rerun the baseline with the same flight path' }
   const gaps = [before, after].flatMap((r, i) => r.cpuCoverage?.status === 'incomplete' ?
     [i ? 'candidate' : 'baseline'] : [])
   if (gaps.length) return { excluded: 'CPU sampler gap in ' + gaps.join(' and ') }

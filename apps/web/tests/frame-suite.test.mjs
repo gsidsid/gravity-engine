@@ -134,7 +134,10 @@ test('pairs exclude software, changed paths and CPU drift without adjusting FPS'
   b.baselineCpuPercent = 25
   assert.match(pair(a, b).excluded, /CPU/)
   d.path[3].up++
-  assert.match(pair(a, measurement(forest, d)).excluded, /route/)
+  const rerouted = measurement(forest, d)
+  assert.match(pair(a, rerouted).excluded, /different route, rerun the baseline/)
+  assert.match(pair({ ...a, status: 'failed' }, rerouted).excluded, /rerun the baseline/)
+  assert.equal(pair(rerouted, measurement(forest, d)).fpsPercent, 0)
   d.device.devices[0].fallback = true
   const software = measurement(forest, d)
   assert.equal(software.adapter, 'software')

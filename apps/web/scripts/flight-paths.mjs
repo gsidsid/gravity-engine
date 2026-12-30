@@ -258,12 +258,18 @@ export function routeObstacles(path, offset, site, readers, radius = 64) {
  */
 export function followSurvey(path,ground,height,speed,margin,roofs,contour=false){
   if(!margin)return path
-  let distance=0
+  let distance=0, climb=.72
   const metric=path.map((p,i)=>{
     const a=path[i-1]??p
     distance+=Math.hypot(p.east-a.east,p.south-a.south)
     const surface=ground(p.east,p.south)
-    const top=Math.max(Number.isFinite(surface)?surface:-Infinity,roofs?.[i]??-Infinity)
+    const roof=roofs?.[i]??-Infinity
+    // A departure beside a tower can require a steeper initial climb.
+    // Fit the least slope that clears both ends of each swept segment.
+    // A blocked first pose stays blocked for the recorder's safety audit.
+    if(contour&&distance>0&&roof-height+margin>.72*distance+1e-5)
+      climb=Math.max(climb,(roof-height+margin)/distance)
+    const top=Math.max(Number.isFinite(surface)?surface:-Infinity,roof)
     const floor=top-height+margin
     return {distance,floor}
   })
@@ -284,7 +290,7 @@ export function followSurvey(path,ground,height,speed,margin,roofs,contour=false
     // as below. A high arrival or the vertical arcs of a sweep otherwise
     // put the entire course hundreds of metres above the requested floor.
     const low=contour&&Number.isFinite(m.floor)?-.58*m.distance:p.up
-    const up=Math.max(low,Math.min(.72*m.distance,m.floor))
+    const up=Math.max(low,Math.min(climb*m.distance,m.floor))
     const length=i?Math.hypot(up-a.up,p.east-a.east,p.south-a.south):0
     plan.push({...p,up,seconds:i?a.seconds+(length?length/speed:p.seconds-path[i-1].seconds):0})
   }

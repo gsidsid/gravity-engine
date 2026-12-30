@@ -201,6 +201,39 @@ const f1 = {
   },
 }
 const readers = { structures, urbanStructures, address, building }
+
+// The surveyed tower beside Range 04's R3 terraces reaches 608 m.
+for (const [stand, x, leg] of [['R3-A', -2136, 37], ['R3-C', -2060, 58]])
+  test(stand + ' clears the departure tower without teleporting or increasing 3D speed', () => {
+    const path = course({ seed: 68341, steps: 300, speed: 160, profile: 'contour' })
+    const site = { base: 384, central: [[-2234, -1037, 24, 50, 224]], districts: [] }
+    const { roofs, segments } = routeObstacles(path, [x, -735], site, readers)
+    const start = 371.75, ground = () => 180, margin = 45
+    const plan = followSurvey(path, ground, start, 160, margin, roofs, true)
+    const old = followSurvey(path, ground, start, 160, margin, roofs)
+    assert.equal(segments.findIndex(Number.isFinite), leg)
+    assert.ok(start + old[leg - 1].up < segments[leg])
+    assert.deepEqual(plan[0], path[0])
+    close(start + plan[leg - 1].up - segments[leg], margin)
+    close(start + plan.at(-1).up, ground() + margin)
+    for (let i = 1; i < plan.length; i++) {
+      const a = plan[i - 1], b = plan[i]
+      assert.equal(b.east, path[i].east)
+      assert.equal(b.south, path[i].south)
+      close(length(a, b), 160 * (b.seconds - a.seconds))
+      assert.ok(start + Math.min(a.up, b.up) >= segments[i] + margin - 1e-6)
+    }
+  })
+
+test('an unavoidable first segment remains a failed margin, even in contour mode', () => {
+  const path = course({ seed: 68341, steps: 8, speed: 160, profile: 'contour' })
+  const site = { base: 384, central: [[0, 0, 24, 50, 224]], districts: [] }
+  const { roofs, segments } = routeObstacles(path, [0, 0], site, readers)
+  const plan = followSurvey(path, () => 180, 371.75, 160, 45, roofs, true)
+  assert.deepEqual(plan[0], path[0])
+  assert.ok(371.75 + Math.min(plan[0].up, plan[1].up) < segments[1])
+})
+
 for (const speed of [535, 2140]) test(`an orbital pass at ${speed} m/s clears the F1 city without hiding its historical collision`, () => {
   const path = course({ seed: 68341, steps: 1250, speed, profile: 'orbit' })
   const origin = [838, -2115], altitude = 505, margin = 150
