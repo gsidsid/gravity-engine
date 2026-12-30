@@ -9,6 +9,9 @@ import { roadCasing } from './rimTyre'
 
 const brass=metal.turned(0xa99e86), bronze=metal.satin(0x57514c)
 const nickel=metal.turned(0xb1bbba), gun=metal.satin(0x4b5257)
+// Retain the satin shoulder on the outside, leaving the unturned
+// casting inboard of the bead seat a coarser grade of the same alloy.
+const barrel:Coating=[0x2c3031,.582,65]
 
 // Six shallow directional webs. The 14 degree lead leaves the brake
 // visible on both sides. A narrow turned face follows the leading edge
@@ -74,7 +77,8 @@ function casting(q:Jig) {
   turn(graphite,[[.107,.252],[.116,.249]])
   turn(edge,[[.116,.249],[.12,.246],[.12,.243]])
   turn(body,[[.12,.243],[.115,.232],[.11,.229]])
-  turn(smoked,[[.11,.229],[.097,.224],[-.085,.224]])
+  turn(smoked,[[.11,.229],[.097,.224]])
+  turn(barrel,[[.097,.224],[-.085,.224]])
   // Keep the spoke and rim budget by sampling the small central boss
   // less often than the much broader outer bead.
   const n=fine?26:18
