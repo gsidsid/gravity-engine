@@ -12,11 +12,3 @@ export const curveWGSL = /* wgsl */ `
 uniform curvature: f32;
 fn fall(world: vec2f) -> f32 { return dot(world,world)*uniforms.curvature; }
 `
-
-/** Define for every material whose shader has `curve`, on the planet of now. */
-export const bend = () => `#define BEND ${(0.5 / RADIUS).toExponential(6)}`
-
-/** The same for a vertex shader. The ship is the origin of the world. */
-export const curve = `
-float fall(vec3 at){return dot(at.xz,at.xz)*BEND;}
-`

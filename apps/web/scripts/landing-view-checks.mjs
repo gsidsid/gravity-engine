@@ -4,12 +4,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
-import { bend as bent } from '../src/sandbox/land/curve.ts'
+import { fall } from '../src/sandbox/land/curve.ts'
 import { quads, top } from '../src/sandbox/land/tile.ts'
 import { body, initialPose, local } from '../src/sandbox/simulation/frames.ts'
 import { RADIUS } from '../src/sandbox/simulation/schema.ts'
 import { approachFor } from '../src/sandbox/simulation/worlds.ts'
-import { contact, fault, lands, name, reach, renderer, state, stream, tile, worst } from './landing.mjs'
+import { contact, lands, name, reach, renderer, state, stream, tile, worst } from './landing.mjs'
 
 const { dolly, mapLens, surfaceLens } = await renderer(async () => ({
   ...(await import('../src/sandbox/view/dolly.ts')),
@@ -78,8 +78,8 @@ test('the skirts of drawn tiles hide the gap to a finer neighbour', (t) => {
 /** How far a drawn vertex is from where it belongs, for a ship over the site.
  * The ground falls away from a tangent plane. The vertex shader lowers far
  * ground by this factor times the distance squared. */
-const bend = Number(bent().split(' ')[2])
 function sheet(drawn, radius) {
+  const bend = Math.fround(fall(1, radius))
   const found = worst()
   for (let k = 0; k < 3 * (quads + 1) ** 2; k += 3) {
     const [x, h, z] = drawn.position.subarray(k, k + 3)
@@ -92,11 +92,8 @@ function sheet(drawn, radius) {
 }
 // One pixel of a view that is 1080 lines high and 0.75 rad tall, at 20 km.
 const pixel = (20_000 * 0.75) / 1080
-for (const [planet, radius, options] of [
-  ['the Earth', RADIUS, {}],
-  ['the Moon', 1_737_400, fault('the shader bends the ground by the radius of the Earth only')],
-])
-  test(`the ground drawn 20 km away curves with ${planet}`, options, (t) => {
+for (const [planet, radius] of [['the Earth', RADIUS], ['the Moon', 1_737_400]])
+  test(`the ground drawn 20 km away curves with ${planet}`, (t) => {
     const found = sheet(tile(lands[0], top, 0, 0), radius)
     t.diagnostic(`drawn away from its place by ${found}`)
     assert.ok(found.value < pixel, `${found}, one pixel is ${pixel.toFixed(1)} m`)

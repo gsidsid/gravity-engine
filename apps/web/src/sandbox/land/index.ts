@@ -30,7 +30,7 @@ import type { LensPath } from './lensPath'
 import { follow, grain } from '../view/detail'
 import { patchHeight, rimWidth } from './morph'
 import { createDeadwood } from './deadwood'
-import { bend, fall } from './curve'
+import { fall } from './curve'
 import { createBoulders } from './boulders'
 import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
 import type { RubbleData, RubbleKey } from './rubble'
@@ -146,7 +146,7 @@ export function createLand(
   const {skinMap,crags,crowns,kinds,tile,duff,gravel} = leased.value
   // The light stage shades every pixel under a cloud. Without it the ground does so.
   const cover = pipelineOf(scene) ? undefined : cloudCoverOf(scene)
-  const defines: string[] = [bend()]
+  const defines: string[] = []
   if (cover) defines.push('#define CLOUDS')
   if (data.globe) defines.push('#define GLOBE')
   if (data.theme === 'ice') defines.push('#define GLACIAL')
@@ -521,7 +521,7 @@ export function createLand(
   const curvature = fall(1, bodyOf(data).radius_m)
   function light(material: ShaderMaterial) {
     materials.push(material)
-    if (material.options.shaderLanguage === ShaderLanguage.WGSL) material.setFloat('curvature', curvature)
+    material.setFloat('curvature', curvature)
     material.setTexture('exposure', exp).setVector3('mist', sky)
     if (cover)
       material

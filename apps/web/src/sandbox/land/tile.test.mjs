@@ -1,7 +1,7 @@
 import { reading } from './reading.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bend, curve, fall } from './curve.ts'
+import { curveWGSL, fall } from './curve.ts'
 import { globe, goTo, older } from '../simulation/body.ts'
 import { grain } from '../simulation/survey.ts'
 import {
@@ -315,9 +315,9 @@ test('far ground falls away with the planet, in the shader as in the formula', (
       const exact = (Math.hypot(radius, far) - radius) / far
       assert.ok(Math.abs(fall(far) / far - exact) < 5e-6, `${far}: ${fall(far)}`)
     }
-    // Every material gets the bend as a define when it is made.
-    assert.ok(curve.includes('*BEND;'))
-    const factor = Number(bend().split(' ')[2])
+    // Each survey binds its planet's coefficient to the same WGSL program.
+    assert.match(curveWGSL, /dot\(world,world\)\*uniforms\.curvature/)
+    const factor = Math.fround(fall(1))
     assert.ok(Math.abs(factor * 20_000 ** 2 - fall(20_000)) < 1e-3)
   }
   goTo()

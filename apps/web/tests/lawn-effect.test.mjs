@@ -31,8 +31,8 @@ function fixture(t) {
     const root = new TransformNode('Basin', scene)
     const data = { theme: 'alpine', seed, axis: new Float64Array([-4096, 4096]), vertices: new Float32Array(16) }
     const common = {
-      defines: ['#define BEND 5.000000e-7', ...(globe ? ['#define GLOBE'] : []), ...(woodland ? ['#define WOODLAND'] : [])],
-      uniforms: ['world', 'worldViewProjection', 'cameraPosition'],
+      defines: [...(globe ? ['#define GLOBE'] : []), ...(woodland ? ['#define WOODLAND'] : [])],
+      uniforms: ['curvature', 'world', 'worldViewProjection', 'cameraPosition'],
       samplers: [],
     }
     const grass = lawn(root, data, new Float32Array(16), common, texture(), new Vector3(0, 0, 128), atlas)

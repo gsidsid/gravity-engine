@@ -1,5 +1,5 @@
 import { rubbleShader, shadeShader } from '../src/sandbox/land/rubble.wgsl.ts'
-import { bend, fall } from '../src/sandbox/land/curve.ts'
+import { fall } from '../src/sandbox/land/curve.ts'
 import { plantStudy, record } from './plant-study.mjs'
 
 // Exercise the worker's signed lane format, row offset and atlas publication
@@ -29,7 +29,7 @@ export async function exercise({scene,engine,fragment,Matrix,RawTexture,VertexBu
     const pass=await fragment({
       shaderLanguage:ShaderLanguage.WGSL, vertexShader:shader.vertexSource,source:shader.fragmentSource,width:size,height:size,
       attributeNames:['position','normal',...shade?[]:['paint']],
-      defines:[bend(),'#define DRAWN_GROUND',...theme.split(' ').filter(Boolean).map(d=>'#define '+d)],
+      defines:['#define DRAWN_GROUND',...theme.split(' ').filter(Boolean).map(d=>'#define '+d)],
       samplers:[...study.samplers,...Object.keys(maps),'stones'],
       uniforms:['world','worldViewProjection','sun','cameraPosition','climateAir','aperture','origin','prevailing','viewDistance','soil','arid','entering','extent','smallest','detailGrain','twoForms','faced','crownFrame'],
       outputs:shade?['rgba8unorm']:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
