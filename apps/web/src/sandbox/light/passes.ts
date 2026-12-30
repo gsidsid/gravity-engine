@@ -354,14 +354,19 @@ void main(){
   // next to one another can differ by orders of magnitude on the *same*
   // pool. A luminance rejection test mistakes every such return for an
   // edge. Reconstruct that energy in the receiving plane instead.
-  float road=0.,lacquer=0.;
+  float road=0.,lacquer=0.,enamel=0.;
   int receiver=0;
   if(streetLens.x>.01&&depth<91.&&rough<.44){
-    receiver=int(texelFetch(surfaceMeta,q,0).a*255.+.5);
+    vec4 material=texelFetch(surfaceMeta,q,0);
+    receiver=int(material.a*255.+.5);
     if(receiver==1||receiver==7)road=streetLens.x*smoothstep(.10,.68,streetLens.y)
       *smoothstep(.83,.985,N.y)*(1.-smoothstep(.223,.365,rough))*(1.-smoothstep(55.,91.,depth));
     if(receiver>=249)lacquer=streetLens.x*(1.-smoothstep(22.,39.,depth))
       *(1.-smoothstep(.31,.44,rough));
+    // Unheated moving bodywork. Preserve the much narrower response of
+    // clear glass, lenses, cut metal and the heated showroom batches.
+    if(receiver==249)enamel=lacquer*smoothstep(.043,.102,material.r)
+      *(1.-smoothstep(.27,.47,material.r))*smoothstep(.094,.136,rough);
   }
   vec2 up=vec2(observer[0].y,observer[1].y);
   up*=inversesqrt(max(dot(up,up),.00001));
@@ -388,12 +393,31 @@ void main(){
     vec4 c=texelFetch(bounceMap,t,0);
     float s=level<.5?h.w:c.a;
     float w=k*e*exp(-abs(lum(c.rgb)-l)/(loose*(.06+l)));
+    int target=0;
+    if(road+lacquer>.01&&near>.82)
+      target=int(texelFetch(surfaceMeta,min(t*2+o,ivec2(full)-1),0).a*255.+.5);
+    if(enamel>.01){
+      // At a pressed shoulder the shading normal turns faster than the
+      // steel. Rejecting the next row there leaves a strip of isolated
+      // samples from the cosine lobe. Integrate that broad return over
+      // the plate; keep the sun, clear coat and pigment at full contrast.
+      float share=0.;
+      if(target==receiver){
+        // A separable binomial support clears the previous octave's
+        // alternating rows before the next level skips every other tap.
+        float kernel=(x==0||y==0)?.07:.035;
+        float spread=1.-.79*smoothstep(.012,.024,pixel);
+        float range=abs(lum(c.rgb)-l)/(loose*(.06+l));
+        float fall=exp(-offPlane/(pixel*2.75+.0035*depth)-range*.782);
+        share=mix(w,kernel*fall*pow(near,5.),spread);
+      }
+      w=mix(w,share,enamel);
+    }
     sb+=vec4(c.rgb,0.)*w;wb+=w;
     if(level<2.5){float u=k*e*exp(-abs(s-b.a)*(level<.5?1.:3.));sun+=s*u;ws+=u;}
     vec4 r=texelFetch(mirrorMap,t,0);
     float v=k*pow(near,mix(400.,24.,glossy))*e*glossy*exp(-abs(lum(r.rgb)-lum(m.rgb))/(2.5*(.1+lum(m.rgb))));
     if(road+lacquer>.01&&near>.82){
-      int target=int(texelFetch(surfaceMeta,min(t*2+o,ivec2(full)-1),0).a*255.+.5);
       if(target==receiver){
         // Each level doubles the stride. Reconstruct the footprint first,
         // then taper across it, retaining a longer tail along projected up.
