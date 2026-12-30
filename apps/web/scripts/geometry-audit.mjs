@@ -23,15 +23,19 @@ export function installGeometryAudit() {
     const pose = mesh.getWorldMatrix().m.join(',')
     const key = program && mesh.material ? [program, id(mesh.material), id(meta?.cityShapes),
       id(meta?.daylight), id(meta?.cityEntry), mesh.renderingGroupId, mesh.visibility, pose].join('/') : Symbol()
-    return { mesh: id(mesh), program, pose, key, index: id(engine._currentIndexBuffer) }
+    // A series reuses one owner for its uniforms and bind groups while
+    // retaining distinct vertex streams. Count both at submission time.
+    return { mesh: id(mesh), program, pose, key, index: id(engine._currentIndexBuffer),
+      context: id(engine._currentDrawContext) }
   }
   function census(scene, rows) {
     const result = Object.create(null), groups = new Map()
     function group(name) {
       if (!groups.has(name)) {
         const counts = result[name] = { allocated: 0, enabled: 0, hidden: 0, thin: 0, active: 0, drawn: 0,
-          calls: 0, small: 0, single: 0, triangles: 0, runs: 0, states: 0, poses: 0, programs: 0, indices: 0 }
-        groups.set(name, { counts, drawn: new Set(), states: new Set(), poses: new Set(), programs: new Set(), indices: new Set() })
+          calls: 0, small: 0, single: 0, triangles: 0, runs: 0, states: 0, poses: 0, programs: 0, indices: 0, contexts: 0 }
+        groups.set(name, { counts, drawn: new Set(), states: new Set(), poses: new Set(), programs: new Set(),
+          indices: new Set(), contexts: new Set() })
       }
       return groups.get(name)
     }
@@ -52,7 +56,7 @@ export function installGeometryAudit() {
     }
     return () => {
       for (const [i, row] of rows.entries()) {
-        const { mesh, program, key, pose, index } = states.get(row)
+        const { mesh, program, key, pose, index, context } = states.get(row)
         for (const g of pair(row.name)) {
           const c = g.counts
           c.calls++
@@ -67,6 +71,7 @@ export function installGeometryAudit() {
           c.poses = g.poses.add(pose).size
           if (program) c.programs = g.programs.add(program).size
           if (index) c.indices = g.indices.add(index).size
+          if (context) c.contexts = g.contexts.add(context).size
         }
       }
       return result

@@ -74,22 +74,25 @@ test('diagnostic includes small draws and separates exact pose, program, order a
   hidden.isVisible = false
   off.isEnabled = () => false
   mesh.getScene().meshes.push(street, hidden, off)
+  engine._currentDrawContext = {}
   mesh._draw(0, 0, 3)
   mesh._draw(0, 0, 6)
   street._draw(0, 0, 9)
   mesh._draw(0, 0, 12)
   identity[12] = 1
+  engine._currentDrawContext = {}
   mesh._draw(0, 0, 15)
   engine._currentEffect = {}
   mesh._draw(0, 0, 18, 2)
   const { residency } = frame()
   assert.deepEqual(residency['Urban • profile'], {
     allocated: 3, enabled: 2, hidden: 1, thin: 1, active: 1, drawn: 1,
-    calls: 5, small: 5, single: 4, triangles: 24, runs: 4, states: 3, poses: 2, programs: 2, indices: 1,
+    calls: 5, small: 5, single: 4, triangles: 24, runs: 4, states: 3, poses: 2, programs: 2, indices: 1, contexts: 2,
   })
   assert.equal(residency['Urban • street wall'].triangles, 3)
   assert.equal(residency['*'].calls, 6)
   assert.equal(residency['*'].runs, 3)
+  assert.equal(residency['*'].contexts, 2)
 })
 
 test('indirect geometry counts use submitted arguments after the final frame, including byte offsets', async t => {
