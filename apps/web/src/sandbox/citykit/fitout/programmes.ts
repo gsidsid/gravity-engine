@@ -1,53 +1,12 @@
 import { metal } from '../../port/metalwork'
 import { type Coating, type V, Y, Z } from '../../vessel/geometry'
 import { castText } from '../letterpress/cast'
+import { copies, film, type Sheet } from './cinemaPrint'
 import { type Stand, charcoal, edge, honey, iron, ivory, leather, ochre, rubber, sizes,
   teal, tin, worktop } from './merchStand'
 
-const pulp=metal.grit(0xf4dfb0), dusk=metal.grit(0x142339), jade=metal.grit(0x18777b)
-const madder=metal.grit(0xb22e31), saffron=metal.grit(0xe69b2b), rime=metal.grit(0x95cbd7)
-const editions=[
-  ['TIDE',jade,pulp,dusk],['NADIR',dusk,saffron,madder],
-  ['VEIL',madder,rime,dusk],['FLUX',rime,madder,dusk],
-] as const
-
-// The same four original programmes appear as mounted prints and on
-// the paper web. The inks sit on their own stock under the shop lamp.
-type Sheet=(u:number,v:number,d:number)=>V
-function print(q:Stand,id:number,width:number,height:number,normal:V,sheet:Sheet) {
-  const [title,ground,sun,land]=editions[id]
-  const theme=q.dry?'badlands':q.ice?'ice':'alpine'
-  const layer=(m:Coating,d:number,points:number[][])=>{
-    const p=points.map(([x,y])=>sheet(x*width,y*height,d))
-    q.t.face(p,m,normal,p.map(()=>normal))
-  }
-  const stripe=(m:Coating,x:number,y:number,w:number,h:number,d:number)=>
-    layer(m,d,[[x,y],[x+w,y],[x+w,y+h],[x,y+h]])
-  const disc=(m:Coating,x:number,y:number,r:number,d:number)=>{
-    layer(m,d,Array.from({length:24},(_,j)=>{
-      const a=j*Math.PI/12
-      return [x+r*Math.cos(a),y+r*width/height*Math.sin(a)]
-    }))
-  }
-  stripe(ground,-.5,-.5,1,1,.003)
-  if(id===1){
-    disc(sun,0,.105,.318,.008)
-    disc(ground,.037,.149,.259,.012)
-  }else if(id===2){
-    disc(sun,.117,.091,.201,.008)
-    disc(pulp,-.233,.265,.103,.008)
-  }else disc(sun,id===3?.137:-.121,.093,.258,.008)
-  const peaks=[[.07,-.136,-.177,-.208,-.091],[-.201,-.131,.028,-.123,-.185],
-    [-.098,-.193,-.057,-.114,.067],[-.11,.135,-.139,-.183,-.093]][id]
-  for(let i=0;i<4;i++){
-    const x=i*.25-.5
-    layer(land,.016,[[x,-.5],[x+.25,-.5],[x+.25,peaks[i+1]],[x,peaks[i]]])
-  }
-  castText(q.t,theme,title,width*.76,height*.157,pulp,normal,
-    (u,v)=>sheet(u,v-height*.326,.021),0,pulp,true)
-  stripe(sun,-.38,-.447,.475,.013,.021)
-  stripe(sun,.216,-.447,.164,.013,.021)
-}
+const pulp=metal.grit(0xdbd1b7), dusk=metal.grit(0x142339), jade=metal.grit(0x18777b)
+const madder=metal.grit(0x822b2f), saffron=metal.grit(0xcf8533)
 
 // The two end boards turn in opposite directions so both approaches
 // see a full cover. A continuous clamp picks up each board's lower edge.
@@ -62,20 +21,11 @@ function easel(q:Stand,id:number,x:number,h:number,w:number,rise:number,yaw:numb
   slab(honey,-.019,0,w+.043,.115,.176)
   slab(charcoal,rise*.5,-.051,w+.058,rise+.037,.102)
   slab(edge,rise-.012,-.031,w+.089,.062,.103)
-  print(q,id,w-.062,rise-.112,normal,(u,v,d)=>pt(u,rise*.5+v,d))
+  film(q,id,w-.062,rise-.112,normal,(u,v,d)=>pt(u,rise*.5+v,d))
   for(const k of sizes){
     const u=.342*w*k
     t.beam(tin,pt(u,-.048,-.129),pt(u,.264,-.079),.054,.112)
     t.box(iron,pt(u,rise-.056,.021),[.087,.127,.038],0,[right,Y,normal])
-  }
-}
-
-// Folded copies rest on the counter or in a partly open collection tray.
-function copies(q:Stand,x:number,y:number,z:number,n:number,ink:Coating){
-  for(let i=0;i<n;i++){
-    const u=x+.029*(i%3),v=y+.044+i*.087,d=z+.02*(i%2)
-    q.box(ink,u,v,d,.634,.09,.432)
-    q.box(pulp,u+.023,v,d+.213,.568,.059,.024)
   }
 }
 
@@ -110,10 +60,21 @@ function press(q:Stand,x:number,h:number,w:number,y:number,r:number,id:number){
   paper(guide,z,y,z,w*.494)
   paper(low-.017,z,guide,z,w*.494)
   const height=y-guide-.157
-  print(q,id,1.04*height,height,Z,(u,v,d)=>at(x+u,(y+guide)*.5+v,z+d))
+  const mid=(y+guide)*.5
+  film(q,id,1.04*height,height,Z,(u,v,d)=>at(x+u,mid+v,z+d))
+  const mark=(m:Coating,a:number,b:number,width:number,rise:number)=>{
+    const pt=(u:number,v:number)=>at(a+u,b+v,z+.006)
+    t.face([pt(0,0),pt(width,0),pt(width,rise),pt(0,rise)],m,Z)
+  }
+  // Cut marks and colour bars travel with the paper through the rollers.
+  for(const side of sizes)for(const end of sizes){
+    const a=x+side*.52*height,b=mid+end*.5*height
+    mark(iron,a+side*.024,b,side*.078,.009)
+    mark(iron,a,b+end*.016,.009,end*.041)
+  }
   for(let i=0;i<5;i++){
     const v=guide+.136+i*.102
-    box([dusk,madder,saffron,jade,iron][i],x+w*.413,v,z,.104,.084,.017)
+    mark([dusk,madder,saffron,jade,iron][i],x+w*.413-.052,v-.042,.104,.084)
   }
   paper(h+.301,-.639,h+.276,-.508,w*.266)
   paper(h+.276,-.508,h+.114,-.424,w*.266)
@@ -135,7 +96,7 @@ function bank(q:Stand,x:number,h:number,w:number,pitch:number,start:number){
       box(tin,u,h+.05,-.732,a-.042,.105,.867)
       box(iron,u,h+.072,-.308,a,.146,.094)
       box(edge,u,h+.076,-.244,.443,.048,.089)
-      copies(q,u-.147,h+.102,-.601,3,madder)
+      copies(q,u-.147,h+.102,-.601,3,3)
       continue
     }
     box(rubber,u,v,-.965,a,pitch-.087,.623)
@@ -157,8 +118,8 @@ export function programmes(q:Stand){
   if(dry){
     press(q,-.236*w,h,2.591,2.071,.291,1)
     press(q,.256*w,h,2.016,1.867,.226,2)
-    copies(q,.055,h,-.817,6,jade)
-    copies(q,.438*w,h,-.718,3,madder)
+    copies(q,.055,h,-.817,6,1)
+    copies(q,.438*w,h,-.718,3,2)
   }else if(ice){
     bank(q,-.313*w,h,2.883,.828,1)
     bank(q,.313*w,h,2.883,.731,5)
@@ -167,8 +128,8 @@ export function programmes(q:Stand){
     easel(q,0,-.317*w,h,1.597,1.536,.482)
     easel(q,1,-.018*w,h,1.848,1.823,.142)
     easel(q,2,.296*w,h,1.503,1.402,-.483)
-    copies(q,-.187*w,h,-.789,3,jade)
-    copies(q,.145*w,h,-.777,5,dusk)
-    copies(q,.424*w,h,-.77,2,madder)
+    copies(q,-.187*w,h,-.789,3,0)
+    copies(q,.145*w,h,-.777,5,1)
+    copies(q,.424*w,h,-.77,2,2)
   }
 }
