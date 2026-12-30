@@ -246,6 +246,7 @@ export function createLand(
   /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
   function geology(name: string, tiled = false, cut = false, extra: string[] = []) {
     const openCountry = tiled && data.globe && !cut && data.theme !== 'ice' && !site && !guide
+    const pools = tiled && extra.includes('#define TEMPERATE_TILE')
     const uniforms = [
       ...common.uniforms,
       'extent',
@@ -295,6 +296,7 @@ export function createLand(
         samplers: [
           ...common.samplers,
           ...(ledger ? ['terrain'] : []),
+          ...(pools ? ['crownGaps'] : []),
           'skin',
           'crags',
           ...(charted ? ['chart'] : []),
@@ -327,6 +329,7 @@ export function createLand(
     slopes.setInt('landed', numberOf(data.place))
     slopes.setTexture('crags', crags)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
+    if (pools) slopes.setTexture('crownGaps', open)
     slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)
     slopes.setTexture('shadows', open).setVector4('focus', nowhere)
     slopes
@@ -663,7 +666,8 @@ export function createLand(
     data.seat = seat
     const before = new Set(root.getChildMeshes())
     const sun = last.lengthSquared() ? { x: last.x, y: last.y, z: last.z } : undefined
-    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture, sun, inherited)
+    const pools = alternate?.climate === 'TEMPERATE_TILE' && charted && !site && !guide
+    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture, sun, inherited, pools)
     yield
     if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, rays, terrain)
     yield
@@ -687,6 +691,9 @@ export function createLand(
   /** Show them, with the shade they cast on the ground. */
   function unveil() {
     if (!growth) return
+    // Bind this survey's gap field in the same turn as its cover. The
+    // 1x1 texture keeps the ordinary shader on fallback or a dry survey.
+    if (alternate?.climate === 'TEMPERATE_TILE') alternate.material.setTexture('crownGaps', growth.gaps ?? open)
     for (const mesh of hidden) mesh.isVisible = true
     hidden = []
     for (const material of [...tileMaterials, ...contacts]) {

@@ -96,6 +96,51 @@ const dimSoil = `
 #endif
 `
 
+// The same program draws through survey handoffs. A missing distance
+// field, like a potential crown anywhere on the ray, keeps the full bed.
+const woodedTile = 'defined(TILED) && defined(GLOBE) && defined(CHARTED) && defined(TEMPERATE_TILE)' +
+  ' && defined(NO_GROUND_SNOW) && defined(NO_DESERT_TILE) && !defined(YARD_EDGE) && !defined(STREETS) && !defined(GRADED_SITE)'
+const poolRay = `#if ${woodedTile}
+uniform highp sampler2D crownGaps;
+// The nearest occupied 8x8 block is at least (distance - .5) blocks
+// from this block's center. Subtract the offset to the ray sample.
+float crownRoom(vec2 uv,int blocks){
+  vec2 at=clamp(uv,vec2(0.),vec2(1.))*float(blocks);
+  ivec2 cell=min(ivec2(at),ivec2(blocks-1));
+  vec2 off=abs(at-vec2(cell)-.5);
+  float distance_=floor(255.*texelFetch(crownGaps,cell,0).r+.5);
+  return 8.*(distance_-.5-max(off.x,off.y));
+}
+bool clearPool(vec2 p,vec3 v,vec3 n,float footprint){
+  int size=textureSize(cover,0).x,blocks=textureSize(crownGaps,0).x;
+  if(extent.z<=0.||size<64||blocks*8!=size)return false;
+  vec2 uv=(p-extent.xy)/extent.z;
+  // poolCanopy uses only the depth fallback outside .491 of the chart.
+  if(max(abs(uv.x),abs(uv.y))>.493)return true;
+  // Same two species as forestRoof. Its intercept is between the foot
+  // and the taller tree, scaled by at most 40 * (.62 + .8) = 56.8.
+  float mild_=biome.z-.5*max(0.,biome.z-max(200.+127.5*lasting.w,lasting.w<.004?biome.z:0.)-8.);
+  vec2 climate=vec2(biome.x,mild_);
+  float bound=57.*max(forestKind(climate,0.).a,forestKind(climate,1.).a)+.1;
+  vec2 span=v.xz*(bound/max(.24,dot(n,v)/n.y))/extent.z;
+  // Cover each half of the ray from its midpoint. poolCanopy reads
+  // bilinear taps up to 1.5 times the coarser mip texel from the hit.
+  // Leave room for rounding at 2, 4 and 8 texels per mip.
+  float margin=footprint<6.?5.:footprint<18.?8.:15.;
+  vec2 q=uv+.5;
+  float room=min(crownRoom(q+.25*span,blocks),crownRoom(q+.75*span,blocks));
+  return room>margin+.255*max(abs(span.x),abs(span.y))*float(size);
+}
+#endif
+`
+
+const exposedWater = `float shade=canopy.x;
+      float woodShade=timber(pooled,range,1.,salt,0.);
+      gSun=sunshine(shaded,smoothstep(60.,450.,range),dapple(p,sun,shade),roots.x,1.-.042*woodShade);
+      ${waterSurface}
+      grow();gl_FragColor=glimpse.a>0.?seenAround():groundMark();
+      return;`
+
 // Once fully submerged, heath and grass on the bed do not shadow the
 // surface. Keep the same water depth, sedge, floating leaves, waves, root
 // shadows and reflected sky as the long path. Test after heave and before
@@ -124,15 +169,34 @@ const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_
     float salt=salinity(p.y);
     Mere mere=waterAt(p,pooled,footing,range,salt);
     if(mere.water>=1.){
-      float shade=canopy.x;
-      float woodShade=timber(pooled,range,1.,salt,0.);
       vec2 roots=rootShade(shadows,focus,p.xz,range,canopy.y);
-      gSun=sunshine(shaded,smoothstep(60.,450.,range),dapple(p,sun,shade),roots.x,1.-.042*woodShade);
-      ${waterSurface}
-      grow();gl_FragColor=glimpse.a>0.?seenAround():groundMark();
-      return;
+      ${exposedWater}
     }
   }
+#if ${woodedTile}
+  // On a temperate tile without snow, water deeper than .18 m has
+  // zero procedural tree support when both crown samples are empty.
+  // Retain the ordinary heath shadows on fine footprints.
+  if(glimpse.a<=0.&&pooled>.181&&footing>=.35&&range>320.&&
+     biome.z>=274.25&&fired.x<.019&&fired.w<.009&&
+#ifdef SHORE
+     p.y>(SHORE)+2.2&&
+#endif
+     biome.w*smoothstep(320.,1150.,range)>.015&&clearPool(p.xz,v,n,footing)){
+    float salt=salinity(p.y);
+    Mere mere=waterAt(p,pooled,footing,range,salt);
+    // Both the canopy's local weight and the open-water weight
+    // can force a full clearing. Preserve the blend between them.
+    if(mere.water>.501&&(range<=2369.||mere.water>.921)){
+      vec2 roots=rootShade(shadows,focus,p.xz,range,canopy.y);
+      // Frozen ground can attenuate roots through bare patches below
+      // 2 m or a blended pond above 17.9 m. Otherwise claimed is zero.
+      if(roots.x<=0.||yearly()>=277.||(footing>=2.&&footing<=17.8)){
+        ${exposedWater}
+      }
+    }
+  }
+#endif
 #endif
 `
 
@@ -238,6 +302,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         '  // Level ground is seen from above',
         '  if(glimpse.a>0.&&transmission<=0.){gl_FragColor=vec4(veil,1.);return;}\n',
       ),
+      before('float poolCanopy(', poolRay),
       before('  Rift rift=Rift(', openPool),
       before('  // Level ground is seen from above', obscured),
       before('  Rift rift=Rift(', obscuredBank),

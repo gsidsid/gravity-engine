@@ -123,6 +123,7 @@ export function* stands(
   drawn?: RawTexture,
   initial?: Sun,
   inherited?: readonly Patch[],
+  pools = false,
 ) {
   const scene = root.getScene()
   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
@@ -146,6 +147,7 @@ export function* stands(
       ready = seedAhead(worker)
       root.onDisposeObservable.addOnce(ready.dispose)
     } : undefined,
+    pools,
   )
   const { patches, shade, size } = crop
   const site = established(patches, data, source?.window)
@@ -175,6 +177,11 @@ export function* stands(
   )
   cover.name = 'Basin • canopy shadows'
   cover.wrapU = cover.wrapV = Texture.CLAMP_ADDRESSMODE
+  const gaps = crop.gaps && RawTexture.CreateRTexture(
+    crop.gaps, size / 8, size / 8, scene, false, false,
+    Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_BYTE,
+  )
+  if (gaps) gaps.name = 'Basin • clear water between crowns'
   yield
   const traces = new Uint8Array(maskSize * maskSize * 2)
   const words = new Uint32Array(traces.buffer)
@@ -863,6 +870,7 @@ export function* stands(
     patches,
     turf,
     cover,
+    gaps,
     shadows,
     course: passage.course,
     focus,
@@ -1010,6 +1018,7 @@ export function* stands(
       album?.dispose()
       shoots.dispose()
       cover.dispose()
+      gaps?.dispose()
       shadows.dispose()
       fastLight?.dispose()
     },
