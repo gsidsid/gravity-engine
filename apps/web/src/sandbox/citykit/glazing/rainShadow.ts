@@ -89,7 +89,8 @@ vec2 fromEdge(vec3 point,int i){
 }
 // Result: sky exposure and height relative to the occupied street. A
 // negative sentinel distinguishes uncharted land from a lower terrace.
-vec2 streetWeather(vec3 world,bool pavement,out vec4 walk){
+vec2 streetWeather(vec3 world,bool pavement,out vec4 walk,out float dripEdge){
+  dripEdge=2000.;
   walk=vec4(0.,0.,0.,3.);
   vec2 report=vec2(1.,-2000.);
   if(localCeiling.w<=0.)return report;
@@ -120,7 +121,9 @@ vec2 streetWeather(vec3 world,bool pavement,out vec4 walk){
       // its heater loop and the architectural drip edge. The central
       // transfer in a through arcade continues to the public walk;
       // recessed parking decks have an offset drive instead.
-      float lip=-min(d.x,d.y)-.26;
+      float overhang=-min(d.x,d.y);
+      dripEdge=min(dripEdge,overhang);
+      float lip=overhang-.26;
       if(levels.y-levels.x>4.){
         float across=localSection[p+1].x-d.x;
         lip=min(lip,max(across-1.51,-d.y-walk.z+8.3));
@@ -132,6 +135,10 @@ vec2 streetWeather(vec3 world,bool pavement,out vec4 walk){
     if(report.x<=0.)break;
   }
   return report;
+}
+vec2 streetWeather(vec3 world,bool pavement,out vec4 walk){
+  float dripEdge;
+  return streetWeather(world,pavement,walk,dripEdge);
 }
 vec2 streetWeather(vec3 world){
   vec4 unused;

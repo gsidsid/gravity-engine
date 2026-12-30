@@ -1,6 +1,7 @@
 import { wetFinish } from '../citykit/roadlights/streetReturn'
 import { readRoadLoad, roadWater, roadPowder } from '../citykit/mobility/motor/flowSnow'
 import { cityWeatherShader } from '../citykit/glazing/rainShadow'
+import { apronWater } from '../urban/pavement/runoff'
 import { streetRime } from '../urban/pavement/rime'
 import { camera, heatedFloorKind, portCoverage } from './glsl'
 import { bankLimit, sheets } from './ledger'
@@ -393,6 +394,7 @@ float apronHeat(vec2 p,float px){
   return 1.-smoothstep(-spread_,spread_,loop+broken);
 }
 ${streetRime}
+${apronWater}
 Snow mergeSnow(Snow coarse,Snow fine,float k){
   return Snow(mix(coarse.cover,fine.cover,k),mix(coarse.deep,fine.deep,k),
     mix(coarse.crust,fine.crust,k),normalize(mix(coarse.n,fine.n,k)),
@@ -578,13 +580,21 @@ void main(){
   // extrapolate one flat level to another in a stack of streets.
   vec2 ward=vec2(1.,-2000.);
   vec4 walk=vec4(0.);
+  vec3 seams=vec3(0.);
+  float wetness=ship?chill.z:fall.x;
+  float dripEdge=2000.;
   if(!ship&&distanceM<124.){
-    bool pavement=yard>.5&&settled&&!rides&&kind==1&&g.y>.86&&sheet!=2;
-    ward=streetWeather(P,pavement,walk);
+    bool pavement=!rides&&(kind==1||deiced)&&g.y>.86&&sheet!=2&&
+                  ((yard>.5&&settled)||(wetness>.12&&yard>-.5));
+    ward=streetWeather(P,pavement,walk,dripEdge);
   }
   ward.x=mix(ward.x,1.,smoothstep(72.,124.,distanceM));
-  reach*=ward.x;
-  float wetness=ship?chill.z:fall.x;
+  // Heat and exposure to the sky still govern falling and settled
+  // snow. Liquid reaches only the open side of a real shop canopy.
+  float rainAccess=ward.x;
+  if(walk.z>0.&&wetness>.12)
+    apronWater(site.xz,walk,ward.y,dripEdge,distanceM,px,wetness,rainAccess,seams);
+  reach*=rainAccess;
   // The wash keeps a ragged band above the water wet, whatever the weather.
   float above=P.y+fallen(P)-tide.x;
   bool washed=!ship&&tide.y>0.&&above<1.4*tide.y;
@@ -803,7 +813,7 @@ ${wetFinish}      if(pool>0.){
     o.deep*=exposed;
     o.ao=mix(1.,o.ao,exposed);
     o.sun=mix(1.,o.sun,exposed);
-    if(walk.z>0.&&o.cover>0.)
+    if(yard>.5&&walk.z>0.&&o.cover>0.)
       trackedSnow(o,heat,walk,ward.y,site.xz,distanceM,px);
   }
   if(o.cover>0.){

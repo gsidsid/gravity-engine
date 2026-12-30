@@ -20,8 +20,9 @@ export const wetFinish = String.raw`
           ?smoothstep(.22,.64,wetness)*(1.-smoothstep(.68,.94,wetness)):0.;
         float surfaceWet=wetness+thaw*max(0.,.895-wetness);
         float threshold=.722-.242*smoothstep(.24,.98,surfaceWet);
+        bed+=.154*seams.x-.123*seams.y+.081*seams.z;
         float deposit=smoothstep(threshold-.058,threshold+.051,bed);
-        float glaze=level*ward.x*localCeiling.w*(1.-smoothstep(66.,120.,distanceM))
+        float glaze=level*rainAccess*localCeiling.w*(1.-smoothstep(66.,120.,distanceM))
           *smoothstep(.17,.81,surfaceWet)*min(1.,damp*(1.4+.39*thaw));
         // The finest chips disappear at a grazing angle before the
         // shallow banks disappear. This term changes both the base
@@ -31,7 +32,10 @@ export const wetFinish = String.raw`
         float flake=range*(value(uv*29.6+vec2(-17.,5.))-.5);
         float stoneTop=smoothstep(.379,.681,grain*.48+grit*.283+.237*fine+.209*flake);
         float clear=mix(.232,.104,deposit)*(.81+.392*stoneTop);
-        rough=mix(rough,min(rough,clear),glaze);
+        float dryJoint=seams.y*glaze;
+        rough=mix(rough,min(rough,clear),glaze*(1.-seams.y));
+        rough=mix(rough,max(.32,rough),dryJoint);
+        albedo*=1.-(.113*seams.x+.16*seams.y)*glaze;
         float porousEdge=(1.-.748*deposit)*glaze;
         albedo*=1.+porousEdge*(.58*(stoneTop-.34)+.328*flake);
         // Keep the salt, wheel-polish and ironwork relief in the thin
@@ -43,7 +47,7 @@ export const wetFinish = String.raw`
             vec3(distortion.x,0.,distortion.y)*press);
         N=normalize(restored*turn);
         float standing=smoothstep(threshold+.065,threshold+.158,bed);
-        pool=mix(pool,standing*glaze,level);
+        pool=mix(pool,standing*glaze*(1.-seams.y),level);
       }
 `
 
