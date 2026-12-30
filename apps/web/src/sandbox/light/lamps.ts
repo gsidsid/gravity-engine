@@ -1,3 +1,4 @@
+import { beamProfile, beamSurface } from '../citykit/mobility/motor/beamSpan'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 
@@ -16,6 +17,8 @@ export type Lamp = {
   shielded?: boolean
   /** Issued six-head motorway span, with a break at the centre post. */
   splitMedian?: boolean
+  /** World half-span and beam mount for paired road lights, in metres. */
+  opticalPair?: Float32Array
 }
 export const lampLimit = 8
 
@@ -24,6 +27,9 @@ export const lampLimit = 8
 export const lampsGLSL = String.raw`
 uniform vec4 lampFrom[${lampLimit}],lampTo[${lampLimit}];
 uniform vec3 lampColor[${lampLimit}];
+uniform vec4 lampPair[${lampLimit}];
+${beamProfile}
+${beamSurface}
 uniform float lamps;
 vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
   vec3 sum=vec3(0.);
@@ -34,6 +40,12 @@ vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
     vec3 A=lampFrom[i].xyz-P,D=lampTo[i].xyz-lampFrom[i].xyz;
     bool hood=lampTo[i].w<0.;
     float reach=abs(lampFrom[i].w),radius=abs(lampTo[i].w),l2=max(1e-6,dot(D,D));
+    if(lampPair[i].w!=0.){
+      vec3 nearest=A-D*clamp(dot(A,D)/l2,-1.,0.);
+      if(dot(nearest,nearest)<(reach+1.)*(reach+1.))
+        sum+=beamAt(A,D,lampPair[i],reach,lampColor[i],N,V,R,body,f0,nv,a,leaf);
+      continue;
+    }
     // Diffuse light comes mostly from the nearest part of the source.
     float t=clamp(-dot(A,D)/l2,0.,1.);
     vec3 L=A+D*t;
@@ -120,19 +132,45 @@ vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
 
 const from = new Float32Array(lampLimit * 4),
   to = new Float32Array(lampLimit * 4),
+  pairs = new Float32Array(lampLimit * 4),
   color = new Float32Array(lampLimit * 3)
 /** Hand the brightest lamps near the eye to the shading stage. */
 export function light(effect: Effect, lamps: Iterable<Lamp>, eye: Vector3) {
-  const near: { lamp: Lamp; worth: number }[] = []
+  const near: { lamp: Lamp; worth: number; d2: number }[] = []
   for (const lamp of lamps) {
     const power = Math.max(...lamp.color)
     if (!(power > 1e-3) || !(lamp.reach > 0)) continue
     const dx = lamp.from.x - eye.x,
       dy = lamp.from.y - eye.y,
       dz = lamp.from.z - eye.z
-    near.push({ lamp, worth: power / (100 + dx * dx + dy * dy + dz * dz) })
+    const d2 = dx * dx + dy * dy + dz * dz
+    near.push({ lamp, worth: power / (100 + d2), d2 })
   }
-  if (near.length > lampLimit) near.sort((a, b) => b.worth - a.worth).length = lampLimit
+  if (near.length > lampLimit) {
+    near.sort((a,b) => b.worth-a.worth)
+    // Overhead spans carry the power of six heads. A nearby moving
+    // pool on wet pavement has a much smaller area, but occupies the
+    // foreground. Let at most two such pools displace distant hoods.
+    // Exhaust and landing lights always keep their original priority.
+    let room=2
+    for (let j=0;j<lampLimit;j++) if (near[j].lamp.opticalPair?.[3]) room--
+    for (let k=lampLimit-1;room>0 && k>=0;k--) {
+      if(!near[k].lamp.shielded)continue
+      let best=-1
+      for(let j=lampLimit;j<near.length;j++){
+        const candidate=near[j]
+        if(!candidate.lamp.opticalPair?.[3] || candidate.d2>=22*22 ||
+          candidate.d2>=near[k].d2)continue
+        if(best<0 || candidate.d2<near[best].d2)best=j
+      }
+      if(best<0)continue
+      near[k]=near[best]
+      near.splice(best,1)
+      room--
+    }
+    near.length=lampLimit
+  }
+  pairs.fill(0)
   near.forEach(({ lamp }, i) => {
     // The sign carries the split on registered spans only. Reach
     // remains positive in the model and is used to the fourth power
@@ -141,9 +179,11 @@ export function light(effect: Effect, lamps: Iterable<Lamp>, eye: Vector3) {
     from.set([lamp.from.x, lamp.from.y, lamp.from.z, reach], i * 4)
     to.set([lamp.to.x, lamp.to.y, lamp.to.z, lamp.shielded ? -lamp.radius : lamp.radius], i * 4)
     color.set(lamp.color, i * 3)
+    if(lamp.opticalPair) pairs.set(lamp.opticalPair, i*4)
   })
   effect.setFloat('lamps', near.length)
   if (!near.length) return
+  effect.setFloatArray4('lampPair', pairs)
   effect.setFloatArray4('lampFrom', from).setFloatArray4('lampTo', to).setFloatArray3('lampColor', color)
 }
 
