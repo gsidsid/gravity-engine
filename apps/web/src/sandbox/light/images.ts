@@ -74,7 +74,10 @@ function display(bank: Images, size: Size) {
 
 function surfaces(bank: Images, size: Size, coarse: number, lighting: Lighting) {
   const { width: w, height: h } = size
-  const halfSize = { width: w / 2, height: h / 2 }
+  // The visibility / path kernels clamp the final 2x2 footprint.
+  // Round only the guide. Rounding the whole G-buffer forces a second
+  // colour interpolation on odd native and 67% reconstruction grids.
+  const halfSize = { width: Math.ceil(w / 2), height: Math.ceil(h / 2) }
   const low = { width: Math.ceil(w / coarse), height: Math.ceil(h / coarse) }
   const main = bank.group('surfaces', size, [half, byte, byte, byte], true)
   const lit = bank.single('lit', size)
@@ -124,8 +127,9 @@ export class ViewImages {
   }
 
   resize(width: number, height: number, internal: Size) {
-    const w = Math.max(2, Math.round(internal.width / 2) * 2)
-    const h = Math.max(2, Math.round(internal.height / 2) * 2)
+    const native = this.owner === 'raysynapse'
+    const w = native ? internal.width : Math.max(2, Math.round(internal.width / 2) * 2)
+    const h = native ? internal.height : Math.max(2, Math.round(internal.height / 2) * 2)
     if (this.current?.width === width && this.current.height === height &&
         this.current.w === w && this.current.h === h) return this.current
     if (!this.screen || this.screen.width !== width || this.screen.height !== height) {

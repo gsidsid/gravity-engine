@@ -183,7 +183,7 @@ fn restBounce(p: vec2u, point: vec3f, ship: bool, n: vec3f) -> bool {
   if (c.w <= 0.) { return false; }
   let size = vec2i(textureDimensions(guidePast));
   let past = clamp(c.xy / c.w * .5 + .5, vec2f(0.), vec2f(1.));
-  let t = vec2i(floor(past * vec2f(size) + camera.pathGrid.zw));
+  let t = vec2i(floor(past * (.5 * camera.full) + camera.pathGrid.zw));
   if (any(t <= vec2i(0)) || any(t >= size - 1)) { return false; }
   let old = textureLoad(guidePast, t, 0);
   return old.z != 0. && (old.z < 0.) == ship && abs(abs(old.z) - c.w) < .015 * c.w + .03 &&

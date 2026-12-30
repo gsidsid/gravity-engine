@@ -80,7 +80,7 @@ fn gatherTile(origin: vec2u, lane: vec2u, index: u32) {
   let uv = c.xy / max(c.w, 1.e-30) * .5 + .5;
   if (camera.reset < .5 && c.w > 0. && all(uv > vec2f(0.)) && all(uv < vec2f(1.))) {
     let normal = octDecode(g.xy);
-    let at = uv * vec2f(size) + camera.pathGrid.zw - .5;
+    let at = uv * (.5 * camera.full) + camera.pathGrid.zw - .5;
     let f = fract(at);
     for (var j = 0; j < 4; j++) {
       let s = vec2i(j & 1, j >> 1);

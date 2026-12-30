@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ViewImages } from '../src/sandbox/light/images.ts'
 
-function camera(lighting = 'paths') {
+function camera(lighting = 'paths', owner = 'reference') {
   const images = []
   function allocate({ width, height }, { label, textureCount = 1, types, generateDepthTexture, ...options }) {
     let live = true
@@ -13,9 +13,24 @@ function camera(lighting = 'paths') {
     return target
   }
   const engine = { createRenderTargetTexture: allocate, createMultipleRenderTarget: allocate }
-  const view = new ViewImages(engine, lighting, 4)
+  const view = new ViewImages(engine, lighting, 4, owner)
   return { images, view }
 }
+
+test('an odd RaySynapse camera rounds only its small guide and keeps the final row', () => {
+  for (const lighting of ['paths','probe']) {
+    const { images, view } = camera(lighting, 'raysynapse')
+    const a = view.resize(1280,720,{width:858,height:483})
+    assert.deepEqual([a.w,a.h,a.main.width,a.main.height],[858,483,858,483])
+    assert.deepEqual([a.paths.width,a.paths.height],[429,242])
+    const b = view.resize(1279,719,{width:1279,height:719})
+    assert.deepEqual([b.w,b.h,b.paths.width,b.paths.height],[1279,719,640,360])
+    assert.ok(!a.main.live && !a.paths.live)
+    assert.ok(!images.some(t => /glare|exposure|supersampled/.test(t.label)))
+    view.dispose()
+    assert.ok(images.every(t => !t.live))
+  }
+})
 
 test('an unlit view pays for its visible surfaces, history and display only', () => {
   const { images, view } = camera()

@@ -144,8 +144,8 @@ fn bevel(p: vec2i, c: vec3f, kind: i32) -> vec3f {
   let uv = vec2f(xy.x / camera.display.x, 1. - xy.y / camera.display.y);
   let p = clamp(vec2i(uv * camera.full), vec2i(0), vec2i(camera.full) - 1);
   var sample = textureLoad(lit, p, 0);
-  // A half-size visibility map requires an even source. Resample colour
-  // only for the unmatched row or column of an odd-sized view.
+  // Native and reconstructed flight grids line up exactly. Separate
+  // sampling experiments can request a larger source than the camera.
   if (any(camera.display != camera.full)) {
     sample = textureSampleLevel(lit, linearClamp, uv, 0.);
   }

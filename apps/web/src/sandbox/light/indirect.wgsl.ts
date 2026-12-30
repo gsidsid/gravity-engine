@@ -23,7 +23,7 @@ export const probeLighting = /* wgsl */ `
 var guideMapSampler: sampler;
 fn indirect(q: vec2i, s: Surface) -> Light {
   // Reject samples across the silhouette of the ship or a distant ridge.
-  let vis = textureSampleLevel(guideMap,guideMapSampler,(vec2f(q)+.5)/uniforms.full,0.);
+  let vis = textureSampleLevel(guideMap,guideMapSampler,(vec2f(q)+.5)/vec2f(textureDimensions(guideMap))*.5,0.);
   var share = 0.;
   if ((vis.z<0.)==s.ship && vis.z!=0.) {
     share = 1.-smoothstep(.014,.08,abs(abs(vis.z)-s.depth)/max(.05,s.depth));
