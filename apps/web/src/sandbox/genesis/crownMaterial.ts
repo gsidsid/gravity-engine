@@ -21,6 +21,7 @@ const plantDefines = (defines: readonly string[]) =>
   defines.filter(flag => /^#define (WOODLAND|BADLANDS|MEADOW|MARSH)$/.test(flag))
 
 const stems = { attributes: ['position', 'own', 'profile', 'treeNormal'], textures: ['roots'] }
+const branches = { source: limbs, attributes: ['corner', 'plot'], textures: ['roots', 'limbs', 'sprigs'] }
 const forms = {
   timber: { source: timber, ...stems },
   herbs: { source: herbs, ...stems },
@@ -28,11 +29,13 @@ const forms = {
   crowns: { source: crowns, attributes: ['position', 'pick'], textures: ['atlas', 'bodies', 'habits', 'records', 'plots', 'roots'] },
   crossed: { source: crossed, attributes: ['position', 'origin', 'detail'], textures: ['atlas', 'relief'] },
   stock: { source: stockShader, attributes: ['origin', 'detail', 'plot'], textures: ['stock'] },
-  limbs: { source: limbs, attributes: ['corner', 'plot'], textures: ['roots', 'limbs', 'sprigs'] },
+  limbs: branches,
+  boughs: branches,
 }
 
 export function crownMaterial(scene: Scene, flags: readonly string[], name: string, form: keyof typeof forms) {
   const defines = plantDefines(flags)
+  if (form === 'boughs') defines.push('#define BOUGHS_ONLY')
   const { source, attributes, textures } = forms[form]
   const mat = new ShaderMaterial(name, scene, source, {
     shaderLanguage: ShaderLanguage.WGSL, defines, attributes: [...attributes],

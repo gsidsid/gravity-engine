@@ -107,7 +107,7 @@ export function woods(...args: Parameters<typeof growingWoods>) {
   return finish(growingWoods(...args))
 }
 
-export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world), previous?: readonly Stand[], cards = canopyGPU) {
+export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh, form: 'limbs' | 'boughs') => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world), previous?: readonly Stand[], cards = canopyGPU) {
   let source = previous && residents.get(previous)
   previous = undefined
   if (source && (source.world !== world || source.scene !== scene || source.handoff)) source = undefined
@@ -189,6 +189,10 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   yield
   // Only expensive branch growth needs an asynchronous survey. The pick
   // list stays on the GPU for both sparse and dense landscapes.
+  // Choose once for the entire surveyed chart, before transferring kind.
+  // A stand beyond today's frustum can be tomorrow's nearest tree. A lone
+  // palm there still needs the measured frond program and its mesh rings.
+  const boughsOnly = !kind.includes(2)
   const sparse = total <= 4096 ? branchSurvey(places, plan) : undefined
   const sorter = sparse ? undefined : new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
   sorter?.postMessage({ trees: places, survey: plan } satisfies Ask, [places.buffer, kind.buffer])
@@ -259,8 +263,12 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     // Bunches thin out behind the stems, so there must be room for all of those.
     return leaf === organs.frond || stems > stalks ? 2 : 4
   }
-  const sizes = shapes.length + 1
-  const rings = reaches.flatMap((_, i) => Array.from({ length: sizes }, (_, of) => {
+  // Slot shape IDs must survive handoff between pure and mixed stands.
+  // Only the mesh list is compacted.
+  const firstShape = boughsOnly ? shapes.length : 0
+  const sizes = shapes.length + 1 - firstShape
+  const rings = reaches.flatMap((_, i) => Array.from({ length: sizes }, (_, offset) => {
+    const of = firstShape + offset
     const mesh = new Mesh('Woods ' + i + ' ' + of, scene)
     const from = i ? reaches[i - 1] : handover.near[0]
     const told = shapes[of]?.(from),
@@ -282,7 +290,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     return { mesh, list, stream, quads, per: told ? per : 0, longest: 0, dirty: false, previous: 0, shown: 0 }
   }))
   const shaped = new Uint8Array(limbRoom)
-  const material = make(rings[0].mesh)
+  const material = make(rings[0].mesh, boughsOnly ? 'boughs' : 'limbs')
   for (const r of rings) r.mesh.material = material
   material.setTexture('limbs', limbs).setTexture('sprigs', sprigmap(scene)).setTexture('roots', roots)
 
@@ -496,7 +504,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       const close = grown.has(id)
       if (!sharing && close && d < handover.near[0] - 14) continue
       const at = reaches.findIndex((to) => d < to + 7)
-      const ring = rings[(at < 0 ? reaches.length - 1 : at) * sizes + shaped[slot]]
+      const ring = rings[(at < 0 ? reaches.length - 1 : at) * sizes + shaped[slot] - firstShape]
       // Keep all branches until a nearer form is actually being drawn.
       const entry = slot | (close ? grownBit : 0)
       if (ring.list[ring.shown] !== entry) ring.dirty = true

@@ -200,6 +200,11 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let leafy = code > .5;
   var blade: Leaf;
   if (!leafy) { blade = bark(site,n,kind,false,barkGrain(site)); }
+#ifdef BOUGHS_ONLY
+  // Boughs have just two surfaces. Keep frond and twig loops out of the
+  // fragment program, even when snow, dew or autumn pigment are active.
+  else { blade = bunch(n,key,dx.zw,dy.zw); }
+#else
   else if (code == 255.) { blade = bunch(n,key,dx.zw,dy.zw); }
   else if (code == 8.) {
     let scale = vec2f(width,1.);
@@ -207,6 +212,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   } else if (code == 4.) { blade = greenStem(uv,n,ribs); }
   else if (code == 2.) { blade = fan(uv,key,select(n,-n,dot(n,fragmentInputs.eye) < 0.),2.*max(length(dx.xy),length(dy.xy))); }
   else { blade = frond(uv,key,n,foot,px,py,dx.xy,dy.xy,fragmentInputs.edge.x); }
+#endif
   if (leafy && blade.cover <= .04 + .92*fract(grainAt(screen + vec2f(37.,17.)) + organ.x*397.)) { discard; }
 
   var skin = fragmentInputs.tint;

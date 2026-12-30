@@ -7,7 +7,7 @@ import { natives } from '../src/sandbox/genesis/natives.ts'
 import { draw, sprigmap } from '../src/sandbox/genesis/sprigmap.ts'
 import { jetLimit, wakeLimit } from '../src/sandbox/particles/airflow.ts'
 
-export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }, probe) {
+export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }, probe, boughsOnly = false) {
   if (!(await draw())) throw Error('Missing generated leaf sheets')
   const size = probe ? 96 : 112, seed = .42, tall = 12
   const texel = (...v) => RawTexture.CreateRGBATexture(Uint8Array.from(v),1,1,scene,false,false,1)
@@ -21,12 +21,13 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
   const program = await fragment({
     name: 'Trees from branches', vertexShader: shader.vertexSource, source: shader.fragmentSource, shaderLanguage: ShaderLanguage.WGSL,
     width: size, height: size, attributeNames: ['corner','plot'], samplers: Object.keys(textures),
-    defines: ['#define WOODLAND'], outputs: ['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
+    defines: ['#define WOODLAND', ...(boughsOnly ? ['#define BOUGHS_ONLY'] : [])], outputs: ['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
   })
   const rows = {}
   for (const id of probe ? [probe.id] : ['spruce','larch','aspen','oak','pine','palm','fanpalm','bamboo','column']) {
     const species = natives.findIndex(row => row.id === id)
     const compact = natives[species].form === 'boughs'
+    if (boughsOnly && !compact) continue
     const data = pack({ species, x:0, z:0, height:tall, seed },4101)
     textures.limbs.update(data.table)
     const modes = ['side','overhead','snow','wind','exchange','far','gone']

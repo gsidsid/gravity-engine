@@ -7,6 +7,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { branchFade } from '../src/sandbox/genesis/branchFade.ts'
 import { branchSurvey } from '../src/sandbox/genesis/branchSurvey.ts'
+import { natives } from '../src/sandbox/genesis/natives.ts'
 import { pack } from '../src/sandbox/genesis/far.ts'
 
 const hooks = registerHooks({
@@ -52,7 +53,7 @@ function fixture(t) {
     const mat = {
       setTexture(name, t) { t.getInternalTexture().label = name; return this },
     }
-    const view = woods(scene, stands, new Mesh('Trees', scene), mat, () => mat, 4101, undefined, undefined, prior?.stands)
+    const view = woods(scene, stands, new Mesh('Trees', scene), mat, (_, form) => { mat.form = form; return mat }, 4101, undefined, undefined, prior?.stands)
     views.push(view)
     const sort = workers.get('order.worker.ts'), grow = workers.get('far.worker.ts')
     const spec = sort?.jobs.shift()
@@ -83,6 +84,23 @@ function fixture(t) {
     return { scene, mat, view, stands, advance, choose, finish, requests, arrivals, sort, spec }
   }
 }
+
+test('the entire chart chooses the branch shader before the worker takes its records', t => {
+  const draw = fixture(t)
+  const trees = new Float32Array(4097 * 8)
+  trees.set(root(100))
+  const forest = draw(trees)
+  assert.equal(forest.mat.form, 'boughs')
+  assert.equal(forest.view.meshes.length, 7)
+  // A distant palm is outside the lens at launch. It can still become
+  // visible without creating another chart or warming another pipeline.
+  const mixed = trees.slice()
+  mixed.set(root(-5000), 4096 * 8)
+  mixed[mixed.length - 1] = natives.findIndex(row => row.id === 'palm')
+  const other = draw(mixed)
+  assert.equal(other.mat.form, 'limbs')
+  assert.equal(other.view.meshes.length, forest.view.meshes.length * 6)
+})
 
 test('a mass reveal preserves live branches until the new crowns are ready to draw', t => {
   const trees = new Float32Array(8 * 4097)

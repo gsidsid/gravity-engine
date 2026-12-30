@@ -455,7 +455,7 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
-  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => rootedPlant(crownMaterial(scene, common.defines, 'Trees from branches', 'limbs')), 4101, dry, study, inherited) : undefined
+  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, (_, form) => rootedPlant(crownMaterial(scene, common.defines, 'Trees from branches', form)), 4101, dry, study, inherited) : undefined
   if (shelf && scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
     const shore = approachingLand(root, data)
     const approach: LaunchPlant[] = []

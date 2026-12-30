@@ -102,7 +102,16 @@ if (process.argv.includes('--gpu')) {
     verify(await withGPU(async () => (await import('/tests/gpu-crowns-browser.mjs')).exercise(window.fixture)))
   })
   if (!paired || limbs) test('real branch tables, sprouts and trunks hand their pixels to the adjacent forms', async () => {
-    verify(await withGPU(async () => (await import('/tests/gpu-limbs-browser.mjs')).exercise(window.fixture)))
+    verify(await withGPU(async () => {
+      const { exercise } = await import('/tests/gpu-limbs-browser.mjs')
+      const mixed = await exercise(window.fixture)
+      const conifersAndBroadleaf = await exercise(window.fixture, undefined, true)
+      if (!conifersAndBroadleaf['spruce.wind'] || !conifersAndBroadleaf['aspen.snow'] || conifersAndBroadleaf['palm.side'])
+        throw Error('Incomplete bough shader comparison')
+      for (const [key, outputs] of Object.entries(conifersAndBroadleaf))
+        if (outputs.some((bytes,i) => bytes !== mixed[key][i])) throw Error('Bough shader disagrees on ' + key)
+      return mixed
+    }))
   })
   if (!paired) test('a broadleaf keeps its pigment between live sprays and its own measured body', async () => {
     const probe = {id:'aspen', d:155, stages:[0,.19,.37]}
