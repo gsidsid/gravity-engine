@@ -32,7 +32,12 @@ export async function hull(fixture) {
   const number = new Float32Array(1)
   mesh.thinInstanceSetBuffer('wearRow',number,1,false)
   mesh.thinInstanceCount = 1
-  await material.forceCompilationAsync(mesh, {useInstances:true})
+  // PBR compiles against the live submesh's lighting and instance layout.
+  // Its first readiness call can start asynchronous texture preparation.
+  material.allowShaderHotSwapping = false
+  await scene.whenReadyAsync(true)
+  while (!material.isReadyForSubMesh(mesh,mesh.subMeshes[0],true))
+    await new Promise(resolve => requestAnimationFrame(resolve))
   for (const [row,name] of ['intact','hot','missing'].entries()) {
     number[0] = row
     mesh.thinInstanceBufferUpdated('wearRow')

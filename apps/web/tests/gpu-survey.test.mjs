@@ -199,7 +199,7 @@ test('snow replaces a projection without dropping complete images or extending a
 })
 
 if (process.argv.includes('--gpu'))
-  test('striped native surveys match the visible ray tree for all projections and both formats', async () => {
+  test('striped native surveys match independent triangle intersections for all projections and both formats', async () => {
     const { results: reports, settlement, projected } = await withGPU(async () => {
       const { exercise } = await import('/tests/gpu-survey-browser.mjs')
       return exercise(window.fixture)
