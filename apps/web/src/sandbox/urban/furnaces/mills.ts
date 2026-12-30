@@ -1,3 +1,4 @@
+import { pressDeck } from '../../citykit/fitout/rainDeck'
 import { tile } from '../../port/kit'
 import { type Site, both, ribbon, serviceBay } from '../valley/frame'
 import { intake } from '../valley/inlets'
@@ -33,6 +34,8 @@ export function pressline(b: Site) {
   for (const [l, r, h, z] of bays) {
     const centre = (l + r) / 2, span = r - l
     const pulpit = h > 50
+    const filterX = pulpit ? centre : centre + (l < 0 ? -6 : 9)
+    const filterZ = pulpit ? 5.61 : -18.73
     cast(
       b,
       [p.rib, ice ? p.flank : dry ? b.brick : b.zinc, pulpit ? panes(p.frame, tile.offices) : p.frame, p.rib],
@@ -45,6 +48,8 @@ export function pressline(b: Site) {
       ],
       p.dark,
       'workshop',
+      false,
+      rim => pressDeck(b, rim, filterX, filterZ, !pulpit && l < 0 ? 1 : -1),
     )
     for (const x of [l + 7.08, r - 7.08]) {
       shoe(b, p.frame, x, z + 0.69, 22.69, h + 0.67, 5.43, 5.96, 1.24)
@@ -58,11 +63,10 @@ export function pressline(b: Site) {
         t.box(p.trim, [x + 1.44 * u, 27.26, z + 3.63], [0.44, 3.21, 0.38])
       }
     }
+    scrubber(b, filterX, h, filterZ)
     if (pulpit) {
-      scrubber(b, centre, h, 5.61)
       if (fine) stage(b, l + 10, r - 10, h - 6.13, z - 1.09)
     } else {
-      scrubber(b, centre + (l < 0 ? -6 : 9), h, -18.73)
       cast(
         b,
         [p.rib, panes(b.rail, tile.glazing), p.frame],
