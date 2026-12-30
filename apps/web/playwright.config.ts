@@ -5,7 +5,7 @@ export default defineConfig({
   testMatch: '*.spec.ts',
   workers: 1,
   outputDir: 'artifacts/playwright',
-  snapshotPathTemplate: '{testDir}/baselines/{arg}{ext}',
+  snapshotPathTemplate: '{testDir}/baselines/{platform}/{arg}{ext}',
   updateSnapshots: 'none',
   use: {
     channel: process.env.GRAVITY_BROWSER ?? 'chrome',
