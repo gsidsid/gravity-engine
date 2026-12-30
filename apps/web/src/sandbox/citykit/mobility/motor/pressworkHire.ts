@@ -64,57 +64,86 @@ export function cantRail(b:Car,s:number,posts:Post[]){
   }
 }
 
-// A replaceable tariff indicator spans the load-bearing B posts.
-// The long flat upper blade protects the face. Two sealed side pilots
-// and the pickup cameras share one carrier, visible from pavement level.
+// A replaceable fare cassette, clamped across the reinforced centre
+// post. The glass is proud of the lower drip lip. The two moulded
+// light pipes share a level focal line, visible from either pavement.
+const guide=metal.optic(0xaf601f),wick=metal.optic(0xe4a05c)
 export function hail(b:Car){
   const {t,mid,fine}=b
-  const stations=[
-    [-.57,.35,1.393,1.429],[-.526,.425,1.398,1.453],
-    [-.333,.474,1.393,1.492],[-.244,.477,1.393,1.506],
-    [-.147,.474,1.391,1.507],[-.104,.461,1.391,1.507],
-  ]
-  const section=([z,w,l,h]:number[])=>{
-    const p=(x:number,y:number):V=>[x,y,z]
-    const lip=[p(-w+.041,l),p(-w+.007,l+.004),p(-w,l+.014),
-      p(-w,h-.016),p(-w+.009,h-.006),p(-w+.032,h-.001),p(0,h)]
-    return [...lip,...lip.slice(0,-1).reverse().map(([x,y,z]):V=>[-x,y,z])]
-  }
-  const body=stations.map(section)
-  press(b,black,body,1,0,3)
-  press(b,roof,body,1,3,9)
-  press(b,black,body,1,9,12)
-  for(const r of [body[0],body.at(-1)!])t.face(r,black,[0,0,r===body[0]?-1:1])
-  t.box(black,[0,1.458,-.101],[.858,.087,.038],mid?.009:0)
-  t.box(obsidian,[0,1.46,-.081],[.448,.081,.026],mid?.007:0)
+  const mould=[-.163,.163].map(x=>{
+    const p=(y:number,z:number):V=>[x,y,z]
+    return [p(1.412,-.179),p(1.412,-.024),p(1.424,.008),
+      p(1.43,.011),p(1.5,.011),p(1.505,.008),p(1.508,-.004),
+      p(1.508,-.094),p(1.501,-.118),p(1.461,-.202),p(1.443,-.213),
+      p(1.427,-.212),p(1.412,-.179)]
+  })
+  press(b,black,mould,1,0,3)
+  press(b,obsidian,mould,1,3,4)
+  press(b,bronze,mould,1,4,6)
+  press(b,roof,mould,1,6,10)
+  press(b,seal,mould,1,10,12)
   for(const s of sides){
-    const p=(x:number,y:number,z:number):V=>[s*x,y,z]
-    // The indicator is clamped over two compressible rubber rails on
-    // the cab roof. Do not bridge the cable channel down the centre.
-    t.box(black,p(.412,1.419,-.245),[.105,.046,.242],mid?.008:0)
-    const visor=[0,.207,.35,.449].map(x=>{
-      const h=1.505-.006*x
-      return [p(x,h-.011,-.151),p(x,h,-.139),p(x,h,-.062),
-        p(x,h-.004,-.052),p(x,h-.01,-.053),p(x,h-.012,-.102)]
+    const at=(x:number,y:number,z:number):V=>[s*x,y,z]
+    t.face(mould[s>0?1:0].slice(0,-1),panel,[s,0,0])
+    // Wrap the optical extrusion in plan only. The rear leg ends on
+    // the lens carrier with a clear drainage gap beneath the arm.
+    const route=[
+      [.154,-.012,.034,.999],[.184,-.013,.043,.999],
+      [.289,-.023,.139,.99],[.352,-.039,.358,.934],
+      [.386,-.063,.729,.685],[.405,-.101,.963,.27],
+      [.407,-.123,1,0],[.407,-.203,1,0],
+    ]
+    const elbow=(fine?route:mid?[route[0],route[2],route[3],route[4],route[6],route[7]]:
+      [route[0],route[3],route[5],route[7]]).map(([x,z,sin,cos])=>{
+      const p=(y:number,d:number)=>at(x-d*sin,y,z-d*cos)
+      return [p(1.432,.044),p(1.432,.009),p(1.438,.002),p(1.449,.001),
+        p(1.451,-.002),p(1.457,-.003),p(1.471,-.002),p(1.474,0),
+        p(1.483,-.001),p(1.489,.006),p(1.49,.037),p(1.482,.048),p(1.44,.048),p(1.432,.044)]
     })
-    press(b,mid?bronze:roof,visor,-s,0,4)
-    press(b,black,visor,-s,4,5)
-    t.face(visor.at(-1)!,iron,[s,0,0])
-    t.beam(orange,p(.258,1.463,-.081),p(.395,1.463,-.081),.029,.015)
+    if(mid){
+      press(b,black,elbow,s,0,3)
+      press(b,orange,elbow,s,3,4)
+      press(b,wick,elbow,s,4,5)
+      press(b,guide,elbow,s,5,7)
+      press(b,panel,elbow,s,7,8)
+      press(b,edge,elbow,s,8,10)
+      press(b,roof,elbow,s,10,13)
+      t.face(elbow.at(-1)!.slice(0,-1),black,[0,0,-1])
+    }else{
+      const outline=elbow.map(r=>[r[0],r[2],r[4],r[6],r[9],r[11],r[13]])
+      press(b,black,outline,s,0,2)
+      press(b,guide,outline,s,2,3)
+      press(b,edge,outline,s,3,5)
+      press(b,roof,outline,s,5,6)
+      t.face(outline.at(-1)!.slice(0,-1),black,[0,0,-1])
+    }
+    // A clamped shoe carries the optics and rear cable gland. The
+    // matte pad contacts the roof below the load spreader on all LODs.
+    t.box(seal,at(.368,1.424,-.18),[.094,.028,.212],mid?.009:0)
+    t.box(roof,at(.367,1.443,-.201),[.076,.031,.156],mid?.006:0)
     if(!mid)continue
-    t.beam(iron,p(.47,1.454,-.208),p(.471,1.454,-.29),.071,.063,.009)
-    t.pipe(iron,p(.461,1.454,-.247),p(.514,1.454,-.247),.034,fine?14:8)
-    t.pipe(seal,p(.509,1.454,-.247),p(.521,1.454,-.247),.03,fine?14:8)
-    t.pipe(lens,p(.515,1.454,-.247),p(.527,1.454,-.247),.022,fine?14:8,.018)
-    t.beam(black,p(.467,1.455,-.294),p(.454,1.439,-.411),.047,.029,.004)
-    t.beam(orange,p(.477,1.459,-.302),p(.467,1.448,-.399),.018,.014,.003)
-    t.beam(bronze,p(.264,1.433,-.085),p(.41,1.433,-.085),.004,.012)
+    t.pipe(iron,at(.345,1.457,-.231),at(.409,1.457,-.231),.031,fine?16:9)
+    t.pipe(edge,at(.404,1.457,-.231),at(.415,1.457,-.231),.026,fine?16:9)
+    t.pipe(black,at(.413,1.457,-.231),at(.418,1.457,-.231),.024,fine?16:9)
+    t.pipe(lens,at(.415,1.457,-.231),at(.42,1.457,-.231),.016,fine?16:9,.014)
+    t.beam(panel,at(.36,1.437,-.17),at(.151,1.436,-.17),.018,.043,.004)
     if(!fine)continue
-    t.pipe(steel,p(.522,1.454,-.247),p(.529,1.454,-.247),.006,8)
-    for(let j=1;j<5;j++)t.box(black,p(.258+j*.0274,1.463,-.074),[.004,.024,.007])
-    for(const x of [.238,.415])t.pipe(steel,p(x,1.462,-.089),p(x,1.462,-.079),.005,8)
+    t.pipe(obsidian,at(.417,1.457,-.231),at(.422,1.457,-.231),.009,12,.008)
+    for(const x of [.218,.324]){
+      t.pipe(black,at(x,1.442,-.17),at(x,1.448,-.17),.012,10)
+      t.pipe(steel,at(x,1.447,-.17),at(x,1.45,-.17),.007,6)
+    }
+    // Service strap wraps over the splice without covering the lens.
+    t.box(bronze,at(.191,1.488,-.039),[.011,.01,.052],.002)
   }
-  if(mid)castText(t,b.theme,'HIRE',.353,.061,white,Z,(x,v,d)=>[x,1.46+v,-.06+d],.009,seal,true)
+  if(mid)castText(t,b.theme,'HIRE',.306,.066,white,Z,(x,v,d)=>[x,1.465+v,.0145+d],.006,seal,true)
+  if(fine){
+    // One radio feed moulded into the trailing cable cover.
+    const sled=[[-.118,.041,1.488],[-.178,.036,1.483],[-.242,.025,1.454],[-.332,.012,1.429]].map(([z,x,h])=>
+      [[-x,1.416,z],[-x,h-.006,z],[0,h,z],[x,h-.006,z],[x,1.416,z]] as V[])
+    press(b,panel,sled,-1)
+    t.face(sled.at(-1)!,seal,[0,0,-1])
+  }
 }
 
 // The edge of the backlight runs from the luggage sill to the last

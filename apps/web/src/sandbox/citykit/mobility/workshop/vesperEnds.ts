@@ -46,7 +46,7 @@ const rearDie:RailEnd[]=[
   [.855, 2.038,1,    .532,.655,.821,0, .342,.461,.797,2.018,.808],
 ]
 const rearRoute=(b:Car)=>rearDie.filter((_,j)=>b.fine||
-  !(b.mid?[5,9,17,20,23]:[3,5,8,9,11,15,17,18,20,22,23]).includes(j))
+  !(b.mid?[5,9,17,20,23]:[3,5,8,9,11,15,17,18,20,23,24]).includes(j))
 
 // Location of the *actual* brake window. The same sections drive the
 // body aperture and the optical cassette. Near the wing the normal
@@ -75,21 +75,94 @@ function flank(b:Car,f:Frame,z:number,y:number){
   return foot+(rail-foot)*v-bend-cut*Math.min(v/.524,(1-v)/.476)
 }
 
+// Fold the upper corner and the trailing wheel shoe from the same
+// last section of the rear die. The lower folds follow the wing joint
+// all the way under the car. Keep the actual compressed seal between
+// the two returns rather than stopping one panel over an open tray.
 function wingJoint(b:Car,f:Frame,edge:V[],s:number){
-  // The installed part has a recessed gasket between its doubled
-  // lip and the matching wing. Both edges turn under the glazing.
-  const end=edge.slice(2,b.fine?28:24)
+  const {mid,fine}=b
+  const stop=fine?7:mid?6:3
+  const end=edge.slice(stop,fine?28:24)
   const form=(set:number,rise:number)=>end.map(([,y],i):V=>{
     const z=-2.105+set+.037*(y-.519)
-    const hem=!i||i===end.length-1?-.021:0
+    const hem=i===end.length-1?-.021:!i&&rise<0?.019:0
     return [s*(flank(b,f,z,y)+rise+hem),y,z]
   })
   const lip=form(-.004,.008),returnLip=form(.004,.006)
-  const skin=b.fine?[end,form(-.016,.011),lip]:[end,lip]
-  const joint=b.fine?[lip,form(.001,.002),returnLip]:[lip,returnLip]
-  press(b,b.ink,skin,-s)
-  press(b,seal,joint,-s)
-  press(b,b.ink,[returnLip,form(.025,-.011)],-s)
+  const skin=fine?[end,form(-.016,.011),lip]:[end,lip]
+  const joint=fine?[lip,form(.001,.002),returnLip]:[lip,returnLip]
+  const far=form(.025,-.011)
+  if(mid){
+    press(b,b.ink,skin,-s)
+    press(b,seal,joint,-s)
+    press(b,b.ink,[returnLip,far],-s)
+  }
+
+  // The folded leg takes the same 224 mm trailing floor height in all
+  // drawings. Its outer edge straightens to a 198 mm sacrificial shoe
+  // before the rolled opening. Use the unbent wing width at the toe.
+  const stations=[edge.slice(0,stop+1)]
+  const keel=(crest:V,h:number,depth:number)=>{
+    const z=crest[2]
+    const w=flank(b,f,z,b.r)
+    const p=(k:number,y:number):V=>[s*(w+k),y,z]
+    const row=[p(-.071,h+.023),p(depth-.037,h+.004),p(depth-.006,h),
+      p(depth,h+.006),p(depth+.001,h+.019),p(depth-.007,h+.033),
+      p(Math.max(.002,crest[0]*s-w-.005),crest[1]-.011),crest]
+    stations.push(fine?row:mid?[...row.slice(0,4),...row.slice(5)]:
+      [row[0],row[3],row[5],row[7]])
+  }
+  if(fine)keel(skin[1][0],.221,.018)
+  if(mid)keel(lip[0],.219,.017)
+  const sealAt=stations.length-1
+  if(fine)keel(joint[1][0],.219,.011)
+  if(mid)keel(returnLip[0],.218,.016)
+  const metalAt=stations.length-1
+  if(mid)keel(far[0],.213,.017)
+  const tailAt=stations.length-1
+  const rake:V[]=[]
+  // Use the two actual levels of the bumper swage. The reveal then
+  // carries the same highlight through the hinge to the wheel opening,
+  // even as the sacrificial shoe changes height underneath it.
+  const [bead,upper]=mid?far:end
+  const lap=s*upper[0]-flank(b,f,upper[2],upper[1])
+  const wing=(z:number,h:number,depth:number,crown:number)=>{
+    const v:V=[s*(flank(b,f,z,bead[1])+crown),bead[1],z]
+    keel(v,h,depth)
+    rake.push([s*(flank(b,f,z,upper[1])+lap),upper[1],z])
+  }
+  if(fine)wing(-2.056,.207,.018,.009)
+  if(mid)wing(-2.019,.202,.018,.010)
+  else wing(-2.062,.204,.016,.010)
+  if(fine)wing(-1.989,.199,.018,.010)
+  if(fine)wing(-1.959,.198,.017,.009)
+  if(mid)wing(-1.936,.198,.014,.007)
+  wing(b.axles[0]-f.arch-f.welt-.0007,.202,.01,.005)
+
+  const strip=(part:V[][])=>{
+    const hem=mid?3:1
+    if(mid)press(b,coal,part,-s,1,hem)
+    if(fine)press(b,flint,part,-s,hem,hem+1)
+    press(b,mid?cast:coal,part,-s,fine?hem+1:hem,hem+(fine?2:1))
+    press(b,b.ink,part,-s,hem+(fine?2:1))
+  }
+  if(mid){
+    strip(stations.slice(0,sealAt+1))
+    press(b,seal,stations.slice(sealAt,metalAt+1),-s,1)
+  }
+  strip(stations.slice(metalAt))
+  // Lap the crown under the existing wheel surround. The foot of the
+  // last station stays pinned to the arch through the steering sweep.
+  const crown=stations.slice(tailAt).map((v,i)=>[v[stop],i?rake[i-1]:mid?far[1]:edge[stop+1]])
+  press(b,b.ink,crown,-s)
+  const closure=stations.at(-1)!
+  // The undertray datum is already forward of the corner. Fan into
+  // it from the folded edge to avoid drawing a turned-over quad.
+  for(let k=1;k<stations.length;k++)
+    b.t.face([edge[0],stations[k-1][1],stations[k][1]],coal,[0,-1,0])
+  b.t.face([edge[0],closure[0],closure[1]],coal,[0,-1,0])
+  const cap=[...closure,rake.at(-1)!]
+  for(let i=1;i<cap.length-1;i++)b.t.face([cap[0],cap[i],cap[i+1]],iron,[0,0,1])
 }
 function tailPress(b:Car,f:Frame){
   const {mid,fine}=b
@@ -133,15 +206,15 @@ function tailPress(b:Car,f:Frame){
     // panel, without the separate deep packing box of the old tooling.
     if(x<=.173)for(let j=18;j<=24;j++)rows[j][2]=-2.412
     if(z<=2.265){
+      const bead=[0,-.019,.012,.018,.019,.011,.004,.012]
       const blend=saturate((2.31-z)/.149)
       for(let i=1;i<=27;i++){
         const point=rows[i],y=point[1]
-        const under=.028*saturate((.283-y)/.035)
         const fold=.016*saturate((y-h+.025)/.025)
         const feature=.005*saturate(1-Math.abs(y-.556)/.052)
         const lift=.006*saturate((y-.426)/.31)
-        const wing=flank(b,f,point[2],y)
-        const target=z<2.1?wing-.014:wing+.012+lift+feature-under-fold
+        const wing=flank(b,f,point[2],Math.max(y,b.r))
+        const target=i<8?wing+bead[i]:!mid&&z<2.17?wing-.014:wing+.012+lift+feature-fold
         point[0]+=blend*(s*target-point[0])
       }
     }
@@ -151,10 +224,8 @@ function tailPress(b:Car,f:Frame){
   const stops=fine?null:mid?[0,1,2,3,5,6,7,8,9,10,11,12,13,14,15,17,18,20,21,22,23,24,26,27,29]:
     [0,3,5,7,9,10,12,15,17,18,20,23,27,29]
   const rows=stops?frame.map(r=>stops.map(i=>r[i])):frame
-  if(mid){
-    wingJoint(b,f,rows[0],-1)
-    wingJoint(b,f,rows.at(-1)!,1)
-  }
+  wingJoint(b,f,rows[0],-1)
+  wingJoint(b,f,rows.at(-1)!,1)
   const paint=(m:Coating,i:number,j:number)=>press(b,m,rows,-1,i,j)
   const mask=(m:Coating,base:Coating,i:number,j:number,lo:number,hi:number)=>{
     const n=route.length-1,k=route.findIndex(v=>v[0]===lo),u=route.findIndex(v=>v[0]===hi)
@@ -659,26 +730,20 @@ function lids(b:Car){
 // receives a pressed lower apron. The part turns back over the iron
 // tray and laps under the upper skin. Its heel stands outside the
 // tyre sweep, with an opening inboard to clear the formed splash dog.
-function spat(b:Car,f:Frame,s:number,front:boolean){
+function spat(b:Car,f:Frame,s:number){
   const {fine,mid}=b
-  const a=front?1:-1
   const outer=f.arch+f.welt
-  const edge=b.axles[front?1:0]+a*(outer+.0007)
+  const edge=b.axles[1]+outer+.0007
   // Distance, lower hem height, cheek extension and flange height.
-  const shape=front?[
+  const shape=[
     [edge,.201,.016,.365],[1.915,.194,.019,.371],
     [1.942,.193,.021,.373],[1.986,.195,.022,.377],
     [2.039,.204,.023,.378],[2.083,.213,.021,.377],
     [2.122,.218,.019,.371],[2.163,.232,.015,.36],
-  ]:[
-    [edge,.204,.016,.365],[-1.937,.197,.019,.369],
-    [-1.966,.197,.021,.373],[-2.002,.199,.022,.377],
-    [-2.033,.205,.022,.381],[-2.066,.214,.019,.382],
-    [-2.094,.222,.013,.376],[-2.112,.231,.008,.37],
   ]
   // Carry the distant die through the high station of the wing,
   // covering the flange up to the same spring-line return at every LOD.
-  const stations=fine?shape:(mid?[0,2,5,7]:[0,front?4:3,7]).map(i=>shape[i])
+  const stations=fine?shape:(mid?[0,2,5,7]:[0,4,7]).map(i=>shape[i])
   const rows=stations.map(([z,bottom,depth,top])=>{
     const h=mid?bottom:Math.min(bottom,.224)
     const along=(z-edge)/(shape[7][0]-edge)
@@ -691,14 +756,14 @@ function spat(b:Car,f:Frame,s:number,front:boolean){
       p(depth-.006,shoulder+.009),p(.003,top-.012),
       p(-.013,top)]
   })
-  const hand=-s*a
+  const hand=-s
   const join=(endLine:V[])=>{
     // Split at the valley between the lower curl and the shoulder
     // bead. The two flanges turn away from each other here and a
     // single fan would span the small reverse draw at the upper arris.
     const last=endLine.length-1,fold=fine?8:last
     const panel=(i:number,j:number,k:number)=>
-      b.t.face([endLine[i],endLine[j],endLine[k]],iron,[0,0,-a])
+      b.t.face([endLine[i],endLine[j],endLine[k]],iron,[0,0,-1])
     for(let i=1;i<fold;i++)panel(0,i,i+1)
     if(fold<last){
       panel(0,fold,last)
@@ -728,7 +793,6 @@ export function vesperEnds(b:Car,f:Frame){
   for(const s of sides){
     cooling(b,s)
     returnAir(b,s)
-    spat(b,f,s,true)
-    spat(b,f,s,false)
+    spat(b,f,s)
   }
 }
