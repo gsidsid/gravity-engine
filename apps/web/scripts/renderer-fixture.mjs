@@ -276,10 +276,9 @@ ${draw}`)
         code=coverImages(code)
         break
       case 'light/pipeline.ts': {
-        const tiled=code.includes('this.paths.run(')
         if(values['path-light'] || paths || values.fullTrace || values.rays)
-          code=replace(code, "const traced = controls && (!!filter || experiments?.get('light') === 'paths')",
-            "const traced = true")
+          code=replace(code, `const traced = (import.meta.env.DEV || import.meta.env.MODE === 'test') &&
+      new URLSearchParams(globalThis.location?.search).get('light') === 'paths'`, 'const traced = true')
         if(values.cover)code=coverPipeline(code)
         code=code.replaceAll('1 + this.extra.times', '1 + (globalThis.__repeatFlightStage?.(this.extra.stage,this.extra.times) ?? this.extra.times)')
         code=code.replace('if (stage !== this.drawn_.name || !this.drawn_.target) return',
@@ -287,8 +286,8 @@ ${draw}`)
         if(paired){
           code=replace(code,'this.grid = pathGrid(++this.count)',
             '++this.count\n    this.grid = pathGrid(globalThis.__flightPhase ?? this.count)')
-          if(tiled)code=replace(code,'frame: this.count, moving:', 'frame: globalThis.__flightPhase ?? this.count, moving:')
-          assert.equal(code.split("setFloat('frame', this.count)").length,tiled?3:4)
+          code=replace(code,'frame: this.count, moving:', 'frame: globalThis.__flightPhase ?? this.count, moving:')
+          assert.equal(code.split("setFloat('frame', this.count)").length,3)
           code=code.replaceAll("setFloat('frame', this.count)","setFloat('frame', globalThis.__flightPhase ?? this.count)")
         }
         if (values.passes) code = markSections(code)
@@ -297,13 +296,8 @@ ${draw}`)
         // Same world, material passes and path resolution. Trace every
         // scheduled bounce and use a ray for the direct sun, even when
         // a cached answer would pass the ordinary validity checks.
-        if(tiled){
-          if(values.fullTrace)code=replace(code,'sparing: flag(!reset)','sparing: 0')
-          if(values.rays||values.fullTrace)code=replace(code,'this.portShare, this.sunlight?.plane)','this.portShare, undefined)')
-        }else{
-          if(values.fullTrace)code=replace(code,"effect.setFloat('sparing', flag(!this.reset && !this.freshPaths))","effect.setFloat('sparing', 0)")
-          if(values.rays||values.fullTrace)code=replace(code,"effect.setFloat('sunMapped', flag(this.mapped))","effect.setFloat('sunMapped', 0)")
-        }
+        if(values.fullTrace)code=replace(code,'sparing: flag(!reset)','sparing: 0')
+        if(values.rays||values.fullTrace)code=replace(code,'this.portShare, this.sunlight?.plane)','this.portShare, undefined)')
         break
       }
       default:return
