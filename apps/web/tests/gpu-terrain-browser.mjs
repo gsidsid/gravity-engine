@@ -8,15 +8,16 @@ import { fragmentSource } from '../src/sandbox/land/appearance.wgsl.ts'
 // inputs. Read every output so a missing draw or routing error cannot look
 // like successful simplification. The direct controls are physical inputs,
 // e.g. a flooded vs dry wood, not a second implementation of the shader.
-export async function exercise({ engine, scene, fragment, Matrix, RawTexture, RawTexture2DArray, Constants, ShaderLanguage }, air = false) {
+export async function exercise({ engine, scene, fragment, Matrix, RawTexture, RawTexture2DArray, Constants, ShaderLanguage }, air = false, profiles) {
   const index = engine.createIndexBuffer([0,1,2,0,2,3])
   const corners = [[-1,-1],[1,-1],[1,1],[-1,1]]
   const uv = [0,0,0,0]
   const texel = (...v) => RawTexture.CreateRGBATexture(Uint8Array.from(v),1,1,scene,false,false,1)
   const zero = texel(0,0,0,0)
+  const grain = profiles && texel(184,74,251,221)
   const textures = {
     skin:texel(128,128,128,128), exposure:texel(255,255,0,0),
-    cover:zero, shadows:zero, pebbled:zero, strewn:zero, gravel:zero,
+    cover:zero, shadows:zero, pebbled:profiles ? texel(180,105,47,255) : zero, strewn:zero, gravel:zero,
     forest:texel(187,160,131,37), forestKinds:texel(44,83,41,130),
     crags:new RawTexture2DArray(Uint8Array.of(168,133,170,210,135,115,166,104),1,1,2,
       Constants.TEXTUREFORMAT_RGBA,scene,false,false,1),
@@ -35,7 +36,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
       outputs:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
       width:12, height:12, attributeNames:fields, samplers:Object.keys(textures),
     })
-    const cases = air ? {
+    const cases = profiles ?? (air ? {
       dry:{}, sand:{arid:[0,1,0,0]}, hidden:{mist:true}, buried:{mist:true,arid:[0,1,0,0]},
       bank:{depth:.04,mist:true}, bankClear:{depth:.04},
       lake:{depth:.62,mist:true}, lakeClear:{depth:.62}, deepForest:{depth:.62,woods:1},
@@ -52,7 +53,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
       forest:{woods:1,range:3000}, pond:{depth:.65,range:3000},
       flooded:{woods:1,depth:.65,range:3000,rain:true}, shore:{height:.1}, probe:{probe:true,rain:true},
       damp:{rain:true}, covered:{rain:true,roof:240}, wash:{rain:true,tide:2}, frozen:{rain:true,cold:true},
-    }
+    })
     for (const [key, settings] of Object.entries(cases)) {
       if (!tiled && settings.depth) continue
       const { height=.5, range=60, normal=[0,1,0], cold, woods=0 } = settings
@@ -107,7 +108,11 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
         effect.setFloat2('season',0,1)
         effect.setFloat2('lay',1,0)
         effect.setFloat('viewDistance',70000)
-        effect.setFloat('detailGrain',.001)
+        if (profiles) {
+          effect.setTexture('gravel',settings.gravel ? grain : zero)
+          effect.setFloat4('pebbledFrame',0,0,576,settings.cover ? 1 : 0)
+        }
+        effect.setFloat('detailGrain',settings.pixel ? settings.pixel/(range-height) : .001)
         effect.setFloat('shoreLevel',key === 'shore' ? 0 : -50)
         effect.setFloat4('aperture',0,0,0,0)
         effect.setFloat4('glimpse',1,1,1,settings.probe ? .3 : 0)
@@ -135,6 +140,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
     program.dispose()
   }
   for (const map of new Set(Object.values(textures))) map.dispose()
+  grain?.dispose()
   engine._releaseBuffer(index)
   return result
 }

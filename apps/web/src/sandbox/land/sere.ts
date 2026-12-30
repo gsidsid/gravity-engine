@@ -47,14 +47,3 @@ export function drying(data: Pick<LandData, 'globe' | 'place' | 'summer'>) {
 }
 export const seasonOf = ({ globe, place, summer = 1 }: Pick<LandData, 'globe' | 'place' | 'summer'>) =>
   globe && place ? seasonAt(place[0] / 1e6, summer) : seasonAt(90, 1)
-
-/** The same for the ground. uneven_: crowns are dry sooner and hollows later. */
-export const sereGLSL = `
-uniform vec2 season;
-float sereAt(float kelvin,float moist,float depth,float yearly_,float uneven_){
-  float lack=clamp(.45+.0115*(kelvin-287.),.3,.68)-moist-2.*season.x*smoothstep(0.,.3,moist)+.35*(.6-depth);
-  float cooled=max(0.,kelvin-yearly_)*(1.-season.y);
-  return max(smoothstep(-.08,.24,lack+uneven_)*smoothstep(279.,289.,kelvin),
-    .6*smoothstep(0.,14.,cooled)*smoothstep(0.,10.,284.-kelvin+cooled+20.*uneven_));
-}
-`

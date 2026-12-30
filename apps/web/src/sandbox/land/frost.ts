@@ -3,7 +3,7 @@ import type { Place } from '../simulation/worlds.ts'
 import type { reading } from './reading.ts'
 
 // Where frozen ground holds water, and where frost has pressed bare silt up,
-// for what grows there. `arctic.ts` draws the same shapes from the same numbers.
+// for the planting and ground-cover surveys.
 
 const lot = [0, 0]
 function lots(i: number, j: number) {
@@ -16,7 +16,7 @@ function lots(i: number, j: number) {
   return lot
 }
 const wave = [0, 0]
-/** The same as `swell` of `ground.ts`, to the last lattice corner. */
+/** Smooth fields on the same station lattice as the planting survey. */
 function swell(x: number, z: number) {
   x *= 0.663
   z *= 0.663
@@ -165,7 +165,7 @@ type Seat = ReturnType<typeof homes>[number]
 const seenFrom = (x: number, z: number, [a, b, c, s]: Seat) =>
   [(x - a) * c + (z - b) * s, (z - b) * c - (x - a) * s] as const
 /** A place in the metres of the closest station, how far the land of the next one
- * is, and how low the ground lies. `homeAt` and `lowland` of the shader. */
+ * is, and how low the ground lies. */
 export function homeward(stations: readonly Seat[], x: number, z: number) {
   if (stations.length === 1) {
     const at = seenFrom(x, z, stations[0])
@@ -273,7 +273,7 @@ function exposure(data: Position) {
   }
 }
 
-/** Metres that the hummocks of the shader lie below the drawn land at a place. */
+/** Depress the grass roots by this many metres in low tundra hollows. */
 export function mounds(data: { place?: Place; at?: readonly [number, number] }) {
   const stations = homes(data.place, data.at ?? [0, 0])
   return (
