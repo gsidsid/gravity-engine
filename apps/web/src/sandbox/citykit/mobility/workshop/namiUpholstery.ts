@@ -7,9 +7,14 @@ export const namiForm=String.raw`
                 // The neck support stands free of the shoulder on two
                 // stainless posts. The rear pair tuck into the hatch.
                 if(rest){
-                  centre.y=seatRise+(second?.087:.102);
-                  centre.z=.008;
-                  size=vec3(second?.128:.137,.066,.072);
+                  centre.y=seatRise+(second ? .053 : chair==0 ? .101 : .065);
+                  centre.z=.006;
+                  size=second ? vec3(.146,.054,.061) :
+                    chair==0 ? vec3(.133,.066,.071) : vec3(.127,.061,.063);
+                }else if(second){
+                  // Split at x=121 mm, leaving 6 mm between leaves.
+                  centre.x=.0605-.0305*sign(x);
+                  size.xz=vec2(.3035-.0605*sign(x),.087);
                 }else size.xz=vec2(.211,.117);
               }
 `
@@ -20,10 +25,26 @@ export const namiForm=String.raw`
 export const namiBolster=String.raw`
                   if(bucket){
                     vec2 rollOff=max(vec2(0.),r.yy-vec2(.096,.028));
-                    float wing=max(.0,.151-abs(r.x));
-                    float margin=r.z>0.?.365*wing:.044-.091*wing;
-                    boxCore.xz=max(vec2(.001),size.xz-radius-
-                      vec2(.348,.244)*rollOff-vec2(0.,margin));
+                    if(second){
+                      boxCore.xz=size.xz-radius-vec2(.081,.091)*rollOff;
+                      boxCore.z-=.009;
+                    }else{
+                      // A continuous, shallow return behind the bolster.
+                      // Splitting at the depth origin tears the silhouette
+                      // of the nearer front chair on a raking approach.
+                      float cup=max(.0,.142-abs(r.x));
+                      boxCore.xz=max(vec2(.001),size.xz-radius-
+                        vec2(.348,.203)*rollOff-vec2(0.,.025+.102*cup));
+                      if(abs(chairD.x)>.44){
+                        vec3 rise=r-clamp(r,-boxCore,boxCore);
+                        float reach=length(rise);
+                        if(r.y>.096)rise.y+=.348*abs(rise.x);
+                        if(r.y>.028&&boxCore.z>.001)rise.y+=.203*abs(rise.z);
+                        if(cup>0.&&boxCore.z>.001)rise.x-=.102*sign(r.x)*abs(rise.z);
+                        float approach=max(.00001,max(.145*reach,-dot(rise,chairD)));
+                        stepLength=.966*reach/approach;
+                      }
+                    }
                   }
 `
 
@@ -33,9 +54,10 @@ export const namiCover=String.raw`
               if(senTrim){
                 if(bucket){
                   vec3 n=paddingNormal;
-                  if(r.y>.096)n.y+=.348*abs(n.x);
-                  if(r.y>.028)n.y+=.244*abs(n.z);
-                  if(abs(r.x)<.151)n.x-=(r.z>0.?.365:-.091)*sign(r.x)*abs(n.z);
+                  if(r.y>.096)n.y+=(second ? .081 : .348)*abs(n.x);
+                  float relief=.045-.203*max(.0,r.y-.028)-.102*max(.0,.142-abs(r.x));
+                  if(r.y>.028&&(second||relief>.001))n.y+=(second ? .091 : .203)*abs(n.z);
+                  if(!second&&abs(r.x)<.142&&relief>.001)n.x-=.102*sign(r.x)*abs(n.z);
                   paddingNormal=normalize(n);
                 }
                 // Cocoa waxed hide over a charcoal tub, oatmeal and
@@ -46,16 +68,19 @@ export const namiCover=String.raw`
                 vec3 wool=lotCode>=42.?vec3(.309,.275,.217):
                   lotCode>=21.?vec3(.204,.268,.313):vec3(.192,.249,.235);
                 vec3 shell=vec3(.086,.092,.101);
+                if(second)leatherEdge=mix(vec3(.121,.127,.143),wool,.26);
                 float y=r.y+size.y;
                 float end=abs(r.x)-size.x*.673+(rest?.174:.403)*max(.0,r.y-size.y+.132);
-                float bound=rest?abs(r.y)-.041:end;
+                // A wrapped headrest. Continue the textile over its
+                // leading edge and pick up only the narrow rear welt.
+                float bound=rest ? abs(r.y)-size.y*.81 : end;
                 float cover=max(bound,-r.z+(rest?.019:.016));
                 float panel=1.-smoothstep(-.014-aa,.013+aa,cover);
                 float band=abs(r.z-(rest?-.027:-.019)+.028*max(.0,r.y));
                 float lip=1.-smoothstep(-.003-aa,.005+aa,r.z+(rest?.027:.019));
                 float edgeLine=1.-smoothstep(.001,.006+aa,band);
                 float rollStitch=1.-smoothstep(.001,.005+aa,abs(cover-.004));
-                vec3 facing=mix(leatherEdge,rest?leatherEdge*.77:wool,panel);
+                vec3 facing=mix(leatherEdge,rest ? mix(wool,leatherEdge,.47) : wool,panel);
                 if(rest){
                   // The welt is stitched down to the lower front edge
                   // on each pad. The spring-return rear squab is lower.
@@ -63,8 +88,19 @@ export const namiCover=String.raw`
                   float edge=1.-smoothstep(.001,.006+aa,seam);
                   facing*=1.-.183*edge;
                   facing+=vec3(.117,.098,.071)*(1.-smoothstep(.001,.005+aa,abs(seam-.008)));
+                }else if(second){
+                  // Shallow vertical channels stop below the piping on
+                  // the folded upper rail. The centre back splits once.
+                  float binding=abs(r.x)-size.x+.044;
+                  float course=1.-smoothstep(.002,.006+aa,abs(y-.329+.064*r.x));
+                  float rib=abs(fract(14.*r.x+.5)-.5);
+                  float bunch=1.-smoothstep(.022,.124+aa*8.,rib);
+                  facing=mix(wool,leatherEdge,smoothstep(-.038-aa,.004+aa,binding));
+                  facing*=1.-.127*bunch-.197*course;
+                  facing+=.062*(1.-smoothstep(.002,.007+aa,abs(binding)));
+                  if(y>.365)facing=mix(facing,leatherEdge,.56);
                 }else{
-                  float rib=abs(fract((r.y+.358*abs(r.x))*(second?12.:15.)+.5)-.5);
+                  float rib=abs(fract((r.y+.358*abs(r.x))*15.+.5)-.5);
                   float pinch=1.-smoothstep(.018,.103+aa*9.,rib);
                   facing*=1.-panel*(.17*pinch+.142*smoothstep(-.059,.001,cover));
                   // Sew the yoke down over each outer bolster. The
@@ -93,7 +129,7 @@ export const namiCover=String.raw`
                   }
                 }
                 upholstery=mix(facing,shell,lip);
-                upholstery+=vec3(.191,.148,.094)*(edgeLine+.658*rollStitch);
+                upholstery+=vec3(.142,.127,.104)*(edgeLine+.543*rollStitch);
                 upholstery*=.787+.213*smoothstep(.005,.121,y);
               }
 `
@@ -115,27 +151,28 @@ export const namiGuides=String.raw`
               float span=front?.626:.581;
               float y=yz.x-.769,h=y/span;
               if(h<-.05||y>span+.047)continue;
-              float z=yz.y-(front?mix(-.074,-.128,h):mix(-1.265,-1.093,h));
+              float z=yz.y-(front?mix(-.129,-.165,h):mix(-1.308,-1.102,h));
               if(abs(z)>.094)continue;
               float belt=max(abs(z)-.0235,y-span);
-              float buckle=max(abs(y-span*.516)-.032,abs(z-.006)-.035);
-              float tongue=max(abs(y-span*.516)-.014,abs(z-.049)-.019);
+              float stop=span*(front ? .508 : .357);
+              float buckle=max(abs(y-stop)-.027,abs(z-.006)-.031);
+              float tongue=max(abs(y-stop)-.012,abs(z-.045)-.017);
               float guide=max(abs(y-span)-.034,abs(z+.019)-.054);
               guide=max(guide,.7071*(abs(y-span)+abs(z+.019)-.075));
               float cut=min(min(belt,buckle),min(guide,tongue));
               if(cut>=aa)continue;
               float binding=1.-smoothstep(.001,.004+aa,abs(abs(z)-.018));
-              vec3 web=vec3(.144,.128,.112)+binding*vec3(.156,.092,.048);
+              vec3 web=vec3(.084,.087,.089)+binding*vec3(.059,.054,.043);
               if(guide<.0){
                 web=vec3(.109,.118,.124);
                 float circular=length(vec2(y-span,z+.045));
                 web+=.347*(1.-smoothstep(.009,.014+aa,circular));
                 web+=.187*(1.-smoothstep(.004,.011+aa,max(abs(y-span+.014),abs(z)-.021)));
               }else if(buckle<.0||tongue<.0){
-                web=vec3(.496,.489,.431);
-                float hole=length(vec2(y-span*.516,z-.052));
+                web=vec3(.337,.336,.301);
+                float hole=length(vec2(y-stop,z-.049));
                 web-=.375*(1.-smoothstep(.006,.009+aa,hole));
-                if(abs(z)<.022)web*=abs(y-span*.516)<.023?.214:.561;
+                if(abs(z)<.022)web*=abs(y-stop)<.018?.214:.561;
               }
               cabin=mix(cabin,web*fill,1.-smoothstep(-aa,aa,cut));
               if(cut<.0)closest=t;
