@@ -1,4 +1,4 @@
-name: Capital kerbgasket1203 study
+name: Capital kerbvalve1214 study
 on:
   workflow_dispatch:
 permissions:
@@ -43,6 +43,18 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: foredraftFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/foredraftFit.mjs 2>&1 | tee foredraftFit.txt
+      - name: coupe
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
       - name: fishtailFit
         if: success() || failure()
         shell: bash
@@ -55,16 +67,16 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/keystoneFit.mjs 2>&1 | tee keystoneFit.txt
-      - name: coupe
+      - name: airgateFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/airgateFit.mjs 2>&1 | tee airgateFit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbgasket1203-${{ matrix.mission }}
+          name: kerbvalve1214-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
