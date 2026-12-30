@@ -1,14 +1,11 @@
 // node tests/gpu-trace.test.mjs --gpu
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { withGPU } from './gpu-fixture.mjs'
+import { withLightControl } from './light-oracle.mjs'
 
 if (process.argv.includes('--gpu'))
   test('the native light path preserves all three signals through a city handoff and history reuse', async () => {
-    const rows = await withGPU(async () => {
-      const { exercise } = await import('/tests/gpu-trace-browser.mjs')
-      return exercise(window.fixture)
-    })
+    const rows = await withLightControl('trace')
     console.log(JSON.stringify(rows))
     assert.equal(rows.length, 5)
     for (const row of rows) {

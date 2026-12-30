@@ -4,7 +4,7 @@ import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
 import { pathCamera, pathInputs, pathOutputs, pathMath, pathFloats, writePathCamera } from '../src/sandbox/light/pathBindings.ts'
 import { sceneRays } from '../src/sandbox/light/rays.ts'
 import { tracePaths } from '../src/sandbox/light/trace.wgsl.ts'
-import { traceShader } from '../src/sandbox/light/passes.ts'
+import { rasterControl } from './light-oracle-browser.mjs'
 import { settlement } from './gpu-rays-browser.mjs'
 
 const full = [35, 25]
@@ -15,7 +15,16 @@ fn dense(@builtin(global_invocation_id) id: vec3u) {
   if (all(id.xy < textureDimensions(guideOut))) { tracePixel(id.xy); }
 }`
 
-export function surfaces({ RawTexture, RawCubeTexture, scene, Constants }, size = full) {
+export function baseSurface({ RawTexture, scene, Constants }, [width, height] = full) {
+  const data = new Uint8Array(width * height * 4)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
+    data.set([122, 156, y * 7, [30, 87, 164, 242][(x + y) % 4]], (y * width + x) * 4)
+  return new RawTexture(data, width, height, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1,
+    Constants.TEXTURETYPE_UNSIGNED_BYTE)
+}
+
+export function surfaces(fixture, size = full) {
+  const { RawTexture, RawCubeTexture, scene, Constants } = fixture
   const [pathW, pathH] = size.map(v => Math.ceil(v / 2))
   const pixels = (width, height, f, byte = false) => {
     const data = []
@@ -38,7 +47,7 @@ export function surfaces({ RawTexture, RawCubeTexture, scene, Constants }, size 
       [0, 0, 0, x === 0 ? -4100 : x === 1 ? -6.25 : (x + 2 * y) % 19 === 1 ? 1 : 0]),
     surfaceNormal: pixels(...size, (x, y) => x % 6 === 5 ? [128, 0, 0, 0] :
       y % 5 === 0 ? [155, 192, 31, 27] : [127, 255, 255, 255], true),
-    surfaceBase: pixels(...size, (x, y) => [122, 156, y * 7, [30, 87, 164, 242][(x + y) % 4]], true),
+    surfaceBase: baseSurface(fixture, size),
     surfaceMeta: pixels(...size, (x, y) => [12, 175, 177, codes[(x + y) % codes.length]], true),
     sunMap: pixels(16, 16, x => [x < 7 ? 0 : x > 8 ? 4 : 1.2]),
     roof: pixels(16, 16, x => [x < 8 ? 3 : 0]),
@@ -62,48 +71,6 @@ export function camera({ Matrix }, web, frame, mode) {
     rays, frame, sparing: Number(mode === 'history'), moving: 0, reset: 0, sunward: plane.toward,
     sunSpread: .0068, sunLight: [4.75, 4.4, 4.3], kindled: .33, skyMips: mode === 'open' ? 0 : 2,
     shown: .65, grounded: Number(mode !== 'open'),
-  }
-}
-
-async function oracle({ fragment }, maps) {
-  const axes = ['observer', 'siteBefore', 'shipBefore']
-  const scalar = ['frame', 'sparing', 'shown', 'sunSpread', 'kindled', 'skyMips', 'grounded']
-  const fx = await fragment({
-    width, height, source: traceShader.replace('in vec2 vUV', 'varying vec2 vUV'),
-    outputs: ['rgba16float', 'rgba16float', 'rgba16float'], samplers: Object.keys(maps),
-    uniforms: [...axes, ...scalar, 'lens', 'clip', 'full', 'pathGrid', 'sunward', 'sunLight',
-      'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'plan', 'portShare',
-      'sunMapped', 'sunAcross', 'sunUp', 'sunToward', 'sunBox'],
-  })
-  return {
-    draw(view) {
-      fx.draw(e => {
-        const { rays: r } = view
-        for (const [key, map] of Object.entries(maps)) e.setTexture(key, map)
-        for (const key of axes) e.setMatrix(key, view[key])
-        for (const key of scalar) e.setFloat(key, view[key])
-        for (const key of ['clip', 'full']) e.setFloat2(key, ...view[key])
-        for (const key of ['lens', 'pathGrid']) e.setFloat4(key, ...view[key])
-        for (const key of ['sunward', 'sunLight']) e.setFloat3(key, ...view[key])
-        e.setMatrix('toSite', r.toSite)
-        e.setFloat4('roots', ...r.roots)
-        e.setFloat4('plan', ...r.plan)
-        e.setFloat('portShare', r.portShare)
-        e.setFloat('streetRise', r.streetRise)
-        e.setFloat('chartBend', r.chartBend)
-        e.setFloat3('terminalLow', ...r.terminalBounds.slice(0,3))
-        e.setFloat3('terminalHigh', ...r.terminalBounds.slice(3))
-        e.setFloat('sunMapped', Number(!!r.sun))
-        if (r.sun) {
-          e.setFloat3('sunAcross', ...r.sun.across)
-          e.setFloat3('sunUp', ...r.sun.up)
-          e.setFloat3('sunToward', ...r.sun.toward)
-          e.setFloat4('sunBox', ...r.sun.box)
-        }
-      })
-    },
-    read: i => fx.read(i),
-    dispose: () => fx.dispose(),
   }
 }
 
@@ -176,22 +143,47 @@ function compare(mode, frame, a, b) {
   return row
 }
 
-export async function exercise(fixture) {
+// The raster control used this cube before the first path dispatch.
+// A raw texture read only checks storage. Exercise the sampled view, too.
+async function checkCube(fixture, sky) {
+  const probe = await fixture.fragment({
+    source: `
+    var sky: texture_cube<f32>;
+    var skySampler: sampler;
+    @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
+      let face = u32(input.position.x);
+      let level = floor(input.position.y);
+      let direction = array<vec3f,6>(vec3f(1,0,0),vec3f(-1,0,0),vec3f(0,1,0),vec3f(0,-1,0),vec3f(0,0,1),vec3f(0,0,-1))[face];
+      fragmentOutputs.color = textureSampleLevel(sky,skySampler,direction,level);
+    }`, samplers: ['sky'], width: 6, height: 3,
+  })
+  probe.draw(e => e.setTexture('sky', sky))
+  const sample = await probe.read()
+  probe.dispose()
+  for (let i = 0; i < 18; ++i) {
+    const face = i % 6
+    // 4×4 blue ramp averages to 142.5 at the centre, with one byte
+    // of rounding in the two-stage box filter.
+    const expected = [70 + 18 * face, 105 + 12 * face, 142.5, 255]
+    for (let c = 0; c < 4; ++c) if (!(Math.abs(sample[i * 4 + c] - expected[c]) <= (c === 2 ? 1.5 : 1)))
+      throw Error(`Invalid face ${face}, level ${Math.floor(i / 6)}, channel ${c}: ${sample[i * 4 + c]}`)
+  }
+}
+
+export async function exercise(fixture, encoded) {
   const web = settlement(fixture), maps = { ...surfaces(fixture), web: web.texture }
   fixture.engine.flushFramebuffer()
-  const paths = await native(fixture, maps), expected = await oracle(fixture, maps), rows = []
+  const paths = await native(fixture, maps), expected = await rasterControl(encoded, 'trace', width * height * 4), rows = []
+  await checkCube(fixture, maps.sky)
   for (const [mode, frame] of [['open', 0], ['town', 1], ['incoming', 2], ['dropped', 3], ['history', 1031]]) {
     const view = camera(fixture, web, frame, mode)
-    expected.draw(view)
-    const a = []
-    for (let i = 0; i < 3; i++) a.push(await expected.read(i))
+    const a = expected(mode)
     paths.draw(view)
     const b = []
     for (let i = 0; i < 3; i++) b.push(await paths.read(i))
     rows.push(compare(mode, frame, a, b))
   }
   paths.dispose()
-  expected.dispose()
   web.dispose()
   for (const [name, map] of Object.entries(maps)) if (name !== 'web') map.dispose()
   return rows

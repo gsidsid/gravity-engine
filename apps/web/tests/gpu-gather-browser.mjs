@@ -1,9 +1,9 @@
 import { lightView } from '../src/sandbox/light/dispatch.ts'
 import { gatherPaths } from '../src/sandbox/light/gather.wgsl.ts'
 import { pathCamera, pathMath, pathOutputs, pathFloats, writePathCamera } from '../src/sandbox/light/pathBindings.ts'
-import { gatherShader } from '../src/sandbox/light/passes.ts'
+import { rasterControl } from './light-oracle-browser.mjs'
 import { settlement } from './gpu-rays-browser.mjs'
-import { camera, native as dense, surfaces } from './gpu-trace-browser.mjs'
+import { baseSurface, camera } from './gpu-trace-browser.mjs'
 
 export const shader = pathCamera + pathOutputs + pathMath + gatherPaths + `
 @compute @workgroup_size(16,8)
@@ -47,28 +47,6 @@ async function native({ device, read }, width, height, maps) {
   }
 }
 
-async function oracle({ fragment }, width, height, maps) {
-  const axes = ['observer', 'siteBefore', 'shipBefore']
-  const fx = await fragment({
-    width, height, source: gatherShader.replace('in vec2 vUV', 'varying vec2 vUV'),
-    outputs: ['rgba16float', 'rgba16float', 'rgba16float'], samplers: names,
-    uniforms: [...axes, 'lens', 'clip', 'full', 'pathGrid', 'moving', 'reset'],
-  })
-  return {
-    draw(view) {
-      fx.draw(e => {
-        for (const key of names) e.setTexture(key, maps[key])
-        for (const key of axes) e.setMatrix(key, view[key])
-        for (const key of ['clip', 'full']) e.setFloat2(key, ...view[key])
-        for (const key of ['lens', 'pathGrid']) e.setFloat4(key, ...view[key])
-        for (const key of ['moving', 'reset']) e.setFloat(key, view[key])
-      })
-    },
-    read: i => fx.read(i),
-    dispose: () => fx.dispose(),
-  }
-}
-
 function compare(mode, current, a, b) {
   const row = { mode, mixed: 0, clear: 0, rest: 0, capped: 0, classification: 0,
     peak: [0, 0, 0], mean: [0, 0, 0], worst: [] }
@@ -97,20 +75,18 @@ async function render(stage, view) {
   return results
 }
 
-export async function exercise(fixture) {
+export async function exercise(fixture, encoded) {
   const { Matrix, RawTexture, Constants, scene } = fixture
   const web = settlement(fixture)
-  const source = { ...surfaces(fixture), web: web.texture }
-  fixture.engine.flushFramebuffer()
-  const trace = await dense(fixture, source)
   const [width, height] = camera(fixture, web, 0, 'town').full.map(n => Math.ceil(n / 2))
-  const maps = { surfaceBase: source.surfaceBase }
+  const maps = { surfaceBase: baseSurface(fixture) }
   const words = width * height * 4
   for (const key of names.slice(0, 6))
     maps[key] = new RawTexture(new Uint16Array(words), width, height, Constants.TEXTUREFORMAT_RGBA,
       scene, false, false, 1, Constants.TEXTURETYPE_HALF_FLOAT)
   const gather = await native(fixture, width, height, maps)
-  const raster = await oracle(fixture, width, height, maps)
+  fixture.engine.flushFramebuffer()
+  const raster = await rasterControl(encoded, 'gather', words, 6)
   const rows = []
   let prior
   for (const [mode, frame] of [
@@ -118,7 +94,10 @@ export async function exercise(fixture) {
     ['rest', 1031], ['borrow', 1031], ['poison', 1031], ['outside', 1031], ['edge', 1031],
   ]) {
     const view = camera(fixture, web, frame, frame > 1000 ? 'history' : 'town')
-    const current = await render(trace, view)
+    // Freeze the incident light alongside its independently gathered result.
+    // GPU-specific sky filtering must not contaminate this reprojection test.
+    const controls = raster(mode)
+    const current = controls.slice(3)
     const past = Array.from({ length: 3 }, () => new Float32Array(words))
     for (let i = 0; i < words; i += 4) {
       const x = (i / 4) % width, y = Math.floor(i / (4 * width))
@@ -141,16 +120,13 @@ export async function exercise(fixture) {
     }
     const signals = [...current, ...(mode === 'reproject' ? prior : past)]
     for (let i = 0; i < 6; i++) maps[names[i]].update(new Uint16Array(new Float16Array(signals[i]).buffer))
-    const expected = await render(raster, view)
+    const expected = controls.slice(0, 3)
     const actual = await render(gather, view)
     rows.push(compare(mode, current, expected, actual))
     prior = actual
   }
   gather.dispose()
-  raster.dispose()
-  trace.dispose()
   web.dispose()
-  for (const [name, t] of Object.entries(source)) if (name !== 'web') t.dispose()
-  for (const key of names.slice(0, 6)) maps[key].dispose()
+  for (const t of Object.values(maps)) t.dispose()
   return rows
 }

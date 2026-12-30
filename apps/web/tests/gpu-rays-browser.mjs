@@ -1,55 +1,11 @@
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { lightView } from '../src/sandbox/light/dispatch.ts'
-import { viewTraversal } from '../src/sandbox/light/trace.ts'
-import { shelter } from '../src/sandbox/light/rain.ts'
-import { sunLookup } from '../src/sandbox/light/sunmap.ts'
+import { rasterControl } from './light-oracle-browser.mjs'
 import { openWeb } from '../src/sandbox/light/web.ts'
 import { rayFields, viewRays } from '../src/sandbox/light/rays.wgsl.ts'
 import { sceneRays, writeRayFields, rayFloats } from '../src/sandbox/light/rays.ts'
 
 const width = 64, height = 16, count = width * height
-const reference = `
-precision highp float;
-precision highp int;
-layout(location=0) out vec4 firstOutput;
-layout(location=1) out vec4 secondOutput;
-${viewTraversal}
-${shelter}
-${sunLookup}
-void main(){
-  ivec2 at=ivec2(gl_FragCoord.xy);
-  vec2 q=vec2(at.x,at.y%16);
-  int row=at.y/16;
-  bool above=(at.x&2)==0;
-  vec3 p=vec3(q.x*.125-.9375,above?20.:-3.,q.y*.15625-.25);
-  vec3 d=vec3((at.x&4)==0?.015625:0.,above?-1.:1.,0.);
-  traceStatic=roots.x>=0.&&commissioned(q);
-  roofPresent=traceStatic;
-  vec3 o=rayOrigin(p,p+vec3(0.,.125,0.),(at.x&1)==0?1:9);
-  Hit hit=castRay(o,d,28.);
-  if(row==0){
-    firstOutput=vec4(hit.t,float(hit.tri),float(hit.solid),float(traceStatic));
-    secondOutput=vec4(hit.bary,float(blocked(o,d,17.)),float(blockedByMovers(o,d,28.)));
-  }else if(row==1){
-    firstOutput=secondOutput=vec4(0.);
-    if(hit.solid>=0){
-      Matter m=matterAt(hit,d);
-      firstOutput=vec4(m.albedo,m.rough);
-      secondOutput=vec4(m.normal,m.metal);
-    }
-  }else if(row==2){
-    vec3 glow=vec3(0.);
-    if(hit.solid>=0)glow=matterAt(hit,d).glow;
-    vec3 site=vec3(p.x,.7,p.z);
-    vec3 n=(at.x&7)==0?vec3(0.,-1.,0.):vec3(0.,1.,0.);
-    firstOutput=vec4(glow,open(site));
-    secondOutput=vec4(sunFromMap(site,n,false),sunFromMap(site,n,true),float(blocked(o,d,4.)),float(commissioned(q)));
-  }else{
-    firstOutput=vec4(o,1.);
-    secondOutput=vec4(0.);
-  }
-}`
-
 const shader = `
 struct Camera { prefix: vec4f, ${rayFields} }
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -136,20 +92,15 @@ function compare(name, expected, actual) {
   }
 }
 
-export async function exercise(fixture) {
-  const { device, fragment, Matrix, RawTexture, scene, Constants } = fixture
+export async function exercise(fixture, encoded) {
+  const { device, Matrix, RawTexture, scene, Constants } = fixture
   const web = settlement(fixture)
   const map = value => new RawTexture(Float32Array.from({ length: 256 }, (_, i) => value(i % 16)),
     16, 16, Constants.TEXTUREFORMAT_R, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
   const roof = map(x => x < 8 ? 3 : 0), sunMap = map(x => x < 7 ? 0 : x > 8 ? 4 : 1.2)
   const plan = [-1, -1, 8, 4], toSite = Matrix.Translation(.0625, .5, .0625)
   const sun = { across: [1, 0, 0], up: [0, .6, -.8], toward: [0, .8, .6], box: [-1, -2, 8, 4] }
-  const fx = await fragment({
-    width, height: height * 4, outputs: ['rgba32float', 'rgba32float'], source: reference,
-    uniforms: ['toSite', 'plan', 'roots', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh',
-      'portShare', 'sunBox', 'sunAcross', 'sunUp', 'sunToward', 'sunMapped'],
-    samplers: ['web', 'sunMap', 'roof'],
-  })
+  const control = await rasterControl(encoded, 'rays', 8 * 4 * count, 1)
   const module = device.createShaderModule({ label: 'Ray equivalence', code: shader })
   const pipeline = await device.createComputePipelineAsync({
     label: 'Ray equivalence', layout: 'auto', compute: { module, entryPoint: 'probe' },
@@ -173,25 +124,7 @@ export async function exercise(fixture) {
     if (name === 'movers') fields.roots[0] = -1
     if (name === 'fixed') fields.roots[2] = 0
     if (name === 'disabled') fields.roots[3] = 0
-    fx.draw(e => {
-      e.setTexture('web', web.texture)
-      e.setTexture('roof', roof)
-      e.setTexture('sunMap', sunMap)
-      e.setFloat4('plan', ...plan)
-      e.setMatrix('toSite', toSite)
-      e.setFloat4('roots', ...fields.roots)
-      e.setFloat('portShare', share)
-      e.setFloat('streetRise', fields.streetRise)
-      e.setFloat('chartBend', fields.chartBend)
-      e.setFloat3('terminalLow', ...web.terminalBounds.slice(0, 3))
-      e.setFloat3('terminalHigh', ...web.terminalBounds.slice(3))
-      e.setFloat('sunMapped', Number(!!fields.sun))
-      e.setFloat4('sunBox', ...sun.box)
-      for (const key of ['across', 'toward', 'up']) e.setFloat3('sun' + key[0].toUpperCase() + key.slice(1), ...sun[key])
-    })
-    const expected = new Float32Array(size / 4)
-    expected.set(await fx.read(0))
-    expected.set(await fx.read(1), size / 8)
+    const [expected] = control(name)
     writeRayFields(data, 4, fields)
     device.queue.writeBuffer(uniforms, 0, data)
     const command = device.createCommandEncoder()
@@ -207,6 +140,6 @@ export async function exercise(fixture) {
     copy.unmap()
   }
   for (const object of [uniforms, output, copy]) object.destroy()
-  for (const object of [web, fx, roof, sunMap]) object.dispose()
+  for (const object of [web, roof, sunMap]) object.dispose()
   return rows
 }

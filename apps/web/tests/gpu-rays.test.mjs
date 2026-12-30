@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { globe, goTo, older } from '../src/sandbox/simulation/body.ts'
 import { rayFloats, sceneRays, writeRayFields } from '../src/sandbox/light/rays.ts'
-import { withGPU } from './gpu-fixture.mjs'
+import { withLightControl } from './light-oracle.mjs'
 
 test('ray uniforms update chart, moving-only, disabled and sun states inside a shared view slot', t => {
   t.after(() => goTo())
@@ -32,10 +32,7 @@ test('ray uniforms update chart, moving-only, disabled and sun states inside a s
 
 if (process.argv.includes('--gpu'))
   test('primary and secondary rays match the drawn scene across dock, survey and moving frames', async () => {
-    const rows = await withGPU(async () => {
-      const { exercise } = await import('/tests/gpu-rays-browser.mjs')
-      return exercise(window.fixture)
-    })
+    const rows = await withLightControl('rays')
     console.log(JSON.stringify(rows))
     for (const row of rows) {
       assert(row.error < .00005 && !row.classification, JSON.stringify(row))
