@@ -1,5 +1,6 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { groveStream } from '../renderer/groveLaunch.ts'
+import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -51,13 +52,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
   const engine = scene.getEngine()
   const vertices = slots * room * 4, capacity = slots * room * 6
   const storage = reserve(engine, vertices * stride, capacity * 4, mesh.name)
-  const buffer = new Buffer(engine, storage.vertex, true, stride / 4)
-  const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
-    mesh.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, true, false, stride, false, offset, count, type, normal, true), false, vertices)
-  part('position', 0, 3, VertexBuffer.FLOAT, false)
-  part('trait', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
-  part('treeNormal', 16, 3, VertexBuffer.BYTE, true)
-  part('own', 20, 4, VertexBuffer.UNSIGNED_SHORT, true)
+  const buffer = groveStream(mesh, storage.vertex, vertices)
   // Only quads of trees that are shown, nearest tree first, so what is behind
   // is hidden before its needles are worked out.
   const indices = new Uint32Array(capacity), order = new Uint32Array(capacity)

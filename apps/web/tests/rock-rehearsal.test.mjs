@@ -7,6 +7,34 @@ import { landingPending, prepareRockFace } from '../src/sandbox/renderer/landing
 import { rockCache } from '../src/sandbox/genesis/rockcache.ts'
 import { known, sub, weather } from '../src/sandbox/genesis/skin.ts'
 
+import { nearRockFaces } from '../src/sandbox/renderer/shore.ts'
+
+test('rock trials cover inland launch and nearby coasts without running in open sea or after launch', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  t.after(() => { scene.dispose(); engine.dispose() })
+  const dataset = { launch: 'preparing' }
+  t.mock.method(engine, 'getRenderingCanvas', () => ({ dataset }))
+  const root = new TransformNode('Basin', scene)
+  const axis = [-4400, -500, 0, 500, 4400], south = [-80, 0, 80]
+  const vertices = new Float32Array(4 * axis.length * south.length)
+  const data = { globe: true, axis, south, vertices, theme: 'meadow' }
+  vertices[7 * 4] = 40
+  root.position.y = -167
+  assert.ok(nearRockFaces(root, data))
+  assert.ok(!nearRockFaces(root, { ...data, port: true }))
+  assert.ok(!nearRockFaces(root, { ...data, town: {} }))
+  root.position.y = -168
+  assert.ok(!nearRockFaces(root, data))
+  data.sea = 100
+  assert.ok(!nearRockFaces(root, data))
+  vertices[2 * 4] = 120
+  assert.ok(nearRockFaces(root, data))
+  assert.ok(nearRockFaces(root, { ...data, theme: 'badlands', port: true }))
+  delete dataset.launch
+  assert.ok(!nearRockFaces(root, data))
+  assert.ok(!nearRockFaces(root, { ...data, theme: 'badlands' }))
+})
+
 test('a launch bake waits for scenery, shadows, a separate submission and compilation, then retires', t => {
   const engine = new NullEngine(), scene = new Scene(engine)
   t.after(() => { scene.dispose(); engine.dispose() })

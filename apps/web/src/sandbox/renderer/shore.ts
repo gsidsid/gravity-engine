@@ -23,6 +23,18 @@ export function approachingLand(root: TransformNode, data: LandData) {
   return false
 }
 
+/** A low inland departure can reach the first detailed stone with a single
+ * turn or camera zoom. A distant coast keeps the existing approach test. */
+export function nearRockFaces(root: TransformNode, data: LandData) {
+  if (root.getScene().getEngine().getRenderingCanvas()?.dataset.launch !== 'preparing') return false
+  if (data.theme === 'badlands') return true
+  if (!data.globe || data.port || data.town) return false
+  const { axis, south = axis, sea, vertices } = data
+  const floor = vertices[((south.length >> 1) * axis.length + (axis.length >> 1)) * 4]
+  if (sea !== undefined && floor < sea) return approachingLand(root, data)
+  return -root.position.y - floor < 128
+}
+
 // The MRT and attribute layouts must both match the first live draw.
 // A repeated index also guarantees zero area for gl_VertexID-based plants.
 function triangle(mesh: Mesh) {
