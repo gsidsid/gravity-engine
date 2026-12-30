@@ -10,7 +10,7 @@ import { d2Rails } from '../workshop/d2Plan.ts'
 import { micaRails } from '../workshop/micaPlan.ts'
 import { micaLoad } from '../workshop/micaCargo.ts'
 import { consulRails } from '../workshop/consulPlan.ts'
-import { consoleBox, insulation, outsidePlant, haulDistance, haulOpening, haulStays, haulMeter } from '../heavy/drawbarOptics.ts'
+import { consoleBox, insulation, outsidePlant, haulDistance, haulOpening, haulStays, haulMeter, haulHarness, haulColumn, haulWheel } from '../heavy/drawbarOptics.ts'
 
 // The metallic pass already carries local metres in lumenP. For moving
 // road glass alone its second copy can supply a world-oriented offset,
@@ -446,6 +446,12 @@ const aperture = String.raw`
 // Intersect the swept backs and separate head restraints, front to
 // rear, without assuming that the closest chair is on the camera side.
 const chairs = String.raw`
+          // The suspension cradle moves the two long cabs' seats
+          // into reach of the yoke. The 26 mm gap to the hydraulic
+          // pedestal and the continuous web of steel under it stay put.
+          if(plantWindow&&job!=1)drive.y=drive.w-.777;
+          bool workSeat=plantWindow&&aa<.022;
+          float workGrade=workSeat?1.-smoothstep(.006,.022,aa):0.;
           float seatTop=coach?1.48:job==0?1.073:job==4?1.244:sash.y-.219;
           float seatBottom=coach?.977:job==0?.702:job==4?.763:sash.x+.121;
           if(cabinID==11)seatBottom=${namiSquab};
@@ -589,12 +595,13 @@ const chairs = String.raw`
               float inset=min(size.x-abs(r.x),size.z-abs(r.z));
               float shoulder=max(0.,r.y-size.y+(rest?.022:.048));
               vec3 paddingNormal=vec3(0.);
-              if(passengerTrim){
+              if(passengerTrim||workSeat){
                 // Intersect only the interval inside this bolster.
                 // The crown is rounded on all faces, including its
                 // back. Starting from the slab keeps the grazing case
                 // bounded. The small shear is the rake of the seat.
                 float radius=rest?.042:.047;
+                if(workSeat)radius=mix(.019,rest?.041:.056,workGrade);
                 vec3 boxCore=size-vec3(radius);
                 float stepLength=.897*inversesqrt(dot(chairD,chairD));
                 if(bucket||rotTrim)stepLength*=.912;
@@ -736,6 +743,7 @@ const chairs = String.raw`
                 if(!senTrim&&!rotTrim)upholstery*=1.-.477*welting*land;
                 upholstery+=shadow*(.072*trim+.121*pow(shoulderLight,9.));
               }
+              ${haulHarness}
               if(compact&&cabinID!=15){
                 // Mask daylight by the roof and beltline. Work from the
                 // seat hit, not from the camera. At the crown of a pad
@@ -856,8 +864,10 @@ const controls = String.raw`
             }
             // Inclined, flattened steering hoop. The roll angle changes
             // screen size, never the dimensions of the steering column.
-            vec3 centre=vec3(drive.x,drive.z+(single?.085:-.053),drive.w-(single?.106:.174));
+            float stem=plantWindow?(job==1?.132:.184):single?.106:.174;
+            vec3 centre=vec3(drive.x,drive.z+(single?.085:-.053),drive.w-stem);
             vec3 delta=P-centre;
+            ${haulColumn}
             float tilt=senTrim?.313:.19;
             float den=D.z-tilt*D.y;
             float wT=abs(den)>.03?(tilt*delta.y-delta.z)/den:-1.;
@@ -865,6 +875,11 @@ const controls = String.raw`
               vec2 r=delta.xy+wT*D.xy;
               vec2 k=abs(r);
               float rimShape=max(max(k.x-.151,k.y-.108),(k.x+k.y-.202)*.7071);
+              if(workSeat){
+                vec2 lip=k-vec2(.062,.019);
+                float returnEdge=length(max(lip,vec2(0.)))+min(max(lip.x,lip.y),.0)-.089;
+                rimShape=mix(rimShape,returnEdge,workGrade);
+              }
               float rim=abs(rimShape)-.017;
               float hub=max(k.x-.069,k.y-.047);
               float spoke=max(abs(r.y+.233*k.x)-.014,k.x-.141);
@@ -876,6 +891,7 @@ const controls = String.raw`
                 if(rim<0.)wheel=vec3(.076,.081,.086)*(.94+.29*clamp(-rimShape/.017,-1.,1.));
                 if(hub<0.)wheel=vec3(.094,.112,.117)+.043*step(abs(r.x),.03);
                 wheel+=phosphor*.41*(1.-smoothstep(.003,.009+aa,length(vec2(k.x-.096,r.y+.021))));
+                ${haulWheel}
                 cabin=mix(cabin,wheel*fill,1.-smoothstep(-aa,aa,contour));
                 closest=wT;
               }
