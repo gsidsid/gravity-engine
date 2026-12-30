@@ -14,6 +14,8 @@ export type Lamp = {
   reach: number
   /** Fixed overhead street luminaire with an opaque upper housing. */
   shielded?: boolean
+  /** Issued six-head motorway span, with a break at the centre post. */
+  splitMedian?: boolean
 }
 export const lampLimit = 8
 
@@ -31,12 +33,13 @@ vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
     if(float(i)>=lamps)break;
     vec3 A=lampFrom[i].xyz-P,D=lampTo[i].xyz-lampFrom[i].xyz;
     bool hood=lampTo[i].w<0.;
-    float reach=lampFrom[i].w,radius=abs(lampTo[i].w),l2=max(1e-6,dot(D,D));
+    float reach=abs(lampFrom[i].w),radius=abs(lampTo[i].w),l2=max(1e-6,dot(D,D));
     // Diffuse light comes mostly from the nearest part of the source.
     float t=clamp(-dot(A,D)/l2,0.,1.);
     vec3 L=A+D*t;
     float d=length(L);
     if(d>reach)continue;
+    float below=L.y;
     L/=max(d,1e-4);
     float window=1.-pow(d/reach,4.);window*=window;
     // Seen from close by, a long source fills more of the sky than a point.
@@ -44,6 +47,26 @@ vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
     float facing=dot(N,L);
     float nl=clamp((facing+min(.4,radius/max(d,radius)))/(1.+min(.4,radius/max(d,radius))),0.,1.);
     vec3 light=lampColor[i]*fall;
+    // When the observer is level with an expressway crosshead the
+    // long strip passes through the post. Its nearest luminous edge is
+    // actually 2.48 - .362 * 1.393 metres from the post (before stretch).
+    // Return the missing squared component to the mean-square distance,
+    // and resolve the inward cutoff of the two nearest hoods. The lane
+    // footprint keeps its full original strip below the service zone.
+    if(lampFrom[i].w<0.&&below>0.&&below<4.9&&d<7.){
+      float span=sqrt(l2);
+      float halfGap=(.5*span-(.45/.73)*radius)*((2.48-.362*1.393)/9.987);
+      float miss=halfGap-span*abs(t-.5);
+      if(miss>0.){
+        float edge=sqrt(d*d+miss*miss);
+        float power=(d*d+radius*radius+.5*d*span)/(edge*edge+radius*radius+.5*edge*span);
+        float angle=smoothstep(.182,.809,below/edge);
+        float pair=mix(1./3.,1.,smoothstep(1.33,4.82,below));
+        float resolve=smoothstep(0.,.7,miss/halfGap)*
+                      (1.-smoothstep(2.93,4.9,below))*(1.-smoothstep(4.1,7.,d));
+        light*=mix(1.,power*angle*pair,resolve);
+      }
+    }
     if(hood)light*=smoothstep(.12,.56,L.y);
     sum+=light*body*.3183*(nl+(leaf?.3*max(0.,-facing):0.));
     // The highlight comes from the part nearest to the mirrored ray.
@@ -80,7 +103,11 @@ export function light(effect: Effect, lamps: Iterable<Lamp>, eye: Vector3) {
   }
   if (near.length > lampLimit) near.sort((a, b) => b.worth - a.worth).length = lampLimit
   near.forEach(({ lamp }, i) => {
-    from.set([lamp.from.x, lamp.from.y, lamp.from.z, lamp.reach], i * 4)
+    // The sign carries the split on registered spans only. Reach
+    // remains positive in the model and is used to the fourth power
+    // by the weather pass, whose full-strip response is unchanged.
+    const reach = lamp.shielded && lamp.splitMedian ? -lamp.reach : lamp.reach
+    from.set([lamp.from.x, lamp.from.y, lamp.from.z, reach], i * 4)
     to.set([lamp.to.x, lamp.to.y, lamp.to.z, lamp.shielded ? -lamp.radius : lamp.radius], i * 4)
     color.set(lamp.color, i * 3)
   })
