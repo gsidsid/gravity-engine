@@ -1,4 +1,4 @@
-name: Capital kerbheight1046 study
+name: Capital kerbhighbeam1059 study
 on:
   workflow_dispatch:
 permissions:
@@ -48,40 +48,22 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: printRacks
+      - name: depotFocal
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/printRacks.mjs 2>&1 | tee printRacks.txt
-      - name: lanternChest
+          SHEET=1 THEMES=$name node tools/capital/dispatch/depotFocal.mjs 2>&1 | tee depotFocal.txt
+      - name: hackneyAxis
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/lanternChest.mjs 2>&1 | tee lanternChest.txt
-      - name: kerbCabinet
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/kerbCabinet.mjs 2>&1 | tee kerbCabinet.txt
-      - name: lanternSpan
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/lanternSpan.mjs 2>&1 | tee lanternSpan.txt
-      - name: fibreMeter
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEME=$name node tools/capital/dispatch/fibreMeter.mjs fibreMeter-$name.jpg 2>&1 | tee fibreMeter.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/hackneyAxis.mjs 2>&1 | tee hackneyAxis.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbheight1046-${{ matrix.mission }}
+          name: kerbhighbeam1059-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

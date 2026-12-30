@@ -100,7 +100,18 @@ export function spill(root: TransformNode) {
         if (guide) lampPair(pair, p, gap, h, lens + sign*.085, pitch)
         const beam = beams[i * 2 + end],
           length = (end ? 0.43 : 3.56) * pitch
-        surfaceLamp(beam.from, world, pair[0], pair[1], pair[2])
+        // The Riva grille is blind between its projector banks. The
+        // road receives their combined light beyond the first overlap
+        // of the wide cones (45° to the centre line). Start the spill
+        // there to keep the centre camera out of the luminous core.
+        // Retain both real lenses, cutoff, radius, flux and far limit.
+        const run = slot === 0 && !end ? gap * pitch : 0
+        surfaceLamp(
+          beam.from, world,
+          pair[0] + run * p.dx,
+          pair[1] + run * (p.grade - .08),
+          pair[2] + run * p.dz,
+        )
         surfaceLamp(
           beam.to, world,
           pair[0] + sign * length * p.dx,
