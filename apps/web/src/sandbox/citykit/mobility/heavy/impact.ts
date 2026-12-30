@@ -10,6 +10,7 @@ import { loadBrow } from './pressingReefer'
 import { formed } from './drawbarForm'
 import { foot } from './drawbarShield'
 import { tugBeam } from './tugBeam'
+import { dockSill, dockLamp } from './tugTail'
 
 // These lamps use the surveyed stop, turn and spill points on both
 // bumpers. The reflectors and contact faces stay proud of the seals.
@@ -18,14 +19,14 @@ function lamp(b:Car,s:number,q:number) {
   const [x,y,fore,aft]=lamps[model]
   const z=s>0?fore:aft
   const axis=end(s),front=s>0
-  const K=model===1?.222:model===2?.247:.236
+  const K=model===1?.222:.236
   const at=(u:number,v:number,d:number):V=>[q*(x+u),y+v,z-s*d]
   const m=front?b.accent:iron
   // The outer bucket rolls away into the fender before reaching
   // the lamp plane. Its step on the inboard side shields the optics.
   const station:V=[q*x,y,z]
   const u=q*s
-  const flare=model===1?.058:model===2?.097:.083
+  const flare=model===1?.058:.083
   const bucket:Section[]=[
     [-.229,K+flare,-.127,.153,.048,.043,u*.032],
     [-.136,K+flare+.022,-.147,.169,.052,.054,u*.046],
@@ -59,9 +60,6 @@ function lamp(b:Car,s:number,q:number) {
       light(u,.002,.093,.088,false,.025)
     }
     light(.167,.003,.051,.132,true,.011)
-  } else if(model===2) {
-    for(let j=-1;j<=1;j++)light(j*.149,-.019,.134,.073,false,.013)
-    light(.015,.057,.398,.027,true,.009)
   } else {
     light(-.012,front?.032:-.029,.366,.046,false,.009)
     light(.191,0,.035,.137,true,.009)
@@ -72,7 +70,7 @@ function lamp(b:Car,s:number,q:number) {
     // Drip ledge and two tiny sacrificial lamp guard ribs stop at
     // the gasket. The emissive faces retain their certified extents.
     t.beam(iron,at(-K+.029,.111,.021),at(K-.015,.111,.021),.019,.021,.004)
-    for(const x of model===1?[-.035,.119]:model===2?[-.074,.074]:[.096,.157])
+    for(const x of model===1?[-.035,.119]:[.096,.157])
       t.beam(steel,at(x,-.082,.008),at(x,model===1?.081:.022,.008),.006,.009)
   }
 }
@@ -109,7 +107,8 @@ export function impact(b:Car,s:number) {
     else if(mid&&model!==5)formed(b,m,sections,centre,s)
     else shell(b,m,sections,centre,a)
   }
-  if(reefer)freightBeam(b)
+  if(tractor&&!front)dockSill(b)
+  else if(reefer)freightBeam(b)
   else if(mid&&model!==5)foot(b,s)
   else shell(b,tractor?steel:iron,[
     [-.184,w+.014,l-.058,beam-.116,.038,.031],
@@ -177,15 +176,16 @@ export function impact(b:Car,s:number) {
   }
   if(tractor&&front)return tugBeam(b)
   for(const q of sides){
-    lamp(b,s,q)
+    if(tractor)dockLamp(b,q)
+    else lamp(b,s,q)
     // The towing ears and toe plates are accessible with a damaged nose.
-    const x=(short?.433:tractor?.594:.775)*q
+    const x=(short?.433:.775)*q
     const h=(beam-.132+l)*.5
-    const u=(tractor||!front)?amber:b.accent
+    const u=front?b.accent:amber
     if(reefer)coldSignal(b,q)
-    else insert(b,u,at(x,h,shoe-.006),a,.224,.096,.019,.061,mid?.006:0)
+    else if(!tractor)insert(b,u,at(x,h,shoe-.006),a,.224,.096,.019,.061,mid?.006:0)
     if(!mid)continue
-    if(!reefer)insert(b,oil,at(x,h,shoe-.009),a,.126,.045,.014,.021)
+    if(!reefer&&!tractor)insert(b,oil,at(x,h,shoe-.009),a,.126,.045,.014,.021)
     const edgeX=q*(w-.177)
     const y=high-.092
     rail(tractor?grit:short?b.ink:b.accent,[
@@ -204,10 +204,11 @@ export function impact(b:Car,s:number) {
       t.pipe(oil,at(r,.863,.034),at(r,.863,.017),.016,8)
     }
     if(tractor) {
-      const x=q*(front?.555:.444)
+      const x=q*.444
       t.pipe(iron,at(x,.909,.131),at(x,.909,.037),.069,fine?18:10)
       t.pipe(steel,at(x,.909,.043),at(x,.909,.023),.052,12)
       t.pipe(oil,at(x,.909,.031),at(x,.909,.014),.036,10)
+      continue
     }
     if(!fine||reefer)continue
     for(const v of sides)pin(b,at(x+v*.086,h,shoe-.006),a,.012)

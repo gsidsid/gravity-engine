@@ -98,11 +98,15 @@ export function roads(b:Yard){
   if(!mid)return
   climbRail(b)
   throatPlant(b)
-  grate(rampX,bayFloor,v-1.656,rampHalf*2-.53)
-  const crossing=()=>grate(-6.87,bayFloor,v-1.439,5.73)
-  if(b.ice)g.heatedFloor(crossing)
-  else crossing()
-  grate(rampX,landing,end-.455,rampHalf*2-.17)
+  // The inserts sit just above the heated road slab. Their own crowns
+  // and transverse bars need the same frost protection on both decks.
+  const crossings=()=>{
+    grate(rampX,bayFloor,v-1.656,rampHalf*2-.53)
+    grate(-6.87,bayFloor,v-1.439,5.73)
+    grate(rampX,landing,end-.455,rampHalf*2-.17)
+  }
+  if(b.ice)g.heatedFloor(crossings)
+  else crossings()
   const pitch=tables[1]-tables[0]
   for(let i=0;i<=tables.length;i++){
     const x=tables[0]+(i-.5)*pitch
