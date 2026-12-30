@@ -1,20 +1,30 @@
 import { type Car, sides, steel, seal, iron } from '../../../urban/fleet/schedule'
 import { type V } from '../../../vessel/geometry'
+import { metal } from '../../../port/metalwork'
 import { type Frame, rib } from '../motor/monocoque'
 import { press } from '../motor/pressingDie'
 import { flank, pin } from '../heavy/form'
 import { cast, silver, flint } from './marqueShell'
 import { dish, edge, scrub, coal } from './shop'
 
-// The latch stile stands parallel to the hinge stile. Keep both legible
-// below the mirror. The upper and lower reveal are ruled from the same
-// datums right through the cooling cheek, independent of the arch.
+const core=metal.carbon(0x11181c)
+const ease=(k:number)=>k*k*(3-2*k)
+
+// Keep the latch and hinge parallel through the lower pressing. Sweep
+// each into its own post over the last 263 mm. At the window the centre
+// of the 11 mm folded joint lands at -642 and +1158 mm respectively.
 function pressing(b:Car,f:Frame,s:number){
   const {mid,fine}=b
   const build=(k:number)=>{
-    const heel=-.667+1.682*k,head=heel+.016
+    const heel=-.667+1.682*k
+    const toe=k*k*k
+    const pull=.0145+.107*toe
+    const head=heel+.016+pull
     const [,,,,,w,h]=rib(f,head)
-    const p=(x:number,y:number):V=>[s*x,y,heel+.016*Math.min(1,(y-.255)/.52)]
+    const p=(x:number,y:number):V=>{
+      const rise=ease(Math.min(1,Math.max(0,(y-.558)/.263)))
+      return [s*x,y,heel+.016*Math.min(1,(y-.255)/.52)+rise*pull]
+    }
     // Folded sill return, lower dart, door centre, horizontal shoulder
     // and rolled glass pocket. The daylight line alone follows the glass.
     return [
@@ -22,8 +32,9 @@ function pressing(b:Car,f:Frame,s:number){
       p(.927,.296),p(.926,.312),p(.911,.328),
       p(.908,.352),p(.926,.397),p(.927,.41),
       p(.913,.427),p(.919,.529),p(.923,.611),
-      p(.925,.717),p(.941,.741),p(.943,.756),
-      p(.937,.767),p(.902,.795),p(w+.006,h-.003),p(w-.017,h-.012),
+      p(.925+.012*toe,.717),p(.941,.741),p(.943,.756),
+      p(.937+.0058*toe,.767+.012*toe),p(.902+.036*toe,.795+.009*toe),
+      p(w+.009,h+.0005),p(w-.017,h-.012),
     ]
   }
   const stations=fine?[0,.064,.178,.307,.473,.658,.827,.945,1]:
@@ -58,7 +69,7 @@ function pressing(b:Car,f:Frame,s:number){
     draw(lane([q,arris(.0099,.0004),v]))
     if(h<0){shut=v;continue}
     const shoulder=(run:number,d:number)=>r.map(([x,y,z],i):V=>
-      [x-s*d*(i>16?.018:i<7?.081:i>11?.014:.061),y,z+h*(.011+run*(i>13?.103:i>10?.079:.047))])
+      [x-s*d*(i>16?.018:i<7?.081:i>11?.042:.061),y,z+h*(.011+run*(i>13?.103:i>10?.079:.047))])
     draw(lane([v,shoulder(.5,.15),shoulder(.841,.613),shoulder(1,1)]))
   }
   return shut
@@ -80,16 +91,19 @@ function quarter(b:Car,s:number,shut:V[]){
   ]
   const intervals=mid?[0,.052,.103,.259,.432,.572,.786,.903,.956,1]:
     [0,.103,.457,.903,1]
+  // Lead the crease into the rising wheel shoulder. Stop the rise at
+  // the head of the fixed opening so the pressure blades stay level.
+  const rise=[.811,.84,.854,.864,.883,.9,.887]
   const shell=intervals.map(u=>{
     if(u===1)return shut
     return shut.map(([x,y,z],i):V=>{
       const [root,crest]=tie[i]
-      const base=i===17?.899:i===18?.886:y
+      const level=i<12?y:y+(rise[i-12]-y)*(i>16?1-u:ease(1-u))
       // A shoulder rolled towards the fore edge. Keep the door tip
       // clean as it meets the unbroken edge of the complete aperture.
       const aft=Math.max(0,1-u/.291),fore=Math.max(0,(u-.614)/.386)
       const w=crest+(root-crest)*aft*aft+(x*s-crest)*fore*fore
-      return [w*s,base+(y-base)*u,-1.112+(z+1.112)*u]
+      return [w*s,level,-1.112+(z+1.112)*u]
     })
   })
   const left=mid?2:1,right=mid?7:3
@@ -130,7 +144,7 @@ function quarter(b:Car,s:number,shut:V[]){
       const heel=.421+.003*lead,head=.576-.005*lead
       const h=heel+(head-heel)*v+.025*cut*(1-2*v)
       const length=-1.043+.319*u+.022*cut*(1-2*u)-.054*(1-v)*u-.012*v*(1-u)
-      const bed=.873+.016*lead+.013*returnLine+.008*v
+      const bed=.871+.012*lead+.011*returnLine+.006*v
       const weight=Math.min(1,amount*1.32)
       const foot=x*s+(.954-.021*lead-.007*returnLine-x*s)*weight
       return [s*(foot*(1-land)+bed*land),y+(h-y)*amount,z+(length-z)*amount]
@@ -146,8 +160,8 @@ function quarter(b:Car,s:number,shut:V[]){
     press(b,flint,[lip,seam],s)
     press(b,b.ink,[seam,ring(.278,.01),rim],s)
   }else press(b,coal,[well,rim],s)
-  const centre:V=[s*.873,.489,-.898]
-  for(let i=1;i<well.length;i++)t.face([centre,well[i-1],well[i]],coal,[s,0,0])
+  const centre:V=[s*.869,.489,-.898]
+  for(let i=1;i<well.length;i++)t.face([centre,well[i-1],well[i]],core,[s,0,0])
 
   // A single hollow dividing blade. The outside crest is rigid over
   // the open collector, then draws back into the duct at the leading
@@ -171,23 +185,24 @@ function quarter(b:Car,s:number,shut:V[]){
     for(const j of [0,vanes.length-1])t.face(vanes[j],cast,[0,0,j?1:-1])
     // A recessed replaceable rib pack. The leading rib is the
     // support of the splitter, its feet disappear into the plenum.
-    for(const z of [-1.004,-.968,-.932,-.896]){
+    for(const z of [-1.016,-.984,-.952,-.92,-.888,-.856,-.824,-.792]){
       const post=(y:number)=>{
-        const lean=(y-.486)*.207
+        const lean=(y-.486)*.155
         const p=(x:number,u:number):V=>[s*x,y,z+u+lean]
-        return [p(.863,-.009),p(.894,-.004),p(.895,.001),p(.865,.009)]
+        return [p(.863,-.008),p(.887,-.003),p(.889,.001),p(.865,.006)]
       }
       press(b,coal,[post(.404),post(.594)],s)
     }
     // Short upper cascade. The dark back end sits inside the casting,
     // while only the turned edge catches the light from the street.
-    const guide=[[-1.037,.893],[-1.012,.917],[-.914,.914],[-.796,.899],[-.775,.887]]
+    const guide=[[-1.066,.884],[-1.036,.91],[-1.012,.917],[-.914,.914],
+      [-.796,.899],[-.76,.897],[-.732,.882]]
       .map(([z,x])=>[[s*.867,.554,z],[s*x,.546,z],
         [s*(x+.002),.549,z],[s*.867,.568,z]] as V[])
     press(b,coal,guide,-s,0,1)
     press(b,flint,guide,-s,1,2)
     press(b,cast,guide,-s,2,3)
-    for(const j of [0,4])t.face(guide[j],cast,[0,0,j?1:-1])
+    for(const j of [0,guide.length-1])t.face(guide[j],cast,[0,0,j?1:-1])
   }else{
     const blade=vanes.map(v=>mid?[v[0],v[2],v[4],v[6],v[7]]:[v[0],v[4],v[7]])
     press(b,flint,blade,-s)
@@ -200,15 +215,15 @@ function rocker(b:Car,s:number){
   // A single boxed jacking rail. The replaceable scuff strip is level
   // over the full load span. End returns fold in plan under the arch.
   const rail=[
-    [-1.086,.864],[-1.064,.911],[-1.023,.95],[-.974,.952],
-    [-.726,.952],[.538,.952],[.972,.952],[1.012,.948],
-    [1.047,.914],[1.059,.856],
+    [-1.086,.864],[-1.064,.902],[-1.023,.942],[-.974,.952],
+    [-.726,.952],[.538,.952],[.972,.952],[1.012,.938],
+    [1.047,.908],[1.059,.856],
   ].filter((_,i)=>mid||![1,4,5,8].includes(i)).map(([z,x])=>{
     const p=(u:number,y:number):V=>[s*(x-u),y,z]
     // The bright folded edge only occupies the lower eight mm.
     // A shadow channel above it collects jack pads under the seam.
-    return [p(.121,.183),p(.034,.174),p(.006,.184),p(0,.192),p(0,.202),
-      p(.004,.208),p(.027,.22),p(.031,.239),p(.014,.265),p(.094,.281)]
+    return [p(.121,.183),p(.034,.174),p(.006,.184),p(0,.192),p(0,.2),
+      p(.004,.205),p(.025,.216),p(.033,.237),p(.011,.263),p(.094,.276)]
   })
   press(b,coal,rail,-s,0,3)
   press(b,mid?flint:iron,rail,-s,3,4)
@@ -219,13 +234,15 @@ function rocker(b:Car,s:number){
   for(const j of [0,rail.length-1])b.t.face(rail[j],cast,[0,0,j?1:-1])
   if(!mid)return
   const f=flank(s)
-  // Form a sunk handle with separate finger clearance and thumb release.
-  dish(b,[s*.938,.68,-.479],f,iron,.242,.046,.061,.008,seal,.009)
-  edge(b,[s*.942,.681,-.476],f,silver,.192,.021,.014,.005)
+  // A flush pivoting paddle with a bright lower face and thumb release.
+  dish(b,[s*.936,.68,-.479],f,iron,.236,.044,.055,.007,seal,.009)
+  edge(b,[s*.94,.681,-.476],f,cast,.192,.023,.014,.005)
   if(fine){
-    pin(b,[s*.944,.681,-.404],f,.005)
-    edge(b,[s*.94,.234,-.735],f,cast,.141,.026,.044,.006)
-    scrub(b,[s*.94,.235,-.735],f,.111,.012,171+s)
+    b.t.beam(silver,[s*.94,.674,-.559],[s*.94,.674,-.394],.004,.003)
+    pin(b,[s*.941,.683,-.404],f,.005)
+    edge(b,[s*.931,.228,-.735],f,coal,.128,.023,.032,.006)
+    scrub(b,[s*.931,.229,-.735],f,.097,.009,171+s)
+    for(const z of [-.784,-.686])pin(b,[s*.932,.228,z],f,.0035,steel)
   }
 }
 

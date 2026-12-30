@@ -180,8 +180,12 @@ function tailPress(b:Car,f:Frame){
     // Pull the lower rail up beneath the pressure outlets. Opposite
     // the plate the same profile folds into the registration reveal.
     const floor=pan?z-2.386:.046+.044*(1-outside)
-    const vent=x>=.281&&x<=.824
-    const screen=vent?floor:pan?floor:.027
+    // Roll the two short ends of each cooler back into the surround.
+    // The vertical return picks up the outside edge of the plate seal.
+    // Give it the same fillet as the top and bottom of the grille.
+    const vent=x>=.264&&x<=.824
+    const turn=vent?saturate((.304-x)/.04)**2+saturate((x-.777)/.047)**2:0
+    const screen=vent?floor+(.027-floor)*turn:pan?floor:.027
     const well=cheek?.038+.007*(1-outside):.008
     const metal=pan?z-2.412:edge
     const seal=.007-.003*outside
@@ -192,9 +196,9 @@ function tailPress(b:Car,f:Frame){
     const rows=[
       root(rim+.036),p(.19-.142*u,rim+.004),p(.091-.053*u,rim),
       p(.046-.028*u,rim+.006),p(.037-.018*u,rim+.019),p(.032-.017*u,rim+.046),
-      p(edge+.022,a-.012),p(edge+.008,a),p(edge+.006,a+.009),
-      p(screen,a+.022),p(screen,c-.023),p(tray,c-.011),
-      p(tray,c),p(pan?tray-.005:edge,shelf),
+      p(edge+.022,a-.012),p(edge+.008,a+.018*turn),p(edge+.006,a+.009+.017*turn),
+      p(screen,a+.022+.014*turn),p(screen,c-.023-.014*turn),p(tray,c-.011-.017*turn),
+      p(tray,c-.018*turn),p(pan?tray-.005:edge,shelf),
       p(pan?metal:seal+.008,lo-.005),p(lamp?seal:metal,lo),
       p(lamp?seal+.003:metal,lo+.003),p(well,lo+.007),
       p(well,hi-.006),p(lamp?seal+.003:metal,hi-.002),p(lamp?seal:metal,hi),
@@ -233,7 +237,7 @@ function tailPress(b:Car,f:Frame){
     for(const piece of [rows.slice(n+k,n+u+1),rows.slice(n-u,n-k+1)])press(b,m,piece,-1,i,j)
     for(const piece of [rows.slice(0,n-u+1),rows.slice(n+u)])press(b,base,piece,-1,i,j)
   }
-  const heat=(coat:Coating,i:number,j:number)=>mask(coat,b.ink,i,j,.281,.824)
+  const heat=(coat:Coating,i:number,j:number)=>mask(coat,b.ink,i,j,fine?.264:.281,.824)
   const bead=(coat:Coating,i:number,j:number)=>mask(coat,b.ink,i,j,.254,.892)
   if(!mid){
     paint(coal,0,2)
@@ -251,7 +255,8 @@ function tailPress(b:Car,f:Frame){
     heat(coal,8,9)
     heat(seal,9,10)
     heat(coal,10,11)
-    paint(b.ink,11,15)
+    heat(flint,11,12)
+    paint(b.ink,12,15)
     bead(cast,15,16)
     bead(seal,16,19)
     bead(orbit,19,20)
@@ -370,14 +375,18 @@ function frontPress(b:Car){
     // leaving the lamp datum and the rolled shoulder undisturbed.
     const lead=Math.min(1,Math.max(0,(z-2.15)/.221))
     const corner=Math.min(1,Math.max(0,(x-.59)/.307))
+    const split=.182+r
     const p=(d:number,y:number):V=>{
       const skirt=Math.min(1,Math.max(0,(.513-y)/.319))
       const step=skirt*skirt*(.032+.017*corner)
-      return [s*(x-u*d-.017*corner*skirt),y,z-v*d-step*lead]
+      // Separate the stone blade from the soft painted bumper above.
+      // Fade out in front of the shared return at the wing tangent.
+      const blade=.009*saturate((z-2.224)/.126)*saturate((split+.027-y)/.012)
+      return [s*(x-u*d-.017*corner*skirt),y,z-v*d-step*lead+blade]
     }
     const foot=(y:number):V=>[s*w,y,back]
-    const mouth=.248+.94*r,deck=.429+.5*r
-    const split=.182+r
+    const turn=x===.543||x===.628||x===.739?.011:x===.506?.004:0
+    const mouth=.248+.94*r+turn,deck=.429+.5*r-.74*turn
     const aperture=Math.min(1,Math.max(0,(x-.211)/.049),Math.max(0,(z-2.224)/.086))
     const mount=.011+.044*aperture
     const bridge=x<=.172
@@ -474,11 +483,13 @@ function frontPress(b:Car){
     coat(coal,0,3)
     coat(flint,3,4)
     coat(coal,4,6)
-    coat(paint,6,9)
+    coat(paint,6,8)
+    shutter(flint,8,9)
     shutter(cast,9,10)
     shutter(seal,10,11)
     shutter(coal,11,12)
-    coat(paint,12,15)
+    shutter(coal,12,13)
+    coat(paint,13,15)
     coat(paint,15,17)
     housing(flint,17,18)
     housing(coal,18,19)
@@ -591,14 +602,15 @@ function returnAir(b:Car,s:number){
       const w=Math.min(.006,aperture*.061)
       const inboard=Math.min(1,(r[0]-.264)/.064)
       const outboard=Math.min(1,(.824-r[0])/.073)
-      const front=.089-.063*inboard*outboard
+      const front=.089-.058*inboard*outboard
       const at=(u:number,d:number)=>rearPoint(r,s,h+w*u,front+d)
       return [at(-1.11,.081),at(-1,.019),at(-.61,.004),
         at(-.27,0),at(.46,0),at(.84,.007),at(1,.045+j*.0004)]
     })
     press(b,coal,rows,-s,0,3)
     press(b,k>.49&&k<.6?silver:flint,rows,-s,3,4)
-    press(b,cast,rows,-s,4)
+    press(b,cast,rows,-s,4,5)
+    press(b,graphite,rows,-s,5)
   }
   if(fine){
     for(let j=0;j<11;j++){
@@ -716,7 +728,7 @@ function lids(b:Car){
     const foil=crown.slice(0,-1).map(([x,z,h,v])=>{
       const root=v-.028,tip=root+.014
       const p=(d:number,y:number):V=>[s*x,y,-z+d]
-      return [p(.131,h),p(.017,root-.017),p(-.008,root-.004),
+      return [p(.131,h),p(.014,root-.023),p(-.005,root-.009),
         p(-.014,root),p(-.014,tip-.005),p(-.009,tip),p(.039,tip+.011),
         p(.088,tip+.014),p(.119,tip+.01),p(.149,v-.024)]
     })
@@ -725,6 +737,7 @@ function lids(b:Car){
       press(b,cast,foil,-s,3,5)
       press(b,silver,foil,-s,5,6)
       press(b,b.ink,foil,-s,6)
+      b.t.face(foil.at(-1)!,cast,[s,0,0])
     }else press(b,cast,foil.map(r=>[r[0],r[3],r[6],r[9]]),-s)
     if(b.fine)pin(b,[s*.524,.867,-2.285],top,.007)
   }
@@ -745,10 +758,10 @@ function spat(b:Car,f:Frame,s:number,seat:V[]){
   // the fold into the pressure slot so its end is inside the nose.
   // Z, heel height, scuff line X, upper swage height, root.
   const shape=[
-    [edge,.191,.855,.351,.37],[1.921,.189,.861,.352,.372],
-    [1.961,.191,.868,.354,.378],[2.026,.196,.873,.36,.391],
-    [2.099,.205,.874,.368,.403],[2.154,.211,.872,.381,.418],
-    [2.186,.215,.87,.389,.425],[2.247,.217,.832,.397,.431],
+    [edge,.191,.855,.351,.372],[1.921,.189,.861,.352,.376],
+    [1.961,.191,.868,.355,.383],[2.026,.196,.873,.363,.401],
+    [2.099,.205,.874,.374,.424],[2.154,.211,.872,.385,.435],
+    [2.186,.215,.87,.391,.438],[2.247,.217,.832,.397,.439],
   ]
   const stations=fine?shape:(mid?[0,2,4,6,7]:[0,4,7]).map(i=>shape[i])
   const rows=stations.map(([z,h,width,crown,top])=>{
@@ -761,7 +774,7 @@ function spat(b:Car,f:Frame,s:number,seat:V[]){
       p(width-.002,h+.007),p(width,h+.014),p(width-.004,h+.019),
       p(width-.013,h+.027),p(upper-.004,crown-.046),
       p(upper-.001,crown-.017),p(upper+.001,crown),
-      p(upper-.002,crown+.006),p(foot+.001,top-.007),
+      p(upper-.002,crown+.009),p(foot+.001,top-.009),
       p(foot-.024,top)]
   })
   // Mate the two leading edges exactly. The wing runs on under the
