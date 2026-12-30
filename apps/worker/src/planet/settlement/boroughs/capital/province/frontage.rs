@@ -49,6 +49,11 @@ pub(super) fn library(lib: &Library) -> Vec<Design> {
             use_code: k / 3,
         });
     }
+    for family in 0..3 {
+        for variant in 0..3 {
+            entries.push(Design { asset: lib.home(family, variant), use_code: 0 });
+        }
+    }
     entries
 }
 
@@ -66,6 +71,8 @@ struct Letting<'a> {
     use_code: usize,
     pressure: f64,
     height: f64,
+    residential: f64,
+    yard: i32,
 }
 
 impl Letting<'_> {
@@ -90,6 +97,11 @@ impl Letting<'_> {
             let family = model.family;
             if 2 * u > width || 2 * v > depth || h as f64 > self.height || self.history[0] == family
             {
+                continue;
+            }
+            // Small homes occupy residential streets and side roads.
+            // Avoid filling every last narrow recess beside the port.
+            if family < 3 && (kind != 0 || self.residential < 0.18) {
                 continue;
             }
             let plant = (76..82).contains(&family);
@@ -121,6 +133,18 @@ impl Letting<'_> {
             };
             // Give a destination recognisable employers, alongside ordinary
             // homes, shops and services. Never fund repeated identical rows.
+            if kind == 0 {
+                // Award independent of width so a modest plot can win
+                // against a large commercial floorplate of the same depth.
+                let dwelling = family < 3 || (p.use_code == 0 && !common && family < 90)
+                    || (p.use_code == 0 && family >= 124);
+                if dwelling {
+                    score += 3.6 * self.residential;
+                    if family < 3 {
+                        score += self.residential - 0.48;
+                    }
+                }
+            }
             score += match (self.purpose, family) {
                 (1, 45 | 136 | 137 | 141 | 144 | 147 | 159) => 2.14, // aeronautics
                 (2, 27 | 33 | 148 | 149 | 152 | 157) => 2.23, // medical research
@@ -172,7 +196,11 @@ impl Letting<'_> {
         } else {
             (a, b, q.u as i32 - 9, q.v as i32 - 9)
         };
-        let (start, mut line) = if corner { (15, 13) } else { (13, 15) };
+        // Offset an entire row from the same walk. Preserve the
+        // approach on small, clipped plots and keep doors aligned.
+        let (mut start, mut line) = if corner { (15, 13) } else { (13, 15) };
+        start += (self.yard / 3).min((front - start - 52).max(0));
+        line += (self.yard / 4).min((back - line - 36).max(0));
         let turn = match (corner, t > 0) {
             (false, false) => 0,
             (true, false) => 1,
@@ -240,26 +268,40 @@ impl Letting<'_> {
                     _ if self.pressure > 0.49 => 5,
                     _ => 7,
                 };
-                left += u * 2 + gap;
+                left += u * 2 + gap + self.yard;
                 floor += 1;
             }
             if floor == course {
                 break;
             }
-            line += deepest + if self.pressure > 0.49 { 7 } else { 11 };
+            line += deepest + self.yard + if self.pressure > 0.49 { 7 } else { 11 };
             course += 1;
         }
     }
 }
 
-pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], lib: &Library, reserved:&[Rect]) {
+pub(super) fn develop(
+    town: &mut Town, plan: &Plan, b: Block, book: &[Design], lib: &Library,
+    reserved: &[Rect], centre: Option<(usize, Rect)>,
+) {
     let q = b.fit.lot;
     let mut district = Stream(b.district);
     let mut die = Stream(b.seed);
     let i = town.capital.wards.len();
-    let purpose = town.capital.districts.iter()
-        .find(|&&[_,first,n,..]| (first..first+n).contains(&i))
-        .map_or(0, |d| d[4]);
+    let purpose = centre.map_or(0, |(kind, _)| kind);
+    // Distance to rail has more influence in an outlying town than
+    // the distance back to the spaceport. Employment is concentrated
+    // around each interchange, leaving its feeder streets to housing.
+    let fringe = match plan.theme {
+        Theme::Alpine => ramp(7400., 20800., b.reach),
+        Theme::Ice => ramp(9200., 22800., b.reach),
+        _ => ramp(6800., 18800., b.reach),
+    };
+    let remote = ramp(21000., 46000., b.reach);
+    let local = centre.map_or(1., |(_, hub)| {
+        let distance = (q.x - hub.x).hypot(q.z - hub.z);
+        ramp(240., if matches!(purpose, 5 | 6 | 7) { 2240. } else { 3740. }, distance)
+    });
     let terminal = town.capital.trunks.iter().any(|&(a,b,..)| i==a || i==b);
     let value = match purpose {
         1 => 0.41,
@@ -276,7 +318,17 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
     };
     let pressure =
         (value + if b.front { 0.14 } else { 0. } + district.range(-0.18, 0.14)).clamp(0., 1.);
-    let express = b.front && pressure > 0.57;
+    let settlement = match purpose {
+        0 => fringe,
+        3 | 6 => 0.72 + 0.28 * local,
+        5 | 7 => 0.29 + 0.71 * local,
+        _ => 0.15 + 0.85 * local,
+    };
+    let residential = if terminal { 0. } else {
+        settlement * if b.front { 0.85 } else { 1. }
+    };
+    let pressure = pressure * (1. - residential * 0.72);
+    let express = b.front && pressure > 0.57 && residential < 0.38;
     // The preferred employers of an arterial are local to the landscape.
     // Their service courts are fronted by smaller homes and shops.
     let employers = match plan.theme {
@@ -308,6 +360,8 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
         7 if focus < 0.63 => 3,
         _ => use_code,
     };
+    let mut yards = Stream(b.district ^ 0xd72a_e21b);
+    let use_code = if residential * 0.88 > yards.range(0., 1.) { 0 } else { use_code };
     let height = if express && use_code == 2 {
         305.
     } else if use_code == 3 {
@@ -320,6 +374,16 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
         5 | 6 => 62.,
         _ => height,
     };
+    let height = height.min(33. + (1. - settlement).powi(2) * 245.
+        + if use_code == 3 { 23. } else { 0. }
+        + if plan.theme == Theme::Ice { 18. } else { 0. }
+        + yards.range(-4., 10.) - remote * 9.);
+    let garden = match plan.theme {
+        Theme::Alpine => 22.,
+        Theme::Ice => 13.,
+        _ => 31. + 13. * remote,
+    };
+    let yard = (settlement * garden * yards.range(0.76, 1.22)).round() as i32;
     let initial = town.capital.frontage.len();
     let street = Street::new(town, b.fit, lib, b.district);
     let mut agent = Letting {
@@ -336,6 +400,8 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
         use_code,
         pressure,
         height,
+        residential,
+        yard,
     };
     let face = agent.die.word() % 4;
     // Hire a large establishment only at an accessible two-street
@@ -349,7 +415,7 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
     } else {
         0.22
     };
-    let funded = !matches!(purpose, 3 | 5 | 6) && budget.range(0., 1.) < demand * (0.19 + 0.81 * pressure);
+    let funded = residential < 0.48 && !matches!(purpose, 3 | 5 | 6) && budget.range(0., 1.) < demand * (0.19 + 0.81 * pressure);
     let campus = funded
         .then(|| {
             lib.campus(
@@ -378,7 +444,9 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
         if terminal && d < 0 {
             continue;
         }
-        let kind = if i < 2 || agent.die.word() % 3 == 0 {
+        let kind = if !terminal && yards.range(0., 1.) < residential * 0.82 {
+            0
+        } else if i < 2 || agent.die.word() % 3 == 0 {
             agent.use_code
         } else if i == 2 {
             1
