@@ -49,7 +49,13 @@ impl Survey<'_> {
     // Near the principal the streets facing the commercial roads win
     // a small premium. Closer to the edge, slope and common ownership
     // dominate. Never release a disconnected 'cheap' parcel.
-    fn grow(&mut self, id: usize, mut queue: Queue, mut remaining: f64, rank: impl Fn(Block) -> Option<f64>) -> Vec<usize> {
+    fn grow(
+        &mut self,
+        id: usize,
+        mut queue: Queue,
+        mut remaining: f64,
+        rank: impl Fn(Block) -> Option<f64>,
+    ) -> Vec<usize> {
         let mut leased = Vec::new();
         while let Some(Reverse((_, i))) = queue.pop() {
             if i >= self.prior {
@@ -62,14 +68,17 @@ impl Survey<'_> {
                 leased.push(i);
             }
             for &j in &self.neighbors[i] {
-                if self.region[j] != FREE || self.visited[j] == id { continue; }
+                if self.region[j] != FREE || self.visited[j] == id {
+                    continue;
+                }
                 self.visited[j] = id;
-                let b = self.offers[j-self.prior];
+                let b = self.offers[j - self.prior];
                 if let Some(dist) = rank(b) {
                     let bank = f64::from(b.district.wrapping_mul(0x89d9_2c73) >> 16) / 65535.;
                     let price = dist * if b.front { 0.93 } else { 1. }
-                        + (b.fit.depth-104.).max(0.)*3.8 + 725.*bank;
-                    queue.push(Reverse(((price*10.).round() as i64,j)));
+                        + (b.fit.depth - 104.).max(0.) * 3.8
+                        + 725. * bank;
+                    queue.push(Reverse(((price * 10.).round() as i64, j)));
                 }
             }
         }
@@ -80,17 +89,27 @@ impl Survey<'_> {
 // Return a stable purchase order inside each region to preserve the road
 // survey. Groups can be recovered from six integers per interchange, not
 // a second array of addresses or a radius test in every frame.
-pub(super) fn commission(plots: &[Bench], edges: &[Contract], blocks: &mut Vec<Block>, theme: Theme, angle: f64) -> (Vec<bool>, Vec<Area>) {
+pub(super) fn commission(
+    plots: &[Bench],
+    edges: &[Contract],
+    blocks: &mut Vec<Block>,
+    theme: Theme,
+    angle: f64,
+) -> (Vec<bool>, Vec<Area>) {
     let n = plots.len();
-    let prior = n-blocks.len();
+    let prior = n - blocks.len();
     let inner: f64 = plots[..prior].iter().map(area).sum();
     let mut survey = Survey {
-        units: plots, offers: blocks, prior, region: vec![FREE;n], visited: vec![FREE;n],
+        units: plots,
+        offers: blocks,
+        prior,
+        region: vec![FREE; n],
+        visited: vec![FREE; n],
         neighbors: vec![Vec::new(); n],
     };
     survey.region[..prior].fill(0);
     for edge in edges {
-        let [i,j] = edge.streets;
+        let [i, j] = edge.streets;
         survey.neighbors[i].push(j);
         survey.neighbors[j].push(i);
     }
@@ -101,13 +120,13 @@ pub(super) fn commission(plots: &[Bench], edges: &[Contract], blocks: &mut Vec<B
         Theme::Ice => (687e6, &[]),
         _ => (1650e6, COPPER),
     };
-    let (s,c) = angle.sin_cos();
+    let (s, c) = angle.sin_cos();
     let mut districts = vec![];
-    let mut available = limit-inner;
-    for (k,&[a,b,km,kind,mode,extent]) in stops.iter().enumerate() {
-        let id = k+1;
-        let (a,b) = (f64::from(a)*1000.,f64::from(b)*1000.);
-        let centre = [a*c+b*s, b*c-a*s];
+    let mut available = limit - inner;
+    for (k, &[a, b, km, kind, mode, extent]) in stops.iter().enumerate() {
+        let id = k + 1;
+        let (a, b) = (f64::from(a) * 1000., f64::from(b) * 1000.);
+        let centre = [a * c + b * s, b * c - a * s];
         // Preserve the established station locations and let connected
         // feeder streets carry the additional homes. Keep the green belt
         // between these catchments and the central street network.
@@ -115,7 +134,7 @@ pub(super) fn commission(plots: &[Bench], edges: &[Contract], blocks: &mut Vec<B
         let radius = f64::from(extent) * 100. * spread.sqrt();
         let distance = |q: Block| {
             let lot = q.fit.lot;
-            (lot.x-centre[0]).hypot(lot.z-centre[1])
+            (lot.x - centre[0]).hypot(lot.z - centre[1])
         };
         let rank = |q: Block| {
             let r = distance(q);
@@ -123,96 +142,131 @@ pub(super) fn commission(plots: &[Bench], edges: &[Contract], blocks: &mut Vec<B
         };
         // Try later streets if the nearest bench is trapped on a spur.
         // Prefer a through road where there is room for access on both sides.
-        let mut candidates: Vec<_> = blocks.iter().enumerate().filter_map(|(j,&q)| {
-            let i = prior+j;
-            if survey.region[i] != FREE || survey.neighbors[i].len() < 2 { return None; }
-            if q.fit.lot.u < 112. || q.fit.lot.v < 102. { return None; }
-            let r = rank(q)?;
-            let score = r + if q.front { 0. } else { 370. } + (q.fit.depth-98.).max(0.)*3.;
-            Some((score as i64,i))
-        }).collect();
+        let mut candidates: Vec<_> = blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(j, &q)| {
+                let i = prior + j;
+                if survey.region[i] != FREE || survey.neighbors[i].len() < 2 {
+                    return None;
+                }
+                if q.fit.lot.u < 112. || q.fit.lot.v < 102. {
+                    return None;
+                }
+                let r = rank(q)?;
+                let score = r + if q.front { 0. } else { 370. } + (q.fit.depth - 98.).max(0.) * 3.;
+                Some((score as i64, i))
+            })
+            .collect();
         candidates.sort_unstable();
         let quota = (f64::from(km) * 1e6 * spread).min(available);
         let mut best = Vec::new();
         let mut budget = 0.;
-        for (_,i) in candidates {
-            if survey.visited[i] == id { continue; }
+        for (_, i) in candidates {
+            if survey.visited[i] == id {
+                continue;
+            }
             survey.visited[i] = id;
-            let pieces = survey.grow(id, Queue::from([Reverse((0,i))]), quota, rank);
-            let paid = pieces.iter().map(|&j|area(&plots[j])).sum::<f64>();
-            for &j in &pieces { survey.region[j] = FREE; }
+            let pieces = survey.grow(id, Queue::from([Reverse((0, i))]), quota, rank);
+            let paid = pieces.iter().map(|&j| area(&plots[j])).sum::<f64>();
+            for &j in &pieces {
+                survey.region[j] = FREE;
+            }
             if paid > budget {
                 best = pieces;
                 budget = paid;
-                if budget >= quota * 0.96 { break; }
+                if budget >= quota * 0.96 {
+                    break;
+                }
             }
         }
-        if best.len()<5 || budget < quota*0.14 { continue; }
+        if best.len() < 5 || budget < quota * 0.14 {
+            continue;
+        }
         let station = best[0];
-        for &j in &best { survey.region[j] = id; }
+        for &j in &best {
+            survey.region[j] = id;
+        }
         available -= budget;
-        districts.push(([id,0,best.len(),station,kind as usize,mode as usize],best));
+        districts.push((
+            [id, 0, best.len(), station, kind as usize, mode as usize],
+            best,
+        ));
     }
     // The ice shelf has no satellite programme. Uphill travel is costly
     // and a second town would need a second set of heating plants.
     // Keep a break of undeveloped land around each actual purchase,
     // including small spurs which reach back towards the port. Only
     // inspect the 500 m cells near the settlement once.
-    let cell = |x: f64, z: f64| ((x/500.).floor() as i32, (z/500.).floor() as i32);
+    let cell = |x: f64, z: f64| ((x / 500.).floor() as i32, (z / 500.).floor() as i32);
     let mut green = HashSet::new();
-    for (_,ids) in &districts {
+    for (_, ids) in &districts {
         for &i in ids {
             let r = plots[i].r;
-            let (x,z) = cell(r.x,r.z);
+            let (x, z) = cell(r.x, r.z);
             for dx in -3..=3 {
                 for dz in -3..=3 {
-                    if dx*dx + dz*dz <= 12 { green.insert((x+dx,z+dz)); }
+                    if dx * dx + dz * dz <= 12 {
+                        green.insert((x + dx, z + dz));
+                    }
                 }
             }
         }
     }
-    let central = survey.grow(0,(0..prior).map(|i| Reverse((0,i))).collect(),available,|q| {
-        let lot = q.fit.lot;
-        let r = lot.x.hypot(lot.z);
-        if green.contains(&cell(lot.x,lot.z)) { return None; }
-        if theme == Theme::Ice {
-            return (r < 23100.).then_some(r + 0.24*lot.x.abs());
-        }
-        // Two valley approaches share the central streets. Bidding on
-        // distance to a trunk road (and on the work to reach its grade)
-        // lets a town grow along the watershed, leaving the rock above
-        // between neighbouring branches clear.
-        let (u,v) = (lot.x*c-lot.z*s, lot.x*s+lot.z*c);
-        let ridge = (q.fit.depth-141.).max(0.) * 12. + (q.fit.level-460.).max(0.)*0.86;
-        let (cost,limit) = if theme == Theme::Alpine {
-            let valley = (v+0.24*u-1100.).abs();
-            let gorge = (u-0.41*v+2700.).abs();
-            let cross = (u+0.79*v+3200.).abs();
-            let approach = valley.min(gorge*1.29).min(cross*1.33);
-            (r*0.58 + approach*0.94 + ridge, 30400.)
-        } else {
-            let fan = (v-0.16*u+2700.).abs().min((u+0.54*v-2100.).abs()*1.21);
-            (r*0.66 + fan*0.74 + 0.88*ridge, 28500.)
-        };
-        (r < limit).then_some(cost)
-    });
+    let central = survey.grow(
+        0,
+        (0..prior).map(|i| Reverse((0, i))).collect(),
+        available,
+        |q| {
+            let lot = q.fit.lot;
+            let r = lot.x.hypot(lot.z);
+            if green.contains(&cell(lot.x, lot.z)) {
+                return None;
+            }
+            if theme == Theme::Ice {
+                return (r < 23100.).then_some(r + 0.24 * lot.x.abs());
+            }
+            // Two valley approaches share the central streets. Bidding on
+            // distance to a trunk road (and on the work to reach its grade)
+            // lets a town grow along the watershed, leaving the rock above
+            // between neighbouring branches clear.
+            let (u, v) = (lot.x * c - lot.z * s, lot.x * s + lot.z * c);
+            let ridge = (q.fit.depth - 141.).max(0.) * 12. + (q.fit.level - 460.).max(0.) * 0.86;
+            let (cost, limit) = if theme == Theme::Alpine {
+                let valley = (v + 0.24 * u - 1100.).abs();
+                let gorge = (u - 0.41 * v + 2700.).abs();
+                let cross = (u + 0.79 * v + 3200.).abs();
+                let approach = valley.min(gorge * 1.29).min(cross * 1.33);
+                (r * 0.58 + approach * 0.94 + ridge, 30400.)
+            } else {
+                let fan = (v - 0.16 * u + 2700.)
+                    .abs()
+                    .min((u + 0.54 * v - 2100.).abs() * 1.21);
+                (r * 0.66 + fan * 0.74 + 0.88 * ridge, 28500.)
+            };
+            (r < limit).then_some(cost)
+        },
+    );
     let selected = survey.region.iter().map(|&r| r != FREE).collect();
-    let mut next = Vec::with_capacity(n-prior);
+    let mut next = Vec::with_capacity(n - prior);
     let mut append = |rows: &mut Vec<usize>| {
         rows.sort_unstable();
-        next.extend(rows.iter().map(|&i| blocks[i-prior]));
+        next.extend(rows.iter().map(|&i| blocks[i - prior]));
     };
-    let mut first = prior+central.len();
+    let mut first = prior + central.len();
     let mut records = Vec::new();
     let mut central = central;
     append(&mut central);
-    for (mut row,mut roads) in districts {
+    for (mut row, mut roads) in districts {
         append(&mut roads);
         row[1] = first;
-        row[3] = first + roads.binary_search(&row[3]).expect("interchange belongs to its town");
+        row[3] = first
+            + roads
+                .binary_search(&row[3])
+                .expect("interchange belongs to its town");
         first += row[2];
         records.push(row);
     }
     *blocks = next;
-    (selected,records)
+    (selected, records)
 }

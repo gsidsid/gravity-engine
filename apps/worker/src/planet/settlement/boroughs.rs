@@ -486,7 +486,8 @@ fn arrivals(
             v: 63.,
             ..bearing.shift(0., -125.)
         };
-        if approaches.blocked(q) || grid.blocked(q.expanded(6.))
+        if approaches.blocked(q)
+            || grid.blocked(q.expanded(6.))
             || town
                 .landings
                 .iter()

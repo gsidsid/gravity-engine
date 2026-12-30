@@ -267,11 +267,7 @@ pub(super) fn let_frontage(
         debug_assert!((16..LIMIT).contains(&model.family) && model.variant == 0);
         model.family
     };
-    debug_assert!(
-        (0..4).contains(&face)
-            && (-512..512).contains(&x)
-            && (-256..256).contains(&z)
-    );
+    debug_assert!((0..4).contains(&face) && (-512..512).contains(&x) && (-256..256).contains(&z));
     seat(t, fit, model, x, z, face);
     t.capital
         .frontage

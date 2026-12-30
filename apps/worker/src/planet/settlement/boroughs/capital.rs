@@ -5,8 +5,8 @@
 mod galleries;
 mod gate;
 mod gateway;
-pub(super) use gate::{approaches, low_ground};
 pub(in crate::planet::settlement) use gate::footprint;
+pub(super) use gate::{approaches, low_ground};
 mod inner;
 mod leases;
 mod motorways;

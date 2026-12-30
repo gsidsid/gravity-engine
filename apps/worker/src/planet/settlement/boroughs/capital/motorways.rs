@@ -304,7 +304,9 @@ pub(super) fn build(
             continue;
         }
         if !surface.fits(wards, &outward)
-            || returning.as_ref().is_some_and(|road| !surface.fits(wards, road))
+            || returning
+                .as_ref()
+                .is_some_and(|road| !surface.fits(wards, road))
         {
             continue;
         }

@@ -38,7 +38,9 @@ impl Approach {
         let (x, z) = (steps[i], steps[j]);
         let height = self.sampled.entry([i, j]).or_insert_with(|| {
             let gap = separation(steps, i).max(separation(steps, j));
-            let h = self.patch.vertex_height(&mut self.memo, x, z, gap)
+            let h = self
+                .patch
+                .vertex_height(&mut self.memo, x, z, gap)
                 .expect("approach uses an even ground lattice");
             f64::from(h as f32)
         });
@@ -47,8 +49,12 @@ impl Approach {
     }
 
     fn span(&self, x: f64, reach: f64) -> std::ops::Range<usize> {
-        let first = self.axis.partition_point(|&p| f64::from(p) * CELL_M < x - reach);
-        let last = self.axis.partition_point(|&p| f64::from(p) * CELL_M <= x + reach);
+        let first = self
+            .axis
+            .partition_point(|&p| f64::from(p) * CELL_M < x - reach);
+        let last = self
+            .axis
+            .partition_point(|&p| f64::from(p) * CELL_M <= x + reach);
         first.saturating_sub(1)..last.min(self.axis.len() - 1)
     }
 
@@ -75,7 +81,14 @@ impl Approach {
             let ward = wards[id as usize - 1];
             // Include the tail of the bearing, both guides, the full
             // lower loading lane and the return to the ground street.
-            let r = Rect { x, z, u: 16., v: 22., ..plot(ward) }.shift(hand * 12., 0.);
+            let r = Rect {
+                x,
+                z,
+                u: 16.,
+                v: 22.,
+                ..plot(ward)
+            }
+            .shift(hand * 12., 0.);
             if !self.clears(r, ward[4] - 1.) {
                 return false;
             }

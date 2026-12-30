@@ -843,7 +843,7 @@ impl Site {
             // Adjacent parcels cannot share a support vertex or feather a
             // retaining wall into a neighbor's flat.
             if approaches.iter().any(|&[a, b, u, v]| {
-                (x-a).abs() < half_x + u + 32. && (z-b).abs() < half_z + v + 32.
+                (x - a).abs() < half_x + u + 32. && (z - b).abs() < half_z + v + 32.
             }) || x.abs() < half_x + 330.
                 || ((x - cx).abs() < cw + half_x + 302. && (z - cz).abs() < cd + half_z + 302.)
                 || field.areas.iter().any(|&[u, v, w, h]| {

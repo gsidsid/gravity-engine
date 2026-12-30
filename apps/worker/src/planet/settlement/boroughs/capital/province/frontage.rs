@@ -51,7 +51,10 @@ pub(super) fn library(lib: &Library) -> Vec<Design> {
     }
     for family in 0..3 {
         for variant in 0..3 {
-            entries.push(Design { asset: lib.home(family, variant), use_code: 0 });
+            entries.push(Design {
+                asset: lib.home(family, variant),
+                use_code: 0,
+            });
         }
     }
     entries
@@ -135,7 +138,8 @@ impl Letting<'_> {
             if kind == 0 {
                 // Award independent of width so a modest plot can win
                 // against a large commercial floorplate of the same depth.
-                let dwelling = family < 3 || (p.use_code == 0 && !common && family < 90)
+                let dwelling = family < 3
+                    || (p.use_code == 0 && !common && family < 90)
                     || (p.use_code == 0 && family >= 124);
                 if dwelling {
                     score += 3.6 * self.residential;
@@ -146,7 +150,7 @@ impl Letting<'_> {
             }
             score += match (self.purpose, family) {
                 (1, 45 | 136 | 137 | 141 | 144 | 147 | 159) => 2.14, // aeronautics
-                (2, 27 | 33 | 148 | 149 | 152 | 157) => 2.23, // medical research
+                (2, 27 | 33 | 148 | 149 | 152 | 157) => 2.23,        // medical research
                 (2, 130 | 131 | 145) => 1.37,
                 (3, 16 | 18 | 19 | 22 | 124 | 125 | 127 | 128 | 131..=135) => 1.58,
                 (5, 40 | 42 | 43 | 76 | 78 | 160 | 162 | 166 | 167 | 168) => 1.53,
@@ -211,11 +215,12 @@ impl Letting<'_> {
             let arm = Fronts::arm(course == 0, corner, s);
             let mut left = start;
             let mut deepest = 0;
-            let mut target = if course == 0 && back - line >= 88 && !self.die.word().is_multiple_of(3) {
-                back - line
-            } else {
-                (back - line).min(59)
-            };
+            let mut target =
+                if course == 0 && back - line >= 88 && !self.die.word().is_multiple_of(3) {
+                    back - line
+                } else {
+                    (back - line).min(59)
+                };
             let mut floor = course;
             while front - left >= 52 {
                 let reserved = anchor.filter(|_| course == 0 && left == start);
@@ -241,13 +246,13 @@ impl Letting<'_> {
                     (col * s, dep * t)
                 };
                 if !self.reserved.is_empty() {
-                    let mut footprint=q.shift(x as f64,z as f64);
-                    footprint.u=f64::from(if corner {v} else {u});
-                    footprint.v=f64::from(if corner {u} else {v});
-                    if self.reserved.iter().any(|&site|footprint.intersects(site)){
+                    let mut footprint = q.shift(x as f64, z as f64);
+                    footprint.u = f64::from(if corner { v } else { u });
+                    footprint.v = f64::from(if corner { u } else { v });
+                    if self.reserved.iter().any(|&site| footprint.intersects(site)) {
                         // Slide the start of this lease along the same
                         // frontage, keeping its real doors towards the street.
-                        left+=8;
+                        left += 8;
                         continue;
                     }
                 }
@@ -261,7 +266,7 @@ impl Letting<'_> {
                     target = v * 2
                 }
                 let gap = match self.purpose {
-                    3 => 14, // a drive and private garden
+                    3 => 14,     // a drive and private garden
                     5 | 6 => 10, // work apron
                     _ if self.pressure > 0.49 => 5,
                     _ => 7,
@@ -279,8 +284,13 @@ impl Letting<'_> {
 }
 
 pub(super) fn develop(
-    town: &mut Town, plan: &Plan, b: Block, book: &[Design], lib: &Library,
-    reserved: &[Rect], centre: Option<(usize, Rect)>,
+    town: &mut Town,
+    plan: &Plan,
+    b: Block,
+    book: &[Design],
+    lib: &Library,
+    reserved: &[Rect],
+    centre: Option<(usize, Rect)>,
 ) {
     let q = b.fit.lot;
     let mut district = Stream(b.district);
@@ -298,9 +308,21 @@ pub(super) fn develop(
     let remote = ramp(21000., 46000., b.reach);
     let local = centre.map_or(1., |(_, hub)| {
         let distance = (q.x - hub.x).hypot(q.z - hub.z);
-        ramp(240., if matches!(purpose, 5..=7) { 2240. } else { 3740. }, distance)
+        ramp(
+            240.,
+            if matches!(purpose, 5..=7) {
+                2240.
+            } else {
+                3740.
+            },
+            distance,
+        )
     });
-    let terminal = town.capital.trunks.iter().any(|&(a,b,..)| i==a || i==b);
+    let terminal = town
+        .capital
+        .trunks
+        .iter()
+        .any(|&(a, b, ..)| i == a || i == b);
     let value = match purpose {
         1 => 0.41,
         2 => 0.51,
@@ -308,11 +330,13 @@ pub(super) fn develop(
         4 => 0.46,
         5 | 6 => 0.09,
         7 => 0.32,
-        _ => 1. - match plan.theme {
-            Theme::Alpine => ramp(8350., 17900., b.reach),
-            Theme::Ice => 0.83 * ramp(10100., 24000., b.reach),
-            _ => ramp(8100., 17900., b.reach),
-        },
+        _ => {
+            1. - match plan.theme {
+                Theme::Alpine => ramp(8350., 17900., b.reach),
+                Theme::Ice => 0.83 * ramp(10100., 24000., b.reach),
+                _ => ramp(8100., 17900., b.reach),
+            }
+        }
     };
     let pressure =
         (value + if b.front { 0.14 } else { 0. } + district.range(-0.18, 0.14)).clamp(0., 1.);
@@ -322,7 +346,9 @@ pub(super) fn develop(
         5 | 7 => 0.29 + 0.71 * local,
         _ => 0.15 + 0.85 * local,
     };
-    let residential = if terminal { 0. } else {
+    let residential = if terminal {
+        0.
+    } else {
         settlement * if b.front { 0.85 } else { 1. }
     };
     let pressure = pressure * (1. - residential * 0.72);
@@ -359,7 +385,11 @@ pub(super) fn develop(
         _ => use_code,
     };
     let mut yards = Stream(b.district ^ 0xd72a_e21b);
-    let use_code = if residential * 0.88 > yards.range(0., 1.) { 0 } else { use_code };
+    let use_code = if residential * 0.88 > yards.range(0., 1.) {
+        0
+    } else {
+        use_code
+    };
     let height = if express && use_code == 2 {
         305.
     } else if use_code == 3 {
@@ -372,10 +402,13 @@ pub(super) fn develop(
         5 | 6 => 62.,
         _ => height,
     };
-    let height = height.min(33. + (1. - settlement).powi(2) * 245.
-        + if use_code == 3 { 23. } else { 0. }
-        + if plan.theme == Theme::Ice { 18. } else { 0. }
-        + yards.range(-4., 10.) - remote * 9.);
+    let height = height.min(
+        33. + (1. - settlement).powi(2) * 245.
+            + if use_code == 3 { 23. } else { 0. }
+            + if plan.theme == Theme::Ice { 18. } else { 0. }
+            + yards.range(-4., 10.)
+            - remote * 9.,
+    );
     let garden = match plan.theme {
         Theme::Alpine => 22.,
         Theme::Ice => 13.,
@@ -413,7 +446,9 @@ pub(super) fn develop(
     } else {
         0.22
     };
-    let funded = residential < 0.48 && !matches!(purpose, 3 | 5 | 6) && budget.range(0., 1.) < demand * (0.19 + 0.81 * pressure);
+    let funded = residential < 0.48
+        && !matches!(purpose, 3 | 5 | 6)
+        && budget.range(0., 1.) < demand * (0.19 + 0.81 * pressure);
     let campus = funded
         .then(|| {
             lib.campus(
@@ -464,7 +499,14 @@ pub(super) fn develop(
         station.v = 23.;
         town.add(station, b.fit.level + 42.);
         // Service court, canopy and parked maintenance vehicles.
-        town.add(Rect { u: 41., v: 14.5, ..q.shift(-59., -77.5) }, b.fit.level + 7.);
+        town.add(
+            Rect {
+                u: 41.,
+                v: 14.5,
+                ..q.shift(-59., -77.5)
+            },
+            b.fit.level + 7.,
+        );
     }
     town.add(q, b.fit.level);
     town.capital.wards.push([
