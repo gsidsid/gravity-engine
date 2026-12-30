@@ -61,34 +61,46 @@ function wing(b:Car,s:number,z:number,stops:number[],panelsOnly:boolean){
     const p=footing(atZ(heel(b,j,y)),y,s)
     const bias=p[2]-j,x=s*p[0],f=ease((y-.147)/.18)
     const at=(r:number,w:number):V=>[s*(x+w),k+r*c,z+r*a+bias]
-    const rim=.381
+    // On the spring line the outside skin stands 45–90 mm beyond
+    // the tyre shoulder. Turn the last lip in towards the tyre, then
+    // take the water flange back up into the casting. The reveal and
+    // the underside move together through the kick at the lower heel.
+    const crown=c*c,heelLift=ease((spring-k)/.165)
+    const rim=Math.min(x-.009,.824+.033*crown-.007*heelLift)
+    const edge=Math.min(x+.003*f,rim+.017+.008*crown)
+    const felt=.369+.004*crown+.009*heelLift
+    const bed=Math.min(rim-.039,.778+.006*crown)
     const row=[p]
-    if(fine)row.push(at(.398,.0023+.0018*f))
-    if(fine)row.push(at(.39,.0036+.0029*f))
+    if(fine)row.push(at(.398,.0023+.0018*f),at(.39,.0025+.001*f))
     if(mid){
-      // The rolled edge ends on the 381 mm gauge. An inward flange
-      // turns back under it and steps out into the dark inner shell.
-      row.push(at(.383,.002+.002*f),at(rim,-.009),at(.393,-.036))
-    }else row.push(at(rim,-.017))
-    row.push([s*wellX(b),k+rim*c,z+rim*a+bias])
+      row.push(at(.383,edge-x),at(.381,rim-x),at(.393,rim-.027-x))
+    }
+    row.push(at(felt,(mid?bed:rim)-x))
+    row.push([s*wellX(b),k+.381*c,z+.381*a+bias])
     return row
   })
-  const edge=rows[0].length-2
-  const hem=mid?edge-1:edge
+  // The 27 mm mounting return is continuous. A smaller formed fibre
+  // edge rolls into the cavity just behind the tread shoulder and
+  // prevents a direct view into the tub at approaching angles.
+  const last=rows[0].length-1
+  const hem=mid?last-3:last-1
   press(b,b.ink,rows,s,0,hem)
-  if(mid)press(b,turn,rows,s,hem,edge)
-  press(b,liner,rows,s,edge,edge+1)
+  if(mid){
+    press(b,turn,rows,s,hem,hem+1)
+    press(b,liner,rows,s,hem+1,last-1)
+  }
+  press(b,liner,rows,s,last-1,last)
   // A fuel/traction pack separates the two deep tubs. Leave the inside
   // bearing face on the fixed chassis, not on the interchangeable skin.
   if(!panelsOnly){
-    const wall=rows.map(r=>r[edge+1])
+    const wall=rows.map(r=>r[last])
     b.t.face(wall,liner,[s,0,0])
   }
   for(const i of [0,rows.length-1]){
     const row=rows[i],r=row[0]
     const j:V=[s*(s*r[0]-.026),.14,r[2]]
-    for(let k=1;k<=edge+1;k++)b.t.face([j,row[k-1],row[k]],black,[0,-1,0])
-    b.t.face([j,row[edge+1],[s*wellX(b),.147,r[2]]],black,[0,-1,0])
+    for(let k=1;k<=last;k++)b.t.face([j,row[k-1],row[k]],black,[0,-1,0])
+    b.t.face([j,row[last],[s*wellX(b),.147,r[2]]],black,[0,-1,0])
   }
 }
 
@@ -157,7 +169,10 @@ export function flanks(b:Car,s:number,panelsOnly:boolean){
       // ground edge, the brushed return and the drilled door threshold
       // have independent longitudinal folds. Keep the height of all
       // three fixed and tuck only the ends into the fender pressings.
-      const land=cut.map(z=>{
+      // The middle of the outer runner is straight between the end
+      // presses. Avoid a hidden return under every medium door rib.
+      const points=cut.filter((z,i)=>Math.abs(z)>.69||b.fine&&i%2===0)
+      const land=points.map(z=>{
         const p=atZ(z),x=lowerX(p,.147)
         const end=ease(Math.min(z-left,right-z)/.178)
         const ledge=Math.max(x+.016,.896)*end+(x+.016)*(1-end)

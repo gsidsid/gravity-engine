@@ -20,8 +20,8 @@ const distance=(y:number,z:number,u:number)=>{
   const front=lerp(.915,1.144,k)
   const side=Math.min(z-rear,front-z)/(1+.56*u)
   const lower=y-.246
-  const draw=Math.max(.029-Math.abs(side-lower),0)
-  return Math.min(side,lower)-draw*draw/.116
+  const draw=Math.max(.014-Math.abs(side-lower),0)
+  return Math.min(side,lower)-draw*draw/.056
 }
 
 function split(poly:Point[],limit:number,sign:number){
@@ -92,6 +92,14 @@ export function doorStock(b:Car,q:number){
         t.idx.push(corner(v[0],a),corner(v[i-1],c),corner(v[i],d))
       }
     }
+    const trim=(v:Point[],lo:number,hi:number)=>{
+      for(let j=1;j<cuts.length;j++){
+        const l=cuts[j-1],r=cuts[j]
+        if(l>=hi||r<=lo)continue
+        const part=split(split(v,l,1),r,-1)
+        if(part.length>=3)submit(part,l===-gap&&r===gap,fine&&(r===-gap||l===gap))
+      }
+    }
     const source=t.idx.splice(initial)
     for(let i=0;i<source.length;i+=3){
       const a=source[i],c=source[i+1],d=source[i+2]
@@ -104,14 +112,29 @@ export function doorStock(b:Car,q:number){
         const det=u[1]*w[2]-u[2]*w[1]
         if(Math.abs(det)>1e-10)faces.push({a:p,v:u,w,scale:1/det})
       }
+      // Split each lower corner where the horizontal sill becomes
+      // the vertical jamb. Interpolating min(side,lower) over a full
+      // trapezoid would shorten the door and pinch the trailing seal.
+      // Follow the split over the spring line into the adjoining face.
+      if((left<-.6&&right>-.648||left<.937&&right>.895)&&
+          v.some(p=>p.p[1]<=.3431)&&v.every(p=>p.u===0)){
+        const gate=v.map(p=>({...p,d:Math.min(p.p[2]+.626,.915-p.p[2])-(p.p[1]-.246)}))
+        if(gate.some(p=>p.d<0)&&gate.some(p=>p.d>0)){
+          for(const side of [1,-1]){
+            const part=split(gate,0,side).map(p=>({...p}))
+            let lo=Infinity,hi=-Infinity
+            for(const pt of part){
+              pt.d=distance(pt.p[1],pt.p[2],0)
+              lo=Math.min(lo,pt.d);hi=Math.max(hi,pt.d)
+            }
+            if(part.length>=3)trim(part,lo,hi)
+          }
+          continue
+        }
+      }
       const lo=Math.min(v[0].d,v[1].d,v[2].d),hi=Math.max(v[0].d,v[1].d,v[2].d)
       if(lo>=bevel||hi<=-bevel){t.idx.push(a,c,d);continue}
-      for(let j=1;j<cuts.length;j++){
-        const l=cuts[j-1],r=cuts[j]
-        if(l>=hi||r<=lo)continue
-        const part=split(split(v,l,1),r,-1)
-        if(part.length>=3)submit(part,l===-gap&&r===gap,fine&&(r===-gap||l===gap))
-      }
+      trim(v,lo,hi)
     }
   }
 
