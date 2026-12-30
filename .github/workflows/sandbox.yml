@@ -1,4 +1,4 @@
-name: Capital kerbkestrel30 study
+name: Capital kerbtimes30 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,52 +45,18 @@ jobs:
           run-id: 52578821441
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: saddleGap
+      - name: streetPulse
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/saddleGap.mjs 2>&1 | tee saddleGap.txt
-      - name: saddleGlare
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          TILE=512 PLATES=1 THEMES=$name node tools/capital/dispatch/saddleGlare.mjs 2>&1 | tee saddleGlare.txt
-      - name: senSpill
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/senSpill.mjs 2>&1 | tee senSpill.txt
-      - name: guidePane
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/guidePane.mjs 2>&1 | tee guidePane.txt
-      - name: Roster
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then node tools/capital/dispatch/guideRoster.mjs seatplan/live.json 2>&1|tee guideRoster.txt;fi
+          THEMES=$name node tools/capital/dispatch/streetPulse.mjs seatplan/live.json 2>&1 | tee streetPulse.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbkestrel30-${{ matrix.mission }}
+          name: kerbtimes30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             *.jpg
             *.json
-            *.png
