@@ -1,13 +1,14 @@
 // A contact field is evaluated in road metres on one quad per vehicle.
 // Distance to the closest actual axle gives separate impressions for a
 // tractor's tandem bogie. Steering is the inverse of rotateDrive's swivel.
-export function contactFragment(lock: number) {
+export function contactFragment(lock: number, loaded = false) {
   return String.raw`
     precision highp float;
     varying vec2 localPoint;
     varying vec4 body;
     varying vec4 steering;
     varying float depth;
+    ${loaded ? 'varying float support;' : 'const float support=0.;'}
     uniform float air;
     void main(){
       vec2 p=localPoint;
@@ -49,11 +50,15 @@ export function contactFragment(lock: number) {
         float relief=mix(-.043*sill,.067,arch);
         float skirt=.706*(1.-smoothstep(-.105,.563,outside+relief));
         skirt*=1.-.29*smoothstep(body.y-.865,body.y+.13,abs(p.y));
-        vec2 tread=max(abs(q)-vec2(.213,.087)*r,vec2(0.));
-        float heel=length(tread*vec2(1.34,.73));
+        // On a loaded 343 mm tyre the fore/aft chord is 179 mm.
+        // Hold the inner 108 mm dark and let the pressure fall towards
+        // the ends. Retain the original field on suspended receivers.
+        vec2 extent=vec2(.213,.087)+vec2(.008,.071)*support;
+        vec2 tread=max(abs(q)-extent*r,vec2(0.));
+        float heel=length(tread*(vec2(1.34,.73)+vec2(-.19,.17)*support));
         float penumbra=1.-smoothstep(.011,.488*r+.51*pixel,heel);
         float core=1.-smoothstep(0.,.126*r+.68*pixel,heel);
-        float bearing=skirt+(1.-skirt)*(.318*penumbra+.508*core*tight);
+        float bearing=skirt+(1.-skirt)*((.318+.036*support)*penumbra+.508*core*tight);
         amount=mix(bearing,amount,smoothstep(13.,36.,depth));
       }
       float fade=(1.-smoothstep(122.,226.,depth))*exp(-max(0.,air*depth));
