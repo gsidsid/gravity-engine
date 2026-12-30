@@ -1,4 +1,4 @@
-name: Capital kerbstove30 study
+name: Capital kerbworks30 study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,20 +38,13 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load flight 331 / spaceport
+      - name: Load seatplan
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52659564467
-          name: spaceport
-          path: plates/331
-      - name: Load flight 335 / spaceport
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52660722226
-          name: spaceport
-          path: plates/335
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Browser
         if: success() || failure()
         shell: bash
@@ -55,21 +54,77 @@ jobs:
         if: success() || failure()
         shell: bash
         run: |
-          NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - name: doorPress
+          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: fleetcheck
         if: success() || failure()
         shell: bash
         run: |
-          SHEET=1 node tools/capital/dispatch/doorPress.mjs plates/331/spaceport/fleet-ordo-profile-buffers.json 2>&1 | tee doorPress.txt
-      - name: second
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 4 2>&1 | tee fleetcheck.txt
+      - name: roadpress
         if: success() || failure()
         shell: bash
         run: |
-          SHEET=1 node tools/capital/dispatch/doorPress.mjs plates/335/spaceport/fleet-ordo-profile-buffers.json 2>&1 | tee doorRepeat.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/roadpress.mjs 4 2>&1 | tee roadpress.txt
+      - name: ordoJoin
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoJoin.mjs 2>&1 | tee ordoJoin.txt
+      - name: horselip
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/horselip.mjs 2>&1 | tee horselip.txt
+      - name: ordoCore
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoCore.mjs 2>&1 | tee ordoCore.txt
+      - name: ballast
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ballast.mjs seatplan/live.json 2>&1 | tee ballast.txt
+      - name: porticoAngles
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/porticoAngles.mjs seatplan/live.json 2>&1 | tee porticoAngles.txt
+      - name: porticoSupports
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/porticoSupports.mjs 2>&1 | tee porticoSupports.txt
+      - name: porticoFinish
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/porticoFinish.mjs 2>&1 | tee porticoFinish.txt
+      - name: porticoGL
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 TILE=512 THEMES=$name node tools/capital/dispatch/porticoGL.mjs 2>&1 | tee porticoGL.txt
+      - name: porticoBearing
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/porticoBearing.mjs seatplan/live.json 2>&1 | tee porticoBearing.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbstove30
+          name: kerbworks30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
