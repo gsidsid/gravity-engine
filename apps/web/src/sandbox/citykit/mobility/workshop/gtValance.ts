@@ -7,6 +7,7 @@ import { press } from '../motor/pressingDie'
 import { black } from '../motor/die'
 import { cast, fog, orbit } from './marqueShell'
 import { coal } from './shop'
+import { ease } from './gtPlan'
 
 const hard=metal.satin(0x354044),nickel=metal.turned(0x899493)
 const burnish=metal.satin(0x796e5d),rim=metal.satin(0x555f62)
@@ -47,43 +48,53 @@ function floor(b:Car,q:number){
     // on the side so its back clears the shell at the crest of the bend.
     // Only the broad hidden flanges sink past the body of the car.
     const sn=Math.sin(a),cs=Math.cos(a)
+    // Outboard of the return fence the sill kicks upward and inward,
+    // shedding the tyre wake. Roll the pocket into the side pressing
+    // before the end of the tool so the hem dies under the quarter.
+    const heel=ease((x-.632)/.243)
+    const tuck=heel*(.028+.012*ease((2.022-d)/.057))
     const p=(h:number,s:number):V=>{
       const side=Math.min(1,sn*1.29)
       const recess=s-side*(.64*Math.max(0,s-.012)-.331*Math.max(0,s-.052))
-      return [q*(x-recess*sn),h+dh,recess*cs-d]
+      return [q*(x-(recess+tuck)*sn),h+dh,(recess+.043*heel)*cs-d]
     }
     // Below each inverter the die climbs into the wake, leaving
     // room for a 120 mm tall venturi mouth. Maintain at least 12 mm
     // over the cold-formed crash box at the deepest return.
     const tray=mid&&x<.18?Math.min(1,(.18-x)/.048):0
-    return [p(.146,.159),p(.138,.094),p(.14,.062),
-      p(.149-.006*r,.027+.003*r),p(.159-.011*r,.008+.002*r),
-      p(.167-.013*r,.002),p(.174-.013*r,.004),
-      p(.181-.014*r,.024),p(.192-.016*r+.006*tray,.045+.017*r-.021*tray),
-      p(.248+.02*r-.004*tray,.051+.017*r-.031*tray),
-      p(.283+.008*r,.036+.013*r-.008*tray),
-      p(.302,.014),p(.309,.012),p(.316,.021),p(.333,.085),p(.351,.135)]
+    // A stepped bumper land carries the body colour across the deck.
+    // Its lower edge folds under the metal toe, exposing the shadow
+    // groove before the channel widens into the dark diffuser.
+    return [p(.146+.038*heel,.159),p(.138+.043*heel,.094),p(.14+.043*heel,.062),
+      p(.149-.006*r+.041*heel,.027+.003*r),p(.159-.011*r+.039*heel,.008+.002*r),
+      p(.167-.013*r+.038*heel,.002),p(.174-.013*r+.036*heel,.004),
+      p(.181-.014*r+.034*heel,.024),p(.192-.016*r+.006*tray+.024*heel,.045+.017*r-.021*tray),
+      p(.248+.02*r-.004*tray-.021*heel,.051+.017*r-.031*tray),
+      p(.282+.008*r-.043*heel,.036+.013*r-.008*tray-.01*heel),
+      p(.293-.048*heel,.011),p(.3-.043*heel,.005),
+      p(.32-.01*heel,.001),p(.331,.017),p(.355,.135)]
   })
   if(mid){
     press(b,black,rows,-q,0,4)
     press(b,skid,rows,-q,4,6)
     press(b,coal,rows,-q,6,8)
     press(b,graphite,rows,-q,8,10)
-    press(b,hard,rows,-q,10,12)
-    press(b,flint,rows,-q,12,13)
-    press(b,coal,rows,-q,13,15)
+    press(b,hard,rows,-q,10,11)
+    press(b,flint,rows,-q,11,12)
+    press(b,b.ink,rows,-q,12,14)
+    press(b,b.ink,rows,-q,14,15)
   }else{
-    const shape=rows.map(v=>[v[0],v[2],v[5],v[9],v[12],v[15]])
-    press(b,black,shape,-q,0,2)
-    press(b,coal,shape,-q,2,4)
-    press(b,b.ink,shape,-q,4,5)
+    const shape=rows.map(v=>[v[0],v[5],v[9],v[10],v[13],v[15]])
+    press(b,black,shape,-q,0,1)
+    press(b,graphite,shape,-q,1,3)
+    press(b,b.ink,shape,-q,3,5)
   }
   // Close on the end of the actual cross-section, including the two
   // undercuts. No cap runs below the splitter or across a bright edge.
   const p=rows.at(-1)!
   const pairs=mid?[[0,1,8],[0,8,15],[1,2,8],[2,3,8],[3,7,8],[3,4,7],[4,5,6],
     [4,6,7],[8,9,15],[9,14,15],[9,10,14],[10,13,14],[10,11,12],[10,12,13]]:
-    [[0,2,9],[2,5,9],[0,9,15],[9,12,15]]
+    [[0,5,9],[0,9,15],[9,10,15],[10,13,15]]
   for(const [i,j,k] of pairs)t.face([p[i],p[j],p[k]],coal,[0,0,1])
   // High outer fences seal the return beside the rear tyres. The
   // shorter, thinner staggered strake separates each channel into
