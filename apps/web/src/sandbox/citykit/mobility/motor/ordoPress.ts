@@ -14,7 +14,7 @@ const clamp=(v:number)=>Math.max(0,Math.min(1,v))
 // The last four stations turn back under the standing wheelhouse.
 const near=[0,.09,.148,.184,.247,.371,.459,.544,.581,.611,.667,.696,.733,.775,
   .792,.811,.815,.82,.825,.833,.861,.887,.913,.932,.945,.956,.968,.979,.988,.995,1]
-const mid=[0,.148,.184,.371,.544,.581,.611,.667,.696,.775,.811,.82,.825,.861,.887,.913,.945,.968,.979,.988,1]
+const mid=[0,.148,.184,.371,.544,.581,.611,.667,.696,.775,.811,.82,.825,.861,.887,.913,.945,.968,.979,.988,.995,1]
 const far=[0,.148,.184,.371,.544,.611,.696,.811,.861,.913,.956,.979,.988,1]
 const stations=(b:Car)=>b.fine?near:b.mid?mid:far
 const join=(w:number,h:number,u:number)=>h+w*(1-u*u)*(.97+.08*u*u)
@@ -22,6 +22,74 @@ const lip=(u:number,formed:boolean):V=>[
   .864*u+(formed?.055:.052)*clamp((u-.825)/.175)**1.55,
   .81-(formed?.028:.03)*u*u,2.412-.234*u**12,
 ]
+// The lid, wing and bumper all meet on the same 2178 mm tooling
+// station. Carry the last shoulder radius through the bonnet blank.
+// The leading hem stays straight above the projector cassette.
+const edgeSteps=(b:Car)=>b.fine?[.235,.473,.675,.821,.929,1]:b.mid?[.427,.781,1]:[.63,1]
+function leadingEdge(b:Car,p:V,u:number,v:number):V{
+  const [x,y,z]=p,a=lip(u,b.mid)
+  const bow=.72*clamp((u-.825)/.175)**2*v*(1-v)
+  return [x+(a[0]-x)*(v+bow),y+(a[1]-y)*(v-bow)+v*(1-v)*(.017-.017*u**5),z+(a[2]-z)*v]
+}
+
+// Side coordinates of the turned bumper, climbing from the wheel
+// centreline to the base of the bonnet radius. The shallow hollow
+// behind the repeater holds the gasket without covering the lens.
+const seat=[
+  [.843,.343],[.852,.379],[.861,.414],[.869,.449],
+  [.877,.483],[.884,.515],[.89,.535],[.895,.574],
+  [.898,.602],[.9,.628],[.903,.65],[.906,.668],
+  [.909,.682],[.911,.693],[.913,.702],[.914,.709],
+  [.915,.715],[.9158,.723],[.9166,.733],[.9174,.745],
+  [.918,.758],[.9186,.771],
+]
+
+function heelJoint(b:Car) {
+  const keep=b.fine?null:b.mid?[0,2,4,6,8,10,12,14,16,17,18,19,20,21]:
+    [0,3,6,9,12,16,18,21]
+  const wall:V[]=seat.filter((_,i)=>!keep||keep.includes(i)).map(([x,y])=>[x,y,2.178])
+  wall.push(lip(1,b.mid))
+  return wall
+}
+
+export function wingJoint(b:Car) {
+  const cut=heelJoint(b),edge:V=[.816,.832,2.178]
+  for(const v of edgeSteps(b).slice(0,-1).reverse())cut.push(leadingEdge(b,edge,1,v))
+  cut.push(edge)
+  return cut
+}
+
+// The transverse flutes and the longitudinal arch have different
+// subdivisions. Connect them at their original vertices, always
+// taking the smaller vertical run. This closes the entire reveal,
+// including the foot under the stone guard, at every detail level.
+function cornerSeat(b:Car,s:number,bar:V[][]) {
+  const band=bar[s<0?0:bar.length-1]
+  const edge=heelJoint(b)
+  const x=edge[0][0]-.006
+  edge.unshift([x,.294,2.178],[x+.006*.027/(b.r-.294),.321,2.178])
+  if(s<0)for(const v of edge)v[0]*=-1
+  const first=b.mid?2:1
+  for(let k=0;k<first;k++)
+    b.t.face([edge[0],band[k],band[k+1]],rubber,[0,-1,0])
+  // The height changes on the wing and the lamp hood differ. Mate
+  // those actual folds first, then stitch the intermediate stations.
+  // No free triangular paint chips in the rubber surround.
+  let j=first,i=0
+  const sew=(end:number,stop:number,coating:typeof panel)=>{
+    while(j<end||i<stop){
+      const a=band[j],c=edge[i]
+      const next=i===stop||j<end&&Math.abs(band[j+1][1]-c[1])<Math.abs(edge[i+1][1]-a[1])
+        ?band[++j]:edge[++i]
+      b.t.face([a,c,next],coating,[s,0,0])
+    }
+  }
+  sew(b.mid?4:2,1,rubber)
+  sew(b.mid?16:8,edge.findIndex(p=>p[1]===.535),b.ink)
+  sew(b.mid?20:12,edge.findIndex(p=>p[1]===.715),black)
+  sew(band.length-1,edge.length-1,b.ink)
+}
+
 // Keep the two longitudinal shut lines straight in plan even where
 // the rail narrows over the leading edge of the arch. The outboard
 // steel takes the change in width. Both dies share a 4.3 mm gap.
@@ -55,7 +123,7 @@ export function bonnetRail(b:Car,f:Frame,hinge:number){
 // rail shares the sampled points of the wheel arch, not a straight chord
 // across them. A 4 mm shut and its captive gasket divide bonnet and wing.
 export function frontLid(b:Car,f:Frame){
-  const {mid,fine}=b
+  const {mid}=b
   const cuts=stations(b),ribs=bonnetRail(b,f,f.front)
   const slot=(u:number)=>!mid?0:u===.82?.0031:u===.815?.0019:0
   const rows=ribs.map(z=>{
@@ -70,12 +138,7 @@ export function frontLid(b:Car,f:Frame){
   const start=rows.at(-1)!
   // Turn the leading edge around the wheel in plan. The shut closes
   // ahead of the bonnet stop. No separate stacked shoulder flares.
-  for(const v of fine?[.235,.473,.675,.821,.929,1]:mid?[.427,.781,1]:[.63,1]){
-    rows.push(start.map(([x,y,z],i):V=>{
-      const u=cuts[i],a=lip(u,mid)
-      return [x+(a[0]-x)*v,y+(a[1]-y)*v+v*(1-v)*(.017-.017*u**5),z+(a[2]-z)*v]
-    }))
-  }
+  for(const v of edgeSteps(b))rows.push(start.map((p,i)=>leadingEdge(b,p,cuts[i],v)))
   // The return sits behind the washer blade, under the glass bond.
   rows.unshift(rows[0].map(([x,y,z]):V=>[x,y-.042,z-.012]))
   const body=rows.map(mirror),half=cuts.length-1,j=cuts.indexOf(.82)
@@ -127,13 +190,24 @@ function rainTray(b:Car){
 // The lamp rail stays on one datum through the entire front elevation.
 export function impactBar(b:Car){
   const cuts=stations(b)
-  const half=cuts.map((u)=>{
+  const half=cuts.slice(0,-1).map((u)=>{
     const turn=clamp((u-.949)/.051),out=clamp((u-.775)/.225)
     const set=.012*u*u+.196*u**17+.071*turn*turn
     const x=.966*u
+    const feather=turn*turn*(3-2*turn)
+    const shoe=.066*clamp((u-.861)/.134)**1.54
     const p=(h:number,d:number,k=0):V=>{
-      const trim=.168-.067*clamp((h-.382)/.316)
-      return [x-turn**5*trim-k*u,h,b.nose-set-d*(1-.834*turn)]
+      // Run the shoe progressively up to the height of the wheel
+      // guard. The hidden traction tray returns behind that edge.
+      const y=h+shoe*clamp((.526-h)/.298)**2
+      const z=b.nose-set-d*(1-.906*turn)
+      // Around the outer cheek the sump guard folds inboard of the
+      // shoe instead of doubling back through the profile of the arch.
+      if(k>.1)return [x-k*u-clamp((u-.836)/.159)*.087,y,z]
+      if(!turn)return [x-k*u,y,z]
+      const a=clamp((y-.327)/.421)
+      const land=.839+.079*a*(1.39-.39*a)
+      return [x-k*u+(land-x+k*u)*feather,y,z]
     }
     const rise=.018*u*u
     const core=1-clamp((u-.544)/.067)
@@ -141,7 +215,7 @@ export function impactBar(b:Car){
     const well=.118*core+.077*air
     const lamp=clamp((u-.148)/.036)
     const top=lip(u,b.mid)
-    const bend=(k:number,y:number):V=>[top[0]+k*(x-.107*turn**5-top[0]),y,top[2]+k*(b.nose-set-.015-top[2])]
+    const bend=(k:number,y:number):V=>[top[0]+k*(x+(.919-x)*feather-top[0]),y,top[2]+k*(b.nose-set-.015-top[2])]
     return [
       p(.277+rise,.345,.153),
       p(.216+rise,.116,.062),
@@ -159,11 +233,11 @@ export function impactBar(b:Car){
       p(.471+rise,.028,.008),
       p(.493+rise,.022,.007),
       p(.505+.009*out,.026,.006),
-      p(.522,.037,.006),
-      p(.538,.026+.058*lamp,.005),
+      p(.531+.01*out,.017,.006),
+      p(.55+.009*out,.026+.058*lamp,.005),
       p(.685,.025+.059*lamp,.001),
-      p(.705,.034+.022*lamp),
-      p(.721,.023),
+      p(.699,.019),
+      p(.717,.021),
       p(.735,.016),
       bend(.968,.753),
       bend(.796,.771),
@@ -172,11 +246,11 @@ export function impactBar(b:Car){
     ]
   })
   const whole=[...half.slice(1).reverse().map(row=>row.map(([x,y,z]):V=>[-x,y,z])),...half]
-  const order=b.mid?null:[0,2,4,7,8,10,11,13,15,17,18,20,22,24,25]
+  const order=b.mid?null:[0,2,4,7,8,10,11,13,16,17,18,19,20,24,25]
   const shell=order?whole.map(q=>order.map(i=>q[i])):whole
   const bar=(m:typeof panel,a:number,c:number)=>press(b,m,shell,1,a,c)
   const openings=(start:number,end:number)=>{
-    const d=cuts.length-1
+    const d=half.length-1
     const c=cuts.indexOf(b.mid?.581:.544),l=cuts.indexOf(b.mid?.667:.611),r=cuts.indexOf(.861)
     press(b,seal,shell.slice(d-c,d+c+1),1,start,end)
     for(const s of sides){
@@ -190,9 +264,9 @@ export function impactBar(b:Car){
     bar(rubber,0,2)
     bar(b.ink,2,4)
     openings(4,7)
-    bar(b.ink,7,9)
-    bar(black,9,11)
-    bar(b.ink,11,14)
+    bar(b.ink,7,8)
+    bar(black,8,12)
+    bar(b.ink,12,14)
   }else{
     bar(rubber,0,3)
     bar(alloy,3,4)
@@ -204,5 +278,6 @@ export function impactBar(b:Car){
     bar(seal,19,20)
     bar(b.ink,20,25)
   }
+  for(const s of sides)cornerSeat(b,s,shell)
   condenser(b)
 }
