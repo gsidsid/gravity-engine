@@ -60,7 +60,15 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, backed:boolean, blind=fals
       for(let q=0;q<4;q++) {
         const u=q===1||q===2?r:l
         const v=q<2?0:1
-        const normal=nrm(pos(u-.002,v),pos(u+.002,v),pos(u,v+.004),n)
+        // The Ordo's hatch is a compound-curved light. Preserve the
+        // gasket, wash arm and cabin rays on the surveyed aperture. Use
+        // the tangent of a 12 mm vertical arch at the head and sill,
+        // interpolated over the existing 52 mm transverse crown. A ruled
+        // screen turns a single small overhead lamp into a full-height bar.
+        const dv=pos(u,v+.004)
+        const tangent=model===4 && !side && out[2]<0
+          ? add(dv,mul(n,.004*4*.012*(1-2*v))) : dv
+        const normal=nrm(pos(u-.002,v),pos(u+.002,v),tangent,n)
         const i=first+2*q
         uv[i]=(side?-1:1)*(.25+(model+.0625+.875*u)/32)
         uv[i+1]=-10-v
