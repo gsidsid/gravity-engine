@@ -63,11 +63,13 @@ function* batch(
   mesh.parent = root
   const size=limits[lod]+(lod===2?floorCapacity:reserved[lod])
   const matrix = new Float32Array(16 * size)
+  const motorSpeed = new Float32Array(size)
   const phase = new Float32Array(4 * size),
     demand = new Float32Array(phase.length)
   mesh.thinInstanceSetBuffer('matrix', matrix, 16, false)
   mesh.thinInstanceSetBuffer('motorPhase', phase, 4, false)
   mesh.thinInstanceSetBuffer('motorDemand', demand, 4, false)
+  mesh.thinInstanceSetBuffer('motorSpeed', motorSpeed, 1, false)
   let count = 0,
     casts = 0,standing = 0
   const web = lod === 0 ? webOf(root.getScene()) : undefined
@@ -85,6 +87,7 @@ function* batch(
     const index = count++
     seat(matrix,16*index,p)
     if (motorLoad) motorLoad[index] = deflection
+    motorSpeed[index] = p.airSpeed ?? 0
     contact.place(matrix, 16 * index, gauge, p.bend, range, id, deflection)
     const i = 4 * index
     phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
@@ -103,6 +106,7 @@ function* batch(
     const {x,y,z,c,s,number,range}=car
     const k=count++
     if (motorLoad) motorLoad[k] = 0
+    motorSpeed[k] = 0
     place(matrix,k*16,x,y,z,c,s)
     patch.place(matrix,k*16,gauge,0,range,id)
     const i=k*4
@@ -128,6 +132,7 @@ function* batch(
       mesh.thinInstanceBufferUpdated('matrix')
       mesh.thinInstanceBufferUpdated('motorPhase')
       mesh.thinInstanceBufferUpdated('motorDemand')
+      mesh.thinInstanceBufferUpdated('motorSpeed')
       if (motorLoad) mesh.thinInstanceBufferUpdated('motorLoad')
     }
   }
