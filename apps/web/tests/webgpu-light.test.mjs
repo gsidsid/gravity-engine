@@ -453,9 +453,10 @@ if (process.argv.includes('--gpu'))
           const output = texture(width, height, true), ref = texture(width, height)
           const plane = new Float32Array(w * h), labels = new Uint8Array(w * h * 4)
           const near = .2, far = 1e5
+          const damaged = 2 * width + Math.floor(width / 2)
           // The leading ship, a passing vehicle and a restless object carry
           // separate motion codes. Then foliage, banks, water and open sky.
-          function fill(t, old) {
+          function fill(t, old, poisonFilter = false) {
             const { width: xN, height: yN } = t, pixels = new DataView(new ArrayBuffer(xN * yN * 8))
             for (let y = 0; y < yN; y++) for (let x = 0; x < xN; x++) {
               const i = x + y * xN
@@ -472,7 +473,13 @@ if (process.argv.includes('--gpu'))
               pixels.setFloat16(8 * i + 4, phase % 57 === 0 ? 5 : .09 + .012 * (phase % 9), true)
               pixels.setFloat16(8 * i + 6, old ? kind === 9 ? -d : d : kind === 3 ? .92 : 1, true)
             }
-            if (xN > 8) pixels.setFloat16(8 * (xN * 2 + 6), NaN, true)
+            // Corrupt direct history loads on the stationary strip. Filtered
+            // NaNs have no portable interpolation value, even at zero weight.
+            if (old) {
+              pixels.setFloat16(8 * damaged, NaN, true)
+              pixels.setFloat16(8 * (damaged + 2) + 6, Infinity, true)
+            }
+            if (!old || poisonFilter) pixels.setFloat16(8 * (xN * 2 + 6), NaN, true)
             device.queue.writeTexture({ texture: t.texture._hardwareTexture.underlyingResource },
               pixels, { bytesPerRow: xN * 8 }, [xN, yN])
           }
@@ -527,7 +534,7 @@ if (process.argv.includes('--gpu'))
             engine.unBindFramebuffer(ref)
           }
           const compute = () => program.run(f)
-          let first
+          let first, firstCompute
           for (const age of [0, 4, 21]) {
             f.age = age
             f.moving = age > 10
@@ -539,6 +546,11 @@ if (process.argv.includes('--gpu'))
             engine.endFrame()
             const a = await read(ref.texture), b = await read(output.texture)
             first ??= a
+            firstCompute ??= b
+            if (age) for (const pixel of [damaged, damaged + 2]) {
+              for (let i = 4 * pixel; i < 4 * pixel + 4; i++)
+                if (a[i] !== first[i] || b[i] !== firstCompute[i]) throw Error('Used invalid direct history at ' + pixel)
+            }
             let active = 0, invalid = 0, changed = 0, max = 0, sum = 0, tags = 0, maxDepth = 0
             for (let i = 0; i < a.length; i++) {
               if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) { invalid++; continue }
@@ -573,7 +585,31 @@ if (process.argv.includes('--gpu'))
               const step = expected === 0 ? 2 ** -24 : 2 ** (Math.floor(Math.log2(Math.abs(expected))) - 10)
               oracle = Math.max(oracle, Math.max(Math.abs(a[i] - expected), Math.abs(b[i] - expected)) / step)
             }
-            temporal.push({ w, h, width, height, age, active, invalid, changed, tags, maxDepth, max, oracle,
+            // Also stress the moving ship with the original invalid pixel.
+            // Its projection shifts by <0.37px, so the Catmull-Rom footprint
+            // cannot reach beyond ±3 pixels. Require finite, bounded colour,
+            // bit-exact tags and bit-exact containment on each implementation.
+            let affected = 0
+            if (age && !timing) {
+              fill(previous, true, true)
+              engine.beginFrame()
+              raster()
+              compute()
+              engine.endFrame()
+              for (const [clean, target] of [[a, ref], [b, output]]) {
+                const stress = await read(target.texture)
+                for (let i = 0; i < stress.length; i++) {
+                  if (clean[i] === stress[i]) continue
+                  const p = i >> 2
+                  if ((i & 3) === 3 || !(stress[i] >= 0 && stress[i] <= 64) ||
+                      Math.abs(p % width - 6) > 3 || Math.abs(Math.floor(p / width) - 2) > 3)
+                    throw Error('Invalid filtered history escaped its footprint at ' + p)
+                  affected++
+                }
+              }
+              fill(previous, true)
+            }
+            temporal.push({ w, h, width, height, age, active, invalid, changed, tags, maxDepth, max, oracle, affected,
               rms: Math.sqrt(sum / (width * height * 3)) })
           }
           // Two cameras sharing a command buffer must not share the last
