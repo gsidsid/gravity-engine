@@ -1,4 +1,5 @@
 import { tractorRack } from './pressworkCargo'
+import { chargeDucts } from './tugCharge'
 import { chargeCover, plant } from './drawbarTow'
 import { fifthSupports } from './service'
 import { towKit } from './depot'
@@ -6,7 +7,7 @@ import { reversing } from '../motor/screenKit'
 import { type V, X, Y, Z } from '../../../vessel/geometry'
 import { formedTube } from '../../../port/metalwork'
 import { type Car, sides, iron, alloy, steel, seal } from '../../../urban/fleet/schedule'
-import { amber, copper, end, flank, front, grit, hydraulic, insert, oil, pin, rivet, shell, top, vent } from './form'
+import { amber, copper, end, flank, grit, hydraulic, insert, oil, pin, rivet, shell, top } from './form'
 
 // Two independent cheek forgings lead a kingpin into the central
 // recess. A shouldered locking pin turns below the skid surfaces.
@@ -82,7 +83,7 @@ function hitch(b:Car) {
 // A raised auxiliary engine beside the operator cell leaves an actual
 // service trench behind it. The grille and return duct face outboard.
 function power(b:Car){
-  const {t,mid,theme,fine}=b
+  const {t,mid,theme}=b
   const x=.711
   if(mid)plant(b)
   else shell(b,b.accent,[
@@ -92,8 +93,7 @@ function power(b:Car){
     [2.753,.337,1.037,1.516,.06,.071,x],
     [2.994,.271,1.084,1.351,.039,.048,x],
   ])
-  vent(b,[1.12,1.296,1.722],flank(1),1.134,.302,6)
-  insert(b,iron,[x,1.223,3.027],front,.419,.185,.04,.057,.013)
+  chargeDucts(b)
   if(theme==='ice'){
     insert(b,b.livery,[x,1.647,1.736],top,.525,1.346,.079,.098,.028)
     if(mid)for(let j=0;j<5;j++)t.box(steel,[x,1.647,1.232+j*.237],[.461,.026,.043],.006)
@@ -105,7 +105,6 @@ function power(b:Car){
     t.pipe(hydraulic,[x,1.645,1.137],[x,1.645,2.226],.166,mid?22:10)
     if(mid)for(const z of [1.344,2.011])t.pipe(steel,[x,1.645,z-.02],[x,1.645,z+.02],.173,20)
   }
-  if(fine)for(const s of sides)pin(b,[x+s*.138,1.223,3.027],front,.021)
 }
 
 function lines(b:Car){
