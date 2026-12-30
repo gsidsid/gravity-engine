@@ -51,7 +51,7 @@ import { farPodium,farFoundation,podium,foundation } from './podium'
 import {crossings} from './viaducts/spans'
 import {cableways} from './viaducts/cable'
 import {levels,sillSteps} from './terraces'
-import {pavementLens,street} from './pavement/level'
+import {pavementLens,skylineLens,street} from './pavement/level'
 import {railwaySteps} from '../citykit/mobility/metro'
 import {interchangeSteps} from '../citykit/mobility/interchanges'
 import {portRail} from '../citykit/mobility/portway'
@@ -290,6 +290,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   // may never select a drawing, submit an instance or change a light.
   function reserve(time:number){
     const ship=streets.vessel,next=approach(ship,time)
+    if(streets.preparing===2)return
     const target=next??ship
     const braking=streets.tier>0&&streets.preparing===0
     for(const zone of sectors.around(target,1640))for(const i of zone.streets){
@@ -346,12 +347,12 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     const wall=streetLens()
     const paving=pavementLens()
     const tier=streets.tier
-    const skyline=tier===2?1560:tier===1?3100:7300
+    const skyline=skylineLens()
     function survey(sector:Sector){
       // A wholly visible remote street only contributes its two persistent
       // placements. Preserve the order of plaza and landmark draws. From
       // inside a bay, each street still needs its own panel test.
-      const remote=sector.whole&&sector.nearest>skyline&&!covered
+      const remote=sector.whole&&sector.nearest>skyline.far&&!covered
       if(remote)for(const i of sector.streets)seen[i]=street.skyline
       for(const i of remote?sector.special:sector.streets){
         const ward=wards[i],x=ward[0],z=ward[1],u=ward[2],v=ward[3],y=ward[4],d=ward[5]
@@ -361,7 +362,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         const start=ward[8],count=ward[9],plaza=plazas.at.get(ward)
         if(plaza)project(plaza,Math.hypot(Math.max(0,Math.sqrt(r2)-58),Math.max(0,y-eye.y,eye.y-plaza.y)))
         if(covered?.(x-eye.x,z-eye.z,Math.sqrt(u*u+v*v),y-d,y+high))continue
-        if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>skyline**2){
+        if(r2+Math.max(0,eye.y-y-high,y-d-eye.y)**2>skyline.range(i,previous[i])**2){
           seen[i]=street.skyline
           if(landmarks[i])for(let j=start;j<start+count;j++){
             if(plaza&&retired(plaza,j))continue
@@ -487,7 +488,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(streets.begin(eye,installed,!!cover,overhead||flight.tier?time:NaN,clearance)){
         heat.begin(eye)
         populate(eye,cover,lead(eye,time,streets.newView))
-        if(flight.preparing<2)reserve(time)
+        reserve(time)
         heat.publish()
         streets.end()
       }

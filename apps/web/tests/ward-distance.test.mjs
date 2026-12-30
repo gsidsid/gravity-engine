@@ -11,7 +11,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Placements, residency } from '../src/sandbox/urban/placements.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
 import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
-import { pavementLens, street } from '../src/sandbox/urban/pavement/level.ts'
+import { pavementLens, skylineLens, street } from '../src/sandbox/urban/pavement/level.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -220,4 +220,25 @@ test('a collector stays under both passages and returns at the correct seam', t 
   frame(-9000, 3)
   frame(-18000, 0)
   frame(-100, 7.8)
+})
+
+test('distant blocks retain the surveyed model through a brake, with a stable margin on a return zoom', t => {
+  const prior = seen()
+  t.after(() => adopt(prior))
+  adopt({ pixel: 2*Math.tan(.73/2)/720, sharpness: 2/3 })
+  const lens = skylineLens()
+  assert.ok(lens.far < 3100, 'keep the full distant Dustport view in the skyline')
+  const limits = new Set()
+  for (let i=0; i<96; i++) {
+    const arrive = lens.range(i,street.skyline), leave = lens.range(i,street.quarter)
+    assert.equal(arrive,lens.range(i,0))
+    assert.ok(1640 <= arrive && arrive < leave && leave <= lens.far)
+    limits.add(arrive)
+  }
+  assert.equal(limits.size,96)
+  look(1.3,480)
+  assert.equal(skylineLens().range(0,0),1640)
+  look(.12,2160)
+  assert.equal(skylineLens().far,7300)
+  assert.equal(skylineLens().range(51,street.pieces),7300)
 })
