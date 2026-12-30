@@ -122,7 +122,7 @@ const fixture = {
         code=replace(code,'work ??= part.work()', "if(!work)report(part,'start',0)\n      work ??= part.work()")
         code=replace(code,'advance(work, until - performance.now(), pause, resume)','step(part, work, until - performance.now(), pause, resume)')
         code=replace(code,'head.part.show!()', "head.part.show!()\n    report(head.part,'show',0)")
-        code=replace(code,'checking ??= check(scene, head.snapshot, shaders)',"if(!checking)report(head.part,'check',0)\n    checking ??= check(scene, head.snapshot, shaders)")
+        code=replace(code,'checking ??= check(scene, head.snapshot, shaders',"if(!checking)report(head.part,'check',0)\n    checking ??= check(scene, head.snapshot, shaders")
         break
       case 'land/tileStream.ts': {
         const draw = '    tile.getScene()._activeIndices.addCount(count, false)'
@@ -153,6 +153,32 @@ ${draw}`)
         }
         if (focused) opening = false`)
         code=replace(code,'        lensReady,','        lensReady, shortage,')
+        // A healthy column under the eye can coexist with a coarse hillside
+        // in front of it. Snapshot the first missing split of each drawn tile
+        // before the depth fence. Never score the survey from a later frame.
+        if(values.cover)code=replace(code,'    wanted.sort(order)',`
+        const target=new Set(desired), balanced=new Set(out)
+        morph.shown.splitState=n=>{
+          if(n.level<=finest||n.provisional)return
+          let ready=0, sent=0, queued=0, visited=0, rank=Infinity, loss
+          for(let k=0;k<4;k++){
+            const child=lookup(n.level-1, 2*n.x+(k&1), 2*n.z+(k>>1))
+            if(!child)continue
+            if(child.visited===frame)visited++
+            if(child.mesh){
+              ready++
+              if(child.error!==undefined)loss=Math.max(loss??0,child.error)
+            }else if(child.asked)sent++
+            else if(pending.has(child)){
+              queued++
+              rank=Math.min(rank,pending.get(child).rank)
+            }
+          }
+          const radius=n.level>0?n.size*splitReach(n,last,lastGaze,cone,resolution):n.level?reach?.two:reach?.four
+          return {tile:n.name,target:target.has(n),balanced:balanced.has(n),ready,sent,queued,visited,
+            rank:queued?rank:undefined,range:Math.round(distance(n,last)),radius:Math.round(radius),loss}
+        }
+        wanted.sort(order)`)
         break
       case 'land/index.ts':
         // Match the actual stochastic coverage pattern for paired vegetation

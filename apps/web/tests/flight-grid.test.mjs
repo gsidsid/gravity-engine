@@ -64,3 +64,17 @@ test('every coarse sibling group is recorded, including both sides of the origin
   assert.equal(clear.shortGroups,undefined)
   assert.deepEqual(measure(gaze,depths(),16,8).shortGroups,{'2:-1:0':1,'2:0:0':1})
 })
+
+test('split evidence follows the actual coarse tile at submission without excusing any missed samples',()=>{
+  const layers=[patch(-1),patch(0,0)]
+  let ready=2,reads=0
+  layers.splitState=tile=>{reads++;return {tile:tile.level,ready}}
+  const inspect=scan(layers)
+  ready=4
+  const grid=inspect(gaze,depths(),16,8)
+  assert.equal(reads,2)
+  assert.equal(grid.short,1)
+  assert.deepEqual(grid.splits,{'2:0:0':{tile:0,ready:2}})
+  assert.equal(inspect(gaze,depths().fill(0),16,8).splits,undefined)
+  assert.equal(reads,2)
+})
