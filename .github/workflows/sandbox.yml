@@ -1,4 +1,4 @@
-name: Capital kerbdrive1732 study
+name: Capital kerbacres1736 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,29 +45,18 @@ jobs:
           run-id: 52800248081
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: commute31
+      - name: fields31
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          STRICT=1 N=192 THEMES=$name node tools/capital/dispatch/commute31.mjs seatplan/live.json 2>&1 | tee commute31.txt
-      - name: residentialLobby
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/residentialLobby.mjs 2>&1 | tee residentialLobby.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fields31.mjs seatplan/live.json 2>&1 | tee fields31.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbdrive1732-${{ matrix.mission }}
+          name: kerbacres1736-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.jpg
             *.json
+            *.png
