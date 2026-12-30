@@ -18,6 +18,8 @@ export type Frame = {
   // Optional passenger floor over the battery, independent of the
   // nominal height of the high-deck estate that shares the chassis.
   floor?: number
+  // Optional top plane of the traction pack under a fitted floor.
+  pack?: number
   // Individual coachworks may own the entire side pressing. Keep this
   // on the supplied frame, since several bodies share the same chassis.
   wing?: (b:Car,f:Frame,s:number,section:(frame:Frame,z:number)=>Rib)=>void
@@ -193,7 +195,7 @@ export function monocoque(b:Car,f:Frame) {
   const end=f.ribs.at(-1)![0],start=f.ribs[0][0]
   const wall=b.track-.53*b.r-b.halfTyre
   const k=f.arch+f.welt
-  tractionFloor(b,Math.min(-rear,front)-k)
+  tractionFloor(b,Math.min(-rear,front)-k,f.pack)
   const height=f.floor!==undefined?f.floor-.024:model===3?.48:model===4?.654:.629
   const bottom=sill+(model===4?.074:.033)
   t.box(iron,[0,(height+bottom)*.5,(end+start)*.5],[2*wall,height-bottom,end-start-.055],b.mid?.021:0)

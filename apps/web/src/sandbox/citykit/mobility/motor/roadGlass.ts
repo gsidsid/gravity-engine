@@ -2,7 +2,7 @@ import { cabSun, cabExposure, cabContrast } from './cabExposure.ts'
 import { gtTrim } from '../workshop/gtTrim.ts'
 import { coupeForm, coupeRoll, coupeCarrier, coupeStays, coupeDash } from '../workshop/vesperCockpit.ts'
 import { namiForm, namiBolster, namiCover, namiGuides, namiHoop, namiMeter, namiSash } from '../workshop/namiUpholstery.ts'
-import { namiFloor, namiRails, namiSquab } from '../workshop/namiPlan.ts'
+import { namiFloor, namiRails, namiSquab, namiBack, namiBench, namiMeterY, namiDisplayY } from '../workshop/namiPlan.ts'
 import { sojiWindows, sojiShoulder, sojiBack, sojiRack, sojiEntry } from '../workshop/sojiCabin.ts'
 import { h82Rails, h82X } from '../workshop/h82Plan.ts'
 import { coupeRails } from '../workshop/coupePlan.ts'
@@ -229,7 +229,7 @@ const aperture = String.raw`
           ${cabSun}
           float aa=clamp(.52*max(length(dl),length(du)),.002,.086);
           bool senTrim=cabinID==11&&aa<.029;
-          if(senTrim)drive.zw=vec2(1.028,.622);
+          if(cabinID==11)drive.zw=vec2(${namiMeterY},.622);
           bool rotTrim=cabinID==10&&aa<.029;
           if(rotTrim)drive.zw=vec2(.924,.576);
           vec3 dir=mix(vec3(-1.),vec3(1.),step(vec3(0.),D));
@@ -454,7 +454,7 @@ const chairs = String.raw`
           float workGrade=workSeat?1.-smoothstep(.006,.022,aa):0.;
           float seatTop=coach?1.48:job==0?1.073:job==4?1.244:sash.y-.219;
           float seatBottom=coach?.977:job==0?.702:job==4?.763:sash.x+.121;
-          if(cabinID==11)seatBottom=${namiSquab};
+          if(cabinID==11){seatBottom=${namiSquab};seatTop=${namiBack};}
           if(hauler){seatBottom=1.29;seatTop=1.893;}
           if(rescue){seatBottom=1.021;seatTop=1.693;}
           if(mica){seatBottom=.728;seatTop=1.237;}
@@ -539,7 +539,7 @@ const chairs = String.raw`
             float x=(chair==0||chair==2)?drive.x:-drive.x;
             // The Nami's 60/40 bench folds under the rear deck.
             // Use its actual upper tube for both the pad and its posts.
-            if(cabinID==11)seatRise=(second?1.166:1.244)-seatBottom;
+            if(cabinID==11)seatRise=(second?${namiBench}:seatTop)-seatBottom;
             float lean=(cabinID==11?.128:compact||coach?.079:.069)*front/seatRise;
             if(riva){
               z=second?-.746:chair==0?.111:.224;
@@ -907,7 +907,7 @@ const controls = String.raw`
               size.y+=.035;
             }
             if(senTrim){
-              terminal=vec3(.173,.989,.706);
+              terminal=vec3(.173,${namiDisplayY},.706);
               size=vec3(.157,.078,.047);
             }
             nearT=(terminal-P-size*dir)*inv;farT=(terminal-P+size*dir)*inv;
