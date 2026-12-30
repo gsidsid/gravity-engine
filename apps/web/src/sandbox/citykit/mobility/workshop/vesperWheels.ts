@@ -5,7 +5,7 @@ import { press } from '../motor/pressingDie'
 import { sheet } from '../motor/die'
 import { jig, type Jig, lightCut, darkCut, satin, graphite, voidCoat, smoked } from './rimTool'
 import { upright, rotor } from './rimBrake'
-import { tyre } from './rimTyre'
+import { roadCasing } from './rimTyre'
 
 const brass=metal.turned(0xc5a774), bronze=metal.satin(0x766451)
 const nickel=metal.turned(0xb9c3c4), gun=metal.satin(0x545d64)
@@ -101,8 +101,8 @@ export function vesperWheels(b:Car){
     const q=jig(b,s,z)
     upright(q)
     b.g.articulated(-32-z,()=>{
-      tyre(q)
-      if(b.mid)rotor(q)
+      roadCasing(q,false)
+      if(b.mid)rotor(q,1)
       casting(q)
     },b.r*.25)
   }

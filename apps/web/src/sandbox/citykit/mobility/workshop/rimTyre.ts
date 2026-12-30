@@ -115,11 +115,11 @@ function shoulders(q: Jig, crown: number, belt: Coating, edge: Coating,gt:boolea
 // A raised wear index and direction pairs are part of the vulcanised
 // cheek. Sink their complete perimeter into the wall, leaving just
 // the narrow trapezoidal crown to catch grazing light.
-function witnesses(q: Jig,gt:boolean) {
+function witnesses(q: Jig,gt:boolean,reinforced=false) {
   const { t, s, at, z } = q
   const bar = (a:number,p:number,b:number,h:number,width:number,m:Coating) => {
     const point=(u:number,side:number,x:number) => at(x,p+(h-p)*u,a+(b-a)*u+side*width)
-    const base=gt?.1133:.1147,peak=gt?.1179:.1171
+    const base=reinforced?.1122:gt?.1133:.1147,peak=reinforced?.1183:gt?.1179:.1171
     const l=point(0,-1,base),r=point(0,1,base),u=point(1,-1,base),v=point(1,1,base)
     const low=point(.085,0,peak),high=point(.915,0,peak)
     const n:V=[s,0,0]
@@ -133,13 +133,14 @@ function witnesses(q: Jig,gt:boolean) {
   for(let j=0;j<4;j++){
     const a=j*tau/4+(z<0?.215:.087)
     // A pair of directional witness bars precedes the factory block.
-    const index=a+(gt?.032:.028)*s,w=gt?.013:.009
+    const index=a+(gt?.032:.028)*s,w=reinforced?.014:gt?.013:.009
     bar(a,.281,index,.2895,w,raised)
-    bar(a,.299,index,.2905,w,raised)
+    bar(a,reinforced?.294:.299,index,.2905,w,raised)
     const code = j%2===0 ? [1,.68,.68,.9,1] : [.64,1,.8]
     for(const [k,b] of code.entries()){
-      const v=a+(gt?.072+k*.032:.059+k*.021)*s
-      bar(v,.282,v+(gt?.014:.006)*s,.282+.017*b,gt?.011:.007,k===0?raised:bead)
+      const v=a+(reinforced?.074+k*.039:gt?.072+k*.032:.059+k*.021)*s
+      if(reinforced)bar(v,.280,v+(gt?.014:.006)*s,.28+.014*b,.014,k===0?raised:bead)
+      else bar(v,.282,v+(gt?.014:.006)*s,.282+.017*b,gt?.011:.007,k===0?raised:bead)
     }
   }
 }
@@ -164,8 +165,8 @@ function cheek(q:Jig,gt:boolean) {
   }
 }
 
-// The closed shoulder remains standard on Vesper and Nami.
-// Only the GT tooling has the through heel and serrated witness mould.
+// Nami retains the standard casing. The close sports tyres use the
+// relieved mould below. The rolling gauge is shared at every range.
 export function tyre(q: Jig,gt=false) {
   const { b, r, turn, fine, mid, z } = q
   const crown = b.theme === 'ice' ? .061 : z < 0 ? .073 : .069
@@ -197,4 +198,92 @@ export function tyre(q: Jig,gt=false) {
   turn(bead,[[.116,.278],[.118,.274],[.117,.267]])
   turn(trough,[[.117,.267],[.108,.259],[.107,.252]])
   witnesses(q,gt)
+}
+
+// Asymmetric road mould. The tyre is drawn on the unloaded spindle.
+// The moving chassis applies its contact correction after rotation,
+// so collector floors and shoulder cuts retain their physical depth.
+// Both sides share a bead seat with the existing cast wheels.
+function streetShoulder(q:Jig,crown:number,belt:Coating,edge:Coating,gt:boolean){
+  const {b,s,r,count,z}=q
+  const pitch=tau/count,ice=b.theme==='ice',dry=b.theme==='badlands'
+  const phase=z<0?3:0
+  const sweep=s*(gt?(ice?.228:.305):(dry?.133:.182))
+  const depth=ice?.0073:gt?.0054:.0064
+  const width=(ice?.299:dry?.261:.232)*(gt?.89:1)
+  const picks=[1,.838,1.122,.957,1.05,.925,1.16,.948]
+  const curb=metal.elastic(dry?0x3c352d:ice?0x353839:0x2a2c2b)
+  const witness=metal.elastic(dry?0x51463a:ice?0x444746:0x363936)
+  const tooth=(i:number)=>picks[(i+phase)%8]
+  const groove=(i:number)=>width*tooth(i)
+  const shift=(i:number)=>i%(count/4)===0?0:.201*(tooth(i)-1)
+  const sampleAt=(x:number,r:number,t:number,h:number)=>sample(q,x,r,t*pitch,h)
+  const sole=(i:number)=>sampleAt(.03,r,i,0)
+  // The collector has a tapered floor on the road face. Beyond the
+  // turn of the shoulder the groove broadens into a four-corner exit.
+  const leg=(i:number,span:number,make:(angle:number,d:number)=>Sample)=>{
+    const a=i+shift(i),w=span*groove(i)
+    return [make(a,0),make(a+w*.475,1),make(a+w,0),make(i+1+shift(i+1),0)]
+  }
+  const step=(i:number)=>sampleAt(.106,.321,i,.822)
+  const lug=(i:number)=>{
+    const full=(i+phase)%(gt?3:4)===0
+    return sampleAt(full?.1164:.1149,full?.299:.305,i,.972)
+  }
+  // Keep the low rim of the abrasion rail intact. The shoulder lugs
+  // wrap over it with longer rocker blocks on the leading corners.
+  const railing=(i:number)=>sampleAt(.1132,.295,i,.998)
+  const inner=(i:number)=>sampleAt(.116,.277,i,1)
+  for(let i=0;i<count;i++){
+    const foot=leg(i,.844,(a,h)=>sampleAt(crown,r-h*depth,a,.106))
+    const flex=leg(i,1,(a,h)=>sampleAt(.094-.0039*h,.335-.0051*h,a+sweep,.478))
+    fillet(q,belt,sole(i),sole(i+1),foot)
+    for(let j=0;j<3;j++){
+      const c=j===2?belt:j===0?trough:returnWall
+      skin(q,c,foot[j],foot[j+1],flex[j],j!==2)
+      skin(q,c,flex[j],foot[j+1],flex[j+1],j!==2)
+    }
+    const a=step(i),c=step(i+1)
+    const notch=(gt?.0047:.0054)*tooth(i)
+    const floor=(t:number)=>sampleAt(.106-notch,.321-.63*notch,i+t*groove(i),.822)
+    const l=floor(.185),h=floor(.809),end=sampleAt(.106,.321,i+groove(i),.822)
+    skin(q,returnWall,a,flex[0],flex[1],true)
+    skin(q,returnWall,a,flex[1],l,true)
+    skin(q,trough,l,flex[1],h,true)
+    skin(q,returnWall,h,flex[1],flex[2],true)
+    skin(q,returnWall,h,flex[2],end,true)
+    skin(q,edge,end,flex[2],c)
+    skin(q,edge,c,flex[2],flex[3])
+    const tip=lug(i),next=lug(i+1)
+    const land=(i+phase)%5===0?curb:edge
+    skin(q,returnWall,tip,a,l,true)
+    skin(q,trough,tip,l,h,true)
+    skin(q,returnWall,tip,h,end,true)
+    skin(q,land,tip,end,c)
+    skin(q,land,tip,c,next)
+    const low=railing(i),other=railing(i+1)
+    skin(q,returnWall,tip,low,next,true)
+    skin(q,(i+phase)%6===0?witness:returnWall,next,low,other,true)
+    skin(q,gum,low,inner(i),other)
+    skin(q,gum,other,inner(i),inner(i+1))
+  }
+  q.turn(bead,[[.116,.277],[.1177,.272],[.116,.266]])
+  q.turn(trough,[[.116,.266],[.108,.26],[.107,.252]])
+}
+
+export function roadCasing(q:Jig,gt:boolean){
+  if(!q.fine)return tyre(q,gt)
+  const {b,r,z,turn}=q
+  const ice=b.theme==='ice',dry=b.theme==='badlands'
+  const crown = ice ? .061 : z<0 ? .073 : .069
+  const belt=ice?winter:dry?gravel:wet
+  const edge=ice?winterEdge:dry?gravelEdge:wetEdge
+  // A single V collector and unbroken inboard running land leave the
+  // budget for the shower outlets visible on the street side.
+  turn(gum,[[-.085,.224],[-.11,.28],[-.082,.332],[-.067,r]])
+  turn(belt,[[-.067,r],[-.014,r]])
+  turn(trough,[[-.014,r],[-.006,.336],[.003,r]])
+  turn(belt,[[.003,r],[.03,r]])
+  streetShoulder(q,crown,belt,edge,gt)
+  witnesses(q,gt,true)
 }

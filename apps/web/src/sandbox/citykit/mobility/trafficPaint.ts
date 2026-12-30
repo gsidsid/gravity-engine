@@ -200,6 +200,7 @@ void roadHub(float lot,vec2 axle,vec3 p,float px,bool rubber,inout vec3 colour,
     float grain=.46;
     if(nearTyre>0.)grain=mix(grain,lumenPick(offset*74.+slot),nearTyre);
     float scuff=smoothstep(.73,.947,rho)*(1.-smoothstep(.953,1.003,rho));
+    vec3 compound=colour;
     vec3 gum=mix(vec3(.009,.011,.012),min(colour,vec3(.031)),.36);
     gum*=.9+.18*grain+.19*rib*nearTyre;
     colour=mix(gum,powder,dust*(.03+(.081+.188*grain)*scuff));
@@ -212,6 +213,35 @@ void roadHub(float lot,vec2 axle,vec3 p,float px,bool rubber,inout vec3 colour,
         colour*=.973+.054*rib;
       }
     #endif
+    // Only the 343 mm turbine and GT tyres on their two road axles.
+    // The compact service fleet shares that gauge but keeps its own
+    // mould and age. Preserve the distant draw and every fixed seal.
+    int casing=int(floor((-lot-1.)/64.));
+    bool compact=(casing==10||casing==17)&&abs(axle.x-.08575)<.0004&&
+      min(abs(axle.y+30.49),abs(axle.y+33.49))<.004;
+    if(compact&&nearTyre>0.){
+      // Groove floors are pigmented separately in the mould. Use the
+      // measured stock to shelter them from the radial dust treatment.
+      float value=dot(compound,vec3(.3,.6,.1));
+      float groove=1.-smoothstep(.0016,.0058,value);
+      float tread=smoothstep(.885,.934,rho)*(1.-smoothstep(.973,1.+aa,rho));
+      float rise=smoothstep(.012,.027,value);
+      float relief=1.-smoothstep(.028,.085,abs(rho-.839));
+      float cure=roadRule(rho-.794,.005,aa);
+      float grit=grain;
+      float shoulder=(.043+.099*grit)*tread;
+      float print=nearTyre*rise*relief;
+      float scatter=dust*(.012+.011*grit+shoulder)*(1.-.94*groove);
+      vec3 carbon=mix(vec3(.0084,.0095,.0101),min(compound,vec3(.034)),.39);
+      carbon*=.97+.085*grit+.237*print-.12*cure;
+      colour=mix(colour,mix(carbon,powder,scatter),nearTyre);
+      float cured=clamp(.818+.043*groove-.114*tread-.086*print-.061*grit-.09*cure,.57,.89);
+      ao*=1.-nearTyre*(.387*groove+.11*cure);
+      #ifdef DEALER_FLOOR
+        if(displayWheel)cured=max(.54,cured-.075*relief);
+      #endif
+      rough=mix(rough,cured,nearTyre);
+    }
   }else{
     // Oxidised bell and a cut lip. Distinguish the hub from the tyre
     // even on small silhouettes. Preserve painted centre caps.

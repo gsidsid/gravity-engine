@@ -70,11 +70,47 @@ function grooves(q: Jig, count: number) {
   }
 }
 
-export function rotor(q: Jig) {
+// Sliding pad contact ends before the oxidised outer rim. Its bright
+// track is continuous with the swept friction annulus underneath. The
+// two tools mill the vent slots at different radii and with different
+// lead. A recessed floor runs all the way from the bell to the land.
+const burnish=metal.turned(0x99958d), cobalt=metal.satin(0x64666c)
+const oxideLip=metal.satin(0x69594d), glazed=metal.turned(0x8c8d89)
+function friction(q:Jig,count:number,gt:boolean){
+  const {b,s,turn,axis,at}=q
+  const pitch=tau/count,rim=gt?.164:.161
+  const x=gt?.00415:.0039,lead=s*(gt?.51:.284)
+  const land=gt?.132:.139
+  turn(gt?burnish:glazed,[[.004,.174],[x,rim]],count)
+  for(let i=0;i<count;i++){
+    const a=i*pitch,c=a+pitch
+    const u=at(x,rim,a),v=at(x,rim,c)
+    const j=at(.004,.11,a),k=at(.004,.11,c)
+    const pivot=(f:number,depth:number)=>at(.0041-depth,land,a+(f+lead)*pitch)
+    let r=u,h=pivot(0,0),w=j
+    // GT slots follow a repeating scatter of three different phases.
+    // The touring brake uses nine sectors with a broader run.
+    const milled=gt?i%3===0:i%4===0
+    const offset=gt?[.112,.309,.524][Math.floor(i/3)%3]:.178
+    const end=offset+(gt?.238:.336)
+    for(const f of milled?[offset,offset+(end-offset)*.47,end,1]:[1]){
+      const tool=milled&&f>offset&&f<=end
+      const next=milled&&f>offset&&f<end?.00187:0
+      const p=mix(u,v,f),q0=pivot(f,next),toe=mix(j,k,f)
+      const track=tool?(f===end?smoked:voidCoat):(gt?cobalt:rubbed)
+      sheet(b,track,r,h,q0,p,axis[0])
+      sheet(b,tool?smoked:gt?darkCut:oxideLip,w,toe,q0,h,axis[0])
+      r=p;h=q0;w=toe
+    }
+  }
+}
+
+export function rotor(q: Jig,pattern:0|1|2=0) {
   const { turn, fine, at } = q
   const n = fine ? 36 : 20
   turn(smoked,[[-.007,.061],[-.007,.174],[-.004,.179],[.002,.179],[.004,.174]],n)
-  if (fine) grooves(q,n)
+  if (fine&&pattern) friction(q,n,pattern===2)
+  else if (fine) grooves(q,n)
   else turn(satin,[[.004,.174],[.004,.11]],n)
   turn(graphite,[[.004,.11],[.011,.103],[.011,.068],[.004,.061],[-.007,.061]],n)
   if (!fine) return
