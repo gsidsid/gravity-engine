@@ -1,3 +1,4 @@
+import { seating } from './restFrame.ts'
 import { metal } from '../../port/metalwork'
 import { bronze, ink, iron, rubber, signs, weathered } from '../finishing/outline.ts'
 import { random, stain, type Plant } from './wood.ts'
@@ -119,66 +120,6 @@ function equipment(p:Plant){
       bar(ice?strap:bronze,a,.579,z,.039,.052,.07)
       if(dust)g.pipe(rubber,[a,.586,z],[a+.063,.552,z-s*.141],.008,5)
     }
-  }
-}
-
-// Seat centre and height are shared with the promenade rest socket.
-// Floated slats bear on two structural shoes, anchored at pavement level.
-function seating(p:Plant){
-  const {bed:{bar,g,ice,dust,wood},level}=p
-  const skin=ice?liner:dust?baked:wood
-  const back=ice?lip:dust?terracotta:wood
-  const main=ice?strap:dust?iron:liner
-  bar(main,.302,.291,.037,.499,.175,.828)
-  for(const s of signs){
-    const x=1.294+s*.726
-    bar(ink,x,.045,-.051,.227,.09,.693)
-    bar(main,x,.236,-.047,.117,.357,.604)
-    bar(iron,x,.405,-.039,.155,.079,.902)
-    bar(main,x,.659,-.404,.104,.671,.108)
-    if(!level)continue
-    // Each hoop is let through a slat at the front and tied into the
-    // back upright. The public socket at x=1.311 is completely open.
-    bar(main,x,.536,.273,.064,.234,.083)
-    bar(main,x,.642,-.027,.061,.063,.681)
-    bar(skin,x,.68,.012,.081,.033,.527)
-    if(level===2){
-      for(const q of signs){
-        const z=q*.262-.041
-        g.pipe(zinc,[x+.078,.062,z],[x+.078,.101,z],.019,7)
-        g.pipe(zinc,[x-.078,.062,z],[x-.078,.101,z],.019,7)
-      }
-      bar(zinc,x,.114,-.036,.147,.042,.579)
-    }
-  }
-  if(!level){
-    bar(skin,1.294,.463,.008,1.864,.057,.817)
-    bar(back,1.294,.778,-.337,1.861,.417,.085)
-  }else {
-    const n=ice?3:dust?6:5
-    for(let j=0;j<n;j++){
-      const z=.402-(j+.5)*.785/n
-      const top=stain(skin,.878+.204*random(84*j+56+p.variant))
-      g.box(top,[1.294,.463,z],[1.873,.057,.785/n-.011],level===2?.005:0)
-      if(level===2)for(const s of signs){
-        const x=1.294+.867*s
-        g.pipe(iron,[x,.483,z],[x,.494,z],.0097,6)
-      }
-    }
-    const m=ice?2:dust?4:3
-    for(let j=0;j<m;j++){
-      const y=.574+.403*(j+.5)/m
-      g.box(stain(back,1-j*.05),[1.294,y,-.339],[1.859,.403/m-.017,.069],level===2?.006:0)
-      if(level===2)for(const s of signs){
-        const x=1.294+.799*s
-        g.pipe(iron,[x,y,-.324],[x,y,-.299],.012,6)
-      }
-    }
-    bar(main,1.294,.408,.39,1.866,.063,.058)
-    bar(ink,1.294,.415,.421,1.257,.035,.022)
-    bar(p.bed.p.trim,1.294,.413,.432,1.208,.012,.009)
-    if(ice)bar(strap,1.294,.257,-.217,1.533,.173,.139)
-    if(dust)bar(iron,1.294,.236,-.248,1.507,.046,.087)
   }
 }
 
