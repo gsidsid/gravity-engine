@@ -185,7 +185,11 @@ export function innerCard(b:Car,f:Frame,s:number,a:V,c:V){
 }
 
 type Opening = {hand:number;index:number;draw:(b:Car,p:Hole)=>void}
-type SideTrim = {sail:(side:number,p:Hole)=>void; divider:number}
+type SideTrim = {
+  sail:(side:number,p:Hole)=>void
+  divider:number
+  post?:(side:number,head:V,foot:V)=>void
+}
 export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Opening,
     roof?:(b:Car,s:number)=>void, backed=b.model===3,
     // The landau callback on gauge four belongs to the Ordo alone.
@@ -226,10 +230,12 @@ export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Open
       // needs the narrow dark web between the two pressure seals.
       if(trim && j===trim.divider){
         if(b.fine)t.beam(rubber,c,d,.028,.032,.004)
+      }else if(trim?.post && j!==last && j!==solid && b.mid){
+        trim.post(s,c,d)
       }else if(j!==last && b.fine && !(trim && j===solid)){
         const dir:V=[s,0,0]
         t.beam(j===solid?b.ink:black,c,d,.053,.062,.009)
-        t.beam(trim?black:steel,add(c,mul(dir,.027)),add(d,mul(dir,.027)),.011,trim?.012:.019)
+        t.beam(steel,add(c,mul(dir,.027)),add(d,mul(dir,.027)),.011,.019)
       }
     }
     if(roof)roof(b,s)
