@@ -8,7 +8,13 @@ On a Mac or Linux computer with the [client tools](../CONTRIBUTING.md#setup), pu
 | `./gravity sandbox --desktop` | Start the same build in a dedicated Electron window. |
 | `./gravity sandbox --webgpu --port 5190` | Serve the build locally on port 5190 and print its address. |
 
-The preview uses the [tested renderer revision](https://github.com/gsidsid/gravity-engine/commit/d0e49a7320f58e5afb9353bb837354d68b592eac) on [work/webgpu-port](https://github.com/gsidsid/gravity-engine/tree/work/webgpu-port). The revision is pinned so two devices running the same version of main can compare identical code. The command prints that revision at startup. The regular `./gravity sandbox` command is unchanged. The preview has no WebGL path.
+The preview uses the [tested renderer revision](https://github.com/gsidsid/gravity-engine/commit/66bad2da814b37ed8be5d861b88a4bc00cd2c78f) on [work/webgpu-port](https://github.com/gsidsid/gravity-engine/tree/work/webgpu-port). The revision is pinned so two devices running the same version of main can compare identical code. The command prints that revision at startup. The regular `./gravity sandbox` command is unchanged. The preview has no WebGL path.
+
+## What to check in flight
+
+This build uses ground-relative ship speed to limit close models for foliage, loose stones, traffic and buildings. It changes the visible detail in two stages as the ship accelerates, with separate thresholds on the way down. Braking can start preparation ahead of the visible change. The active vehicle and terrain surface keep their own detail rules.
+
+Try a low pass over the forest or through Dustport. Hold the camera off to one side through deceleration, then repeat with a close view and a wide view. Watch for buildings changing all at once, a gap around trees or a pause as the vehicle slows. These changes are experimental. Different views can still produce long frames.
 
 ## First launch
 
