@@ -1,4 +1,4 @@
-name: Capital kerbwing1531 study
+name: Capital kerbgrille1548 study
 on:
   workflow_dispatch:
 permissions:
@@ -82,16 +82,15 @@ jobs:
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/intakeBlade.mjs 2>&1 | tee intakeBlade.txt
           fi
-      - name: chiselRFit
+      - name: intakeStroke
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/chiselRFit.mjs 2>&1 | tee chiselRFit.txt
+          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/intakeStroke.mjs 2>&1|tee intakeStroke.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbwing1531-${{ matrix.mission }}
+          name: kerbgrille1548-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
