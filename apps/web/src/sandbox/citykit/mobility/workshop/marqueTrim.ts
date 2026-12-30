@@ -5,7 +5,7 @@ import { metal } from '../../../port/metalwork'
 import { roll, press } from '../motor/pressingDie'
 import { mix } from '../motor/die'
 import { cast, chalk, flint, orbit, silver, teal } from './marqueShell'
-import { namiFloor, namiSquab, namiWeb, webFoot, webLean, webX } from './namiPlan'
+import { namiFloor, namiSquab, namiBack, namiBench, namiMeterY, namiShelf, namiWeb, webFoot, webLean, webX } from './namiPlan'
 
 const lining=metal.cord(0x393532), piping=metal.cord(0xb3a48b)
 const saddle=metal.cord(0x694c39), pull=metal.cord(0x996740)
@@ -18,8 +18,8 @@ function neck(b:Car,x:number,z:number,cloth:typeof lining,front:boolean){
   const {t,fine}=b
   // The front passenger pad rests one detent lower. Each folded rear
   // pad remains on the passenger centreline, independent of bench split.
-  const height=front?1.244:1.166
-  const centre=front?(x<0?1.345:1.309):1.219
+  const height=front?namiBack:namiBench
+  const centre=height+(front?(x<0?.101:.065):.053)
   const wide=(front?(x<0?.133:.127):.146)/.135
   const deep=(front?(x<0?.071:.063):.061)/.073
   const thick=(front?(x<0?.066:.061):.054)/.077
@@ -72,13 +72,13 @@ function seat(b:Car,s:number,front:boolean){
     const centre=x+.0605-.0305*s,w=.3035-.0605*s
     t.box(lower,[centre,namiSquab,z],[2*w,.112,.407])
     const rows=[
-      [.548,w-.012,.062,.032,0,-.058],[.723,w,.078,.036,0,-.093],
-      [1.057,w-.002,.072,.037,0,-.163],[1.145,w-.014,.061,.027,0,-.181],
-      [1.166,w-.035,.039,.021,0,-.186],
+      [.436,w-.012,.062,.032,0,-.058],[.611,w,.078,.036,0,-.093],
+      [.945,w-.002,.072,.037,0,-.163],[1.033,w-.014,.061,.027,0,-.181],
+      [namiBench,w-.035,.039,.021,0,-.186],
     ].map(([y,u,h,k,,d])=>{
       const p=(a:number,v:number,drop=0):V=>[centre+a,y-drop,z+d+v]
       const l=-u+.055,r=u-.055
-      const seam=y===1.057
+      const seam=y===.945
       const lift=(a:number)=>seam?.164*Math.abs(centre+a-x):0
       const first=p(-u,h-k)
       return [first,p(-u+k,h),p(l,h,lift(l)),p(x-centre,h+(seam?.006:0)),
@@ -98,18 +98,18 @@ function seat(b:Car,s:number,front:boolean){
   if(!fine){
     t.box(lower,at(0,namiSquab,0),[.422,.112,.407])
     t.loft(cloth,[
-      [.552,.173,.069,.036,0,-.055],[.739,.209,.122,.071,0,-.077],
-      [1.093,.21,.091,.053,0,-.149],[1.173,.198,.073,.039,0,-.169],
-      [1.243,.143,.028,.014,0,-.195],
+      [.44,.173,.069,.036,0,-.055],[.62,.209,.122,.071,0,-.077],
+      [.962,.21,.091,.053,0,-.149],[1.039,.198,.073,.039,0,-.169],
+      [namiBack,.143,.028,.014,0,-.195],
     ],[x,0,z],[Y,X,Z])
     return
   }
   t.loft(lower,[[z-.203,.193,.056,.032],[z-.071,.232,.061,.04,0,-.006],
     [z+.148,.217,.066,.044,0,.008],[z+.214,.203,.044,.029,0,.001]],[x,namiSquab,0],[Z,X,Y])
   const stations=[
-    [.552,.173,-.058,.06,.032],[.739,.209,-.092,.079,.086],
-    [.933,.202,-.128,.085,.068],[1.093,.21,-.158,.067,.048],
-    [1.173,.198,-.189,.053,.039],[1.224,.169,-.194,.044,.016],[1.243,.143,-.199,.024,.008],
+    [.44,.173,-.058,.06,.032],[.62,.209,-.092,.079,.086],
+    [.808,.202,-.128,.085,.068],[.962,.21,-.158,.067,.048],
+    [1.039,.198,-.189,.053,.039],[1.088,.169,-.194,.044,.016],[namiBack,.143,-.199,.024,.008],
   ]
   const rows:V[][]=[]
   for(const [y,w,d,h,cup] of stations){
@@ -209,7 +209,7 @@ function belt(b:Car,s:number,front:boolean){
 // behind a non-luminous smoked lens and shade it with the rolled hood.
 function wheel(b:Car){
   const {t,fine}=b
-  const at=(u:number,v:number,d:number):V=>[-.337+u,.975+v,.448+d+.313*v]
+  const at=(u:number,v:number,d:number):V=>[-.337+u,namiMeterY-.053+v,.448+d+.313*v]
   t.pipe(cast,at(0,-.118,.351),at(0,0,.003),.045,fine?10:6,.032)
   t.box(seal,at(0,0,0),[.128,.091,.078],fine?.023:0)
   const n=fine?32:16
@@ -238,61 +238,61 @@ function wheel(b:Car){
     t.box(silver,at(s*.085,.017,-.027),[.014,.009,.017])
     t.box(teal,at(s*.108,.02,-.033),[.012,.011,.015])
   }
-  roll(b,cast,[[.625,.197,.069,.042,-.337,1.028],[.671,.216,.089,.041,-.337,1.033],
-    [.763,.194,.082,.045,-.337,1.025],[.836,.182,.066,.037,-.337,1.004]])
-  t.box(orbit,[-.337,1.029,.617],[.33,.104,.026])
+  roll(b,cast,[[.625,.197,.069,.042,-.337,namiMeterY],[.671,.216,.089,.041,-.337,.921],
+    [.763,.194,.082,.045,-.337,.913],[.836,.182,.066,.037,-.337,.892]])
+  t.box(orbit,[-.337,namiMeterY+.001,.617],[.33,.104,.026])
   if(!fine)return
   t.beam(silver,at(-.032,0,-.039),at(.032,0,-.039),.006,.007)
   for(let j=0;j<9;j++){
     const u=(j-4)/4,r=.009+.012*(j%2===0?1:0)
-    const y=1.065-.021*u*u
+    const y=.953-.021*u*u
     t.beam(j===7?pull:piping,[-.337+.138*u,y,.604],[-.337+.135*u,y-r,.603],.004,.006)
   }
-  t.beam(chalk,[-.337,1.009,.604],[-.298,1.047,.602],.004,.006)
+  t.beam(chalk,[-.337,.897,.604],[-.298,.935,.602],.004,.006)
   // The wide brake pad sits just aft of the longer accelerator.
   // Both pivots enter the bulkhead below the column.
-  for(const [x,y,z,w,h] of [[-.366,.521,.697,.089,.058],[-.236,.513,.735,.048,.087]]){
-    t.beam(steel,[x,.721,.797],[x,y,z+.009],.016,.019)
+  for(const [x,y,z,w,h] of [[-.366,.411,.697,.089,.058],[-.236,.403,.735,.048,.087]]){
+    t.beam(steel,[x,.611,.797],[x,y,z+.009],.016,.019)
     t.box(seal,[x,y,z],[w,h,.024])
   }
 }
 
 export function openTrim(b:Car){
   const {t,fine}=b
-  t.box(lining,[0,.926,-1.49],[1.38,.032,.722])
-  if(fine)t.box(silver,[0,.941,-1.766],[.186,.008,.041])
+  t.box(lining,[0,namiShelf-.016,-1.49],[1.38,.032,.722])
+  if(fine)t.box(silver,[0,namiShelf-.001,-1.766],[.186,.008,.041])
   for(const s of sides){
-    t.beam(slate,[s*.648,.921,-1.422],[s*.85,.878,-1.514],.037,.124)
+    t.beam(slate,[s*.648,.852,-1.422],[s*.85,.856,-1.514],.037,.124)
     seat(b,s,true)
     seat(b,s,false)
     belt(b,s,true)
     belt(b,s,false)
   }
-  t.box(lining,[0,.737,.853],[.934,.287,.282])
-  roll(b,slate,[[.678,.595,.071,.04,0,.923],[.74,.716,.109,.079,0,.911],
-    [.874,.769,.116,.083,0,.89],[1.045,.741,.104,.053,0,.886]])
-  t.box(cast,[0,.632,.459],[.207,.420,.838])
-  t.box(saddle,[0,.867,.188],[.192,.081,.253],fine?.023:0)
+  t.box(lining,[0,.625,.853],[.934,.287,.282])
+  roll(b,slate,[[.678,.595,.071,.04,0,.811],[.74,.716,.109,.079,0,.799],
+    [.874,.769,.116,.083,0,.778],[1.045,.741,.104,.053,0,.774]])
+  t.box(cast,[0,.52,.459],[.207,.420,.838])
+  t.box(saddle,[0,.755,.188],[.192,.081,.253],fine?.023:0)
   wheel(b)
   for(const s of sides){
     // Satin grip, recessed spring catch and a contrasting forearm rest.
     const x=.748*s
-    t.box(lining,[x,.772,.299],[.134,.209,.919])
-    roll(b,saddle,[[-.021,.031,.041,.022,.701*s,.791],[.074,.053,.047,.026,.683*s,.817],
-      [.438,.046,.042,.024,.677*s,.836],[.555,.032,.021,.017,.717*s,.848]])
-    t.beam(cast,[s*.684,.853,.099],[s*.694,.866,.468],.041,.036)
-    t.beam(steel,[s*.678,.856,.324],[s*.681,.867,.433],.022,.027,fine?.006:0)
+    t.box(lining,[x,.66,.299],[.134,.209,.919])
+    roll(b,saddle,[[-.021,.031,.041,.022,.701*s,.679],[.074,.053,.047,.026,.683*s,.705],
+      [.438,.046,.042,.024,.677*s,.724],[.555,.032,.021,.017,.717*s,.736]])
+    t.beam(cast,[s*.684,.741,.099],[s*.694,.754,.468],.041,.036)
+    t.beam(steel,[s*.678,.744,.324],[s*.681,.755,.433],.022,.027,fine?.006:0)
     if(!fine)continue
-    t.pipe(steel,[s*.641,.931,.753],[s*.644,.927,.682],.037,8)
-    t.pipe(iron,[s*.644,.927,.716],[s*.644,.927,.671],.021,8)
-    t.box(cast,[s*.518,.993,.855],[.223,.026,.088])
+    t.pipe(steel,[s*.641,.819,.753],[s*.644,.815,.682],.037,8)
+    t.pipe(iron,[s*.644,.815,.716],[s*.644,.815,.671],.021,8)
+    t.box(cast,[s*.518,.881,.855],[.223,.026,.088])
     for(let j=-1;j<=1;j++){
-      t.beam(iron,[s*.608,1.008,.855+.022*j],[s*.417,1.008,.855+.022*j],.007,.014)
+      t.beam(iron,[s*.608,.896,.855+.022*j],[s*.417,.896,.855+.022*j],.007,.014)
     }
     // The winding sash exposes the near side of the opposite door.
     if(s>0&&b.theme==='alpine'){
-      t.pipe(fibre,[s*.683,.766,.572],[s*.664,.765,.57],.066,8)
-      for(const y of [.741,.765,.789])t.beam(steel,[s*.664,y,.523],[s*.664,y,.616],.004,.006)
+      t.pipe(fibre,[s*.683,.654,.572],[s*.664,.653,.57],.066,8)
+      for(const y of [.629,.653,.677])t.beam(steel,[s*.664,y,.523],[s*.664,y,.616],.004,.006)
     }
   }
 }
