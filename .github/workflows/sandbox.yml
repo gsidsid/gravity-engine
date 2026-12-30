@@ -1,4 +1,4 @@
-name: Capital kerbflake30 study
+name: Capital kerbbottom30 study
 on:
   workflow_dispatch:
 permissions:
@@ -48,34 +48,27 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: coupePaint
+      - name: pressureFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/coupePaint.mjs 2>&1 | tee coupePaint.txt
-      - name: flakeRead
+          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureFit.mjs 2>&1 | tee pressureFit.txt
+      - name: pressureGL
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/flakeRead.mjs 2>&1 | tee flakeRead.txt
-      - name: stripLight
+          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureGL.mjs 2>&1 | tee pressureGL.txt
+      - name: bearingSeal
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/stripLight.mjs 2>&1 | tee stripLight.txt
-      - name: clearShell
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/clearShell.mjs 2>&1 | tee clearShell.txt
+          if [ "$MISSION" = snowport ];then TAA=12 node tools/capital/dispatch/bearingSeal.mjs 2>&1|tee bearingSeal.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbflake30-${{ matrix.mission }}
+          name: kerbbottom30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

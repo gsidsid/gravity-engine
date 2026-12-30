@@ -265,9 +265,11 @@ export function gate(g: Works, theme: PortTheme, lod: number, lifting = false) {
       if (lod > 1) {
         b.box(black, [door + 0.86, 4.534, z], [0.093, 0.503, 3.272])
         serial(g, theme, (a > 0 ? 'A' : 'B') + (i + 1), [door + .943, 4.55, z], .313, 0xffdf93, 1, door + .897)
-        b.box(black, [door + 1.338, .011, z], [.642, .061, 2.683])
+        // Recess the ground loop into the running course. Only the 1.8 mm
+        // gasket and its shallow steel serrations stand above the asphalt.
+        b.box(black, [door + 1.338, -.0042, z], [.642, .012, 2.683])
         for (let j = -7; j <= 7; j++)
-          b.box(steel, [door + 1.342, 0.045, z + j * 0.169], [0.498, 0.011, 0.082])
+          b.box(steel, [door + 1.342, .0025, z + j * 0.169], [.498, .0022, .082])
         for (const q of [-1, 1]) {
           const start = lifting && i === 2 ? 10.87 : 6.3545
           b.box(laneMark, [(start + 16.1355) * .5, .0085, z + q * 1.463], [16.1355 - start, .032, .073])
