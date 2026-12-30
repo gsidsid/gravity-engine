@@ -25,6 +25,7 @@ import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
 import { grassOrbit } from '../renderer/grassOrbit'
 import { grassFlight } from '../renderer/grassFlight'
+import { grassSweep, plotIndex, plotWrap as wrap } from '../renderer/grassSweep'
 import { parkedCraft, plotCache } from '../renderer/plotCache'
 import { sharedSurvey } from '../land/shared'
 import { drying } from '../land/sere'
@@ -43,6 +44,7 @@ import {
   litterReach,
   longest,
   ranges,
+  rings,
   shareAt,
   span,
   steps,
@@ -71,8 +73,6 @@ import type { Task } from './pasture.worker'
 const flying = 6
 /** Plots whose heights are looked at again each frame. */
 const settling = 6
-/** Plots across the table of heights. More than are ever held side by side. */
-const wrap = 32
 
 const f = (v: number) => v.toFixed(6)
 const spread = ([low, high]: readonly [number, number]) => `${f(low)}+${f(high - low)}*`
@@ -88,7 +88,7 @@ varying vec3 lawnEye;
 // one metre away. Then the same two distances for the next ring.
 uniform vec4 ring;
 uniform vec2 ringNext;
-uniform float detailGrain;
+uniform float detailGrain,fillLawn;
 // First place in the table, and its entries per metre, east and south.
 uniform vec4 grid;
 vec2 plotAt(vec2 e){return e*(ring.x+1.)-.5;}
@@ -183,7 +183,15 @@ void main(){
 #ifdef AFAR
   if(lie.x<-1e4){gl_Position=vec4(2.,2.,2.,1.);return;}
   float share=min(1.,pow(ring.y/max(range,.001),2.));
-  float stays=share*smoothstep(ring.y,ring.z,range)*(1.-smoothstep(ringNext.x,ringNext.y,range));
+  float ramp=smoothstep(ring.y,ring.z,range),fill=0.;
+  // Normally this field leaves a hole for the close blades. Until a
+  // plot arrives, use the same tufts, rooted on the same drawn ground.
+  if(ring.x==${f(rings[0].side)}&&fillLawn>0.&&range<ring.z){
+    ivec2 cell=((ivec2(floor((tile+foot)/${f(span)}))%${wrap})+${wrap})%${wrap};
+    float ready=texelFetch(table,ivec2(cell.x+${wrap}*cell.y,0),0).z;
+    fill=fillLawn*(1.-ready)*smoothstep(3.,10.,range)*(1.-ramp);
+  }
+  float stays=share*(ramp+fill)*(1.-smoothstep(ringNext.x,ringNext.y,range));
 #else
   range-=max(0.,range-${f(full)})*(1.-plotScale);
   float share=${f(thinning.most)}*min(1.,pow(${f(thinning.from)}/max(range,.001),2.));
@@ -199,6 +207,8 @@ void main(){
   here*=smoothstep(${f(forms.grass.forms[1].until)},${f(fading.from)},size/(range*detailGrain))*mix(1.,need,mate);
   if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   float wide=max(turn.y*turn.y*${f(widest)}*12.,1.6*grain)*here;
+  // At the inner edge a record represents several missing stems.
+  wide*=1.+fill*2.4*(1.-smoothstep(11.,36.,range));
 #else
   float swell=min(12.,2.24*pow(${f(thinning.most)}/share,.75));
   float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here)*pow(swell,.16),wide=turn.y*turn.y*${f(widest)}*swell*here;
@@ -947,7 +957,7 @@ export function lawn(
           'site',
           'plotScale',
           ...canopyUniforms,
-          ...(air ? ['sown', 'ring', 'ringNext', 'grid', 'detailGrain', ...airUniforms] : []),
+          ...(air ? ['sown', 'ring', 'ringNext', 'grid', 'detailGrain', 'fillLawn', ...airUniforms] : []),
         ],
         samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'table'],
       },
@@ -1140,6 +1150,7 @@ export function lawn(
   const plots = new Map<string, Held>()
   const orbit = grassOrbit()
   const flight = grassFlight()
+  const sweep = grassSweep(span)
   const parked = parkedCraft()
   const dormant = plotCache<Held>(300, 16 * 1024 * 1024, clear)
   // Outside the active disc the height slot can wrap under another plot.
@@ -1399,6 +1410,8 @@ export function lawn(
     // Start sowing before any blade can be seen on approach. In particular
     // the altitude ceiling must not cut a whole field during its fade.
     const reach = !paved && Math.abs(above) < far + 2 * span ? far : 0
+    const movingEye = sweep(x, z, above, gaze, lens?.fov ?? 0, aspect, engine.getDeltaTime(),
+      !!reach && resting && !line && root.isEnabled(), stats.whole)
     const litterRange = litterReach * stretch
     stats.blades = stats.triangles = stats.draws = stats.bytes = 0
     if (reach) {
@@ -1508,7 +1521,9 @@ export function lawn(
           if (to < p.level && p.reserved !== undefined && p.reserved <= to) waitingForReserve = true
           if (to < p.level && to < p.asked && to < (p.reserved ?? 99)) {
             wanted.push({
-              rank: p.near + (p.level === 99 ? 0 : 6) + (ahead < -span ? 8 : 0),
+              rank: (p.level === 99 && movingEye
+                ? movingEye.rank(u, v, span, p.near) : p.near) +
+                (p.level === 99 ? 0 : 6) + (ahead < -span ? 8 : 0),
               go() {
                 held.asked = to
                 const ground = sample(i * span, j * span, span)
@@ -1548,16 +1563,22 @@ export function lawn(
       // Every root lies within 3.54 m of its centre, including the 0.5 m skirt.
       // Keep the mesh ready for a reversal without submitting invisible plots.
       const distant = off > reach + span
+      // A confirmed empty plot also retires its temporary field.
+      if (movingEye && p.level !== 99 && !p.blades) movingEye.ready[plotIndex(p.i, p.j)] = 1
       if (p.blades && p.ranks) {
         // Only blades that some part of the plot is near enough to show.
-        let share = bladeShare(bladeRange(p.near, stretch))
+        const needed = bladeShare(bladeRange(p.near, stretch))
+        let share = needed
         // Late answers add widely scattered ranks over several frames. A
         // denser plot never withdraws the blades of its predecessor.
         if (p.arrived !== undefined && p.arrived < 1) {
-          p.arrived = Math.min(1, p.arrived + advance)
+          p.arrived = Math.min(1, p.arrived + Math.max(advance, movingEye?.advance ?? 0))
           share -= Math.max(0, share - (p.previous ?? 0)) * (1 - eased(p.arrived))
         }
-        const part = Math.min(1, share / shareAt(levels[p.level].from))
+        const supply = shareAt(levels[p.level].from)
+        if (movingEye)
+          movingEye.ready[plotIndex(p.i, p.j)] = needed > 0 ? Math.min(share, supply) / needed : 1
+        const part = Math.min(1, share / supply)
         const count = distant ? 0 : p.ranks[Math.ceil(part * 32)]
         p.blades.mesh.setEnabled(count > 0)
         if (count) p.blades.mesh.forcedInstanceCount = count
@@ -1577,7 +1598,7 @@ export function lawn(
       ...fields.update(x, y, z, !paved, stretch, advance, gaze, cone, (task, done) => {
         const id = turn++
         ask({ afar: { ...task, id } }, id, ({ plot }) => done(plot!))
-      }, resting, line),
+      }, resting, line, movingEye),
     )
     stats.draws += fields.stats.draws
     stats.blades += fields.stats.blades
@@ -1632,7 +1653,8 @@ export function lawn(
             const dx = (i + 0.5) * side - x, dz = (j + 0.5) * side - z
             const rank = 3 + Math.hypot(dx, dz) * 0.35 - 2 * scale
             wanted.push({
-              rank: line ? line.chart(dx, dz, side, rank, hidden) : first ? -1 : rank,
+              rank: line ? line.chart(dx, dz, side, rank, hidden) : first ? -1 :
+                movingEye?.moving && side <= 2 * span ? rank + 48 : rank,
               go() {
                 squares[slot] = key
                 const id = turn++
