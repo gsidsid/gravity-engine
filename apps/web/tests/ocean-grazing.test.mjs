@@ -41,24 +41,22 @@ if (process.argv.includes('--gpu'))
       const cases = [...crossings()]
       const { samples, heights } = await page.evaluate(async cases => {
         const { engine, scene, fragment, Matrix, VertexBuffer, RawTexture, Constants } = window.fixture
-        const { vertexSource, fragmentSource } = await import('/src/sandbox/ocean/surface.ts')
-        const { surfaceOutputs } = await import('/src/sandbox/light/glsl.ts')
+        const { vertexSource, swell } = await import('/src/sandbox/ocean/swell.wgsl.ts')
         const samplers = ['long_', 'middle_', 'fine_', 'pattern', 'coast', 'washMap', 'terrain', 'shelf', 'shallows']
         // Preserve the exact flight vertex shader and its XYZ input. The
         // receiver matrix projects a single chart point to the pixel centre.
         const position = new VertexBuffer(engine, new Float32Array(3), 'position', true, false, 3)
-        const source = fragmentSource.slice(0, fragmentSource.indexOf('void main()')).replace(surfaceOutputs, '') + `
-          uniform vec2 at;
-          layout(location=0) out vec4 result;
-          void main(){
-            vec2 slope;float crowd,before;
-            float h=swell(at,swayed(at,0.),slope,crowd,before);
-            result=vec4(h,slope,location.y);
+        const source = swell + `
+          uniform at: vec2f;
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let wave = swell(uniforms.at,swayed(uniforms.at,0.));
+            fragmentOutputs.color = vec4f(wave.height,wave.slope,input.location.y);
           }`
         const fx = await fragment({
           name: 'Swell and contact', vertexShader: vertexSource, source, samplers,
-          defines: ['#define BEND 5.0e-7'], outputs: ['rgba32float'],
-          uniforms: ['at', 'world', 'worldViewProjection', 'swells', 'shoreOrigin', 'impact', 'surf', 'seaState'],
+          shaderLanguage: window.fixture.ShaderLanguage.WGSL, outputs: ['rgba32float'],
+          uniforms: ['curvature', 'at', 'world', 'worldViewProjection', 'swells', 'shoreOrigin', 'impact', 'surf', 'seaState'],
         })
         const pixel = value => RawTexture.CreateRGBATexture(new Uint8Array([128, 128, value, 0]), 1, 1, scene,
           false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE)
@@ -69,7 +67,7 @@ if (process.argv.includes('--gpu'))
           position.updateDirectly(Float32Array.of(p[0], 0, p[1]), 0)
           fx.draw(e => {
             engine.bindBuffers({ position }, null, e)
-            e.setMatrix('world', world).setMatrix('worldViewProjection', receiver)
+            e.setFloat('curvature',5e-7).setMatrix('world', world).setMatrix('worldViewProjection', receiver)
             e.setFloat2('at', ...p).setFloat2('shoreOrigin', ...offset).setArray4('swells', packed)
             e.setFloat4('surf', 8, wind ? 1 : .2, 9.81, 4.5)
             e.setFloat4('seaState', 0, 0, wind ? 25 : 0, 0).setFloat4('impact', .3, hit, 2, clearance ?? 0)
@@ -142,34 +140,42 @@ if (process.argv.includes('--gpu'))
         })
         const result = await page.evaluate(async views => {
           const { engine, scene, fragment, Matrix, VertexBuffer, RawTexture, Constants } = window.fixture
-          const { vertexSource } = await import('/src/sandbox/ocean/surface.ts')
+          const { oceanMesh } = await import('/src/sandbox/ocean/swell.wgsl.ts')
           const { oceanGrid } = await import('/src/sandbox/ocean/sheet.ts')
           const { positions, indices } = oceanGrid()
           const count = positions.length / 3, width = 256, height = Math.ceil(count / width)
           // Render one point to each pair of RGBA32F texels. Capture both
           // clip positions, with vertex ID and skip flag in the unused z's.
-          const vertexShader = vertexSource
-            .replace('void main(){', 'varying vec4 coarse,displaced;\nvoid oceanVertex(){')
-            .replace('if(outOfView(plane,r))return;',
-              'bool skip=outOfView(plane,r);coarse=skip?gl_Position:vec4(0.);coarse.z=skip?1.:0.;') + `
-            void main(){
-              oceanVertex();
-              displaced=gl_Position;
-              displaced.z=float(gl_VertexID);
-              vec2 pixel=vec2(gl_VertexID%${width},gl_VertexID/${width})+.5;
-              gl_Position=vec4(pixel/vec2(${width}.,${height}.)*2.-1.,0.,1.);
+          const vertexShader = oceanMesh + `
+            varying coarse: vec4f;
+            varying displaced: vec4f;
+            @vertex
+            fn main(input: VertexInputs) -> FragmentInputs {
+              let plane = input.position.xz;
+              let r = length(plane);
+              let clip = uniforms.worldViewProjection;
+              let start = clip*vec4f(input.position,1.);
+              let skip = outOfView(plane,r,start);
+              let end = clip*vec4f(bentPoint(displace(plane,r)),1.);
+              let id = input.vertexIndex;
+              vertexOutputs.coarse = vec4f(start.xy,select(0.,1.,skip),start.w);
+              vertexOutputs.displaced = vec4f(end.xy,f32(id),end.w);
+              let pixel = vec2f(vec2u(id%${width}u,id/${width}u))+.5;
+              vertexOutputs.position = vec4f(pixel/vec2f(${width}.,${height}.)*2.-1.,0.,1.);
             }`
           const source = `
-            precision highp float;
-            varying vec4 coarse,displaced;
-            layout(location=0) out vec4 endPoint;
-            layout(location=1) out vec4 startPoint;
-            void main(){endPoint=displaced;startPoint=coarse;}`
+            varying coarse: vec4f;
+            varying displaced: vec4f;
+            @fragment
+            fn main(input: FragmentInputs) -> FragmentOutputs {
+              fragmentOutputs.fragData0 = input.displaced;
+              fragmentOutputs.fragData1 = input.coarse;
+            }`
           const samplers = ['long_', 'middle_', 'fine_', 'coast', 'washMap', 'terrain', 'shelf', 'shallows']
           const fx = await fragment({
             name: 'Ocean clip capture', vertexShader, source, samplers, width, height,
-            outputs: ['rgba32float', 'rgba32float'], defines: ['#define BEND 5.0e-7'],
-            uniforms: ['world', 'worldViewProjection', 'swells', 'surf', 'seaState', 'impact'],
+            outputs: ['rgba32float', 'rgba32float'], shaderLanguage: window.fixture.ShaderLanguage.WGSL,
+            uniforms: ['curvature', 'world', 'worldViewProjection', 'swells', 'surf', 'seaState', 'impact'],
           })
           const position = new VertexBuffer(engine, positions, 'position', false, false, 3)
           const water = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene,
@@ -184,7 +190,7 @@ if (process.argv.includes('--gpu'))
               for (const name of samplers) e.setTexture(name, water)
               e.setArray4('swells', waves).setFloat4('surf', 8, 1.6, 9.81, 4.5).setFloat4('seaState', 11, 0, 21, 0)
               e.setFloat4('impact', 0, 0, 0, Math.max(0, -world[13]))
-              e.setMatrix('world', Matrix.FromArray(world)).setMatrix('worldViewProjection', Matrix.FromArray(clip))
+              e.setFloat('curvature',5e-7).setMatrix('world', Matrix.FromArray(world)).setMatrix('worldViewProjection', Matrix.FromArray(clip))
             }, { points: count, clear: [-1, -1, -1, -1] })
             const end = await fx.read(0), start = await fx.read(1)
             const mask = new Uint8Array(count)

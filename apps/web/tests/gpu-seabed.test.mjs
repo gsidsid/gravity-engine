@@ -7,7 +7,7 @@ if (process.argv.includes('--gpu'))
   test('the float shelf can render before and after the shallow survey arrives on a core device', async () => {
     const samples = await withGPU(async () => {
       const { open } = await import('/tests/gpu-fixture-browser.mjs')
-      const { bathymetrySource } = await import('/src/sandbox/ocean/bathymetry.ts')
+      const { seabedSource } = await import('/src/sandbox/ocean/bathymetry.ts')
       const request = GPUAdapter.prototype.requestDevice
       GPUAdapter.prototype.requestDevice = function (options) {
         return request.call(this, { ...options, requiredFeatures: [], requiredLimits: {} })
@@ -35,11 +35,25 @@ if (process.argv.includes('--gpu'))
       const fx = await fragment({
         width: 4, height: 4, outputs: ['rgba32float'],
         uniforms: ['shelfBox', 'shallowsBox', 'shoreOrigin'], samplers: ['shelf', 'shallows'],
-        source: `precision highp float;
-          ${bathymetrySource}
-          void main() {
-            vec2 uv = gl_FragCoord.xy / 4.;
-            gl_FragColor = vec4(uv, bedDepth(uv), 1.);
+        shaderLanguage: fixture.ShaderLanguage.WGSL,
+        vertexShader: `
+          attribute position: vec2f;
+          @vertex
+          fn main(input: VertexInputs) -> FragmentInputs {
+            vertexOutputs.position = vec4f(input.position,0.,1.);
+          }`,
+        source: seabedSource + `
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let uv = input.position.xy / 4.;
+            let p = uv+uniforms.shoreOrigin;
+            var depth = depthHere(shelf,p,uniforms.shelfBox);
+            let box = uniforms.shallowsBox;
+            let rim = edgeDistance(p,box);
+            if (box.w>0. && rim>0.) {
+              depth = mix(depth,depthHere(shallows,p,box),smoothstep(0.,.09,rim));
+            }
+            fragmentOutputs.color = vec4f(uv,depth,1.);
           }`,
       })
       const values = []

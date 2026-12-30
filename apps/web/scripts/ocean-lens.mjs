@@ -11,7 +11,7 @@ export async function probeOcean({ chart = false, kelp = false } = {}) {
 async function renderSea({ chart, kelp }) {
   const { scene, fragment, RawTexture, Constants } = window.fixture
   // Generate spectral maps in the renderer so no image arrays cross Playwright.
-  const { fragmentSource } = await import('/src/sandbox/ocean/surface.ts')
+  const { fragmentSource, shaderLanguage } = await import('/src/sandbox/ocean/surface.ts')
   const { packPatches } = await import('/src/sandbox/ocean/cascades.ts')
   const { WaveMaps } = await import('/src/sandbox/ocean/mipmaps.ts')
   const { createPattern, patternSize } = await import('/src/sandbox/ocean/pattern.ts')
@@ -27,24 +27,27 @@ async function renderSea({ chart, kelp }) {
   // time as the projected size. Use a constant flat shelf here. For
   // boundary probes, anchor even pixels and vary only their neighbours.
   const vertexShader = `
-    attribute vec2 position;
-    varying vec3 location,worldPoint;
-    varying vec4 blow;
-    uniform float metres;
-    void main(){
-      gl_Position=vec4(position,0.,1.);
-      location=vec3(position.x*128.,0.,position.y*72.)*metres;
-      worldPoint=location;
-      blow=vec4(0.);
+    attribute position: vec2f;
+    varying location: vec3f;
+    varying worldPoint: vec3f;
+    varying blow: vec4f;
+    uniform metres: f32;
+    @vertex
+    fn main(input: VertexInputs) -> FragmentInputs {
+      vertexOutputs.position = vec4f(input.position,0.,1.);
+      let p = input.position*vec2f(128.,72.)*uniforms.metres;
+      vertexOutputs.location = vec3f(p.x,0.,p.y);
+      vertexOutputs.worldPoint = vertexOutputs.location;
+      vertexOutputs.blow = vec4f(0.);
     }`
   const source = fragmentSource
-    .replace('void main(){', 'uniform float delta;\nvoid main(){')
-    .replace('vec2 p=location.xz,', 'vec2 p=location.xz+delta*mod(floor(gl_FragCoord.xy),2.),')
-  if (!source.includes('location.xz+delta*mod')) throw Error('Water probe could not vary the sample footprint')
+    .replace('@fragment', 'uniform delta: f32;\n@fragment')
+    .replace('let p = location.xz;', 'let p = location.xz+uniforms.delta*(floor(input.position.xy)%vec2f(2.));')
+  if (!source.includes('location.xz+uniforms.delta')) throw Error('Water probe could not vary the sample footprint')
   const samplers = ['long_', 'middle_', 'fine_', 'pattern', 'coast', 'washMap', 'terrain', 'shelf', 'shallows']
   const fx = await fragment({
     name: 'Ocean lens', source, vertexShader, width, height, outputs: Array(4).fill('rgba8unorm'),
-    defines: ['#define BEND 5.0e-7'], samplers,
+    shaderLanguage, samplers,
     uniforms: ['shelfBox', 'absorbs', 'scatters', 'bed', 'sun', 'patchAt', 'surf', 'roller',
       'metres', 'delta', 'cameraPosition', 'body', 'seaState', 'airflow', 'seaLevel'],
   })

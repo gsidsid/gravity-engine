@@ -13,7 +13,7 @@ import { grain } from '../view/detail.ts'
 import { observedAt } from '../transmission/observation.ts'
 import { bathymetry } from './bathymetry'
 import { dryShelf, seaReach } from './inView'
-import { vertexSource, fragmentSource } from './surface'
+import { vertexSource, fragmentSource, shaderLanguage } from './surface'
 import { packWaves, swellCount, rippleCurrent, type OceanFrame } from './waves'
 import { createSpray } from './spray'
 import { airflowOf, airUniforms } from '../particles/airflow'
@@ -21,7 +21,7 @@ import { pipelineOf } from '../light/pipeline'
 import { oceanGrid } from './sheet.ts'
 import { submitWater } from './submission.ts'
 import { seaDepth } from '../renderer/ocean-depth.ts'
-import { bend } from '../land/curve'
+import { fall } from '../land/curve.ts'
 import { packPatches, patches } from './cascades'
 import { WaveMaps } from './mipmaps.ts'
 import { createPattern, patternSize } from './pattern'
@@ -231,11 +231,12 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     scene,
     { vertexSource, fragmentSource },
     {
-      defines: [bend()],
+      shaderLanguage,
       attributes: ['position'],
       uniforms: [
         'world',
         'worldViewProjection',
+        'curvature',
         'cameraPosition',
         'sun',
         'seaState',
@@ -262,6 +263,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       ],
     },
   )
+  water.setFloat('curvature', fall(1))
   surfaceMaterial(water, 'water')
   mesh.material = water
   water.backFaceCulling = false

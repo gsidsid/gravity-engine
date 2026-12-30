@@ -7,13 +7,13 @@ if (process.argv.includes('--gpu'))
   test('open water submits both wave stages and writes the liquid material channels', async () => {
     const result = await withGPU(async () => {
       const { engine, scene, Matrix, fragment, VertexBuffer, RawTexture, Constants } = window.fixture
-      const { vertexSource, fragmentSource } = await import('/src/sandbox/ocean/surface.ts')
-      const { bend } = await import('/src/sandbox/land/curve.ts')
+      const { vertexSource, fragmentSource, shaderLanguage } = await import('/src/sandbox/ocean/surface.ts')
+      const { fall } = await import('/src/sandbox/land/curve.ts')
       const samplers = ['long_', 'middle_', 'fine_', 'pattern', 'coast', 'washMap', 'terrain', 'shelf', 'shallows']
       const fx = await fragment({
         name: 'Open water', vertexShader: vertexSource, source: fragmentSource,
-        width: 16, height: 16, defines: [bend()], samplers,
-        uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'seaState', 'surf',
+        width: 16, height: 16, shaderLanguage, samplers,
+        uniforms: ['curvature', 'world', 'worldViewProjection', 'cameraPosition', 'sun', 'seaState', 'surf',
           'airflow', 'body', 'absorbs', 'scatters', 'bed', 'detailGrain', 'impact', 'interiorDepth'],
         outputs: ['rgba16float', 'rgba8unorm', 'rgba8unorm', 'rgba8unorm'],
       })
@@ -28,7 +28,7 @@ if (process.argv.includes('--gpu'))
       fx.draw(effect => {
         engine.bindBuffers({ position }, indices, effect)
         for (const name of samplers) effect.setTexture(name, texel)
-        effect.setMatrix('world', Matrix.Identity()).setMatrix('worldViewProjection', projection)
+        effect.setFloat('curvature', fall(1)).setMatrix('world', Matrix.Identity()).setMatrix('worldViewProjection', projection)
         effect.setFloat3('cameraPosition', 0, 100, 0).setFloat3('sun', 0, 1, 0)
         effect.setFloat4('seaState', 1, 2, 8, 0).setFloat4('surf', 6, .25, 9.81, 5)
         effect.setFloat2('airflow', 7, 2).setFloat4('body', .004, .002, .001, 1.333)

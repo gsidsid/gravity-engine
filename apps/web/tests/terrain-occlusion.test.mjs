@@ -48,13 +48,13 @@ test('the depth draw accepts only the fully opaque interior of the live wave', (
   const { vertexSource, fragmentSource } = waterSource
   // A separate program with invariant qualifiers changed Metal vertex depths.
   assert.doesNotMatch(vertexSource, /\binvariant\b/)
-  assert.ok(fragmentSource.includes('drawnGround('))
-  assert.equal(fragmentSource.match(/float still=shoreDepth\(p\)/g).length, 1)
-  assert.match(fragmentSource, /if\(interiorDepth>0\.\)\{\s*if\(!\(still>1.75&&still\+location.y>.25\)\)discard;/)
-  assert.match(fragmentSource, /if\(still<1.5\)\{[^}]+}\s*float depth=still\+location.y;/)
-  assert.match(fragmentSource, /float film2=smoothstep\(0\.,\.06,depth\);/)
-  assert.equal(fragmentSource.match(/\bdiscard;/g).length, 2)
-  assert.match(fragmentSource, /dither=fract\([^;]+;\s*if\(shelfBox.w>0.&&max\(film2,veil\*step\(\.0,depth\)\)<=dither\)discard;/)
+  const water = fragmentSource.replace(/\s+/g, '')
+  assert.ok(water.includes('drawnHeight('))
+  assert.equal(water.match(/varstill=shoreDepth\(p\)/g).length, 1)
+  assert.match(water, /if\(uniforms\.interiorDepth>0\.\)\{if\(!\(still>1\.75&&still\+location\.y>\.25\)\)\{discard;\}returnfragmentOutputs;/)
+  assert.match(water, /if\(still<1\.5\)\{[^}]+}letdepth=still\+location\.y;/)
+  assert.equal(water.match(/discard;/g).length, 2)
+  assert.match(water, /dither=fract\([^;]+;if\(uniforms\.shelfBox\.w>0\.&&max\(smoothstep\(0\.,\.06,depth\),veil\*step\(0\.,depth\)\)<=dither\)\{discard;/)
 })
 
 // Keep the real camera group, material, observer and cleanup paths. A device
@@ -73,7 +73,7 @@ function flight(t, dataset) {
   engine.getDepthFunction = () => Constants.LEQUAL
   engine.applyStates = () => {}
   scene.activeCamera = camera
-  const water = new ShaderMaterial('Swell and whitecaps', scene, waterSource, { attributes: ['position'] })
+  const water = new ShaderMaterial('Swell and whitecaps', scene, waterSource, { attributes: ['position'], shaderLanguage: waterSource.shaderLanguage })
   water.backFaceCulling = false
   water.isReadyForSubMesh = () => state.ready
   const program = { getUniformNames: () => ['interiorDepth'], isReady: () => state.linked }

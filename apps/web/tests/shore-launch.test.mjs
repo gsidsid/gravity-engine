@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
@@ -50,9 +51,9 @@ test('the island lies across the water from a low launch, with no rehearsal inla
 
 function plants(scene, root) {
   const make = (name, attributes) => new ShaderMaterial(name, scene, {
-    vertexSource: 'precision highp float;void main(){gl_Position=vec4(0.);}',
-    fragmentSource: 'precision highp float;void main(){gl_FragColor=vec4(1.);}',
-  }, { attributes, defines: ['#define ' + name] })
+    vertexSource: '@vertex fn main(input: VertexInputs) -> FragmentInputs { vertexOutputs.position = vec4f(0.); }',
+    fragmentSource: '@fragment fn main(input: FragmentInputs) -> FragmentOutputs { fragmentOutputs.color = vec4f(1.); }',
+  }, { attributes, shaderLanguage: ShaderLanguage.WGSL, defines: ['#define ' + name] })
   const source = new Mesh('stock', scene)
   source.material = make('stock', ['origin', 'detail'])
   source.parent = root
