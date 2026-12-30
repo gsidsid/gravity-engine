@@ -497,6 +497,12 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   gl_FragColor=vec4(pack(glow),${kind === 'metal' ? 'fixtureRay' : '0.'});
   // Even worn black paint returns a few percent. Keep its hue.
   float minimumPaint=.025;
+  ${kind === 'metal' ? `#if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES) && !defined(MOTOR_TRACTION)
+    // The garage chart includes black isolation strips and cast bearings.
+    // A paint floor on these would fill the shadow just below each joint.
+    if(fitted.y< -403.5&&fitted.y> -474.5)
+      minimumPaint=stock==67||stock==68?.006:.012;
+  #endif` : ''}
   #if defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(DIFFUSE)
     // Use the decoded material id. Even equal per-vertex ids become
     // fractional after perspective interpolation, making a black sill

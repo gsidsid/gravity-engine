@@ -1,4 +1,4 @@
-name: Capital kerbimprint1127 study
+name: Capital kerbslab1135 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,27 +38,44 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: printRacks
+      - name: doorStock
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/printRacks.mjs 2>&1 | tee printRacks.txt
-      - name: depotLensFit
+          PLATES=1 THEMES=$name node tools/capital/dispatch/doorStock.mjs 2>&1 | tee doorStock.txt
+      - name: garage
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/depotLensFit.mjs 2>&1 | tee depotLensFit.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee garage.txt
+      - name: dryLamp
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/dryLamp.mjs seatplan/live.json 2>&1|tee alley.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbimprint1127-${{ matrix.mission }}
+          name: kerbslab1135-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
