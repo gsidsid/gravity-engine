@@ -73,26 +73,35 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
     ] })
     return { view, binding }
   }
-  let serial = -1, count = 0, previous: Eye | undefined
+  let serial = -1, count = 0, previous: Eye | undefined, pending: Eye | undefined
   const views: ReturnType<typeof input>[] = []
   let passId: number | undefined
   const before = mesh.onBeforeRenderObservable.add(() => {
     // A covered surface rehearses one triangle, even when a previous
     // view in the same render pass has already published its full list.
     const part = mesh.subMeshes[0]
-    const next = previous && part.indexCount === indices ? engine.currentRenderPassId : undefined
+    // WebGPU initializes the command to zero. Never draw a guessed ID
+    // while compiling, and catch a pose staged before a survey was shown
+    // even when the camera has not ticked again since then.
+    const next = part.indexCount === indices ? engine.currentRenderPassId : undefined
+    if (next !== undefined && pending && program.stages()) picker.update(pending)
     if (next === undefined) mesh.forcedInstanceCount = 1
     if (next === passId) return
     if (passId !== undefined) part.setIndirectDrawBuffer(null, 0, passId)
     passId = next
     if (passId !== undefined) part.setIndirectDrawBuffer(args, 0, passId)
   })
-  return {
+  const picker = {
     prepared: program.prepared,
     args, picks,
     update(eye: Eye) {
+      if (!total) return
       const stages = program.stages()
-      if (!stages || !total) return
+      if (!stages) {
+        pending = { ...eye, gaze: { ...eye.gaze }, edges: eye.edges?.slice() }
+        return
+      }
+      pending = undefined
       if (previous && (eye.pixel ?? 0) * zoom >= (previous.pixel ?? 0) &&
         (eye.pixel ?? 0) <= (previous.pixel ?? 0) * zoom && inFrame(previous, eye, swing) &&
         (eye.x - previous.x) ** 2 + (eye.y - previous.y) ** 2 + (eye.z - previous.z) ** 2 < travel ** 2) return
@@ -130,4 +139,5 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
       for (const b of [ranges, blocks, args, ...views.map(v => v.view)]) manager.releaseBuffer(b)
     },
   }
+  return picker
 }

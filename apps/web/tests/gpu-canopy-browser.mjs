@@ -53,22 +53,38 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
   const empty = canopyGPU(bare,records,new Uint8Array(),[])
   const sub = mesh.subMeshes[0]
   engine.currentRenderPassId = camera.renderPassId
+  // Request a camera twice before the asynchronous kernels can resolve,
+  // then publish the latest one with no intervening camera update.
+  const pending = { x:0,y:0,z:10000,gaze:{ x:0,y:0,z:1 },cone:.8,pixel:.001,
+    edges:Float64Array.from(Array(4).fill([0,0,1]).flat()) }
+  one.update(pending)
+  pending.z = 0
+  one.update(pending)
+  pending.edges.fill(-1)
+  small.material = material
   material.isReadyForSubMesh(mesh,sub,true)
-  await Promise.all([cards.prepared,sub.effect.whenCompiledAsync()])
+  material.isReadyForSubMesh(small,small.subMeshes[0],true)
+  await Promise.all([cards.prepared,sub.effect.whenCompiledAsync(),small.subMeshes[0].effect.whenCompiledAsync()])
   if (!canopyReady(engine)) throw Error('Canopy kernel not published')
   const views = [[1,.001],[-1,.001],[1,.00001],[1,.00001,10000],[1,.00001]]
   const stride = (10 + count) * 4
-  const staging = device.createBuffer({ size: stride * views.length, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+  const cold = stride * views.length
+  const staging = device.createBuffer({ size: cold+20, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
   const target = engine.createRenderTargetTexture({ width:4,height:4 }, { generateDepthBuffer:false,generateMipMaps:false })
   engine.beginFrame()
   engine.bindFramebuffer(target)
+  mesh.render(sub,false)
+  const initial = sub._indirectDrawBuffers?.get(camera.renderPassId)
+  if (!initial) throw Error('Cold draw used an unclassified ID')
+  afterDraws(engine).copyBufferToBuffer(initial.buffer.underlyingResource,0,staging,cold,20)
+  small.render(small.subMeshes[0],false)
   const expected = []
   for (const [k,[sign,pixel,z=0]] of views.entries()) {
     const gaze = { x:0,y:0,z:sign }, edges = Float64Array.from(Array(4).fill([0,0,sign]).flat())
     const eye = { x:0,y:0,z, gaze, cone:.8, edges, pixel }
     empty.update(eye)
     if (bare.isEnabled()) throw Error('Enabled a survey without any crowns')
-    one.update(eye)
+    if (k > 0) one.update(eye)
     cards.update(eye)
     mesh.render(sub,false)
     const args = sub._indirectDrawBuffers?.get(camera.renderPassId)
@@ -98,6 +114,7 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
   engine.endFrame()
   await staging.mapAsync(GPUMapMode.READ)
   const bytes = staging.getMappedRange()
+  if (new Uint32Array(bytes,cold,5).some(value => value !== 0)) throw Error('Nonempty cold draw')
   const sparse = views.map((_,k) => [...new Uint32Array(bytes,(k+1)*stride-20,5)])
   const counts = expected.map((ids,k) => {
     const command = [...new Uint32Array(bytes,k*stride,5)]
