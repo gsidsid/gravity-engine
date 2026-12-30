@@ -52,13 +52,14 @@ function trace(web, scene) {
   const noop = () => {}, stop = new Error('first draw'), uniforms = {}
   const effect = {
     setFloat(k, x) { uniforms[k] = x },
+    setFloat2(k, ...v) { uniforms[k] = v },
     setFloat3(k, ...v) { uniforms[k] = v },
     setFloat4(k, ...v) { uniforms[k] = v },
     setVector3: noop, setColor3: noop, setMatrix: noop, _bindTexture: noop,
   }
   const pipeline = Object.assign(Object.create(Pipeline.prototype), {
     drawing: true, lit: false, count: 0, grid: pathGrid(0), web, scene,
-    evening: new Evening(), portShare: 1, frame: { sunward: { x: 0, y: 1, z: 0 }, air: {} },
+    evening: new Evening(), portShare: 1, frame: { sunward: { x: 0, y: 1, z: 0 }, air: {}, weather: { wet: 0 } },
     targets: { past: [{}, { textures: [] }] }, engine: { getRenderingCanvas: noop },
     rain: noop, charts: noop, see: noop, surfaces: noop, towardSun: noop,
     bind(k) { assert.equal(k, 'trace'); return effect },
