@@ -701,6 +701,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const frame=lumen.frame
     lumen.portShare=planetScene?.portShare??1
     frame.apronLevel=planetScene?.apronLevel
+    frame.snowField=world?.theme==='ice'?'ice':world?.theme==='badlands'?'badlands':'alpine'
     frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
     frame.raySite=planetScene?.raySite
     frame.incoming=planetScene?.incoming

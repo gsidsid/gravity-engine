@@ -7,7 +7,8 @@ import type { Slices } from '../view/slices'
 /** Numbers per source: place (3), candela, colour (3), radius (m), axis (3)
  * and beat. The colour has a luminance of one. The length of the axis is the
  * share of the light that leaves around that direction, the rest leaves evenly
- * on all sides. */
+ * on all sides. A negative radius tags a marker on the curved chart.
+ * Its magnitude is the physical radius, as for rigid sources. */
 export const EMBER = 12
 
 /** Luminance of a painted glow, cd/m². A lit room seen through its window has
@@ -108,7 +109,7 @@ export function placeEmbers(from: Float32Array, m: ArrayLike<number>, o: number,
   }
 }
 
-type Node = { ember: Float32Array; reach: number; kids?: Node[] }
+type Node = { ember: Float32Array; reach: number; kids?: Node[]; split?: boolean }
 
 /** Sources grouped by place. From afar a group is drawn as one source with
  * the same total light, so a whole district costs a handful of halos. */
@@ -123,11 +124,20 @@ export class Hearth {
   static *from(list: ArrayLike<number>): Slices<Hearth> {
     const size = Math.floor(list.length / EMBER)
     const all = Float32Array.from(list)
-    const ids = Array.from({ length: size }, (_, i) => i).filter((i) => all[i * EMBER + 3] > 0)
+    // Keep curved and rigid emitters on separate branches. Otherwise a
+    // distant group would borrow its neighbour's projection as it merges.
+    const rigid: number[] = [], chart: number[] = []
+    for (let i = 0; i < size; i++) {
+      if (!(all[i * EMBER + 3] > 0)) continue
+      if (all[i * EMBER + 7] < 0) chart.push(i)
+      else rigid.push(i)
+    }
     yield
-    return new Hearth(size, ids.length ? yield* Hearth.grow(all, ids) : undefined)
+    const split = chart.length ? rigid.length : 0
+    const ids = split ? rigid.concat(chart) : chart.length ? chart : rigid
+    return new Hearth(size, ids.length ? yield* Hearth.grow(all, ids, split) : undefined)
   }
-  private static *grow(all: Float32Array, ids: number[]): Slices<Node> {
+  private static *grow(all: Float32Array, ids: number[], split = 0): Slices<Node> {
     if (ids.length === 1) return { ember: all.subarray(ids[0] * EMBER, ids[0] * EMBER + EMBER), reach: 0 }
     const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
     for (const i of ids)
@@ -136,8 +146,8 @@ export class Hearth {
         high[j] = Math.max(high[j], all[i * EMBER + j])
       }
     const span = high.map((v, j) => v - low[j]), axis = span.indexOf(Math.max(...span))
-    ids.sort((a, b) => all[a * EMBER + axis] - all[b * EMBER + axis])
-    const half = ids.length >> 1
+    if (!split) ids.sort((a, b) => all[a * EMBER + axis] - all[b * EMBER + axis])
+    const half = split || (ids.length >> 1)
     if (ids.length > 64) yield
     const kids = [yield* Hearth.grow(all, ids.slice(0, half)), yield* Hearth.grow(all, ids.slice(half))]
     const e = new Float32Array(EMBER)
@@ -150,9 +160,12 @@ export class Hearth {
     for (const j of [0, 1, 2, 4, 5, 6, 8, 9, 10]) e[j] /= total
     e[3] = total
     e[7] = Math.hypot(kids[0].ember[7], kids[1].ember[7])
+    if (kids[0].ember[7] < 0 && kids[1].ember[7] < 0) e[7] = -e[7]
     // Lamps that blink out of step are steady as a group.
     e[11] = kids[0].ember[11] === kids[1].ember[11] ? kids[0].ember[11] : 0
-    return { ember: e, reach: Math.hypot(...span) * 0.5, kids }
+    const node: Node = { ember: e, reach: Math.hypot(...span) * 0.5, kids }
+    if (split) node.split = true
+    return node
   }
 
   // The halo and lamp tables have different capacities. A changing eye
@@ -171,6 +184,10 @@ export class Hearth {
     const select = (angle: number, write: boolean) => {
       let pending = 1, n = 0
       stack[0] = root
+      if (root.split && root.kids && limit >= 2) {
+        stack[0] = root.kids[0]
+        stack[pending++] = root.kids[1]
+      }
       while (pending) {
         const node = stack[--pending], e = node.ember
         if (node.kids && node.reach > angle) {

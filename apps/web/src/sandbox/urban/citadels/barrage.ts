@@ -1,3 +1,6 @@
+import { regionalCrest } from '../../citykit/crowns/weirs'
+import { barrageMark } from '../../citykit/crowns/headworks'
+import { dryCrest } from '../../citykit/crowns/barrage'
 import { core, web } from '../../headhouses/section'
 import { type V } from '../../vessel/geometry'
 import { tile } from '../../port/kit'
@@ -12,7 +15,6 @@ import {
   edge,
   brass,
   blue,
-  code,
   strip,
   pane,
   pipe,
@@ -21,7 +23,7 @@ import {
   intake,
   rail,
 } from './shop'
-import { lattice, lift, loggia, plant } from './plant'
+import { lattice, lift, loggia } from './plant'
 
 const patina = metal.enamel(0x3e6661)
 
@@ -181,7 +183,7 @@ export function barrage(b: District) {
       [211, 21, 46, 9, b.frame],
       [221, 21, 46, 9, b.line],
     ])
-    gallery(b, x, -16, 19, 44, 221, 241, shell, tile.ribbon)
+    if (b.dry) gallery(b, x, -16, 19, 44, 221, 241, shell, tile.ribbon)
     lift(b, x, 48, 33, 102, 0.39)
     pane(b, 241.07 * s, 174, -16, 54, 36, tile.vent, s, true)
     loggia(b, 116 * s, 111, -78, 157, 39, -1, tile.vent)
@@ -202,8 +204,9 @@ export function barrage(b: District) {
     [248, 99, 33, 8, beam],
   ])
   intake(b, -48, 226, -9, 65, 7)
-  gallery(b, -55, -42, 98, 32, 248, 262, shell, tile.transit)
+  if (b.dry) gallery(b, -55, -42, 98, 32, 248, 262, shell, tile.transit)
   beacons(b, -55, 264, -42, 78)
-  code(b, 'A2', -55, 246.44, -8.951, 2.23, b.glow)
-  plant(b, 142, 195, -56, 6)
+  barrageMark(b)
+  if (b.dry) dryCrest(b)
+  else regionalCrest(b)
 }

@@ -13,6 +13,13 @@ import { lampsGLSL } from './lamps'
 import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
+import { returnLight, returnTap, returnReceiver } from '../citykit/roadlights/returnLight'
+import { carVarnish } from '../citykit/roadlights/varnish'
+import { streetFacing } from '../citykit/roadlights/streetscape'
+import { lineShade } from '../citykit/merchants/lineShade'
+import { streetMirror, streetRelief } from '../citykit/roadlights/streetReturn'
+import { terms, skyglow, reflectionPath, moonPath } from '../citykit/roadlights/radiance'
+import { inversion } from '../citykit/glazing/inversion'
 import { iceLight } from '../sky/approach'
 import { cloudFace, cloudOnto } from '../sky/cloudscape'
 
@@ -47,6 +54,22 @@ const pathPixel = String.raw`
 uniform vec4 pathGrid;
 `
 
+const reflectedSky = String.raw`
+// The drawn sky is paler than one that would light these surfaces.
+// A bright, broken overcast: level ground gets about four times as much from
+// the sun as from the sky.
+const float skyGain=2.9;
+vec3 skyward(vec3 d,float level){
+  if(skyMips<=0.)return vec3(.13,.16,.2)*shown;
+  vec3 seen=textureLod(sky,d*vec3(1.,-1.,-1.),max(0.,level)).rgb;
+  if(any(isnan(seen))||any(isinf(seen)))return vec3(.13,.16,.2)*shown;
+  // Undo the film for the brightest channel only. One curve for each would
+  // turn clouds that are nearly white into yellow and green ones.
+  float m=max(seen.r,max(seen.g,seen.b));
+  return min(unpack(adopt(vec3(m))).r,12.)*unpack(seen/max(m,1e-3));
+}
+`
+
 export const traceShader =
   head +
   `layout(location=0) out vec4 bounce;
@@ -63,24 +86,13 @@ layout(location=2) out vec4 guide;` +
   reproject +
   pathPixel +
   String.raw`
+${terms}
 uniform sampler2D bouncePast,guidePast;
 uniform float sparing,kindled,shown;
 uniform vec3 sunward,sunLight,ambientGain;
 uniform samplerCube sky;
 uniform float skyMips,sunSpread;
-// The drawn sky is paler than one that would light these surfaces.
-// A bright, broken overcast: level ground gets about four times as much from
-// the sun as from the sky.
-const float skyGain=2.9;
-vec3 skyward(vec3 d,float level){
-  if(skyMips<=0.)return vec3(.13,.16,.2)*shown;
-  vec3 seen=textureLod(sky,d*vec3(1.,-1.,-1.),max(0.,level)).rgb;
-  if(any(isnan(seen))||any(isinf(seen)))return vec3(.13,.16,.2)*shown;
-  // Undo the film for the brightest channel only. One curve for each would
-  // turn clouds that are nearly white into yellow and green ones.
-  float m=max(seen.r,max(seen.g,seen.b));
-  return min(unpack(adopt(vec3(m))).r,12.)*unpack(seen/max(m,1e-3));
-}
+${reflectedSky}
 mat3 turn;
 vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out float travelled){
   Hit h=castRay(o,d*turn_(),reach);
@@ -92,7 +104,7 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   vec3 at=o+(d*turn_())*h.t+m.normal*(.01+.0004*h.t);
   float facing=max(0.,dot(n,sunward));
   float lit=0.;
-  if(facing>0.){
+  if(facing>0.&&any(greaterThan(sunLight,vec3(0.)))){
     lit=traceStatic?sunFromMap(at,m.normal,true):-1.;
     if(lit<0.)lit=blocked(at,sunward*turn_(),900.)?0.:1.;
   }
@@ -108,6 +120,8 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   }
   return outgoing+m.glow*kindled;
 }
+${streetMirror}
+${streetFacing}
 #define STILL 26
 // Read from the bits, because a compiler may assume that every number is valid.
 bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
@@ -136,13 +150,13 @@ bool nearby(vec3 P,vec3 d,float reach,float thick,int steps,float shift){
 // What still water mirrors: banks, trunks and crowns. The ray geometry has only
 // land and buildings, so the drawn picture is asked as well, and what is found
 // there is lit from its own colour, light and shade. Alpha is 0 where nothing is.
-vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
+vec4 mirrored_(vec3 P,vec3 d,float reach,float shift,int taps,float lit){
   mat3 back=transpose(mat3(observer));
   vec3 a=back*(P-observer[3].xyz),b=back*d;
   float last=0.,t=0.;
-  for(int i=0;i<STILL;i++){
+  for(int i=0;i<taps;i++){
     last=t;
-    float u=(float(i)+shift)/float(STILL);
+    float u=(float(i)+shift)/float(taps);
     t=reach*u*u*u+.05;
     vec3 v=a+b*t;
     if(v.z>-clip.x*1.5)return vec4(0.);
@@ -153,13 +167,16 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
     if(gap>.003*seen+.02&&gap<.5+1.6*(t-last)){
       vec4 meta=texelFetch(surfaceMeta,c,0);
       int kind=int(meta.a*255.+.5)&7;
-      if(kind==0||kind==5||texelFetch(emission,c,0).a>.5)continue;
+      vec4 emitted=texelFetch(emission,c,0);
+      if(kind==0||kind==5||emitted.a>.5)continue;
       vec3 n=normalOf(texelFetch(surfaceNormal,c,0)),tone=texelFetch(surfaceBase,c,0).rgb;
       vec3 around=skyGain*skyward(normalize(n+vec3(0.,.35,0.)),skyMips-1.)*(.42+.3*max(0.,n.y))*meta.b;
       float facing=kind==3?.35+.35*max(0.,dot(n,sunward)):max(0.,dot(n,sunward));
       // It fades where the walk ends, by its length or by the edge of the picture.
       vec2 rim=min(at,1.-at);
-      return vec4(tone*tone*(sunLight*facing*meta.g*.3183+around),(1.-smoothstep(.5,1.,t/reach))*smoothstep(0.,.08,min(rim.x,rim.y)));
+      vec3 reflected=tone*tone*(sunLight*facing*meta.g*.3183+around);
+      reflected+=lit*unpack(emitted.rgb)*(kind==4?.04:kindled);
+      return vec4(reflected,(1.-smoothstep(.5,1.,t/reach))*smoothstep(0.,.08,min(rim.x,rim.y)));
     }
   }
   return vec4(0.);
@@ -189,7 +206,7 @@ void main(){
   float lift=.006+.0009*depth;
   vec3 from=rayOrigin(P,P+N*lift+V*lift*.5,code);
   float sun=0.;
-  if(dot(N,sunward)>0.||kind==3){
+  if((dot(N,sunward)>0.||kind==3)&&any(greaterThan(sunLight,vec3(0.)))){
     vec2 u=stratum(gl_FragCoord.xy,1.);
     float r=sqrt(u.x)*sunSpread,t=6.2831853*u.y;
     vec3 l=normalize(basis(sunward)*vec3(r*cos(t),r*sin(t),1.));
@@ -221,6 +238,7 @@ void main(){
   light=sample_(from,d,40.,skyMips*.62,skyGain,true,far);
   // What stands close by hides the sky and gives back a little of its own.
   if(grounded>.5&&!aboard(code)&&nearby(P+N*lift,d,clamp(.09*depth,1.5,14.),clamp(.05*depth,.4,7.),8,stratum(gl_FragCoord.xy,6.).x))light*=.12;
+  ${moonPath}
   // Light that enters foam and water in the open spreads below the surface and
   // comes out again in the shade of a ship.
   if(kind==5||kind==6)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
@@ -235,10 +253,11 @@ void main(){
     // would end in the sky and draw a line on the water where it does.
     vec3 seen=sample_(from,r,rough<.2||kind==5?1600.:160.,rough*skyMips*.8,1.25,false,far);
     if(kind==5&&grounded>.5){
-      vec4 near_=mirrored_(P+N*lift,r,min(140.,20.+4.*depth),stratum(gl_FragCoord.xy,7.).x);
+      vec4 near_=mirrored_(P+N*lift,r,min(140.,20.+4.*depth),stratum(gl_FragCoord.xy,7.).x,STILL,urbanNight.x);
       // Where the walk leaves the picture, what hides the sky over the water still hides it.
       seen=mix(seen*smoothstep(.2,.8,meta.b),near_.rgb,near_.a);
     }
+    ${reflectionPath}
     seen=max(seen,vec3(0.));seen*=min(1.,14./max(.001,luminance(seen)));
     mirror=vec4(seen,min(far,3000.));
   }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
@@ -333,8 +352,8 @@ export const smoothShader =
 layout(location=1) out vec4 mirror;` +
   camera +
   String.raw`
-uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase;
-uniform vec2 full,pathCorner;
+uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase,surfaceMeta;
+uniform vec2 full,streetLens,pathCorner;
 uniform float stride,level;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void main(){
@@ -347,7 +366,28 @@ void main(){
   float count=texelFetch(countMap,p,0).a;
   vec3 N=octDecode(g.xy);
   ivec2 o=ivec2(pathCorner);
-  float depth=abs(g.z),rough=texelFetch(surfaceBase,min(p*2+o,ivec2(full)-1),0).a;
+  ivec2 q=min(p*2+o,ivec2(full)-1);
+  float depth=abs(g.z),rough=texelFetch(surfaceBase,q,0).a;
+  // At grazing incidence a street light is a very narrow target. Samples
+  // next to one another can differ by orders of magnitude on the *same*
+  // pool. A luminance rejection test mistakes every such return for an
+  // edge. Reconstruct that energy in the receiving plane instead.
+  float road=0.,lacquer=0.,enamel=0.;
+  int receiver=0;
+  if(streetLens.x>.01&&depth<91.&&rough<.44){
+    vec4 material=texelFetch(surfaceMeta,q,0);
+    receiver=int(material.a*255.+.5);
+    if(receiver==1||receiver==7)road=streetLens.x*smoothstep(.10,.68,streetLens.y)
+      *smoothstep(.83,.985,N.y)*(1.-smoothstep(.223,.365,rough))*(1.-smoothstep(55.,91.,depth));
+    if(receiver>=249)lacquer=streetLens.x*(1.-smoothstep(22.,39.,depth))
+      *(1.-smoothstep(.31,.44,rough));
+    // Unheated moving bodywork. Preserve the much narrower response of
+    // clear glass, lenses, cut metal and the heated showroom batches.
+    if(receiver==249)enamel=lacquer*smoothstep(.043,.102,material.r)
+      *(1.-smoothstep(.27,.47,material.r))*smoothstep(.094,.136,rough);
+  }
+  vec2 up=vec2(observer[0].y,observer[1].y);
+  up*=inversesqrt(max(dot(up,up),.00001));
   float pixel=depth*lens.y*4./full.y;
   float l=lum(b.rgb),loose=mix(4.,1.1,min(1.,count/24.));
   vec4 sb=b*.14,sm=m*.14;float wb=.14,ws=.14,wm=.14,sun=b.a*.14;
@@ -371,10 +411,43 @@ void main(){
     vec4 c=texelFetch(bounceMap,t,0);
     float s=level<.5?h.w:c.a;
     float w=k*e*exp(-abs(lum(c.rgb)-l)/(loose*(.06+l)));
+    int target=0;
+    if(road+lacquer>.01&&near>.82)
+      target=int(texelFetch(surfaceMeta,min(t*2+o,ivec2(full)-1),0).a*255.+.5);
+    if(enamel>.01){
+      // At a pressed shoulder the shading normal turns faster than the
+      // steel. Rejecting the next row there leaves a strip of isolated
+      // samples from the cosine lobe. Integrate that broad return over
+      // the plate; keep the sun, clear coat and pigment at full contrast.
+      float share=0.;
+      if(target==receiver){
+        // Bias the footprint towards the centre at each octave. A
+        // lightly tapered tent suppresses the previous alternating
+        // rows before the next stride skips every other sample.
+        float kernel=(x==0||y==0)?.078:.036;
+        float spread=1.-.79*smoothstep(.012,.024,pixel);
+        float range=abs(lum(c.rgb)-l)/(loose*(.06+l));
+        float fall=exp(-offPlane/(pixel*2.33+.0035*depth)-range*.22);
+        share=mix(w,kernel*fall*pow(near,13.),spread);
+      }
+      w=mix(w,share,enamel);
+    }
     sb+=vec4(c.rgb,0.)*w;wb+=w;
     if(level<2.5){float u=k*e*exp(-abs(s-b.a)*(level<.5?1.:3.));sun+=s*u;ws+=u;}
     vec4 r=texelFetch(mirrorMap,t,0);
     float v=k*pow(near,mix(400.,24.,glossy))*e*glossy*exp(-abs(lum(r.rgb)-lum(m.rgb))/(2.5*(.1+lum(m.rgb))));
+    if(road+lacquer>.01&&near>.82){
+      if(target==receiver){
+        // Each level doubles the stride. Reconstruct the footprint first,
+        // then taper across it, retaining a longer tail along projected up.
+        float along=dot(up,normalize(vec2(float(x),float(y))));
+        float tail=along*along;
+        float axis=level<.5?1.:level<1.5?.55+.45*tail:level<2.5?.105+.69*tail*tail:.285*tail*tail;
+        float film=pow(near,18.)*exp(-offPlane/(.009+2.18*pixel+.0018*depth));
+        float coat=pow(near,52.)*e*(level<.5?.92:level<1.5?.46:.041);
+        v=mix(v,k*(road*film*axis+lacquer*coat)/max(.01,road+lacquer),max(road,lacquer));
+      }else v*=1.-max(road,lacquer);
+    }
     // What a dull surface beside smooth water or metal sends back is not what
     // the smooth one mirrors. It would shine as a pale rim around it.
     if(rough<.3&&v>0.){
@@ -396,6 +469,9 @@ float murk(){return mix(3.9,1.35,smoothstep(4.,20.,airMass.z))/airMass.z;}
 float skyPath(float up){return 1.35*exp(-max(0.,(observer[3].y-airMass.w)*.00074))/max(.03,up);}
 `
 
+export const streetReturnShader = (head + buffers + camera + response + returnLight)
+  .replaceAll('COARSE', String(COARSE))
+
 /** Shade the frame. Older materials pass through with their drawn colour. */
 export const shadeShader = (
   head +
@@ -411,10 +487,12 @@ export const shadeShader = (
   cloudGround +
   haze +
   String.raw`
+${terms}
+${skyglow}
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
 uniform samplerCube sky;
-uniform sampler2D pools,poolWays;
+uniform sampler2D pools,poolWays,nearLight;
 uniform float pooled;           // whether lamps light the surfaces around them
 uniform float kindled;          // brightness of windows and lamp light
 uniform float skyMips,shown;    // brightness of things painted for daylight
@@ -471,6 +549,7 @@ uniform vec4 dustTone;   // colour, and the height of the ground near the ship
 uniform vec2 fogBank;    // fog: loss per km at the ground, one over the height over which it thins
 uniform vec4 whirls[WHIRLS];   // dust devils: foot, height
 uniform vec4 whirlTurn[WHIRLS];// lean, strength, turn
+${inversion}
 // Light that dust sends to the lens. Its grains are larger than the waves of
 // light: they throw most of it ahead, so the air blazes around the sun and is
 // dull with the sun behind the lens.
@@ -555,6 +634,11 @@ vec3 lobe(vec3 f0,float rough,float nv){
   vec2 k=vec2(-1.04,1.04)*a+r.zw;
   return f0*k.x+k.y;
 }
+${reflectedSky}
+${streetFacing}
+${carVarnish}
+${streetRelief}
+${lineShade}
 int kindAt(ivec2 t){return int(texelFetch(surfaceMeta,min(t,ivec2(full)-1),0).a*255.+.5)&7;}
 void main(){
   ivec2 q=ivec2(gl_FragCoord.xy);
@@ -579,6 +663,12 @@ void main(){
       light=pack(mix(fogLight(P-eye)+sunLight*.012,unpack(light),exp(-lost)));
     }
     if(airMass.x>0.&&dust.x+fogBank.x>0.)light=pack(throughWhirls(throughDust(unpack(light),P,eye,open),P,eye));
+    if(cityLayer.x>0.)light=pack(throughCity(unpack(light),P,eye,open));
+    if(cityLayer.y>0.&&open){
+      float y=(mat3(toSite)*(-V)).y;
+      light=pack(snowReturn(unpack(light),1.-smoothstep(.12,.55,y)));
+    }
+    if(urbanNight.x>0.)light=pack(unpack(light)+cityVeil(P,eye,open));
     outColor=vec4(light,1.);return;
   }
   vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
@@ -638,6 +728,19 @@ void main(){
   // is a glancing one.
   float nv=clamp(dot(N,V),kind==3?.5:.02,1.),nl=clamp(dot(N,sunward),0.,1.);
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
+  float contact=1.;
+  if(streetLens.x>.01&&depth<59.&&!aboard(code)&&kind!=3&&kind!=5&&kind!=6){
+    contact=mix(1.,streetContact(q,N,depth,code,surfaceMeta),streetLens.x*(1.-smoothstep(33.,59.,depth)));
+    ao*=contact;
+    // References from the diffuse hemisphere replace unresolved sharp
+    // return paths on rubber, seals and textured carbon. Keep the sharp
+    // lobe on glass, lacquer, metal edges and standing water.
+    if(code>=249){
+      float coarse=smoothstep(.215,.497,rough);
+      vec3 broad=max(vec3(0.),b.rgb*.92);
+      m.rgb=mix(m.rgb,broad,coarse*(1.-.48*metal));
+    }
+  }
   float open_=b.a;
   if(open_>0.)open_*=cloudShade(cloudLens+(P-eye)*.001,sunward);
   float sun=open_*meta.g;
@@ -654,9 +757,24 @@ void main(){
   vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(max(0.,1.-vh),5.);
   // Hardly anything shines through what lies on a lamp or a window.
   vec3 light=unpack(drawn.rgb)*(kind==4?.04:kindled);
+  if(drawn.a<=-1.&&drawn.a> -8.&&(code==1||code==7)&&depth<18.&&streetLens.x>.01)
+    light*=mix(1.,lineVisibility(q,N,depth,-drawn.a),streetLens.x);
+  // Fixed room lights are folded into the G-buffer with luminous trim.
+  // The light striking a shelf still has to reach the space under it.
+  // Only attenuate the reflected part on static opaque stock. Retain
+  // the full output of diodes, text, vehicle optics and window sources.
+  if((code==1||code==7)&&contact<.999){
+    float returned=1.-smoothstep(.64,2.2,luminance(light)/(.014+luminance(albedo)));
+    light*=mix(1.,contact,.93*returned);
+  }
   // The leaves of one spray share a normal here but point every way in truth:
   // leafSun spreads their shine, so a crown never flashes as one mirror.
-  vec3 solar=sunLight*sun*(kind==3?leafSun(N,V,sunward,body,rough):nl*(body*(1.-F)*.3183+min(D*G,60.)*F));
+  vec3 sourceSun=sunLight;
+  if(cityLayer.y>0.){
+    b.rgb=snowReturn(b.rgb,.84);
+    sourceSun=snowReturn(sourceSun,.48);
+  }
+  vec3 solar=sourceSun*sun*(kind==3?leafSun(N,V,sunward,body,rough):nl*(body*(1.-F)*.3183+min(D*G,60.)*F));
   light+=solar;
   if(kind==3){
     // Other leaves pass on some of the sun and the sky that they keep from this one.
@@ -671,21 +789,48 @@ void main(){
     ivec2 size=textureSize(pools,0);
     vec2 at=(vec2(q)+.5)/float(COARSE)-.5,f=fract(at);
     vec3 sum=vec3(0.);vec4 ways=vec4(0.);float w=1e-5;
+    bool litStreet=urbanNight.x>0.&&depth<108.&&!aboard(code)&&kind!=3&&kind!=5&&kind!=6;
+    vec3 spill=vec3(0.);float agree=0.;
     for(int j=0;j<4;j++){
       ivec2 s=ivec2(j&1,j>>1),t=clamp(ivec2(floor(at))+s,ivec2(0),size-1);
       float there=metres(texelFetch(depthMap,min(t*COARSE+COARSE/2,ivec2(full)-1),0).r);
       float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.01)*exp(-24.*abs(there-depth)/depth);
       sum+=texelFetch(pools,t,0).rgb*k;ways+=texelFetch(poolWays,t,0)*k;w+=k;
+      ${returnTap}
     }
     // The mean of all directions gives the mean slope towards the lamps. Where
     // they stand on several sides, those behind take nothing away from it.
     vec3 way=ways.xyz/max(ways.w,1e-6);
     float facing=max(0.,(dot(N,way)+.1)/1.1)+.12*max(0.,1.-length(way));
+    // Opposed sources can cancel the mean direction even with a bright
+    // emitter on each side. Recover the projected diffuse share only
+    // from the unresolved part of the local incident hemisphere.
+    if(litStreet){
+      float spread=max(0.,1.-length(way));
+      facing+=.212*spread*urbanNight.x*(1.-facing)*(1.-smoothstep(42.,108.,depth));
+    }
     // The eye gets used to the colour of lamps, so snow under them still looks white.
-    sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,.3);
-    light=max(light,sum/w*facing*body*.3183*mix(1.,ao,.5));
+    float chroma=mix(.3+.46*urbanNight.x,.96,urbanNight.x*streetLens.x*(kind==4?.14:1.));
+    sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,chroma);
+    vec3 pool=sum/w*facing*body*.3183*mix(1.,ao,.5);
+    pool*=mix(1.,contact,.76);
+    // Preserve baked apron fronts. A pool on lit paving still adds
+    // its own spectrum, with a soft limit in a crowded loading bay.
+    vec3 floorLight=max(light,pool);
+    float share=.74*urbanNight.x/(1.+.21*luminance(pool));
+    // The only covered moving stock with this finish is the display
+    // lacquer. Its resolved fixture return belongs on top of the room
+    // irradiance. Taking a maximum loses it on the illuminated side
+    // of a door. Exclude laminate, optics, seals, alloy and tyres.
+    if(code==255&&rough<.31&&(abs(metal-.058)<.003||abs(metal-.124)<.003)){
+      vec3 fixture=unpack(drawn.rgb)*kindled;
+      vec3 direct=max(vec3(0.),light-fixture);
+      light=fixture+max(direct,pool)+share*min(direct,pool);
+    }else light=floorLight+share*min(light,pool);
+    ${returnReceiver}
   }
-  if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
+  if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5)
+      *mix(1.,contact,code==1||code==7?.54:0.);
   // What lamps send here, as a white surface would show it.
   vec3 lamplit=min(max(vec3(0.),light-solar)/max(body,vec3(.12)),vec3(30.));
   light+=body*b.rgb*ao;
@@ -697,12 +842,25 @@ void main(){
   }
   float occluded=clamp(pow(nv+ao,exp2(-16.*rough-1.))-1.+ao,0.,1.);
   vec3 mirrored=min(lobe(f0,rough,nv),max(f0,vec3(edge)));
+  // AR-coated glass. Preserve the very oblique return at the edge.
+  // The fine light from a ceiling strip is carried by the glass itself.
+  if((code==250||code==255)&&metal<.002&&abs(rough-.069)<.004)
+    mirrored*=mix(1.,code==255?.31:.59,smoothstep(.09,.52,nv));
   if(kind==5){
     // Waves show the eye the faces that lean towards it, so a rough sea stays a
     // better mirror at a glancing view than a rough plate (Bruneton 2010).
     float slope=.7071*rough*rough;
     mirrored=f0+(1.-f0)*pow(1.-nv,5.*exp(-2.69*slope))/(1.+22.7*pow(slope,1.5));
   }
+  if(streetLens.x>.01&&streetLens.y>.11&&(code==7||code==1)&&N.y>.924&&rough<.362&&depth<68.){
+    float pitch=2.*lens.y*depth/full.y*inversesqrt(max(.09,nv));
+    float bank=streetLens.x*smoothstep(.19,.73,streetLens.y)*smoothstep(.924,.998,N.y)
+      *(1.-smoothstep(.289,.362,rough))*(1.-smoothstep(31.,68.,depth));
+    vec2 site=(toSite*vec4(P,1.)).xz;
+    mirrored*=mix(1.,roadLustre(site,N,rough,nv,pitch),bank);
+  }
+  if(code==249&&streetLens.x>.01&&depth<29.)
+    airFilm(P,N,V,nv,rough,metal,depth,m.a,streetLens.x,albedo,light,m.rgb,mirrored);
   light+=m.rgb*mirrored*mix(1.,occluded,kind==5?.2:.8)*(kind==3?.45*ao:1.);
   vec3 seen=pack(light);
   if(view>.5){
@@ -712,7 +870,19 @@ void main(){
   vec4 low=creepOver(P,N,eye,code<8&&(kind==1||kind==4),mix(1.,b.a,.7),lamplit);
   if(low.a<1.){light=light*low.a+low.rgb;seen=pack(light);}
   if(airMass.x>0.&&dust.x+fogBank.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
-  outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),low.a);
+  if(cityLayer.x>0.)light=throughCity(light,P,eye,false);
+  if(airMass.x>0.){
+    vec3 air=throughAir(light,P,eye);
+    if(cityLayer.y>0.){
+      // Only change the scattered contribution. Keep red beacons, warm
+      // shop windows and painted safety equipment visible through snow.
+      vec3 scatter=max(air-light,vec3(0.));
+      air+=snowReturn(scatter,smoothstep(700.,6700.,distance(P,eye)))-scatter;
+    }
+    seen=pack(air);
+  }else seen=mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.)));
+  if(urbanNight.x>0.)seen=pack(unpack(seen)+cityVeil(P,eye,false));
+  outColor=vec4(seen,low.a);
 }`
 ).replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))
 
@@ -731,6 +901,7 @@ uniform sampler2D surfaceMeta,landLight,cloudLight,cloudAway;
 uniform mat4 landView,cloudView;
 uniform vec3 landReach,sunward;
 uniform float cloudy,aloft,planetKm;
+uniform vec2 aboveCity;
 ${film}
 ${iceLight}
 ${cloudOnto}
@@ -796,8 +967,16 @@ void main(){
           vec4 seen=cloudOnto(bank,far,ice,up,aloft,km);
           float body=1.-seen.a;
           if(body>=.004){
-            alpha=(1.-share)*body;
-            colour=alpha*adopt(sqrt(max(seen.rgb,vec3(0.))/body));
+            // Tint only the local cloud bank. The distant planet retains
+            // its own lighting and still agrees with the orbital sky.
+            float frost=aboveCity.y*(1.-smoothstep(41.,92.,km));
+            float low=frost*(1.-smoothstep(2.,14.,km));
+            float veil=(1.-.177*aboveCity.x*(1.-smoothstep(.65,3.8,km)))*(1.-.73*low);
+            vec3 cloud=max(seen.rgb,vec3(0.))/body;
+            float value=dot(cloud,vec3(.2126,.7152,.0722));
+            cloud=mix(cloud,value*vec3(.78,.96,1.15),.9*frost);
+            alpha=(1.-share)*body*veil;
+            colour=alpha*adopt(sqrt(cloud));
           }
         }
       }
@@ -1105,6 +1284,7 @@ export const shrinkShader =
 uniform sampler2D source,lamps;
 uniform vec2 pitch;
 uniform float first;
+uniform float streetScatter;
 vec3 glare(vec2 d){
   // Each bilinear fetch sits over four source pixels. Using normalized
   // destination UVs here would drift across texel centres at odd sizes,
@@ -1117,6 +1297,14 @@ vec3 glare(vec2 d){
   if(first>1.5){
     vec3 l=textureLod(lamps,p,0.).rgb;
     if(!any(isnan(l))&&!any(isinf(l))){float k=.12*luminance(l);c+=l*k/(1.+k);}
+  }
+  if(streetScatter>.001){
+    // A saturated tube can be bright in one channel and nearly
+    // black in the others. Use the same knee for all three channels
+    // to keep the hue of the tube in the shoulder of its halo.
+    float crest=max(c.r,max(c.g,c.b));
+    float spill=smoothstep(.31,1.46,crest)*streetScatter;
+    c+=c*(spill*2.58/(1.+.18*crest));
   }
   return c;
 }

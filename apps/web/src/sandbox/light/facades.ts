@@ -91,12 +91,14 @@ vec3 facRoom(vec2 at,vec3 room,vec3 e,vec3 l,vec2 id,float lamp,vec3 day,
   }
   if(blend>0.){
     vec3 source=mean,key=vec3(.5);
+    float plan=.5;
     if(unresolved<1.){
+      plan=paneHash(id+71.9);
       key=vec3(paneHash(id),paneHash(id+17.3),paneHash(id+41.7));
-      vec3 electric=paneHue(key.y)*(lamp*paneLoad(key.z)*(.65+.6*paneHash(id+61.)));
+      vec3 electric=paneHue(key.y)*(lamp*paneLoad(key.z)*panePower(id));
       source=mix(electric,mean,unresolved);
     }
-    vec3 radiance=bayView(o,room,inward,px,day*3.2,source*${roomLight.toFixed(3)},key);
+    vec3 radiance=baySuite(o,room,inward,px,day*3.2,source*${roomLight.toFixed(3)},key,plan);
     result=mix(result,radiance,blend);
   }
   return result;
@@ -197,10 +199,10 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
   float columns=max(1.,min(count.x,(number+1.)*per-start)-first);
   vec2 suiteId=vec2(number+seed*3.,id.y+mod(seed*7.,97.));
   float use_=wearHash(vec2(number+seed*7.,id.y+11.)),busy=wearHash(vec2(id.y+seed*5.,17.));
-  float lamp=smoothstep(.507,.606,use_*.61+busy*.39);
+  float lamp=smoothstep(.461,.557,use_*.61+busy*.39);
   float unresolved=smoothstep(.27,.93,max(px.x/(cell.x*columns),px.y/cell.y));
   vec3 mean=mix(vec3(1.,.68,.41),vec3(.76,.9,1.03),.18+.61*look.y);
-  mean*=.36*bayCircuit(u,px/cell,look.zw);
+  mean*=.423*bayCircuit(u,px/cell,look.zw);
   float solid=max(bars,0.);
   pane=seen*(1.-solid);
   if(pane>.0001){

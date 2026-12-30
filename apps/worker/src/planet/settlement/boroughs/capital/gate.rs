@@ -1,7 +1,7 @@
 //! The passenger terminal straddles the old maintenance decks. All
 //! dimensions in the drawing are in the gate frame, facing the runway.
 //! Leave the two launch stacks clear at the Alpine end of the line.
-use super::{Capital, Rect, Theme, Town};
+use super::{Capital, Grid, Rect, Theme, Town};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -9,6 +9,85 @@ use std::collections::BTreeMap;
 struct Gate {
     axis: [f64; 5],
     wings: Vec<[f64; 6]>,
+}
+
+// The gate and the inner street survey read these in the same indexed
+// order. Keep separate columns at openings so no synthetic ceiling cuts
+// through a hangar door or through the open shaft of a drydock.
+type Anchorages = BTreeMap<String, Vec<[f64; 6]>>;
+
+fn anchorage(role: usize) -> Result<&'static [[f64; 6]], String> {
+    static VOLUMES: std::sync::OnceLock<Result<Anchorages, String>> = std::sync::OnceLock::new();
+    let data = VOLUMES
+        .get_or_init(|| {
+            serde_json::from_str(include_str!(
+                "../../../../../../web/src/sandbox/urban/admiralty/anchorages.json"
+            ))
+            .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let key = ["alpine", "badlands", "ice"]
+        .get(role)
+        .ok_or("invalid passenger gate")?;
+    data.get(*key)
+        .map(Vec::as_slice)
+        .ok_or_else(|| format!("missing {key} dock survey"))
+}
+
+// Existing streets remain in the shadow of the port. Reserve its footprint
+// before the upper city takes leases, including the approaches between
+// pillars: these decks carry ships, never an extra layer of housing.
+pub(super) fn reserve(city: &Capital, sky: &mut Grid) -> Result<(), String> {
+    if let Some([x, z, _, _, c, s, role]) = city.gate {
+        super::gateway::reserve(sky, [x, z, 0., c, s], role as usize)?;
+        for &[a, b, u, v, ..] in anchorage(role as usize)? {
+            sky.add(Rect { x, z, u, v, c, s }.shift(a, b).expanded(2.), 1.);
+        }
+    }
+    Ok(())
+}
+
+// Resolve the exact same frame before buying ground parcels. Keep the
+// distinction between clear air under a carrier berth and occupied ground.
+// Capacities are fixed in the survey, independent of weather or land seed.
+pub(in crate::planet::settlement) fn footprint(
+    theme: Theme,
+    ground: bool,
+) -> Result<Vec<[f64; 4]>, String> {
+    let (plan, role, _) = drawing(theme)?;
+    let [x, z, rise, c, s] = plan.axis;
+    let mut rows = Vec::new();
+    for &[a, b, u, v, low, _] in anchorage(role)? {
+        if ground && low + rise >= 260. {
+            continue;
+        }
+        let [east, south] = Rect { x, z, u, v, c, s }.point(a, b);
+        rows.push([
+            east, south, u * c.abs() + v * s.abs(), v * c.abs() + u * s.abs(),
+        ]);
+    }
+    Ok(rows)
+}
+
+pub(in crate::planet::settlement::boroughs) fn low_ground(
+    theme: Theme,
+    streets: &mut Grid,
+) -> Result<(), String> {
+    let (gate, role, _) = drawing(theme)?;
+    super::gateway::reserve(streets, gate.axis, role)?;
+    for [x, z, u, v] in footprint(theme, true)? {
+        streets.add(Rect::flat(x, z, u + 4., v + 4.), 1.);
+    }
+    Ok(())
+}
+
+pub(in crate::planet::settlement::boroughs) fn approaches(theme: Theme) -> Result<Grid, String> {
+    let mut clear = Grid::default();
+    for [x, z, u, v] in footprint(theme, false)? {
+        clear.add(Rect::flat(x, z, u + 16., v + 16.), 1.);
+    }
+    Ok(clear)
 }
 
 fn drawing(theme: Theme) -> Result<(Gate, usize, Vec<[f64; 5]>), String> {
@@ -81,6 +160,16 @@ pub(super) fn raise(t: &mut Town, theme: Theme, base: f64) -> Result<(), String>
                 ..frame.shift(a, b)
             },
             y + level,
+        );
+    }
+    for &[a, b, u, v, _, top] in anchorage(role)? {
+        t.add(
+            Rect {
+                u,
+                v,
+                ..frame.shift(a, b)
+            },
+            y + top,
         );
     }
     t.capital.gate = Some([x, z, y, h, c, s, role as f64]);

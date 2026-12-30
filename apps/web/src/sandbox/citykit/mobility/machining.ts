@@ -1,8 +1,9 @@
 // Machined components of the neighbourhood fleet. For end-on fittings the
 // first basis vector points outwards. U and V read right and up on the die.
 import { metal } from '../../port/metalwork'
-import { outlines } from '../../frontage/sign'
-import { X, Y, Z, add, along, cross, dot, mul, sub, unit, tau, type Axes, type Coating, type V } from '../../vessel/geometry'
+import { castText } from '../letterpress/cast.ts'
+import { codeField } from '../surface.ts'
+import { X, Y, Z, add, along, cross, mul, sub, unit, tau, type Axes, type Coating, type V } from '../../vessel/geometry'
 import { type Yard, pair } from './coachwork.ts'
 
 export type XY = [number, number]
@@ -129,23 +130,13 @@ export function ram(a:Yard,start:V,end:V,r:number,paint:Coating,folds=0) {
 
 // Solid raised transfers. The stencil's edge insets into the backing instead
 // of relying on an offset decal. Used for transit line codes and inspection.
-export function code(a:Shop,p:V,b:Axes,value:string,height:number,stock:Coating=ivory) {
+export function code(a:Yard,p:V,b:Axes,value:string,height:number,stock:Coating=ivory) {
   const {g}=a, d=Math.min(height*.052,.0011)
-  for(const path of outlines(value).paths) {
-    const front=path.map(([x,y])=>at(p,b,x*height,-y*height,d))
-    const rear=path.map(([x,y])=>at(p,b,x*height,-y*height,-d))
-    g.face(front,stock,b[0])
-    const center=mul(front.reduce(add),.25)
-    for(let i=0;i<4;i++) {
-      const j=(i+1)%4
-      const out=cross(sub(front[i],front[j]),b[0])
-      const toward=dot(out,sub(front[i],center))>0?out:mul(out,-1)
-      g.face([front[i],front[j],rear[j],rear[i]],stock,toward)
-    }
-  }
+  castText(g,a.dust?'badlands':a.ice?'ice':'alpine',value,codeField(value,height),height,stock,b[0],
+    (u,v,z)=>at(p,b,u,v,d+z),2*d,stock,true)
 }
 
-export function badge(a:Shop,p:V,b:Axes,width:number,id:string) {
+export function badge(a:Yard,p:V,b:Axes,width:number,id:string) {
   const h=width*.374, d=.0024
   die(a,shade,p,b,rect(width,h),d,h*.094,2)
   code(a,at(p,b,.138*width,.057*h),b,id,h*.43)

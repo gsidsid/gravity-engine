@@ -1,72 +1,48 @@
 import { layers as L } from '../light/substance'
 
-// Keep the single LUMEN surface read. PortMetal has one sampler for all
-// its stock, so only change its source and finish for the four street
-// materials. The same surveyed metres cross joints in the traffic bed,
-// its markings and adjacent blocks regardless of prototype or scale.
+// Share the measured tile with the adjacent road markings. The outward
+// material pass contributes fines, slope and exposed mineral. Keep tyre
+// pressure, grit and the dimensions of the actual street fittings in
+// streetWear so neither pitch nor a second weather mask fights the first.
 export const roadDefinition = String.raw`
 #if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES)
 Skin cityRoadSkin(inout int layer, vec3 p, vec3 n, vec3 dx, vec3 dy, float scale) {
   int kind=int(floor(fitted.z+.5));
   bool paved=kind>=76 && kind<80;
-  bool slots=kind==79 && fitted.w<.45;
   if(paved) {
-    layer=kind<=77?${L.asphalt}:slots?${L.steel}:${L.concrete};
-    scale=kind<=77?.88:slots?.39:.72;
+    layer=kind<=77?${L.asphalt}:kind==79?${L.steel}:${L.concrete};
+    scale=kind<=77?.88:kind==79?.39:.72;
   }
   Skin s=lumenSkin(layer,p,n,dx,dy,scale);
   if(!paved) return s;
 
+  // readStock mixes 94% of the asphalt tint and 91% of the precast.
+  // Keep the binder visible in shadow. Stacking a full mineral tint
+  // on the older high-gain correction crushed the toe of both curves.
   float pixel=max(length(dx.xz),length(dy.xz));
-  float resolved=1.-smoothstep(.014,.129,pixel);
-  float ground=lumenPick(siteP.xz*.093);
-  float streak=.5;
-  if(resolved>0.) streak=lumenPick(p.xz*vec2(.63,17.6)+ground);
-  // Stock is mixed at .41 for manufactured parts. Restore more of the
-  // aggregate on exposed tarmac, retain the coating over road paint.
-  float grain=smoothstep(.16,.81,s.height);
-  s.tint=clamp(1.+(s.tint-1.)*(kind==77?.63:1.92),.08,2.3);
-  s.bump*=kind==77?.87:1.91;
-  s.rough+=.49*(ground-.5);
-  if(kind<=77) {
-    float tracks=kind==76 && fitted.w<.7?1.:0.;
-    float wear=streak-.5;
-    s.tint*=1.+.37*(ground-.5)+(.18+.45*tracks)*resolved*wear;
-    s.rough+=tracks*resolved*wear;
-    s.bump*=1.-.52*tracks;
-    if(kind==77) {
-      // Road paint wears through at the high points. The chips share
-      // aggregate with the exposed asphalt on the other side of the cut.
-      float chip=smoothstep(.64,.86,.55*grain+.35*streak+.1*ground)*resolved;
-      s.tint-=chip*1.86;
-      s.rough+=chip*.94;
-    } else {
-      // Fine material deposited in sheltered low spots takes the hue of
-      // the local soil. Heated lanes stay free of snow and standing frost.
-      float dust=(.21+.58*portDust.w)*smoothstep(.42,.93,.68*ground+.32*(1.-grain));
-      s.tint+=dust*(portDust.rgb*2.-.48)*(1.-.66*tracks);
-    }
+  float resolved=1.-smoothstep(.014,.118,pixel);
+  if(kind==76) {
+    float fines=clamp(s.height-.5,-.36,.36)*resolved;
+    s.tint=clamp(1.+(s.tint-1.)*1.13+fines*.119,.31,1.87);
+    s.bump*=1.035;
+    s.rough=clamp(s.rough+.171*fines,.18,.96);
+  } else if(kind==77) {
+    // Raised aggregate breaks the thermoplastic film; surrounding paint
+    // remains legible in headlight and at grazing angles. The substrate
+    // height, texture origin and mip selection are identical to the lane.
+    float tooth=smoothstep(.592,.881,s.height)*resolved;
+    s.tint=clamp(1.+(s.tint-1.)*.564-.832*tooth,.025,1.48);
+    s.bump*=.74+.329*tooth;
+    s.rough=clamp(s.rough+.296*tooth,.17,.97);
   } else if(kind==78) {
-    float broom=(streak-.5)*resolved;
-    s.tint*=1.+.28*broom+.29*(ground-.5);
-    s.bump.z+=.076*broom;
+    s.tint=clamp(1.+(s.tint-1.)*.89,.43,1.71);
+    s.bump*=.818;
   } else {
-    // Rolled drain lips, recesses and individual truncated guide studs.
-    // Filter in metres before the repeat becomes smaller than a pixel.
-    float resolve=1.-smoothstep(.006,.035,pixel);
-    if(resolve>0.) {
-      vec2 f=fract(p.xz/vec2(.08,.08))-.5;
-      float r=slots?abs(f.x):length(f);
-      float opening=1.-smoothstep(.116,.217,r);
-      float slope=smoothstep(.093,.16,r)*(1.-smoothstep(.16,.246,r));
-      vec2 normal=slots?vec2(sign(f.x),0.):f/max(.012,r);
-      s.bump.xz+=normal*(slots?-.65:.51)*slope*resolve;
-      s.tint+=resolve*(slots?.62-2.36*opening:.34*opening-.37*slope);
-      s.rough+=resolve*(slots?.42:-.36)*opening;
-    }
+    // Brushed steel beneath the cut grate and cast guide studs. Both
+    // contours are cut once, in streetWear, using their real pitches.
+    s.tint=clamp(1.+(s.tint-1.)*.694,.65,1.39);
+    s.bump*=.417;
   }
-  // Keep the stock mix positive even at the bottom of a worn groove.
-  s.tint=max(s.tint,vec3(-1.15));
   return s;
 }
 #endif

@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { runRail } from '../dispatch/rail'
 import { inspections } from './arcticControl'
 import { expressConvoy, type Inspection } from './arcticSchedule'
@@ -9,7 +10,7 @@ import { motor, fleet } from '../motorpool/index'
 import { type Motion, type Yard, type Pose, handrail, truss, course, slab } from './fabrication'
 import { type Works, tile, tau } from './kit'
 import { frost, railStops } from './arcticPlan'
-import { alloy as c, sides, pane, skin, type Section } from './arcticSkin'
+import { alloy as c, sides, skin, type Section } from './arcticSkin'
 
 /** A straight or a constant-radius corner, parameterized by metres.
  * Parallel express tracks have their own lengths, so the same speed in
@@ -176,7 +177,7 @@ function platform(g: Works) {
       g.face(tile.orange, 56.05 * s, 77, z, 12.74, 1.083, s)
     }
   }
-  pane(g, [31, 83.61, -113.07], [-31, 83.61, -113.07], 10, [0, 0, -1], tile.terminal)
+  airport(g, 'transfer', [0, 83.61, -113.07], 'z', -1, 62, 10)
   handrail(g, [-54, 61.47, -106], [-54, 61.47, 106], 65)
   truss(g, [-44, 71.3, -110], [44, 71.3, -110], [0, 4.121, 0], 16, 1.04)
 }

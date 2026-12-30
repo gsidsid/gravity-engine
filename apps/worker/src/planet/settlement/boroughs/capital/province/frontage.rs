@@ -2,8 +2,9 @@
 //! street fronts and a service return. A school, market hall or machine
 //! works can take a whole frontage, leaving shorter rows for neighbours.
 use super::super::{
-    Plan, Stream, Theme, Town,
-    leases::{Library, StockPlan, let_frontage},
+    Plan, Rect, Stream, Theme, Town,
+    inner::{Street, View},
+    leases::{Fronts, Library, StockPlan, let_frontage},
     ramp,
 };
 use super::Block;
@@ -54,10 +55,14 @@ pub(super) fn library(lib: &Library) -> Vec<Design> {
 struct Letting<'a> {
     town: &'a mut Town,
     book: &'a [Design],
+    reserved: &'a [Rect],
     die: Stream,
     block: Block,
     history: [i32; 9],
+    fronts: Fronts,
+    street: Street,
     industry: i32,
+    purpose: usize,
     use_code: usize,
     pressure: f64,
     height: f64,
@@ -70,9 +75,11 @@ impl Letting<'_> {
         depth: i32,
         target: i32,
         first: bool,
-        main: bool,
+        arm: u8,
         kind: usize,
+        view: &View,
     ) -> Option<StockPlan> {
+        let main = arm != 0;
         let mut mark = f64::NEG_INFINITY;
         let mut pick = None;
         // A factory line never becomes a row of random silos. Use whole
@@ -112,6 +119,18 @@ impl Letting<'_> {
             } else {
                 0.
             };
+            // Give a destination recognisable employers, alongside ordinary
+            // homes, shops and services. Never fund repeated identical rows.
+            score += match (self.purpose, family) {
+                (1, 45 | 136 | 137 | 141 | 144 | 147 | 159) => 2.14, // aeronautics
+                (2, 27 | 33 | 148 | 149 | 152 | 157) => 2.23, // medical research
+                (2, 130 | 131 | 145) => 1.37,
+                (3, 16 | 18 | 19 | 22 | 124 | 125 | 127 | 128 | 131..=135) => 1.58,
+                (5, 40 | 42 | 43 | 76 | 78 | 160 | 162 | 166 | 167 | 168) => 1.53,
+                (6, 18 | 22 | 127 | 135 | 142 | 143 | 164 | 169 | 170) => 1.42,
+                (7, 40 | 44 | 76 | 79 | 153 | 156 | 163..=165 | 168 | 171) => 1.61,
+                _ => 0.,
+            };
             // Match the depth of the installed neighbours. Deep ensemble
             // courts replace a back row only when they can use its land.
             score -= f64::from((target - v * 2).abs()) * 0.035;
@@ -128,9 +147,15 @@ impl Letting<'_> {
             if main {
                 score += (h as f64 / 115.).min(2.) * (self.pressure - 0.18)
             }
+            if !self.fronts.available(model, arm) {
+                continue;
+            }
             if self.history.contains(&family) {
                 score -= 3.28
+            } else if self.fronts.already_here(model) {
+                score -= 2.63
             }
+            let score = view.bid(model, score, mark);
             if score > mark {
                 mark = score;
                 pick = Some(model)
@@ -148,8 +173,15 @@ impl Letting<'_> {
             (a, b, q.u as i32 - 9, q.v as i32 - 9)
         };
         let (start, mut line) = if corner { (15, 13) } else { (13, 15) };
+        let turn = match (corner, t > 0) {
+            (false, false) => 0,
+            (true, false) => 1,
+            (false, true) => 2,
+            (true, true) => 3,
+        };
         let mut course = 0;
         while back - line >= 36 {
+            let arm = Fronts::arm(course == 0, corner, s);
             let mut left = start;
             let mut deepest = 0;
             let mut target = if course == 0 && back - line >= 88 && self.die.word() % 3 != 0 {
@@ -161,13 +193,15 @@ impl Letting<'_> {
             while front - left >= 52 {
                 let reserved = anchor.filter(|_| course == 0 && left == start);
                 let Some(model) = reserved.or_else(|| {
+                    let view = self.street.view(left, line, s, t, turn);
                     self.choose(
                         front - left,
                         back - line,
                         target,
                         left == start,
-                        course == 0,
+                        arm,
                         kind,
+                        &view,
                     )
                 }) else {
                     break;
@@ -175,19 +209,38 @@ impl Letting<'_> {
                 let [u, v, _] = model.size;
                 let col = left + u;
                 let dep = line + v;
-                let (x, z, turn) = if corner {
-                    (dep * t, col * s, if t > 0 { 3 } else { 1 })
+                let (x, z) = if corner {
+                    (dep * t, col * s)
                 } else {
-                    (col * s, dep * t, if t > 0 { 2 } else { 0 })
+                    (col * s, dep * t)
                 };
+                if !self.reserved.is_empty() {
+                    let mut footprint=q.shift(x as f64,z as f64);
+                    footprint.u=f64::from(if corner {v} else {u});
+                    footprint.v=f64::from(if corner {u} else {v});
+                    if self.reserved.iter().any(|&site|footprint.intersects(site)){
+                        // Slide the start of this lease along the same
+                        // frontage, keeping its real doors towards the street.
+                        left+=8;
+                        continue;
+                    }
+                }
                 let_frontage(self.town, self.block.fit, model, x, z, turn);
+                self.street.record(model, x, z, turn);
+                self.fronts.record(model, arm);
                 self.history.rotate_right(1);
                 self.history[0] = model.family;
                 deepest = deepest.max(v * 2);
                 if left == start {
                     target = v * 2
                 }
-                left += u * 2 + if self.pressure > 0.49 { 4 } else { 7 };
+                let gap = match self.purpose {
+                    3 => 14, // a drive and private garden
+                    5 | 6 => 10, // work apron
+                    _ if self.pressure > 0.49 => 5,
+                    _ => 7,
+                };
+                left += u * 2 + gap;
                 floor += 1;
             }
             if floor == course {
@@ -199,13 +252,30 @@ impl Letting<'_> {
     }
 }
 
-pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], lib: &Library) {
+pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], lib: &Library, reserved:&[Rect]) {
     let q = b.fit.lot;
     let mut district = Stream(b.district);
     let mut die = Stream(b.seed);
-    let value = 1. - ramp(14500., 50300., b.reach);
+    let i = town.capital.wards.len();
+    let purpose = town.capital.districts.iter()
+        .find(|&&[_,first,n,..]| (first..first+n).contains(&i))
+        .map_or(0, |d| d[4]);
+    let terminal = town.capital.trunks.iter().any(|&(a,b,..)| i==a || i==b);
+    let value = match purpose {
+        1 => 0.41,
+        2 => 0.51,
+        3 => 0.05,
+        4 => 0.46,
+        5 | 6 => 0.09,
+        7 => 0.32,
+        _ => 1. - match plan.theme {
+            Theme::Alpine => ramp(8350., 17900., b.reach),
+            Theme::Ice => 0.83 * ramp(10100., 24000., b.reach),
+            _ => ramp(8100., 17900., b.reach),
+        },
+    };
     let pressure =
-        (value + if b.front { 0.17 } else { 0. } + district.range(-0.22, 0.15)).clamp(0., 1.);
+        (value + if b.front { 0.14 } else { 0. } + district.range(-0.18, 0.14)).clamp(0., 1.);
     let express = b.front && pressure > 0.57;
     // The preferred employers of an arterial are local to the landscape.
     // Their service courts are fronted by smaller homes and shops.
@@ -225,6 +295,19 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
     } else {
         0
     };
+    let use_code = match purpose {
+        1 if focus < 0.45 => 1,
+        1 if focus < 0.82 => 0,
+        2 if focus < 0.52 => 2,
+        2 if focus < 0.85 => 0,
+        3 if focus < 0.83 => 0,
+        3 => 1,
+        5 if focus < 0.62 => 3,
+        6 if focus < 0.54 => 0,
+        6 if focus < 0.88 => 3,
+        7 if focus < 0.63 => 3,
+        _ => use_code,
+    };
     let height = if express && use_code == 2 {
         305.
     } else if use_code == 3 {
@@ -232,14 +315,24 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
     } else {
         66. + 147. * pressure + die.range(0., 35.)
     };
+    let height = match purpose {
+        3 => 56.,
+        5 | 6 => 62.,
+        _ => height,
+    };
     let initial = town.capital.frontage.len();
+    let street = Street::new(town, b.fit, lib, b.district);
     let mut agent = Letting {
         town,
         book,
+        reserved,
         die,
         block: b,
         history: [-1; 9],
+        fronts: Fronts::new(),
+        street,
         industry,
+        purpose,
         use_code,
         pressure,
         height,
@@ -256,7 +349,7 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
     } else {
         0.22
     };
-    let funded = budget.range(0., 1.) < demand * (0.19 + 0.81 * pressure);
+    let funded = !matches!(purpose, 3 | 5 | 6) && budget.range(0., 1.) < demand * (0.19 + 0.81 * pressure);
     let campus = funded
         .then(|| {
             lib.campus(
@@ -280,6 +373,11 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
         })
         .flatten();
     for (i, (a, d)) in [(-1, -1), (1, 1), (-1, 1), (1, -1)].into_iter().enumerate() {
+        // Keep the entire north frontage of the block for a passenger
+        // concourse, transfer lanes, freight court and vehicle elevator.
+        if terminal && d < 0 {
+            continue;
+        }
         let kind = if i < 2 || agent.die.word() % 3 == 0 {
             agent.use_code
         } else if i == 2 {
@@ -294,6 +392,14 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
     let start = town.capital.houses.len() + initial;
     let count = town.capital.frontage.len() - initial;
     let seed = u64::from(b.seed) * 4 + u64::from(b.front) * 2;
+    if terminal {
+        let mut station = q.shift(-59., -40.);
+        station.u = 42.;
+        station.v = 23.;
+        town.add(station, b.fit.level + 42.);
+        // Service court, canopy and parked maintenance vehicles.
+        town.add(Rect { u: 41., v: 14.5, ..q.shift(-59., -77.5) }, b.fit.level + 7.);
+    }
     town.add(q, b.fit.level);
     town.capital.wards.push([
         q.x,

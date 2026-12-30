@@ -108,12 +108,14 @@ function exchanger(b: Block, at: Station, frame: Axes, x: number, pitch: number,
   t.face([left, right, alley(1), alley(-1)], ice ? site.chalk : p.frame, frame[2])
   for (const s of sides) t.face([point(s, 0), point(s, 1), alley(s)], p.rib, mul(frame[0], s))
   g.sheet(tile.vent, ice ? 0x9ba6a8 : 0x778182, [left, right, point(1, 1), point(-1, 1)], Y)
-  t.beam(copper ? bronze : site.accent, left, right, 0.147, 0.221)
+  // Stop the weather strip short of the cheek. The end caps of the fin
+  // rails and snow guard are set back independently where they cross.
+  t.beam(copper ? bronze : site.accent, point(-0.993, 0), point(0.993, 0), 0.147, 0.221)
   if (!fine) return
   for (const s of sides) t.beam(zinc, point(0.984 * s, 0), point(0.984 * s, 1), 0.091, 0.119)
   for (const k of [0.311, 0.774])
-    t.beam(p.flank, point(-1, k, 0.041), point(1, k, 0.041), 0.104, 0.119)
-  if (ice) t.beam(site.chalk, point(-1, 0.081, 0.063), point(1, 0.081, 0.063), 0.148, 0.422)
+    t.beam(p.flank, point(-0.982, k, 0.041), point(0.982, k, 0.041), 0.104, 0.119)
+  if (ice) t.beam(site.chalk, point(-0.973, 0.081, 0.063), point(0.973, 0.081, 0.063), 0.148, 0.422)
 }
 
 // One independently isolated run per intake room. The central trunk

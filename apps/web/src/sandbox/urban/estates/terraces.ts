@@ -1,4 +1,6 @@
 import { roofPlan } from '../roofs'
+import { executive } from '../../citykit/transfers/executive'
+import { estateIndex } from './ledger'
 import { setback } from './setbacks'
 import { staffed } from './setbacks/allocations'
 import { fit } from './setbacks/deck'
@@ -8,6 +10,7 @@ import { course } from '../../citykit/fabric/boundary'
 import { parapet } from '../../citykit/fabric/cap'
 import { rooftop } from './rooftops'
 import { publicCourt } from '../../citykit/fabric/court'
+import { avenueTerrace } from '../../citykit/fitout/avenueTerrace'
 import { tile } from '../../port/kit'
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import { type Drawing, corner, roofline } from './drawing'
@@ -107,6 +110,10 @@ export function roof(site: Drawing, wing: Wing) {
       Y,
     )
   } else parapet(site, wing, k, y, coping(site, wing))
+  if (crown) {
+    const f = site.index === estateIndex(36) ? 36 : site.index === estateIndex(157) ? 157 : 0
+    if (f && executive(g, site.theme, lod, f, y)) return
+  }
   const plot = clear(site, wing, k, y)
   if (!plot) return
   const frame = fabrication(site, plot, y)
@@ -155,6 +162,7 @@ export function court(site: Drawing, u: number, front: number, rear: number) {
   for (let i = 0; i <= n; i++) {
     t.box(hot ? lining : site.concrete, [x * ((2 * i) / n - 1), 6.736, z], [0.181, 0.797, 0.174])
   }
+  if (near && hot && site.lease.name === 'Havel') avenueTerrace(site, x, z, 2*x/n)
   const floor: Wing = [-u, u, rear, front, 0, 6, 'hall']
   const plot = clear(site, floor, 0, 6, 4.747)
   if (plot) publicCourt(site, fabrication(site, plot, 6))

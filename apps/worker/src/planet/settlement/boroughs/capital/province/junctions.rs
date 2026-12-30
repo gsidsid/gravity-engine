@@ -3,8 +3,9 @@
 //! is immutable, but its unused mouths are available to the province.
 
 mod cable;
+mod towns;
 use super::super::{Grid, Land, Point, Rect, Town, axis_point};
-use super::Block;
+use super::{Block, Theme};
 use std::collections::HashMap;
 
 const RANGE: f64 = 320.;
@@ -231,17 +232,27 @@ fn clear(sky: &Grid, sweep: Rect, a: Rect, b: Rect) -> bool {
     true
 }
 
+// Delay the walk, its physical contact and the associated street leases
+// until the entire component has an actual route into the old city.
+// An abandoned bid must leave neither a floating span nor a collision.
+struct Contract {
+    streets: [usize; 2],
+    walk: [f64; 8],
+    deck: Rect,
+}
+
 struct Junctions<'a> {
     plots: Vec<Bench>,
     routes: Network,
     roads: Network,
     reserved: Grid,
+    contracts: Vec<Contract>,
     sky: &'a Grid,
     street: &'a Grid,
 }
 
 impl Junctions<'_> {
-    fn reserve(&mut self, town: &mut Town, span: OptionSpan, mode: Mode, local: bool) {
+    fn reserve(&mut self, span: OptionSpan, mode: Mode, local: bool) {
         let (i, j) = (span.a / 4, span.b / 4);
         let (a, b) = (self.plots[i], self.plots[j]);
         let (sa, sb) = (1 << (span.a % 4), 1 << (span.b % 4));
@@ -293,10 +304,11 @@ impl Junctions<'_> {
             Mode::Lift => GALLERY,
             _ => 4.5,
         };
-        town.capital
-            .walks
-            .push([x, y, z, u, h, v, half, mode as u8 as f64]);
-        town.add(rect, y.max(h) + if drive { 1.4 } else { 6.4 });
+        self.contracts.push(Contract {
+            streets: [i, j],
+            walk: [x, y, z, u, h, v, half, mode as u8 as f64],
+            deck: rect,
+        });
     }
 }
 
@@ -305,11 +317,13 @@ fn key([x, z]: Point) -> (i32, i32) {
 }
 
 pub(super) fn link(
-    blocks: &[Block],
+    blocks: &mut Vec<Block>,
     town: &mut Town,
     sky: &Grid,
     street: &Grid,
     land: &mut Land,
+    theme: Theme,
+    angle: f64,
 ) -> Result<(), String> {
     let prior = town.capital.wards.len();
     let n = prior + blocks.len();
@@ -411,6 +425,7 @@ pub(super) fn link(
         routes,
         roads,
         reserved: Grid::default(),
+        contracts: Vec::with_capacity(n),
         sky,
         street,
     };
@@ -418,7 +433,7 @@ pub(super) fn link(
     // take a narrower pedestrian gallery once all road claims are in.
     for &span in &choices {
         if span.mode == Mode::Highway {
-            links.reserve(town, span, span.mode, false)
+            links.reserve(span, span.mode, false)
         }
     }
     for &span in &choices {
@@ -427,7 +442,7 @@ pub(super) fn link(
         } else {
             span.mode
         };
-        links.reserve(town, span, mode, false);
+        links.reserve(span, mode, false);
     }
     // A deep shaft or splayed walk must join two different districts.
     // Once the street spines are in, buy missing connections to the core
@@ -458,10 +473,10 @@ pub(super) fn link(
     }
     gaps.sort_unstable_by(|(p, a), (q, b)| q.cmp(p).then_with(|| order(a, b)));
     for (_, span) in gaps {
-        links.reserve(town, span, span.mode, false);
+        links.reserve(span, span.mode, false);
     }
     drop(core);
-    cable::connect(&mut links, prior, town, land)?;
+    cable::connect(&mut links, prior, land)?;
     // Keep all previous through services. The tallest lifts only fill
     // missing connections between otherwise unreachable districts.
     //
@@ -499,7 +514,7 @@ pub(super) fn link(
         if a == b || served[a] && served[b] {
             continue;
         }
-        links.reserve(town, span, span.mode, false);
+        links.reserve(span, span.mode, false);
         let root = links.routes.component(a);
         if root == links.routes.component(b) {
             served[root] = served[a] || served[b];
@@ -517,8 +532,27 @@ pub(super) fn link(
             } else {
                 span.mode
             };
-            links.reserve(town, span, mode, true);
+            links.reserve(span, mode, true);
         }
+    }
+    // Local access remains a prerequisite. Interurban passengers can
+    // transfer at a regional station instead of buying a strip of housing
+    // from the port to every settlement in the valley.
+    let (selected, districts) =
+        towns::commission(&links.plots, &links.contracts, blocks, theme, angle);
+    town.capital.districts = districts;
+    for entry in links.contracts {
+        let [i, j] = entry.streets;
+        if !selected[i] || !selected[j] {
+            continue;
+        }
+        let [_, low, _, _, high, _, _, mode] = entry.walk;
+        if mode == 4. {
+            cable::contacts(town, entry.deck, entry.walk);
+        } else {
+            town.add(entry.deck, low.max(high) + if mode == 0. { 1.4 } else { 6.4 });
+        }
+        town.capital.walks.push(entry.walk);
     }
     Ok(())
 }

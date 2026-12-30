@@ -5,16 +5,19 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
+import type { PortTheme } from '../../berths/reserve'
 import type { District } from '../../simulation/sites'
 import { frontage, type Position } from './frontage.ts'
 import { decalHeight, decalWidth, enamel, makeSwatch, swatchSize } from './plates.ts'
 
 let finishData: Uint8Array | undefined
-let inkData: Uint8Array | undefined
+// Retain one CPU imprint. A district built for a new climate
+// replaces it without affecting textures already uploaded in a scene.
+let lastPrint: { theme: PortTheme; mask: Uint8Array } | undefined
 
 /** District meshes are excluded from the flight probe. The probe owns
  * the sky and landscape, including their lifetime across scene changes. */
-export function districtFinish(scene: Scene, material: ShaderMaterial, plan: District[]) {
+export function districtFinish(scene: Scene, material: ShaderMaterial, plan: District[], theme: PortTheme = 'alpine') {
   const neighbours = frontage(plan)
   const relief = new RawTexture(
     (finishData ??= makeSwatch()),
@@ -29,7 +32,8 @@ export function districtFinish(scene: Scene, material: ShaderMaterial, plan: Dis
   relief.name = 'Alloy relief and runoff'
   relief.wrapU = relief.wrapV = Texture.WRAP_ADDRESSMODE
   relief.anisotropicFilteringLevel = 4
-  inkData ??= enamel()
+  const inkData = lastPrint?.theme === theme ? lastPrint.mask : enamel(theme)
+  if (inkData && lastPrint?.mask !== inkData) lastPrint = { theme, mask: inkData }
   const mask = new RawTexture(
     inkData ?? new Uint8Array(1),
     inkData ? decalWidth : 1,

@@ -25,7 +25,7 @@ export function* regionalTransit(
   root.setEnabled(false)
   // The stations and the rolling stock share one pair of light batches,
   // one for static lamps and one for moving signals.
-  const buildings = yield* platforms(root, region, facilities)
+  const buildings = yield* platforms(root, region, facilities, data.theme)
   const service = yield* raiseIntercity(
     scene,
     root,

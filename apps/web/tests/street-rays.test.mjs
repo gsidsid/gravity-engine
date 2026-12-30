@@ -17,6 +17,7 @@ const loader = registerHooks({
   },
 })
 const { openWeb } = await import('../src/sandbox/light/web.ts')
+const { Evening } = await import('../src/sandbox/citykit/roadlights/afterDark.ts')
 const { Pipeline } = await import('../src/sandbox/light/pipeline.ts')
 const { traversal, viewTraversal } = await import('../src/sandbox/light/trace.ts').finally(() => loader.deregister())
 
@@ -44,19 +45,21 @@ function settlement(t, base = 180, vehicles = false) {
   if (vehicles) place(null, [8, 7], [4.5, 14])
   web.deckHeight = base
   assert.ok(web.update(Infinity))
-  return { web, engine, city, port }
+  return { web, engine, city, port, scene }
 }
 
-function trace(web) {
+function trace(web, scene) {
   const noop = () => {}, stop = new Error('first draw'), uniforms = {}
   const effect = {
     setFloat(k, x) { uniforms[k] = x },
+    setFloat2(k, ...v) { uniforms[k] = v },
     setFloat3(k, ...v) { uniforms[k] = v },
     setFloat4(k, ...v) { uniforms[k] = v },
     setVector3: noop, setColor3: noop, setMatrix: noop, _bindTexture: noop,
   }
   const pipeline = Object.assign(Object.create(Pipeline.prototype), {
-    drawing: true, lit: false, count: 0, grid: pathGrid(0), frame: {}, web,
+    drawing: true, lit: false, count: 0, grid: pathGrid(0), web, scene,
+    evening: new Evening(), portShare: 1, frame: { sunward: { x: 0, y: 1, z: 0 }, air: {}, weather: { wet: 0 } },
     targets: { past: [{}, { textures: [] }] }, engine: { getRenderingCanvas: noop },
     rain: noop, charts: noop, see: noop, surfaces: noop, towardSun: noop,
     bind(k) { assert.equal(k, 'trace'); return effect },
@@ -68,7 +71,7 @@ function trace(web) {
 
 test('dropped dock, zero-datum city and removal leave physical maps and packs stable during flight', t => {
   for (const base of [0, 180]) {
-    const { web, engine, city } = settlement(t, base)
+    const { web, engine, city, scene } = settlement(t, base)
     const before = web.data.slice(), revision = web.staticRevision
     const uploads = t.mock.method(engine, 'updateTextureData')
     const classes = new Map()
@@ -78,8 +81,10 @@ test('dropped dock, zero-datum city and removal leave physical maps and packs st
     for (const drop of [0, 8, 29.125, 50, 0]) {
       web.deckHeight = base - drop
       assert.ok(web.update())
-      const u = trace(web)
+      const u = trace(web, scene)
       assert.equal(u.streetRise, drop)
+      assert.equal(u.lunar[3], 0)
+      assert.equal(u.urbanNight[0], 0)
       if (drop) {
         assert.deepEqual(u.terminalLow, [-2, -4, 0])
         assert.deepEqual(u.terminalHigh, [5, 5, 1])
@@ -91,7 +96,7 @@ test('dropped dock, zero-datum city and removal leave physical maps and packs st
     city.dispose()
     web.deckHeight = base - 8
     assert.ok(web.update(Infinity))
-    assert.equal(trace(web).streetRise, 0)
+    assert.equal(trace(web, scene).streetRise, 0)
   }
 })
 
@@ -104,9 +109,9 @@ if (process.argv.includes('--gpu'))
     t.after(() => browser.close())
     const page = await browser.newPage()
     await page.route('**/*', route => route.abort())
-    const { web } = settlement(t, 180, true)
+    const { web, scene } = settlement(t, 180, true)
     web.deckHeight -= 8
-    const u = trace(web)
+    const u = trace(web, scene)
     // Send the packed static tree and the occupied parts of the moving rows.
     const data = Array.from(web.data.subarray(2048 * 8 * 4))
     const live = [0, 4].map(row => Array.from(web.data.subarray(row * 8192, row * 8192 + 32)))

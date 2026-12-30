@@ -1,9 +1,12 @@
+import { heliostat, returnBank, ocular } from './yardHeliostat'
+import { temper } from './yardTooling'
+import { coldDrive } from './yardColdDrives'
 import { clad, crown, wraparound, foil, leading } from './plating'
 import { corporateFace } from '../companies/face'
 import type { Axes, Coating, V } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import {
-  type Vessel, fore, seal, saddle, cassette, objective, bell, louvre, pair,
+  type Vessel, fore, seal, saddle, cassette, objective, louvre, pair,
   steel, lip, joint, dark, carbon, glass, brass, ceramic,
 } from './exhibit'
 
@@ -16,6 +19,7 @@ const black = metal.glass(0x171514)
  * A lateral, tinted observation well faces away from the direct light. */
 export function nearsun(p:Vessel){
   const {t,hull,colour,accent,detail}=p
+  const first=t.pos.length/3
   const c:V=[0,5.61,0]
   clad(p,graphite,[[-17.611,3.709,2.107,1.43],[-15.07,5.409,2.733,1.686],
     [-9.812,5.707,3.045,1.765],[6.38,5.707,3.045,1.765],
@@ -62,7 +66,7 @@ export function nearsun(p:Vessel){
     for(const z of [-7.13,4.969])saddle(p,k*2.939,z,2.565)
     t.loft(dark,[[-18.901,1.798,1.842,.936],[-15.273,2.519,2.487,1.433],
       [-12.669,2.419,2.337,1.092]],[k*2.551,5.41,0],fore)
-    bell(p,[k*2.551,5.419,-18.766],1.669)
+    coldDrive(p,[k*2.551,5.419,-18.766],1.669,6)
     if(detail){
       seal(p,[k*5.686,5.321,-7.181],k)
       t.box(carbon,[k*4.838,8.367,-9.486],[.694,.65,6.396])
@@ -75,6 +79,8 @@ export function nearsun(p:Vessel){
     }
     radiators(p,k)
     shield(p,k)
+    heliostat(p,k)
+    returnBank(p,k)
   }
   t.loft(joint,[[-14.61,5.556,2.892,1.686],[-14.306,5.617,2.936,1.703]],c,fore)
   if(detail){
@@ -90,6 +96,7 @@ export function nearsun(p:Vessel){
   t.loft(hull,[[19.927,3.359,3.692,1.599],[20.357,2.927,3.26,1.429]],[0,6.807,0],fore)
   t.loft(black,[[20.259,2.33,2.251,1.316],[20.548,2.139,2.062,1.239]],[0,6.768,0],fore)
   objective(p,[0,6.747,20.475],1.826,0x683e2b)
+  ocular(p)
   t.box(gold,[0,9.502,20.353],[2.631,.273,.213])
   t.box(joint,[0,4.016,20.331],[2.106,.38,.169])
   if(detail){
@@ -104,6 +111,7 @@ export function nearsun(p:Vessel){
       }
     }
   }
+  temper(p,first,6)
 }
 
 function radiators(p:Vessel,k:number){

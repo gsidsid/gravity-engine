@@ -1,10 +1,15 @@
+import { crewSills } from '../../citykit/access/crewSills'
+import { thresholdsAt } from '../../citykit/access/thresholds'
+import { sweptWalks } from '../../citykit/access/frostWalks'
+import { rainRun, type Outlet } from '../../citykit/kerbs/rainRun'
 import { apronJoints, kerb } from '../../citykit/kerbs/kerb'
 import { octagon } from '../../frontage/inlay'
-import { Lines as Inlay } from './lines'
+import { Lines as Inlay, heatedCells } from './lines'
 import { finish } from '../../frontage/stock'
 import type { Works } from '../../port/kit'
 import { way, across, hands, mix, type Paint, boundary, palette } from './surface'
-import { roads, mouth } from './road'
+import { divider, promenade, rail } from '../../citykit/mobility/passage'
+import { roads } from './road'
 import { type Footprint, setback } from './survey'
 import { course, lay } from './finish'
 import { service } from './utilities'
@@ -22,7 +27,8 @@ function foundations(d: Inlay, p: Paint, lots: Footprint[], tint: number) {
 function thresholds(d: Inlay, p: Paint, lots: Footprint[], street: number, cross: number, use: number) {
   const industrial = use === 3
   const width = industrial ? 4.61 : 3.16
-  for (const { x, z, u, v } of lots) {
+  for (const { x, z, u, v, paths } of lots) {
+    if (paths) continue
     const sill = z - v,
       flank = x - u
     // Serve the inward-facing bank first. Never send a path through a
@@ -101,6 +107,8 @@ function court(
   use: number,
   phase: number,
   theme: PortTheme,
+  seed: number,
+  banks?: Outlet[],
 ) {
   const cutX = u / 28,
     cutZ = v / 17
@@ -210,20 +218,47 @@ function court(
   thresholds(d, p, leases, street, cross, use)
   service(d, p, theme, dx * dz < 0, street, phase === 1)
   if (link === 2) {
-    const edge = u - 14.36 + (14.36 * (way - 5.72)) / (8.94 - 5.72)
-    d.cut(
-      [
-        [edge, way],
-        [u, 8.94],
-        [u, way],
-      ],
-      p.asphalt,
-      course.traffic,
-    )
-    mouth(d, p, u, 1)
+    // The two protected sidewalks meet the ward at the same height.
+    // Carry the guide strip straight through the bearing, with a stop
+    // tile and warning shoulder on the approach to the crash beam.
+    const start = u - 14.36
+    d.cut([[start, way], [u, way], [u, rail], [start, rail]], p.walk, finish.nonslip)
+    d.cut([[start, way], [u, way], [u, divider], [start, divider]], p.seam, finish.drainage)
+    d.cut([[u - 5.85, divider], [u, divider], [u, promenade], [u - 5.25, promenade]],
+      p.shade, finish.nonslip)
+    for (let j = 0; j < 3; j++) {
+      const x = u - 4.93 + 1.32 * j
+      d.cut([[x, divider], [x + .282, divider], [x + .882, promenade], [x + .6, promenade]], p.caution, course.stud)
+    }
+    d.stroke([start, 7.299], [u, 7.299], .232, mix(p.trim, p.caution, .45), course.stud)
+    d.stroke([start - .145, 7.299], [start + .318, 7.299], .52, p.trim, course.stud)
+    d.stroke([start, 8.766], [u, 8.766], .183, p.seam, finish.drainage)
   }
-  kerb(g, d, p, dx, dz, u, link, phase)
-  lay(g, d, dx, dz, leases, u, v, link === 2)
+  if (theme === 'ice') crewSills(d, p, lots, dx, dz)
+  const openings = thresholdsAt(d, p, lots, dx, dz, g)
+  const start = g.g.pos.length / 3
+  const bank = banks && ((x: number) =>
+    rainRun(g, d, p, lots, banks, dx, dz, x, street, seed))
+  kerb(g, d, p, dx, dz, u, link, phase, openings, street, seed, bank)
+  const last = g.g.pos.length / 3
+  if (theme === 'ice' && last > start) {
+    // The de-icing cable wraps the entire 129 mm casting. Both steep
+    // returns are outside the horizontal floor selector and would leave
+    // a white line on the lip viewed from a vehicle or a doorway.
+    const previous = g.chartStock
+    g.chartStock = (positions, faces) => {
+      previous?.(positions, faces)
+      for (let i = start * 4; i < last * 4; i += 4)
+        if (faces[i] === 0 && faces[i + 1] === 0) faces[i] = -1
+    }
+  }
+  const draw = () => lay(g, d, dx, dz, leases, u, v, p)
+  if (theme !== 'ice') return draw()
+  const { warm, rest } = heatedCells(d, sweptWalks(lots, dx, dz, u, v, street, cross))
+  d.cells = warm
+  g.heatedFloor(draw)
+  d.cells = rest
+  draw()
 }
 
 function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprint[]) {
@@ -275,7 +310,7 @@ function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprin
     }
   }
   // A single ground contact field under the civic anchor.
-  lay(g, d, 1, 1, lots, u, v)
+  lay(g, d, 1, 1, lots, u, v, p)
 }
 
 export function paving(
@@ -292,7 +327,12 @@ export function paving(
   const p = palette(theme)
   if (civic) return plaza(g, p, u, v, lots)
   const { street, cross } = setback(lots)
-  roads(g, p, u, v, mask, !!(seed & 2), street)
+  // A broad Alpine frontage can discharge directly into the street
+  // collector. Wait for its actual casting after all drive cuts have
+  // been made. Other road drawings retain their normal submission order.
+  const banks: Outlet[] | undefined = theme === 'alpine' && street >= 11 &&
+    lots.some(h => h.u >= 26 && h.v >= 15 && h.paths?.length) ? [] : undefined
+  if (!banks) roads(g, p, u, v, mask, !!(seed & 2), street)
   for (const hand of hands) {
     const link = (mask >> (hand < 0 ? 2 : 0)) & 3
     for (const side of hands)
@@ -310,6 +350,9 @@ export function paving(
         use,
         !!(seed & 8) === hand * side > 0 ? 1 : 0,
         theme,
+        seed,
+        banks,
       )
   }
+  if (banks) roads(g, p, u, v, mask, !!(seed & 2), street, banks)
 }

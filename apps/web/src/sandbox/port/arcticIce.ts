@@ -1,3 +1,6 @@
+import { apronGrid } from '../citykit/apronGrid'
+import { transfer } from '../citykit/letterpress/transfer'
+import { thresholdPrint } from '../citykit/letterpress/threshold'
 import { polarFloor } from './workFloor'
 import { webOf } from '../light/web'
 import { InkPaint, Marking } from '../light/marks'
@@ -117,6 +120,12 @@ const deck = String.raw`
     float trackTread=fract(5.117*p.y+abs(centreline-20.)*1.81+salt.r*.216);
     melt+=.163*edgeFade(wheel,.206)*edgeFade(abs(trackTread-.5),.169)*traffic*fine;
     float rut=edgeFade(abs(a.x-7.4),2.167)*hard*smoothstep(280.,650.,a.y);
+    #if defined(LUMEN) && defined(INK_AIRFIELD)
+      // Stripes are relaid after deicing. Preserve the compacted
+      // slush pattern without losing the induction checkpoint word.
+      rut*=1.-.65*apronCoat;
+      melt*=1.-.48*apronCoat;
+    #endif
     color.rgb*=1.-melt-.24*rut-.164*(crust-.5)+.134*(grit-.5);
     color.rgb+=vec3(.161,.219,.255)*shine*(.41+.79*crust);
     vec3 powder=sitePowder(brineLight,.33*grit+.43*ridge+.24*floe);
@@ -216,17 +225,14 @@ export const frostFinish: Site = {
     ctx.fillRect(138, 19, 94, 8)
     const letter = (text: string, x: number, y: number, w: number, h: number) => {
       ctx.save()
-      ctx.translate(x, y)
-      ctx.font = '800 100px Helvetica Neue,Arial,sans-serif'
-      ctx.scale(w / ctx.measureText(text).width, h / 73)
-      ctx.fillText(text, 0, 0)
+      transfer(ctx, text, x, y, w, h)
       ctx.restore()
     }
     if (slot === tile.number) {
       letter('72', 19, 178, 208, 131)
-      letter('N   O   R   T   H', 19, 222, 184, 19)
+      letter('NORTH', 19, 222, 184, 19)
     } else {
-      letter('F R O S T', 11, 150, 225, 87)
+      letter('FROST', 11, 150, 225, 87)
       ctx.fillStyle = '#e4aa68'
       letter(slot === tile.terminal ? 'POLAR TERMINAL' : 'INDUCTION DIVISION', 11, 203, 218, 22)
     }
@@ -262,12 +268,8 @@ function* markings() {
   }
   const stencil = (txt: string, x: number, z: number, w: number, h: number, col = white) => {
     ctx.save()
-    ctx.textAlign = 'center'
     ctx.fillStyle = col
-    ctx.translate(x, z)
-    ctx.font = '900 100px Arial,sans-serif'
-    ctx.scale(w / ctx.measureText(txt).width, h / 72)
-    ctx.fillText(txt, 0, 0)
+    transfer(ctx, txt, x, z, w, h, 'centre')
     ctx.restore()
   }
   const stain = (x: number, z: number, r: number) => {
@@ -306,7 +308,12 @@ function* markings() {
         const lane = s * (116 + d * 20)
         rect(lane - 6.42, start, 12.84, end - start, '#373f44')
         for (const h of sides) rect(lane + h * 5.8, start, 0.261, end - start, white)
-        for (let z = start; z < end; z += 11.32) rect(lane, z, 0.23, 5.84, '#d3a05d')
+        for (let z = start; z < end; z += 11.32) {
+          // Clear the registration word, stop bar and the whole
+          // induction cassette on both of the outer freight tracks.
+          if (d > 0 && [-851, -28, 796].some(lock => z + 5.84 > lock - 27 && z < lock + 8.2)) continue
+          rect(lane, z, 0.23, 5.84, '#d3a05d')
+        }
       }
       for (let z = start; z < end; z += 16) {
         rect(41 * s, z, 1.62 * s, 5.22, black)
@@ -343,7 +350,8 @@ function* markings() {
         }
         for (let j = 0; j < 19; j++) rect(x - 3.9, z - 6.173 + j * 0.673, 7.8, 0.19, '#13181c')
         for (let j = 0; j < 5; j++) rect(x - 3.117, z - 9.17 - j * 1.318, 6.234, 0.482, signal)
-        stencil('HOLD', x, z - 23, 8.21, 3.431)
+        // Both outside inspection lanes carry southbound manifests.
+        thresholdPrint(ctx, 'HOLD', x, z - 23, 1, 8.21, 4.36, white, 3.431)
         rect(x - 3.341, z - 18.79, 6.682, 0.368, white)
       }
     for (let i = 0; i < (end - start) * 0.53; i++)
@@ -369,8 +377,10 @@ function* markings() {
     [1584, 464, 162, 1388],
   ]) {
     ctx.save()
-    ctx.translate(u, 0)
-    ctx.scale(w / 324, (u ? 2048 : 1120) / h)
+    // Match the 1.6 texel guard band in berths/pressing, including
+    // the independent long-axis scale on each polar threshold.
+    ctx.translate(u + 1.6, 1.6)
+    ctx.scale((w - 3.2) / 324, ((u ? 2048 : 1120) - 3.2) / h)
     ctx.translate(162, -z)
     marking.zone([-162, z, 324, h])
     ctx.beginPath()
@@ -418,9 +428,9 @@ function* markings() {
         for (let j = 0; j < 5; j++) rect(-0.721, s * (65 + j * 20.75), 1.45, s * 12.16, white)
         stencil('72', s * 67, 4, 11.2, 8)
       }
-      stencil('F R O S T', 0, -10.21, 24.8, 3.34)
+      stencil('FROST', 0, -10.21, 24.8, 3.34)
       stencil('72', -0.95, 6.82, 20.83, 14.321)
-      stencil('V T O L', 0, 13.87, 17.78, 3.27, '#dc8c54')
+      stencil('VTOL', 0, 13.87, 17.78, 3.27, '#dc8c54')
     } else {
       const s = z < 0 ? -1 : 1
       ctx.save()
@@ -443,9 +453,9 @@ function* markings() {
           )
         for (let k = 0; k < 5; k++) rect(d * 4.217, 1493 + k * 10, 26.91 * d, 2.617, signal)
       }
-      stencil(s > 0 ? '36' : '18', 0, 1401, 28.5, 36.11)
       rect(-39, 1481, 78, 2.67, white)
       ctx.restore()
+      thresholdPrint(ctx, s > 0 ? '36' : '18', 0, s * 1391, s > 0 ? -1 : 1, 28.5, 36.11, white)
     }
     yield* chips(z, h)
     ctx.restore()
@@ -466,7 +476,7 @@ export function* iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
   image.wrapU = image.wrapV = Texture.CLAMP_ADDRESSMODE
   image.anisotropicFilteringLevel = 8
   mat.diffuseTexture = image
-  new InkPaint(mat, scene, marking, 0.29)
+  new InkPaint(mat, scene, marking, 0.29, 'runway')
   mat.specularPower = 43
   mat.specularColor.set(0.051, 0.063, 0.071)
   yield
@@ -481,6 +491,18 @@ export function* iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
   new PortFinish(mat, 'deck', flux)
   const mesh = new Mesh('Frost • landing surface', scene)
   const { p, n, idx, uv, weather } = pressing('ice', 0.012)
+  // Take the ray survey on the compact planar mesh, then bend only the
+  // visible tessellation. Both meshes use the same chart and altitude.
+  const web = webOf(scene)
+  if (web) {
+    mesh.setVerticesData('position', new Float32Array(p))
+    mesh.setIndices(idx)
+    web.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
+      out.r = out.g = out.b = 0.32
+      out.rough = 0.8
+    })
+  }
+  const faces = apronGrid(p, idx, [n,3], [uv,2], [weather,3])
   mesh.setVerticesData('position', new Float32Array(p))
   mesh.setVerticesData('normal', new Float32Array(n))
   mesh.setVerticesData('uv', new Float32Array(uv))
@@ -491,14 +513,10 @@ export function* iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
     reliefUV[(i / 3) * 2 + 1] = p[i + 2] / 12.461
   }
   mesh.setVerticesData('uv2', reliefUV)
-  mesh.setIndices(idx)
+  mesh.setIndices(faces)
   mesh.material = mat
   mesh.isPickable = false
   mesh.parent = root
-  webOf(scene)?.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
-    out.r = out.g = out.b = 0.32
-    out.rough = 0.8
-  })
   return () => {
     mat.dispose()
     image.dispose()

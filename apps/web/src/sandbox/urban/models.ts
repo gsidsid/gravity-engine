@@ -1,4 +1,9 @@
 import { showroom } from '../citykit/showrooms'
+import { garage } from '../citykit/garages'
+import { salesGarage } from '../citykit/garages/salesGarage'
+import { salesFloor } from '../citykit/garages/salesPlan'
+import { isBranch } from '../citykit/branches/survey'
+import { isGarage } from '../citykit/garages/plan'
 import { hallFor } from '../citykit/showrooms/survey'
 import { construction } from '../citykit/buildsites/index'
 import { isConstruction } from '../citykit/buildsites/survey'
@@ -30,6 +35,8 @@ import commissions from './commissions.json' with {type:'json'}
  * house. It cannot make a new one by stretching glass, stairs or a door. */
 export function addressModel(works:Works,theme:PortTheme,f:number,k:number,lod:number){
   const g=buildingWorks(works,theme)
+  if(salesFloor(f,k))return salesGarage(g,theme,f,lod,k)
+  if(isGarage(f,k))return garage(g,theme,f,lod)
   const hall=hallFor(f,k)
   if(hall&&f!==14)return showroom(g,theme,hall,lod)
   if(isConstruction(f,k))return construction(g,theme,f,lod)
@@ -56,7 +63,7 @@ function issue(g:Works,theme:PortTheme,f:number,k:number,lod:number){
   if(f>=68)return stratum(g,theme,f-68,lod)
   if(f>=52)return stack(g,theme,f-52,lod)
   if(f>=46)return citadel(g,theme,f-46,lod)
-  if(f>=16)return estate(g,theme,f-16,lod)
+  if(f>=16)return estate(g,theme,f-16,lod,isBranch(f,k)?f:undefined)
   if(f>=9){
     const [u,v,h]=commissions[f-9]
     transfer(g,theme,u,v,lod)

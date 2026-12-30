@@ -1,13 +1,15 @@
 // Standalone structures for the kit parts that depend on an existing
 // wall, landing or soffit. The whole building reserves one patch of
 // paving. A detail change replaces the contents AND their host together.
+import { serviceWindow, type ReturnLight } from '../../citykit/tenants/returnsPlan'
+import { serviceCase } from '../../citykit/tenants/returns'
 import { pavilionSigns } from '../../citykit/tenants/streets'
 import type { PortTheme } from '../../berths/reserve'
 import { drawCityPlacement, type CityTransform } from '../../citykit'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import type { Coating, V } from '../../vessel/geometry'
-import { inscription } from '../estates/front'
+import { workRoof } from '../../citykit/fitout/workRoof'
 import type { Piece } from '../fittings'
 import { stock } from '../terminal/profiles'
 
@@ -41,14 +43,12 @@ const stalls: Stall[] = [
     width: 5.16,
     depth: 3.06,
     height: 6.23,
-    clear: [0.45, 0.38, 1.22, 0.51],
+    clear: [0.45, 1.12, 1.22, 0.51],
     wall: -1.09,
     soffit: 4.94,
-    parts: [
-      quarters('kitchen-bay'),
-      quarters('hotplate', 0.87, 0.934, 0.44),
-      hanger('smoke-pickup', 0.68, 0.34, 0.11),
-    ],
+    // The galley now includes its own cookline, seats and duct to the
+    // existing exhaust. The old freestanding kitchen occupied that aisle.
+    parts: [],
   },
   {
     name: 'BATHS',
@@ -173,121 +173,25 @@ function fittings(g: Works, theme: PortTheme) {
   return { t, p, box }
 }
 
-// Cut letters on the fascia and on the opposite, vehicle-facing side.
-// Only the lettering vertices and normals turn to face passing traffic.
-function lettering(
-  g: Works,
-  name: string,
-  centre: V,
-  w: number,
-  h: number,
-  ink: Coating,
-  raised: boolean,
-  reverse: boolean,
-) {
-  const t = g.g,
-    start = t.pos.length
-  inscription(g, name, centre, w, h, ink, raised, true)
-  if (reverse)
-    for (let i = start; i < t.pos.length; i += 3) {
-      t.pos[i] = -t.pos[i]
-      t.pos[i + 2] = -t.pos[i + 2]
-      t.norm[i] = -t.norm[i]
-      t.norm[i + 2] = -t.norm[i + 2]
-    }
-}
+import { merchant } from '../../citykit/merchants/shops'
+import { finishes } from '../../citykit/merchants/paint'
 
-function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number) {
+function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number, window?: ReturnLight) {
   const { p, t, box } = fittings(g, theme)
-  const { name, soffit: y, wall, letter } = stall
+  const { name, soffit: y, letter } = stall
   const u = stall.width * 0.5,
     v = stall.depth * 0.5
+  const identity = merchant(theme, name)
+  const { field, bead } = finishes(identity)
   const ink = metal.optic(letter)
   const meal = name === 'BROTH',
     bath = name === 'BATHS',
     press = name === 'STEAM PRESS',
     shop = name === 'TOOL HIRE',
     wash = name === 'FLEET WASH'
-  const trim = meal
-    ? metal.enamel(0x87372c)
-    : press
-      ? metal.enamel(0x31516c)
-      : bath
-        ? metal.satin(0x466c66)
-        : p.trim
-  // Cantilevered eaves return over the top of the illuminated frieze.
-  box(p.frame, 0, y + 0.124, 0, 2 * u - 0.14, 0.248, 2 * v - 0.16)
-  box(p.rib, 0, y + 0.373, 0, 2 * u - 0.28, 0.31, 2 * v - 0.34)
-  box(p.shell, 0, y + 0.579, 0, 2 * u - 0.08, 0.121, 2 * v - 0.04, lod ? 0.045 : 0)
-  const limit = Math.min(5.26, u * 1.38)
-  for (const s of hands) {
-    const x = s * (u - 0.336)
-    const front = v - 0.374
-    for (const z of [-front, front]) {
-      box(p.frame, x, y * 0.5, z, 0.162, y, 0.198)
-      if (!lod) continue
-      box(steel, x, 0.118, z, 0.236, 0.236, 0.274, 0.031)
-      box(trim, x, 1.069, z, 0.184, 0.349, 0.229)
-      box(p.rib, x, y - 0.215, z, 0.206, 0.394, 0.258)
-      t.beam(p.frame, [x, y - 0.739, z], [x - s * 0.42, y + 0.018, z], 0.067, 0.086)
-    }
-    box(trim, 0, y + 0.281, s * (v - 0.136), 2 * u - 0.12, 0.472, 0.188)
-    box(rubber, 0, y + 0.271, s * (v - 0.088), limit + 0.298, 0.422, 0.119)
-    box(ink, s * (u - 0.271), y + 0.241, s * (v - 0.04), 0.204, 0.068, 0.046)
-    if (lod) {
-      lettering(
-        g,
-        name,
-        [0, y + 0.273, v - (lod === 2 ? 0.006 : 0.017)],
-        limit,
-        0.383,
-        ink,
-        lod === 2,
-        s < 0,
-      )
-      for (const r of hands) {
-        const d = u - (limit + 0.298) * 0.5 - 0.436
-        if (d > 0.05) box(ink, r * (u - 0.336 - d * 0.5), y + 0.26, s * (v - 0.036), d, 0.037, 0.022)
-      }
-      box(p.dark, x, y - 0.064, 0, 0.249, 0.162, 2 * v - 0.612)
-      box(ink, x, y - 0.143, 0, 0.088, 0.032, 2 * v - 1.04)
-    } else box(ink, 0, y + 0.279, s * (v - 0.024), limit * 0.58, 0.101, 0.018)
-  }
-  if (wall !== undefined) {
-    const back = -v + 0.161
-    // The bath has an enclosed changing room behind its threshold.
-    box(p.frame, 0, y * 0.5, (wall + back) * 0.5, 2 * u - 0.72, y, wall - back)
-    box(p.glass, 0, y * 0.479, back - 0.022, 2 * u - 0.889, y * 0.45, 0.069)
-    box(p.dark, 0, 0.402, back - 0.041, 2 * u - 0.78, 0.804, 0.118)
-    box(trim, 0, y * 0.72, back - 0.072, 2 * u - 0.824, 0.213, 0.111)
-    box(ink, 0, y * 0.689, back - 0.089, 2 * u - 1.08, 0.026, 0.048)
-    if (lod) {
-      const n = Math.ceil((2 * u - 0.932) / 1.38)
-      for (let j = 0; j <= n; j++) {
-        const x = (2 * u - 0.932) * (j / n - 0.5)
-        box(p.flank, x, y * 0.477, back - 0.073, 0.061, y * 0.464, 0.117)
-        if (j === n) continue
-        const mid = x + ((2 * u - 0.932) * 0.5) / n
-        if (bath || j % 3 === 1) {
-          for (let k = 0; k < (lod === 2 ? 13 : 4); k++)
-            box(
-              p.rib,
-              mid,
-              y * 0.3 + k * y * (lod === 2 ? 0.029 : 0.107),
-              back - 0.08,
-              (2 * u - 0.932) / n - 0.076,
-              0.034,
-              0.071,
-            )
-        } else box(ink, mid, y * 0.449, back - 0.059, (2 * u - 0.932) / n - 0.126, 0.039, 0.019)
-      }
-      for (const r of hands) {
-        box(p.flank, r * (u - 0.416), y * 0.42, back - 0.082, 0.101, y * 0.83, 0.093)
-        if (bath)
-          box(trim, r * (u - 0.359), y * 0.62, (wall + back) * 0.5, 0.083, 0.137, wall - back - 0.11)
-      }
-    }
-  }
+  const trim = shop || wash ? bead : field
+  workRoof(g, theme, stall, lod, trim)
+  if (window) serviceCase(g, theme, lod, window, trim)
   if (meal) {
     // A 506 mm riser exits the hood through the weathering course.
     t.pipe(steel, [0.68, y, 0.11], [0.68, y + 1.09, 0.11], 0.253, lod ? 12 : 5)
@@ -321,13 +225,13 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number) {
         t.pipe(steel, [x + s * 0.214, 4.096, -0.43], [x + s * 0.214, 4.612, -0.43], 0.06, 9)
       }
   }
-  if (!shop && !wash && wall === undefined) {
+  if (!shop && !wash && !window) {
     // Inductive parking lane. The offset trike lines up with the shoe.
     for (const x of [-0.131, 1.647]) box(cream, x, 0.006, 0.066, 0.056, 0.012, 3.49)
     box(trim, 0.758, 0.077, -1.493, 1.429, 0.154, 0.144)
     if (lod) for (const s of hands) box(ink, 0.758 + s * 0.563, 0.097, -1.414, 0.091, 0.049, 0.023)
   }
-  if (meal && lod) {
+  if (meal && lod && theme !== 'ice') {
     // A dropped cup and its folded order slip against the stall foot.
     const a: V = [1.984, 0.002, 1.21],
       b: V = [1.888, 0.002, 1.253],
@@ -340,7 +244,8 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number) {
   }
   pavilionSigns(g, theme, name, lod)
   if (lod === 0) {
-    if (meal || press || bath) {
+    if (meal) return
+    if (press || bath) {
       box(trim, press ? -2.23 : 0, 1.587, 0.079, press ? 4.17 : 3.651, 3.174, 1.948)
       box(p.glass, press ? -2.23 : 0, 1.692, 1.036, press ? 3.44 : 2.91, 1.298, 0.09)
       box(ink, press ? -2.23 : 0, 2.435, 1.065, 2.961, 0.091, 0.068)
@@ -351,7 +256,6 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number) {
     }
     return
   }
-  g.lamp([-0.13, y - 0.117, v - 0.476], letter, 1.71)
   if (lod === 2) {
     // Rain chain, copper collars and a dark splash boot at each return.
     for (const s of hands) {
@@ -361,8 +265,6 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number) {
       for (const h of [0.379, 1.963, 3.276])
         t.pipe(trim, [x, h, -v + 0.299], [x, h + 0.052, -v + 0.299], 0.065, 8)
     }
-    box(p.frame, 0, y + 0.673, -0.71, 1.329, 0.084, 0.682)
-    for (let i = 0; i < 8; i++) box(steel, -0.521 + i * 0.148, y + 0.718, -0.71, 0.072, 0.016, 0.614)
   }
 }
 
@@ -419,7 +321,7 @@ function skywalk(g: Works, theme: PortTheme) {
 }
 
 export function pavilions(theme: PortTheme, entries: Map<string, Piece>) {
-  function mount(site: Site, host: (g: Works, level: number) => void) {
+  function mount(site: Site, host: (g: Works, level: number) => void, window?: ReturnLight) {
     const { name, width, depth, height, clear, parts, shop } = site
     // A reduced catalogue (or a climate without one attachment) must
     // never silently produce an empty stand or shape without its host.
@@ -432,6 +334,7 @@ export function pavilions(theme: PortTheme, entries: Map<string, Piece>) {
       height,
       clear,
       shop,
+      window,
       floor: true,
       stock: parts.map((p) => p.id),
       radius: Math.min(280, 135 + 12 * width),
@@ -454,7 +357,10 @@ export function pavilions(theme: PortTheme, entries: Map<string, Piece>) {
       },
     })
   }
-  for (const s of stalls) mount(s, (g, lod) => coffer(g, theme, s, lod))
+  for (const s of stalls) {
+    const window=serviceWindow(s,theme)
+    mount(s, (g, lod) => coffer(g, theme, s, lod, window), window)
+  }
   mount(gallery, (g, lod) => landings(g, theme, lod))
   mount(lookout, (g, lod) => {
     if (!lod) skywalk(g, theme)

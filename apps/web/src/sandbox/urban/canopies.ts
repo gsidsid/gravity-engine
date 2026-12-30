@@ -1,10 +1,14 @@
+import { bakery as bakeryHeader } from '../citykit/merchants/suspension'
+import { dayBake } from '../citykit/fitout/dayBake'
+import { dispatchDesk } from '../citykit/fitout/dispatchDesk'
 import { shelterSigns } from '../citykit/tenants/streets'
+import { tramShell } from '../citykit/harbours/tram'
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import { label, legend } from '../port/legends'
 import { captive, formedTube, metal, milled, press } from '../port/metalwork'
-import { type Coating, type V, X, Y, Z, add } from '../vessel/geometry'
-import { inscription } from './estates/front'
+import { type V, X, Y, Z, add } from '../vessel/geometry'
+import { waybill } from '../citykit/merchants/waybill'
 import { stock, surface } from './terminal/profiles'
 
 const down: V = [0, -1, 0],
@@ -16,7 +20,6 @@ const seam = metal.elastic(0x1a2023)
 const straw = metal.amber(0xc48143)
 const ceramic = metal.ceramic(0xdddbc3)
 const timber = metal.grit(0x986345)
-const sand = metal.grit(0xc09561)
 const bronze = metal.turned(0xa27a49)
 const lamp = metal.optic(0xffcf84)
 const signal = metal.optic(0x88e7d7)
@@ -27,6 +30,8 @@ function drawing(g: Works, theme: PortTheme, lod: number) {
   return {
     g,
     t: g.g,
+    theme,
+    lod,
     p: stock[theme],
     ice,
     copper,
@@ -179,36 +184,6 @@ function hood(b: Stand, stations: Station[], cloth = false) {
 }
 type Hood = ReturnType<typeof hood>
 
-function board(
-  b: Stand,
-  words: string,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  ink: Coating,
-) {
-  const { g, p, t, fine } = b
-  const r = Math.min(0.118, h * 0.194)
-  if (fine) {
-    milled(t, p.frame, [x, y, z - 0.076], w, h, 0.164, r, 0.018, 2)
-    press(
-      t,
-      alloy,
-      [x, y, z],
-      [
-        [-0.021, w - 0.04, h - 0.04, r - 0.011],
-        [0.029, w - 0.04, h - 0.04, r - 0.011],
-        [0.032, w - 0.133, h - 0.133, r - 0.061],
-        [0.003, w - 0.149, h - 0.149, r - 0.069, seam],
-      ],
-      2,
-    )
-  } else t.box(p.frame, [x, y, z - 0.076], [w, h, 0.164])
-  inscription(g, words, [x, y, z + (fine ? 0.042 : 0.014)], w - 0.223, h * 0.752, ink, fine)
-}
-
 function hang(b: Stand, roof: Hood, x: number, y: number, z: number, w: number) {
   for (const s of signs) {
     const q = x + s * w * 0.379
@@ -216,7 +191,7 @@ function hang(b: Stand, roof: Hood, x: number, y: number, z: number, w: number) 
   }
 }
 
-function seat(b: Stand, x: number, z: number, w: number, arms: boolean) {
+function seat(b: Stand, x: number, z: number, w: number, arms: boolean, slats = b.fine) {
   const { t, p, fine } = b
   const underside = 0.356
   for (const s of signs) {
@@ -244,15 +219,18 @@ function seat(b: Stand, x: number, z: number, w: number, arms: boolean) {
   }
   t.box(p.frame, [x, underside, z], [w - 0.198, 0.132, 0.467])
   t.beam(p.flank, [x - w * 0.462, 0.756, z - 0.269], [x + w * 0.462, 0.756, z - 0.269], 0.294, 0.068)
-  if (!fine) {
+  if (!slats) {
     t.box(b.seat, [x, 0.431, z], [w, 0.081, 0.529])
     t.box(b.seat, [x, 0.743, z - 0.21], [w, 0.298, 0.064])
     return
   }
-  for (let k = 0; k < 5; k++) t.box(b.seat, [x, 0.429, z + 0.11 * (k - 2)], [w, 0.071, 0.098], 0.011)
+  // Keep the same gaps under a change of inspection budget. Only the
+  // eased corners, armrests and tubular nosing need the closest drawing.
+  for (let k = 0; k < 5; k++)
+    t.box(b.seat, [x, 0.429, z + 0.11 * (k - 2)], [w, 0.071, 0.098], fine ? 0.011 : 0)
   for (let k = 0; k < 3; k++)
-    t.box(b.seat, [x, 0.615 + k * 0.123, z - 0.17 - 0.031 * k], [w, 0.106, 0.073], 0.012)
-  t.pipe(p.rib, [x - w * 0.49, 0.363, z + 0.254], [x + w * 0.49, 0.363, z + 0.254], 0.036, 8)
+    t.box(b.seat, [x, 0.615 + k * 0.123, z - 0.17 - 0.031 * k], [w, 0.106, 0.073], fine ? 0.012 : 0)
+  if (fine) t.pipe(p.rib, [x - w * 0.49, 0.363, z + 0.254], [x + w * 0.49, 0.363, z + 0.254], 0.036, 8)
 }
 
 function grove(b: Stand, s: number) {
@@ -457,6 +435,24 @@ function bakery(b: Stand) {
   const roof = hood(
     b,
     [
+      // A metal snow shelf presents a horizontal lip. The dust market
+      // extends a second skin over the clay plate against the midday sun.
+      ...(b.ice ? [
+        [-7.263, 2.973, .787, 0, .457],
+        [-6.814, 3.138, 1.061, 0, .431],
+        [-.734, 3.138, 1.061, 0, .431],
+        [-.563, 3.26, 1.079, 0, .373],
+        [5.721, 3.26, 1.079, 0, .373],
+        [6.162, 3.121, .912, 0, .479],
+      ] : b.copper ? [
+        [-7.263, 3.153, .944, -.035, .497],
+        [-5.671, 3.082, 1.133, -.027, .523],
+        [-3.238, 3.024, 1.151, -.024, .497],
+        [-.132, 3.021, 1.139, -.049, .484],
+        [2.125, 3.031, 1.131, -.034, .531],
+        [4.148, 3.146, 1.112, -.048, .563],
+        [6.162, 3.213, .971, -.036, .477],
+      ] : [
       [-7.263, 2.843, 0.856, -0.076, 0.624],
       [-6.208, 2.785, 1.117, -0.123, 0.712],
       [-4.322, 2.961, 1.147, -0.159, 0.639],
@@ -466,8 +462,9 @@ function bakery(b: Stand) {
       [3.113, 3.177, 1.133, -0.099, 0.597],
       [4.783, 3.487, 1.106, -0.072, 0.453],
       [6.162, 3.193, 0.944, -0.071, 0.46],
+      ]) as Station[],
     ],
-    true,
+    !b.ice,
   )
   for (const x of [-6.671, -1.379, 3.424, 5.429]) roof.post(x, 0.139)
   t.box(p.frame, [-0.641, 1.477, -0.946], [12.173, 2.862, 0.141])
@@ -478,59 +475,58 @@ function bakery(b: Stand) {
     t.beam(p.trim, [x, 1.776, -0.492], roof.at(x, 0.423, 0.017), 0.154, 0.217)
   }
   t.box(p.frame, [-1.368, 0.451, 0.708], [8.297, 0.902, 0.639])
-  t.box(straw, [-1.368, 0.947, 0.746], [8.521, 0.164, 0.843], fine ? 0.041 : 0)
+  t.box(b.ice ? ceramic : b.copper ? timber : straw, [-1.368, 0.947, 0.746], [8.521, 0.164, 0.843], fine ? 0.041 : 0)
   t.box(p.rib, [-1.368, 0.546, 1.016], [8.193, 0.493, 0.179])
-  t.box(b.seat, [-1.368, 0.533, 1.106], [7.82, 0.349, 0.068])
   t.box(p.dark, [-1.368, 0.827, 1.087], [8.023, 0.096, 0.138])
   t.box(lamp, [-1.368, 0.841, 1.164], [7.915, 0.042, 0.036])
   t.box(p.flank, [4.328, 0.547, -0.171], [2.216, 1.094, 1.492])
   t.box(ceramic, [4.328, 1.086, -0.141], [2.373, 0.148, 1.55], fine ? 0.027 : 0)
-  const bottleCount = fine ? 3 : 2
+  const bottleCount = b.copper ? 1 : b.ice ? 2 : fine ? 3 : 2
   for (let i = 0; i < bottleCount; i++) urn(b, 3.61 + 0.712 * i, -0.027, 1.157)
   // Long yellow light hidden behind the pass. The attendant has a
   // continuous standing aisle with a return at the left-hand end.
   t.box(b.seat, [-1.327, 1.72, -0.718], [8.537, 0.164, 0.52])
   t.box(p.frame, [-1.327, 1.588, -0.629], [7.692, 0.121, 0.109])
   t.box(lamp, [-1.327, 1.529, -0.632], [7.549, 0.051, 0.086])
-  const name = 'DAY BREAD'
-  board(b, name, -1.823, 2.438, 1.017, 5.628, 0.686, lamp)
+  bakeryHeader(b.g, b.theme, b.lod)
   hang(b, roof, -1.823, 2.635, 1.017, 5.628)
-  const x = -2.727
-  t.box(p.frame, [x, 1.078, 0.756], [4.157, 0.122, 0.664])
-  t.box(p.glass, [x, 1.316, 1.079], [4.102, 0.416, 0.057])
-  t.box(alloy, [x, 1.542, 1.081], [4.283, 0.063, 0.069])
-  for (const s of signs) {
-    t.box(p.flank, [x + s * 2.037, 1.313, 0.763], [0.113, 0.468, 0.686])
+  dayBake(b.g, b.theme, b.lod)
+  if (b.ice) {
+    // Snow curb and segmented heat trace, through-fed by the two roof
+    // rails. No soft eaves or luminous strips behind the locker glass.
+    t.box(p.frame, [-3.82,3.137,1.012], [5.921,.189,.149])
+    t.box(ceramic, [-3.84,3.16,1.078], [5.812,.154,.102])
+    t.box(p.flank, [1.914,2.183,-.727],[1.362,1.557,.287])
+    t.box(p.rib, [1.978,2.281,-.572],[1.089,.561,.119])
+    for (let j=0;j<4;j++) {
+      const x=-4.954+j*1.331
+      t.box(p.frame,[x,2.195,-.859],[1.308,.787,.332])
+      t.box(p.rib,[x,2.223,-.701],[1.181,.628,.198])
+      if(fine){
+        for(let k=0;k<4;k++)t.box(alloy,[x,2.059+k*.086,-.592],[.823,.044,.053])
+        t.box(j===1?signal:lamp,[x-.408,2.457,-.594],[.108,.033,.028])
+      }
+    }
+    return
   }
-  for (let i = 0; i < (fine ? 10 : 5); i++) {
-    const u = x + (0.391 * (i % 5) - 0.782) * 2
-    const z = i < 5 ? 0.571 : 0.894
-    const m = i % 3 === 0 ? sand : straw
-    t.loft(
-      m,
-      [
-        [-0.321, 0.067, 0.089, 0.039],
-        [-0.229, 0.127, 0.142, 0.078],
-        [0.217, 0.126, 0.142, 0.077],
-        [0.297, 0.071, 0.087, 0.041],
-      ],
-      [u, 1.257, z],
-    )
-    if (!fine) continue
-    for (const q of [-1, 0, 1])
-      t.beam(
-        b.seat,
-        [u + 0.099 * q - 0.022, 1.383, z - 0.062],
-        [u + 0.099 * q + 0.021, 1.383, z + 0.062],
-        0.014,
-        0.021,
-      )
+  if (b.copper) {
+    // Salvaged strips are individually hung from the gutter. Leave
+    // space under the kerb between the hooks and the folded name sash.
+    const sail=metal.grit(0xbd8b4f)
+    for(let i=0;i<15;i++){
+      const x=-5.613+i*.628
+      const top=roof.at(x,1,.037)[1],bottom=top-.136-(i%3)*.041
+      t.box(i===2||i===10?enamel:i%4===0?b.seat:sail,[x,(top+bottom)*.5,1.107],[.616,top-bottom,.089])
+      if(fine)t.box(bronze,[x,bottom+.028,1.149],[.521,.019,.019])
+    }
+    for (let j=0;j<3;j++){
+      const x=.731+j*.687
+      t.box(timber,[x,2.128,-.807],[.653,.732,.246])
+      for(const s of signs)t.box(alloy,[x+.213*s,2.143,-.665],[.043,.575,.065])
+      if(fine)t.box(p.dark,[x,2.059,-.684],[.211,.064,.036])
+    }
+    return
   }
-  // One tilted till and a pair of insulated bread lockers.
-  t.box(p.frame, [1.684, 1.248, 0.664], [0.342, 0.468, 0.318])
-  t.box(p.flank, [1.684, 1.513, 0.778], [0.886, 0.543, 0.192], fine ? 0.038 : 0)
-  t.box(p.glass, [1.684, 1.513, 0.875], [0.771, 0.398, 0.047])
-  t.box(signal, [1.684, 1.548, 0.903], [0.584, 0.103, 0.027])
   if (!fine) return
   for (const q of [-1, 1]) {
     const u = -2.719 + q * 1.748
@@ -551,40 +547,7 @@ function bakery(b: Stand) {
     )
     t.box(lamp, [u, 2.014, -0.478], [2.626, 0.046, 0.041])
   }
-  for (const dx of [-0.28, 0, 0.28]) t.box(straw, [1.684 + dx, 1.411, 0.907], [0.127, 0.064, 0.024])
-  for (let i = 0; i < 4; i++) {
-    const c = 0.093 + 0.26 * i
-    const y = 1.026
-    t.turn(
-      i % 2 ? ceramic : enamel,
-      [c, y, 0.581],
-      [
-        [0, 0],
-        [0, 0.081],
-        [0.2, 0.106],
-        [0.207, 0.096],
-        [0.037, 0.071],
-        [0.037, 0],
-      ],
-      12,
-      [Y, Z, X],
-    )
-  }
-  for (const s of signs) {
-    formedTube(
-      t,
-      alloy,
-      [
-        [x + s * 1.843, 1.117, 0.619],
-        [x + s * 1.843, 1.583, 0.619],
-        [x + s * 1.843, 1.583, 1.047],
-        [x + s * 1.843, 1.317, 1.047],
-      ],
-      0.017,
-      0.038,
-      8,
-    )
-  }
+
 }
 
 function reader(b: Stand, x: number, z: number) {
@@ -620,110 +583,21 @@ function reader(b: Stand, x: number, z: number) {
   }
 }
 
-function tram(b: Stand) {
-  const { t, g, p, ice, copper, fine } = b
-  const roof = hood(b, [
-    [-7.983, 3.646, 0.747, 0.276, -0.423],
-    [-6.829, 3.535, 1.076, 0.314, -0.417],
-    [-4.836, 3.237, 1.139, 0.389, -0.331],
-    [0.914, 3.014, 1.162, 0.293, -0.208],
-    [4.262, 3.243, 1.107, 0.243, -0.109],
-    [6.524, 3.811, 1.019, 0.211, -0.423],
-    [7.736, 4.013, 0.762, 0.126, -0.45],
-  ])
-  const legs = [-6.737, -4.321, 0.894, 4.772, 6.516]
-  for (const x of legs) roof.post(x)
-  for (let i = 1; i < legs.length; i++) {
-    const a = legs[i - 1],
-      c = legs[i],
-      x = 0.5 * (a + c)
-    const w = c - a
-    // Sealed wind panes rise behind the seating, with a more open
-    // slatted sun screen on the hot world's centre panel.
-    t.box(p.flank, [x, 0.281, -0.903], [w - 0.074, 0.343, 0.117])
-    t.box(p.frame, [x, 2.383, -0.892], [w - 0.121, 0.213, 0.117])
-    if (copper && i === 2) {
-      for (let k = 0; k < 7; k++)
-        t.box(p.flank, [x, 0.529 + k * 0.298, -0.842], [w - 0.122, 0.221, 0.146])
-    } else {
-      t.box(i === 1 ? p.rib : p.glass, [x, 1.366, -0.913], [w - 0.068, 1.919, 0.068])
-      t.box(ice ? p.trim : p.rib, [x, 1.217, -0.87], [w - 0.147, 0.109, 0.057])
-    }
-    if (fine) {
-      for (const y of [0.45, 2.291]) t.pipe(alloy, [a, y, -0.857], [c, y, -0.857], 0.041, 8)
-      for (const x of [a + 0.23, c - 0.23]) {
-        t.box(p.rib, [x, 2.359, -0.812], [0.093, 0.167, 0.13])
-        t.pipe(p.frame, [x, 2.353, -0.761], [x, 2.353, -0.714], 0.028, 6)
-      }
-    }
+function tram(b: Stand, theme: PortTheme, lod: number) {
+  tramShell(b.g, theme, lod)
+  // The underseat radiators and ticket reader have their own melt
+  // circuits. Snow still gathers on the unheated outer roof and end caps.
+  const fittings = () => {
+    for (const [x, w] of [
+      [-2.981, 2.227],
+      [-0.407, 2.11],
+      [2.059, 1.884],
+    ])
+      seat(b, x, -0.238, w, true, lod > 0)
+    reader(b, -6.721, 0.473)
   }
-  for (const [x, w] of [
-    [-2.981, 2.227],
-    [-0.407, 2.11],
-    [2.059, 1.884],
-  ])
-    seat(b, x, -0.238, w, true)
-  // Leave the eastern bay clear for a wheelchair facing the road.
-  t.beam(p.flank, [4.823, 0.898, -0.684], [6.534, 0.898, -0.684], 0.089, 0.116)
-  for (const x of [4.884, 6.461]) t.beam(p.frame, [x, 0.901, -0.931], [x, 0.901, -0.617], 0.155, 0.138)
-  reader(b, -6.721, 0.473)
-  const sign = b.ice ? 'NORTH LINE' : b.copper ? 'PORT LINE' : 'RIVER LINE'
-  board(b, sign, -2.469, 2.618, 1.024, 5.933, 0.685, signal)
-  hang(b, roof, -2.469, 2.852, 1.024, 5.933)
-  t.box(p.frame, [5.718, 1.537, -0.692], [1.521, 1.763, 0.417])
-  const mapX = 5.736
-  t.box(p.dark, [mapX, 1.562, -0.477], [1.393, 1.567, 0.027])
-  inscription(g, 'TRAM', [mapX, 2.18, -0.455], 1.128, 0.267, lamp)
-  const colors = [p.trim, signal, lamp]
-  for (let j = 0; j < 3; j++) {
-    const x = 5.284 + j * 0.189
-    t.box(colors[j], [x, 1.464, -0.45 + j * 0.033], [0.064, 0.97, 0.035])
-    const y = 1.371 + j * 0.194
-    t.box(colors[j], [0.5 * (x + 6.155), y, -0.446 + j * 0.033], [6.155 - x, 0.043, 0.039])
-    if (fine)
-      for (const dy of [-0.193, 0, 0.193]) {
-        t.pipe(
-          ceramic,
-          [x, 1.379 + dy, -0.447 + j * 0.033],
-          [x, 1.379 + dy, -0.401 + j * 0.033],
-          0.057,
-          10,
-        )
-      }
-  }
-  const panelX = -5.501
-  t.box(p.frame, [panelX, 1.578, -0.681], [2.115, 1.539, 0.394])
-  t.box(p.dark, [panelX, 1.597, -0.48], [1.912, 1.341, 0.04])
-  inscription(g, 'NEXT', [panelX, 2.048, -0.451], 1.529, 0.237, lamp)
-  if (!fine) return
-  const list = ice
-    ? ['EAST', 'FERRY', 'HILL']
-    : copper
-      ? ['SHOPS', 'YARD', 'DOCKS']
-      : ['MARKET', 'PARK', 'WEST']
-  for (const [i, name] of list.entries()) {
-    const y = 1.737 - i * 0.286
-    inscription(g, name, [panelX - 0.144, y, -0.452], 1.177, 0.209, i === 0 ? signal : paper)
-    for (let j = 0; j < 3; j++)
-      t.box(j <= i ? lamp : p.rib, [panelX + 0.556 + j * 0.093, y, -0.444], [0.051, 0.103, 0.036])
-  }
-  for (const i of [0, 1]) {
-    const q = i ? 0.897 : -4.321
-    const root = roof.at(q, 0.095)
-    formedTube(
-      t,
-      alloy,
-      [
-        [q, root[1] - 0.573, -0.807],
-        [q, root[1] - 0.511, -0.362],
-        roof.at(q, 0.677, -0.094),
-        roof.at(q, 0.856, 0.023),
-      ],
-      0.035,
-      0.094,
-      8,
-    )
-  }
+  if (b.ice) b.g.heatedFloor(fittings)
+  else fittings()
 }
 
 function exchange(b: Stand) {
@@ -794,13 +668,8 @@ function exchange(b: Stand) {
     }
   }
   const mid = -0.494
-  t.box(p.dark, [mid, 1.879, 0.859], [4.784, 1.798, 0.319])
-  t.box(p.glass, [mid, 1.903, 1.009], [4.609, 1.483, 0.088])
-  t.box(p.flank, [mid, 1.137, 0.945], [4.98, 0.162, 0.569], fine ? 0.023 : 0)
-  t.box(p.trim, [mid, 0.979, 0.875], [4.674, 0.166, 0.294])
-  t.box(p.dark, [mid, 1.811, 1.059], [0.099, 1.413, 0.095])
-  t.box(p.frame, [mid, 2.487, 1.066], [4.709, 0.096, 0.076])
-  board(b, 'DISPATCH', mid, 2.967, 1.091, 4.663, 0.629, lamp)
+  dispatchDesk(b.g, b.theme, b.lod)
+  waybill(b.g, b.theme, b.lod)
   hang(b, roof, mid, 3.038, 1.091, 4.663)
   const x = 4.926
   t.box(p.frame, [x, 1.071, -0.583], [2.794, 2.142, 0.961])
@@ -830,8 +699,6 @@ function exchange(b: Stand) {
     t.box(p.frame, [x, 0.342 + i * 0.11, 0.126], [2.159, 0.059, 0.112])
     t.box(i === 4 ? p.trim : alloy, [mid, 0.223 + i * 0.119, 0.806], [4.339, 0.083, 0.156])
   }
-  t.box(paper, [0.547, 1.331, 1.133], [1.101, 0.231, 0.162])
-  legend(t, label.lift, [0.547, 1.331, 1.221], 0.82, 0.198, 0.2)
   for (const i of signs) {
     const q = x + i * 0.776
     formedTube(
@@ -880,7 +747,7 @@ export function canopy(g: Works, theme: PortTheme, type: number, lod: number) {
       bakery(b)
       break
     case 2:
-      tram(b)
+      tram(b, theme, lod)
       break
     case 3:
       exchange(b)

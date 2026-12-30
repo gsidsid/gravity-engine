@@ -5,6 +5,7 @@ import { tile } from '../../port/kit'
 import { legend, label } from '../../port/legends'
 import { type V } from '../../vessel/geometry'
 import { bed, type Block } from './section'
+import { arcadeCounter, arcadeMarker } from '../../citykit/merchants/arcadeMarket'
 
 function passage(b: Block, s: number) {
   const { g, detail, theme, wall, day, beam, glass, frame, accent } = b
@@ -75,45 +76,11 @@ function stairs(b: Block, s: number, z: number) {
   }
 }
 
-// Projecting shop signs are read from along the street as well as on
-// approach. Different trades use a cup, a lantern, or a chevron.
-function trade(b: Block, x: number, z: number, id: number) {
-  const { g, detail, day, evening, wood, frame } = b
-  const t = g.g,
-    lip = id % 2 ? day : evening
-  if (!detail) {
-    t.box(frame, [x, 4.638, z], [1.937, 3.62, 0.617])
-    t.box(wood, [x, 6.129, z - 0.633], [2.293, 0.416, 2.136])
-    t.box(lip, [x, 6.249, z + 0.46], [1.839, 0.187, 0.207])
-    t.box(lip, [x, 3.263, z + 0.308], [1.297, 0.154, 0.145])
-    return
-  }
-  const at = (u: number, h: number): V => [x + u, 4.627 + h, z + 0.351]
-  if (id % 3 === 0) {
-    t.beam(lip, at(-0.504, 0.136), at(0.497, 0.136), 0.128, 0.167)
-    t.beam(lip, at(-0.326, -0.673), at(0.326, -0.673), 0.127, 0.172)
-    for (const k of limbs) {
-      t.beam(lip, at(k * 0.51, 0.155), at(k * 0.324, -0.641), 0.138, 0.159)
-      t.beam(lip, at(k * 0.13, 0.409), at(k * 0.236, 0.884), 0.118, 0.136)
-    }
-  } else if (id % 3 === 1) {
-    for (const k of limbs) {
-      t.beam(lip, at(0, 0.911), at(k * 0.618, 0), 0.179, k > 0 ? 0.216 : 0.181)
-      t.beam(lip, at(k * 0.618, 0), at(0, -0.861), 0.178, k > 0 ? 0.137 : 0.195)
-    }
-    t.box(day, at(0, 0), [0.308, 0.481, 0.223])
-  } else {
-    for (const k of limbs)
-      for (const j of [-0.481, 0.27]) {
-        t.beam(lip, at(0, j + 0.459), at(k * 0.573, j - 0.168), 0.183, k > 0 ? 0.226 : 0.166)
-      }
-  }
-}
-
 function counter(b: Block, s: number, z: number) {
-  const { g, role, detail, wood, beam, wall, day, frame, glass, evening, accent } = b
+  const { g, role, detail, beam, wall, day, accent } = b
   const t = g.g,
     x = s * 36.39
+  arcadeCounter(b,s,z)
   if (!detail) {
     web(g, role === 0 ? accent : wall, x, 12.273, [
       [3.96, z + 0.8],
@@ -122,21 +89,12 @@ function counter(b: Block, s: number, z: number) {
       [5.241, z - 0.436],
       [4.144, z - 0.514],
     ])
-    t.box(wood, [x, 1.0255, z + 3.556], [8.983, 2.051, 2.132])
-    t.box(frame, [x, 2.106, z + 3.556], [9.272, 0.248, 2.44])
     for (const k of limbs) t.box(beam, [x + k * 4.808, 2.089, z + 3.261], [0.231, 4.161, 0.348])
     return
   }
   for (const k of limbs) {
     t.beam(zinc, [x + k * 4.819, 3.216, z + 3.297], [x + k * 4.819, 4.167, z + 5.871], 0.176, 0.151)
     t.box(day, [x + k * 2.692, 3.981, z + 5.413], [4.014, 0.155, 0.249])
-    t.box(frame, [x + k * 2.279, 1.116, z + 4.647], [3.938, 1.547, 0.174])
-    t.box(glass, [x + k * 2.279, 1.103, z + 4.724], [3.515, 0.994, 0.091])
-    for (let j = 0; j < 3; j++) {
-      const q = x + k * (1.099 + j * 0.978)
-      t.box((j + role) % 2 ? beam : accent, [q, 2.406, z + 3.89], [0.749, 0.461, 0.737])
-      t.box(j === 2 ? day : evening, [q, 2.315, z + 4.251], [0.526, 0.071, 0.119])
-    }
   }
 }
 
@@ -243,7 +201,7 @@ export function street(b: Block) {
           0.452,
         )
     }
-    trade(b, s * 14.87, z + 1.653, role + (s > 0 ? 1 : 3))
+    arcadeMarker(b,s,z,steps)
     if (steps) stairs(b, s, z + 4.924)
     else {
       counter(b, s, z)

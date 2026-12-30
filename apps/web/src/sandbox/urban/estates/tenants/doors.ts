@@ -45,8 +45,13 @@ export function vestibule(
   const glass = ice ? sand : dry ? cobalt : celadon
   const face = (m: Coating, a: number, b: number, u: number, v: number, k: number) =>
     t.face(pane(X(a), X(b), y + u, y + v, z(k)), m, n)
-  const floor = (m: Coating, u: number, a: number, b: number, width: number) =>
-    t.face(level(X(-width * 0.5), X(width * 0.5), y + u, z(a), z(b)), m, Y)
+  // The sill steps over the apron. Its inset mat, flush runners and
+  // raised shoe each own a face above the heated base in Frost.
+  const floor = (m: Coating, u: number, a: number, b: number, width: number) => {
+    const tread = () => t.face(level(X(-width * 0.5), X(width * 0.5), y + u, z(a), z(b)), m, Y)
+    if (ice) g.heatedFloor(tread)
+    else tread()
+  }
   // A real opening through the outer wall. The second set of glass
   // doors is at the back of the air lock, past the mat and lit reveal.
   face(wall, -0.492, 0.492, 0.012, h - 0.066, 0.016)

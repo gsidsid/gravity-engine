@@ -1,18 +1,20 @@
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import { tile } from '../../port/kit'
 import { label, legend } from '../../port/legends'
-import { type Yard, ink, down, rib, zinc, sides, lift } from './works'
+import { bedKeys } from '../../citykit/harbours/coupling'
+import { soffit } from '../../citykit/fabric/soffit'
+import { type Yard, ink, rib, zinc, sides, lift } from './works'
 
 // The cross-section describes both the eaves and the cut-back machinery
 // levels. A course is a finished surface. Nothing is laminated over glass.
 type Section=[height:number,inset:number,material:Coating,opening?:number]
 type Outline=(height:number,inset:number)=>V[]
-function course(d:Yard, ring:Outline, levels:Section[], cap?:Coating, foot?:Coating){
+function course(d:Yard, ring:Outline, levels:Section[], cap?:Coating, closeBelow=false){
   const {t,g,quad}=d
   let last:V[]=[]
   levels.forEach(([y,a,m,window],i)=>{
     const line=ring(y,a)
-    if(!i&&foot)t.face(line,foot,down)
+    if(!i&&closeBelow)soffit(d,line)
     for(let j=0;i&&j<line.length;j++){
       const k=(j+1)%line.length
       const p=last[j],q=last[k],u=line[k],v=line[j]
@@ -122,7 +124,7 @@ export function supports(d:Yard, feet:number[][],height:number){
 // Corners alongside the arrival terrace must stay square where the
 // adjoining cantilever is cast into the frame. It has its own nose.
 function shoulder(d:Yard){
-  const {quad,t,lip,spine,hull,feature,glass}=d
+  const {t,lip,spine,hull,feature,glass}=d
   const ring:Outline=(y,a)=>{
     const l=336-a,b=-218+a,k=22
     return [[-l+k,y,b],[l-k,y,b],[l,y,b+k],[l,y,160],[-l,y,160],[-l,y,b+k]]
@@ -136,27 +138,12 @@ function shoulder(d:Yard){
   const bottom:Section[]=[[-132,63,spine],[-119,59,spine],[-112,54,rib],[-109,53,lip],
     [-103,58,ink],[-89,58,glass,tile.ribbon],[-87,43,d.p.frame],[-78,35,hull],
     [-74,34,d.service],[-70,26,rib],[-58,18,d.p.frame],[-48,10.47,spine]]
-  course(d,corners(0,160,336,378,16),bottom,spine,ink)
-  // End returns into the large free soffit below departures.
-  for(const s of sides){
-    for(const u of [146,42]){
-      const v=67+u*.34
-      const toe:V=[s*(u+8),-128,453],knee:V=[s*(u+2),-161,295],heel:V=[s*u,-131,v]
-      t.beam(rib,toe,knee,18,18)
-      t.beam(d.p.frame,knee,heel,18,18)
-      if(!d.mid)continue
-      const path=[heel,knee,toe]
-      for(let i=0;i<2;i++){
-        const a=path[i],b=path[i+1]
-        const key=(p:V,h:number):V=>[p[0]+s*9.11,p[1]+h,p[2]]
-        quad(i?d.lip:d.feature,key(a,3),key(b,3),key(b,-3),key(a,-3),[s,0,0])
-      }
-    }
-  }
+  course(d,corners(0,160,336,378,16),bottom,spine,true)
 }
 
 export function foundation(d:Yard, wings:number[][]){
   shoulder(d)
+  bedKeys(d)
   for(const [x,z,u,v,y] of wings){
     const k=Math.sign(x)
     // A lower through-station. The inner end of the hall is borne by
@@ -165,7 +152,7 @@ export function foundation(d:Yard, wings:number[][]){
     course(d,slab,[[-148,38,rib],[-129,35,d.spine],[-122,32,rib],[-118,28,d.hull],
       [y-48,21,d.p.frame],[y-42,11,d.lip],[y-36,10,d.service],[y-34,17,ink],
       [y-19,17,d.glass,tile.windows],[y-16,9,d.lip],[y-14,5,rib],
-      [y-7,5,d.hull],[y-5,1.4,d.feature],[y-1,1.4,d.lip],[y,0,d.hull]],d.alum,ink)
+      [y-7,5,d.hull],[y-5,1.4,d.feature],[y-1,1.4,d.lip],[y,0,d.hull]],d.alum,true)
     d.box(d.p.frame,k*331,y-55,z,90,37,74,1.73)
     d.box(d.service,k*331.2,y+19,z,16,28.5,46.1,1.195)
     if(d.mid)for(const q of sides){

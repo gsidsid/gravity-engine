@@ -5,6 +5,23 @@ import { type V, Y, Z, X } from '../../vessel/geometry'
 import { inscription } from '../estates/front'
 import { both, type Site, hall, ribbon } from './frame'
 
+// Letter plates have a folded edge that seats them against the housing.
+// Stop the four returns inside the carrier and leave the printed side
+// unobstructed, even close to a bevel.
+export function plate(b: Site, id: number, point: V, width: number, height: number, glow: number) {
+  const [x, y, z] = point
+  const l = x - width / 2, r = x + width / 2
+  const a = y - height / 2, c = y + height / 2
+  const lip: V[] = [[l, c, z], [r, c, z], [r, a, z], [l, a, z]]
+  const rim: V[] = lip.map(([u, v]) => [u, v, z - 0.067])
+  const face: V[] = [Y, X, [0, -1, 0], [-1, 0, 0]]
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) & 3
+    b.t.face([lip[i], lip[j], rim[j], rim[i]], b.zinc, face[i])
+  }
+  legend(b.t, id, point, width, height, glow)
+}
+
 // A captive sliding leaf at the rear of the truck well. The driver's
 // threshold, air curtain and soffit are separate from the moving leaf.
 export function lock(b: Site, x: number, z: number, w: number, h: number, depth = 3) {
@@ -44,7 +61,7 @@ export function lock(b: Site, x: number, z: number, w: number, h: number, depth 
     t.box(b.signal, [l, h - 0.28, z + 0.46], [0.34, 0.33, 0.1])
   }
   if (!fine) return
-  t.box(b.zinc, [x, 0.12, z + depth * 0.4], [w, 0.24, depth * 0.9], 0.065)
+  t.box(b.zinc, [x, 0.12, z + depth * 0.4], [w - 1.14, 0.24, depth * 0.9], 0.065)
   t.box(p.dark, [x, 0.34, z + 0.19], [w - 0.45, 0.38, 0.41], 0.06)
   const panel: V = [x, h * 0.46, z + 0.108]
   press(
@@ -59,7 +76,7 @@ export function lock(b: Site, x: number, z: number, w: number, h: number, depth 
     3,
     true,
   )
-  legend(t, label.cargo, [x, h * 0.46, z + 0.394], 3.71, 0.94, 0.68)
+  plate(b, label.cargo, [x, h * 0.46, z + 0.394], 3.71, 0.94, 0.68)
   for (let i = 1; i < h * 0.64; i++)
     t.box(p.frame, [x, h - i * 0.48, z + 0.086], [w - 0.57, 0.054, 0.08])
 }
@@ -95,8 +112,11 @@ export function crane(
   const n = 2 * Math.ceil((r - l) / (h * 2.12))
   const at = (i: number, d: number): V => [l + 0.72 + ((r - l - 1.44) * i) / n, y + (i % 2) * h, z + d]
   for (let i = 0; i < n; i++) {
+    // The tension bars nest inside the reaction struts at each node.
+    // Equal-depth bars would share the two visible faces beside the pin.
+    const gauge = (fine ? 0.8 : 1.42) * (i % 2 ? 0.79 : 1)
     for (const d of fine ? [-1.24, 1.24] : [0])
-      t.beam(b.brick, at(i, d), at(i + 1, d), 0.87, fine ? 0.8 : 1.42)
+      t.beam(b.brick, at(i, d), at(i + 1, d), 0.87, gauge)
     if (fine && i % 2 === 0) {
       const [x] = at(i, 0)
       t.box(b.rail, [x, y + h * 0.5, z], [0.58, h + 0.42, 0.73])
@@ -121,7 +141,7 @@ export function crane(
     t.box(p.trim, [car + s * 3, low - 0.65, z], [1.4, 1.23, 3.3], 0.17)
     t.pipe(b.zinc, [car + s * 2.7, low, z - 0.54], [car + s * 2.7, low, z + 1.94], 0.85, 12)
   }
-  legend(t, label.lift, [car, y - 1.72, z + 2.83], 3.82, 0.97, 0.82)
+  plate(b, label.lift, [car, y - 1.72, z + 2.83], 3.82, 0.97, 0.82)
 }
 
 // Guarded access for inspection crews. Main brackets take loads back
@@ -132,7 +152,7 @@ export function stage(b: Site, l: number, r: number, y: number, z: number) {
     n = Math.ceil((r - l) / 4.8),
     lip = z + 2.13
   t.box(p.frame, [(l + r) / 2, y, z + 0.91], [r - l, 0.34, 2.72])
-  t.box(b.zinc, [(l + r) / 2, y + 0.16, lip], [r - l, 0.28, 0.24])
+  t.box(b.zinc, [(l + r) / 2, y + 0.16, lip], [r - l - 0.152, 0.28, 0.24])
   for (let i = 0; i <= n; i++) {
     const x = l + 0.085 + ((r - l - 0.17) * i) / n
     t.box(b.rail, [x, y + 0.66, lip], [0.118, 1.29, 0.154])

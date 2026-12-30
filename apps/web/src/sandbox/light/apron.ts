@@ -9,6 +9,9 @@ export const apron =
   wear +
   String.raw`
 struct Worn{vec3 albedo;float rough;float ao;vec2 slope;};
+// The airfield receives a final repaint over its repairs. All other
+// concrete, including the streets and service floors, uses the bare mix.
+float apronCoat=0.;
 // Share of a pixel that a line of half width w covers, d metres from it.
 float apronLine(float d,float w,float px){return clamp((w-d)/px+.5,0.,1.)*min(1.,2.*w/px);}
 float apronField(vec2 p,float px){return px>1.1?.5:mix(wearNoise(p),.5,smoothstep(.3,1.1,px));}
@@ -31,9 +34,12 @@ void apronAge(inout Worn s,vec2 p,float busy,float px){
     float d=max(o.x,o.y),inside=clamp(.5-d/px,0.,1.);
     float kind=wearHash(cell+17.3);
     vec3 fill=kind<.4?vec3(.034,.034,.035)*(.8+.5*fine):s.albedo*(kind<.75?1.16:.86)*(.94+.12*fine);
-    s.albedo=mix(s.albedo,fill,inside*.86);
-    s.rough+=inside*(kind<.4?.05:-.05);
-    float tar=apronLine(abs(d+.03*(some-.5)),.022+.02*wearHash(cell+2.),px);
+    // Preserve the change in level and roughness through a new coat,
+    // but the black infill and joint sealer are below the stencil.
+    float exposed=1.-apronCoat;
+    s.albedo=mix(s.albedo,fill,inside*.86*exposed);
+    s.rough+=inside*(kind<.4?.05:-.05)*(1.-.73*apronCoat);
+    float tar=apronLine(abs(d+.03*(some-.5)),.022+.02*wearHash(cell+2.),px)*exposed;
     s.albedo=mix(s.albedo,vec3(.016),tar*.85);s.rough=mix(s.rough,.62,tar);
     // A repair never ends up quite level.
     s.slope+=vec2(o.x>o.y?sign(f.x-mid.x):0.,o.x>o.y?0.:sign(f.y-mid.y))*clamp(1.-abs(d)/.05,0.,1.)*.12*(1.-smoothstep(.01,.05,px));
@@ -97,7 +103,7 @@ void apronAge(inout Worn s,vec2 p,float busy,float px){
     float track=apronLine(abs(abs(off)-gauge),wheel,px+.03);
     float ribs=.7+.3*mix(sin(off*160.),0.,smoothstep(.004,.016,px));
     float broken=smoothstep(.25,.7,apronField(to*1.1+a*40.,px*1.1)*.6+some*.4);
-    s.albedo*=1.-ends*track*ribs*broken*(.24+.3*a)*(.35+.65*busy);
+    s.albedo*=1.-ends*track*ribs*broken*(.24+.3*a)*(.35+.65*busy)*(1.-.63*apronCoat);
   }
 
   // Steel eyes for tying down, sunk at some corners, with rust below them.
@@ -187,21 +193,25 @@ void apronWeather(inout Worn s,vec2 p,float busy,float grain,float px){
 // Rubber of landing gear along a strip that runs south, laid down over and
 // over where wheels first touch.
 void apronRubber(inout Worn s,vec2 p,float px){
-  float a=abs(p.y),touch=smoothstep(790.,690.,a)*smoothstep(330.,610.,a);
-  float gear=exp(-pow((abs(p.x)-5.2)/2.7,2.))+.5*exp(-pow(p.x/1.3,2.));
+  float a=abs(p.y),touch=(1.-smoothstep(690.,790.,a))*smoothstep(330.,610.,a);
+  vec2 offset=vec2((abs(p.x)-5.2)/2.7,p.x/1.3);
+  float gear=exp(-offset.x*offset.x)+.5*exp(-offset.y*offset.y);
   float hair=0.,k=0.;
   for(int i=0;i<3;i++){
     float w=float(i)*3.7+1.,at=p.x*w*1.7+float(i)*19.;
     // Every touch starts and ends somewhere else along the strip.
     float lane=floor(at),long_=wearNoise(vec2(lane*7.3,p.y*.021+wearHash(vec2(lane,3.))*60.));
-    float line=smoothstep(.5,.2,abs(fract(at)-.5))*smoothstep(.38,.7,long_);
+    float line=(1.-smoothstep(.2,.5,abs(fract(at)-.5)))*smoothstep(.38,.7,long_);
     float seen=1.-smoothstep(.2,.7,px*w*1.7);
     hair+=mix(.27,line,seen);k+=1.;
   }
   hair/=k;
   float cover=gear*(touch*.95+.12)*(.3+1.25*hair);
-  s.albedo=mix(s.albedo,vec3(.021,.021,.022),clamp(cover,0.,.82));
-  s.rough=mix(s.rough,.62,clamp(cover,0.,1.)*.6);
+  // New paint carries a dusting from later landings, not the full
+  // accumulated tyre bed of the strip beneath it.
+  float recent=1.-.79*apronCoat;
+  s.albedo=mix(s.albedo,vec3(.021,.021,.022),clamp(cover,0.,.82)*recent);
+  s.rough=mix(s.rough,.62,clamp(cover,0.,1.)*.6*recent);
 }
 
 // Under a rocket the middle is scoured pale and spalled, the ring around it

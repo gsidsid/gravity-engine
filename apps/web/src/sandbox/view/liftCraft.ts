@@ -1,4 +1,6 @@
-import { flightPaint as p } from '../vessel/finish'
+import { tenderStage, tenderDeck } from '../citykit/glazing/tender.ts'
+import { canopyBars, flightGlass, pressurePane, saloonReturns } from '../citykit/glazing/flightFrames'
+import { flightPaint as p } from '../vessel/paint'
 import { add, along, mul, tau, tilt, type Coating, type V } from '../vessel/geometry'
 import type { AirLane } from '../simulation/aviation'
 import type { Slices } from './slices'
@@ -174,7 +176,7 @@ function eyeball(g: Airframe, at: V, r: number) {
 
 /** A ducted lift fan: rolled intake lip, split cowling over a dark case,
  * stators, spinner, and thrust vanes below. */
-function pod(g: Airframe, x: number, z: number, r: number, s: number, accent: Coating) {
+function pod(g: Airframe, x: number, z: number, r: number, s: number, accent: Coating, tender = false) {
   const at: V = [x, 0.37, z]
   const scaled = (rows: [number, number][]) => rows.map(([a, b]): [number, number] => [a * r, b * r])
   const cowl = spun(
@@ -268,77 +270,80 @@ function pod(g: Airframe, x: number, z: number, r: number, s: number, accent: Co
     ring(-0.2, p.copper, 0.028)
     ring(-0.15, p.rubber, 0.038)
   }
-  g.skin(lip, p.steel, [0, 0.55], [0, 1], 0.03)
-  g.skin(lip, frame, [0.55, 1], [0, 1], 0.03)
-  // The disc is turned into blurred blades by the material.
-  g.turn(
-    p.shadow,
-    at,
-    scaled([
-      [0.225, 0.654],
-      [0.225, 0.015],
-    ]),
-    36,
-    upright,
-  )
-  const nose = spun(
-    at,
-    upright,
-    scaled([
-      [0.21, 0.2],
-      [0.34, 0.185],
-      [0.45, 0.13],
-      [0.51, 0.06],
-      [0.525, 0.002],
-    ]),
-  )
-  g.skin(nose, p.graphite, [0, 1])
-  g.turn(
-    frame,
-    at,
-    scaled([
-      [-0.6, 0.79],
-      [-0.64, 0.75],
-      [-0.6, 0.7],
-      [-0.45, 0.68],
-    ]),
-    32,
-    upright,
-  )
-  g.turn(
-    heat,
-    at,
-    scaled([
-      [-0.56, 0.69],
-      [-0.56, 0.012],
-    ]),
-    32,
-    upright,
-  )
   const round = (a: number, b: number, h: number): V => [
     x + b * r * Math.cos(a),
     0.37 + h * r,
     z + b * r * Math.sin(a),
   ]
-  const spokes = g.fine ? 7 : 3
-  for (let j = 0; j < spokes; j++) {
-    const a = (j / spokes) * tau + 0.2
-    g.skin(
-      foil(round(a, 0.16, 0.4), round(a, 0.72, 0.47), [0.15 * r, 0.1 * r], [0.05 * r, 0.035 * r]),
-      alloy,
-      [0, 1],
+  if (tender) tenderStage(g, at, r, s)
+  else {
+    g.skin(lip, p.steel, [0, 0.55], [0, 1], 0.03)
+    g.skin(lip, frame, [0.55, 1], [0, 1], 0.03)
+    // The disc is turned into blurred blades by the material.
+    g.turn(
+      p.shadow,
+      at,
+      scaled([
+        [0.225, 0.654],
+        [0.225, 0.015],
+      ]),
+      36,
+      upright,
     )
-  }
-  // Swivelling vanes steer the exhaust.
-  for (let j = -2; j <= 2; j++) {
-    const w = 0.66 * Math.sqrt(1 - (j / 3.1) ** 2)
-    g.box(
-      p.tungsten,
-      [x + j * 0.24 * r, 0.37 - 0.65 * r, z],
-      [0.035 * r, 0.17 * r, 2 * w * r],
-      0.012,
-      tilt(0.12),
+    const nose = spun(
+      at,
+      upright,
+      scaled([
+        [0.21, 0.2],
+        [0.34, 0.185],
+        [0.45, 0.13],
+        [0.51, 0.06],
+        [0.525, 0.002],
+      ]),
     )
+    g.skin(nose, p.graphite, [0, 1])
+    g.turn(
+      frame,
+      at,
+      scaled([
+        [-0.6, 0.79],
+        [-0.64, 0.75],
+        [-0.6, 0.7],
+        [-0.45, 0.68],
+      ]),
+      32,
+      upright,
+    )
+    g.turn(
+      heat,
+      at,
+      scaled([
+        [-0.56, 0.69],
+        [-0.56, 0.012],
+      ]),
+      32,
+      upright,
+    )
+    const spokes = g.fine ? 7 : 3
+    for (let j = 0; j < spokes; j++) {
+      const a = (j / spokes) * tau + 0.2
+      g.skin(
+        foil(round(a, 0.16, 0.4), round(a, 0.72, 0.47), [0.15 * r, 0.1 * r], [0.05 * r, 0.035 * r]),
+        alloy,
+        [0, 1],
+      )
+    }
+    // Swivelling vanes steer the exhaust.
+    for (let j = -2; j <= 2; j++) {
+      const w = 0.66 * Math.sqrt(1 - (j / 3.1) ** 2)
+      g.box(
+        p.tungsten,
+        [x + j * 0.24 * r, 0.37 - 0.65 * r, z],
+        [0.035 * r, 0.17 * r, 2 * w * r],
+        0.012,
+        tilt(0.12),
+      )
+    }
   }
   if (g.fine) {
     for (let j = 0; j < 10; j++) {
@@ -716,29 +721,36 @@ function chin(g: Airframe, s: Surface, x: number, low: number, wide: number) {
 
 /** A cabin that grows out of the hull: glazing in frames, a roof skin with an
  * overhang, and wipers. */
-function cockpit(g: Airframe, rows: Station[], glass: readonly number[], roof: Coating) {
+function cockpit(g: Airframe, rows: Station[], glass: readonly number[], roof: Coating, canopy: Coating) {
   const s = hull(rows),
     first = rows[0][0],
     last = rows[rows.length - 1][0]
-  if (g.fine) g.skin(s, frame, [first, last])
+  // The pressure gasket returns to a recessed liner. Keep it inside
+  // the least convex face of the compound windscreen at all stations.
+  if (g.fine) g.skin(s, frame, [first, last], [0, 1], -.017)
   const around = [0, 0.085, 0.165, 0.235, 0.32]
   const us = [first + 0.03, first + (glass[0] - first) * 0.5, ...glass, last - 0.04]
   const panes = glass.length - 1
+  // Flat centre bridge with short swept shoulders. The old chevron
+  // pushed the centre post almost into the forward fairing.
+  const kick = [0.032, 0, -0.127, -0.343, -0.441]
+  const rake = (i: number, j: number) => i > 1 && i < us.length - 1 ? kick[j] : 0
   g.clad(
     s,
     us,
     around,
-    (i, j): Plate => {
+    (i, j): Plate | undefined => {
       const pane = i - 2
       if (j < 3 && pane >= 0 && pane < panes && !(pane === 0 && j === 0))
-        return { coat: p.canopy, lift: 0.015, gap: 0.05, edge: 0.02 }
+        return pressurePane(g, s, us, around, i, j, rake, canopy)
       if (pane === panes) return { coat: p.graphite, lift: 0.01, edge: 0.015 }
       if (i <= 2 && j === 0) return { coat: roof, lift: 0.09, edge: 0.026 }
       return { coat: j === 3 ? trim : body, lift: 0.06, edge: 0.022 }
     },
     frame,
-    { lean: (i, j) => (i > 1 && i < us.length - 1 ? -0.22 * (j - 1) : 0) },
+    { lean: rake },
   )
+  canopyBars(g, s, glass, around, rake)
   if (g.fine) {
     for (const e of sides) {
       const u = us[us.length - 2]
@@ -798,11 +810,12 @@ function* survey(g: Airframe, issue: number): Slices<void> {
     ],
     [3.5, 4.75, 6.1, 7.55],
     body,
+    flightGlass.tender,
   )
   nozzle(g, -8, 0.5, 0, 1.42)
   for (const e of sides) {
-    pod(g, -4.327, 5.521 * e, 2.214, e, stripe)
-    pod(g, 4.844, 4.367 * e, 1.61, e, stripe)
+    pod(g, -4.327, 5.521 * e, 2.214, e, stripe, true)
+    pod(g, 4.844, 4.367 * e, 1.61, e, stripe, true)
     arm(g, -4.327, [-4.1, 0.45, 1.85 * e], 5.521 * e, 2.214, e, 2.7)
     arm(g, 4.844, [4.5, 0.25, 1.75 * e], 4.367 * e, 1.61, e, 1.9)
     fin(g, -5.4, 1.35, 1.25 * e, e, 0.3)
@@ -831,26 +844,7 @@ function* survey(g: Airframe, issue: number): Slices<void> {
   }
   // Spine equipment where the top skins are left off, and the survey boom.
   for (const x of [-5.95, -0.2]) grille(g, s, x, 0, 1.2, 0.8, 9)
-  g.turn(
-    alloy,
-    [-2.4, 1.9, 0],
-    [
-      [0, 0.85],
-      [0.12, 0.92],
-      [0.24, 0.9],
-      [0.34, 0.7],
-    ],
-    g.fine ? 36 : 14,
-    upright,
-  )
-  const dome = spun([-2.4, 2.2, 0], upright, [
-    [0, 0.78],
-    [0.3, 0.74],
-    [0.58, 0.55],
-    [0.74, 0.28],
-    [0.79, 0.002],
-  ])
-  g.skin(dome, p.ecru, [0, 1])
+  tenderDeck(g, s)
   g.pipe(p.graphite, [1.5, -1.62, 0], [8.1, -1.42, 0], 0.27, g.fine ? 20 : 10)
   g.pipe(p.steel, [8.1, -1.42, 0], [10.2, -1.36, 0], 0.16, g.fine ? 18 : 8)
   g.pipe(p.nickel, [10.2, -1.36, 0], [11.3, -1.33, 0], 0.075, 10)
@@ -892,6 +886,7 @@ function* regional(g: Airframe, issue: number): Slices<void> {
   ]
   const vs = [0, 0.055, 0.125, 0.172, 0.232, 0.262, 0.34, 0.425, 0.5]
   const door = 3 + issue
+  const rake = (i: number, j: number) => i > 11 && i < 15 ? 0.1 * (j - 3) : 0
   yield* g.cladding(
     s,
     us,
@@ -902,7 +897,7 @@ function* regional(g: Airframe, issue: number): Slices<void> {
       if (cabin && j === 3)
         return i === door || i === 9
           ? { coat: body, lift: 0.1, gap: 0.035 }
-          : { coat: p.canopy, lift: 0.02, gap: 0.075, edge: 0.03 }
+          : pressurePane(g, s, us, vs, i, j, rake, flightGlass.saloon)
       if (j === 4) return cabin && i % 4 === 2 ? undefined : { coat: stripe, lift: 0.06 }
       if (j === 0)
         return i > 2 && i < 10 && i % 2
@@ -912,8 +907,9 @@ function* regional(g: Airframe, issue: number): Slices<void> {
       return { coat: j > 5 ? trim : body, lift: 0.07, edge: 0.024 }
     },
     frame,
-    { lean: (i, j) => (i > 11 && i < 15 ? 0.1 * (j - 3) : 0) },
+    { lean: rake },
   )
+  saloonReturns(g, s, us, vs, door, rake)
   nosecap(g, s, 9.84, 10.2, 10.45)
   mask(g, 10.44, -0.45, 1.12, 0.42)
   yield
@@ -928,6 +924,7 @@ function* regional(g: Airframe, issue: number): Slices<void> {
     ],
     [6, 7.1, 8.1, 8.95],
     body,
+    flightGlass.ferry,
   )
   for (const e of sides) {
     pod(g, 3.72, 5.354 * e, 1.486, e, stripe)
@@ -1070,6 +1067,7 @@ function* heavy(g: Airframe, issue: number): Slices<void> {
   )
   const us = [-8.96, -7.5, -5.7, -4.1, -2.2, -0.3, 1.4, 3.3, 4.9, 5.9, 6.9, 7.9, 8.8, 9.62]
   const vs = [0, 0.075, 0.15, 0.225, 0.26, 0.345, 0.425, 0.5]
+  const rake = (i: number, j: number) => i > 1 && i < 12 ? 0.1 * (i % 2 ? j - 1.5 : 1.5 - j) : 0
   yield* g.cladding(
     s,
     us,
@@ -1080,13 +1078,13 @@ function* heavy(g: Airframe, issue: number): Slices<void> {
       if (j === 0) return i % 3 === 2 ? undefined : { coat: i % 2 ? utility : trim, lift: 0.07 }
       // Panes by the pilots' feet show them the load and the ground.
       if (i > 8 && i < 12 && (j === 4 || (j === 5 && i > 9)))
-        return { coat: p.canopy, lift: 0.02, gap: 0.05 }
+        return pressurePane(g, s, us, vs, i, j, rake, flightGlass.lookout)
       if (j === 3) return { coat: front ? stripe : trim, lift: 0.06 }
       if (j === 1 && (i === 3 || i === 6)) return undefined
       return { coat: j > 4 ? trim : body, lift: 0.08, edge: 0.026 }
     },
     frame,
-    { lean: (i, j) => (i > 1 && i < 12 ? 0.1 * (i % 2 ? j - 1.5 : 1.5 - j) : 0) },
+    { lean: rake },
   )
   nosecap(g, s, 9.64, 10, 10.25)
   mask(g, 10.24, -0.42, 1.08, 0.5)
@@ -1102,6 +1100,7 @@ function* heavy(g: Airframe, issue: number): Slices<void> {
     ],
     [6.1, 7.2, 8.25, 9.1],
     body,
+    flightGlass.lighter,
   )
   for (const e of sides) {
     const z = 2.06 * e,

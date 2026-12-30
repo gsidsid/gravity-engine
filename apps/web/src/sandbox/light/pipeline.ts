@@ -1,4 +1,8 @@
 import { frameBudget } from '../optics/budget'
+import { facadeInputs } from '../citykit/roadlights/streetscape'
+import { Evening, eveningNames } from '../citykit/roadlights/afterDark'
+import { cityWeatherUniforms } from '../citykit/glazing/rainShadow'
+import { activeColumn } from '../citykit/glazing/air'
 import { RADIUS } from '../simulation/body'
 import { snowClearance } from '../renderer/snowReach'
 import { GroundRain } from '../renderer/rainGround'
@@ -41,6 +45,7 @@ import {
   preparedResolveShader,
   resolveShader,
   shadeShader,
+  streetReturnShader,
   shrinkShader,
   traceShader,
 } from './passes'
@@ -49,7 +54,7 @@ import { calmWeather, copyWeather, rainPoints, roofShader, soakShader, weatherTi
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
-import { Drifts } from './drifts'
+import { bankEye, Drifts } from './drifts'
 import { Flakes, stillSky, type Airborne } from './flakes'
 import { cloudCoverOf } from '../sky/cloudscape'
 import { period, places } from './swarm'
@@ -75,6 +80,8 @@ export type LightFrame = {
   incoming?: TransformNode
   /** Height of the preview datum while the full terminal is disabled. */
   apronLevel?: number
+  /** Which graded footprint can carry displaced banks at the apron datum. */
+  snowField?: import('../berths/reserve').PortTheme
   /** Fixed to the world where there is no site, so that land and sea keep their
    * place in the past pictures while the ship flies over them. */
   ground?: TransformNode
@@ -149,6 +156,7 @@ export class Pipeline {
   readonly frame: LightFrame
   /** Flames and flares that light the surfaces around them. */
   readonly lamps = new Set<Lamp>()
+  private readonly evening = new Evening()
   /** Vehicles and other bodies that move by themselves. */
   readonly motion = new Motion()
   private bodiesBefore = new Float32Array(0)
@@ -156,7 +164,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'colour' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'returnLight' | 'shade' | 'colour' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper
   >
   private targets?: ReturnType<Pipeline['allocate']>
@@ -208,6 +216,7 @@ export class Pipeline {
   private grid = pathGrid(0)
   private readonly drawn = Matrix.Identity()
   private readonly lens = [1, 1, 0, 0]
+  private readonly toWard = Matrix.Identity()
   private readonly toSite = Matrix.Identity()
   /** World to solid coordinates. Shared by ray queries and their moving actors. */
   readonly toSolids = Matrix.Identity()
@@ -274,7 +283,7 @@ export class Pipeline {
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
       cloudsOver: stage('clouds over the ground', cloudsOverShader,
-        [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'airMass'],
+        [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'aboveCity', 'airMass'],
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
@@ -282,7 +291,7 @@ export class Pipeline {
       soak: stage(
         'rain on surfaces',
         soakShader,
-        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind', 'snowShare', 'detailGrain', 'weatherTiles'],
+        [...eye, 'full', ...above, ...cityWeatherUniforms, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind', 'snowShare', 'detailGrain', 'weatherTiles'],
         ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
         weatherVertex,
       ),
@@ -294,7 +303,7 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'pathGrid', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'pathGrid', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'lunar', 'urbanNight', 'streetLens', ...facadeInputs, 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -306,14 +315,20 @@ export class Pipeline {
       smooth: stage(
         'wavelet',
         smoothShader,
-        [...eye, 'full', 'stride', 'level', 'pathCorner'],
-        ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase'],
+        [...eye, 'full', 'stride', 'level', 'pathCorner', 'streetLens'],
+        ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase', 'surfaceMeta'],
+      ),
+      returnLight: stage(
+        'Street bounce',
+        streetReturnShader,
+        [...eye, 'full', 'kindled'],
+        [...main, 'pools', 'poolWays'],
       ),
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', 'streetLens', ...facadeInputs, ...eveningNames, 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'lampPair', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'nearLight', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
         'supersampling',
@@ -322,7 +337,7 @@ export class Pipeline {
         ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway', 'emission'],
       ),
       colour: stage('temporal colour', colourShader, [], ['lit']),
-      shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
+      shrink: stage('glare down', shrinkShader, ['pitch', 'first', 'streetScatter'], ['source', 'lamps']),
       grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
       meter: stage('exposure', meterShader, ['open', 'glareScale'], ['glare']),
       film: stage(
@@ -523,7 +538,7 @@ export class Pipeline {
       if (!lens) return
       // Its first beds come from the frame before.
       const tall = this.targets?.h ?? engine.getRenderHeight(true)
-      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare)
+      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare, this.frame.snowField ?? (weather.yard > .5 ? 'ice' : 'alpine'))
     })
     const restored = engine.onContextRestoredObservable.add(() => {
       this.tiledTarget = undefined
@@ -787,7 +802,23 @@ export class Pipeline {
     const t = this.targets!
     return (this.soaked && t.soak!.textures![i - 1]) || t.main.textures![i]
   }
+  /** The city chart has its own centre and a pre-curvature elevation.
+   * Do not use the port origin or yesterday's roof map across a flight. */
+  private bindShelter(effect: Effect) {
+    const ward = activeColumn(this.scene)
+    const region = ward?.canopy
+    if (!ward || !region || !(region.roofs + region.streets)) {
+      effect.setFloat4('localCeiling', 0, 0, 0, 0)
+      return
+    }
+    ward.root.computeWorldMatrix().invertToRef(this.toWard)
+    effect.setMatrix('localMap', this.toWard)
+    effect.setFloat4('localCeiling', region.roofs, region.streets, .5 / RADIUS, ward.amount)
+    effect.setFloatArray4('localSection', region.rows)
+  }
+
   private weather(effect: Effect) {
+    this.bindShelter(effect)
     const { wet, rain, snowDepth, pack, time, tide } = this.frame.weather
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
@@ -895,7 +926,8 @@ export class Pipeline {
       false,
     )
     const snow = (this.snow ??= new SnowSheets(engine))
-    const eye = Vector3.TransformCoordinates(this.scene.activeCamera!.globalPosition, this.toSite)
+    const lens = this.scene.activeCamera!.globalPosition
+    const eye = bankEye(lens, this.toSite)
     const parked = traced && this.frame.site && snowDepth > 0 ? this.parked(eye) : undefined
     if (!coating && (preparing || ice > 0)) {
       snow.textures((name, target) => this.bind(name, target), () => this.draw())
@@ -1109,6 +1141,19 @@ export class Pipeline {
   get mapped() {
     return !!this.frame.site && !!this.sunPlane && this.sunTile >= sunMapTiles[0] * sunMapTiles[1]
   }
+  private bindFacades(effect: Effect, settlement: ReturnType<typeof activeColumn>) {
+    const railCount = this.portShare > .01 ? settlement?.rails.count ?? 0 : 0
+    effect.setFloat('railCount', railCount)
+    if (settlement && (settlement.faces.count || railCount) && this.portShare > .01) {
+      const field = settlement.faces
+      if (railCount) effect.setFloatArray4('railRow', settlement.rails.rows)
+      effect.setMatrix('blockFrame', this.toWard)
+      effect.setFloatArray4('blockRow', field.rows)
+      const oxide = settlement.theme === 'badlands' ? .94 : settlement.theme === 'ice' ? .08 : .39
+      effect.setFloat3('blockField', field.count, .5 / RADIUS, oxide)
+    } else effect.setFloat3('blockField', 0, 0, 0)
+  }
+
   private towardSun(effect: Effect) {
     const p = this.sunPlane
     if (!p) return
@@ -1142,7 +1187,17 @@ export class Pipeline {
       const status = !enabled || frame.site && this.sunPlane && !this.mapped ? 'loading' : 'ready'
       if (canvas.dataset.shadows !== status) canvas.dataset.shadows = status
     }
+    const settlement = !this.view ? activeColumn(this.scene) : undefined
+    this.evening.measure(this.scene,frame.sunward,frame.air,this.portShare,settlement)
     let effect = this.bind('trace', t.paths)
+    this.evening.bind(effect,true)
+    // Trace and final shading use the same building and rail survey.
+    // Capture its local frame once, before either pass.
+    if (settlement && this.portShare > .01 && (settlement.faces.count || settlement.rails.count))
+      settlement.root.computeWorldMatrix().invertToRef(this.toWard)
+    this.bindFacades(effect, settlement)
+    const streetLens = (settlement?.amount ?? 0) * this.portShare
+    effect.setFloat2('streetLens', streetLens, frame.weather.wet)
     this.towardSun(effect)
     effect.setFloat('portShare', this.portShare)
     effect.setFloat('sunMapped', flag(this.mapped))
@@ -1210,6 +1265,8 @@ export class Pipeline {
       effect.setFloat2('pathCorner', x, y)
       effect.setFloat('stride', 1 << level)
       effect.setFloat('level', level)
+      effect._bindTexture('surfaceMeta', this.skin(3))
+      effect.setFloat2('streetLens', streetLens, frame.weather.wet)
       this.draw()
       from = to
     }
@@ -1225,7 +1282,24 @@ export class Pipeline {
       }
     }
 
+    // Reuse the quarter-size lamp target. Airlight clears it between
+    // the opaque pass and the halo draw. The history buffers never refer
+    // to this transient return and it costs no extra full-frame target.
+    const exchange = pooled && this.evening.scattering[0] > 0
+    if (exchange) {
+      effect = this.bind('returnLight', t.halo)
+      this.surfaces(effect)
+      this.see(effect)
+      effect.setFloat('kindled', frame.kindled)
+      effect._bindTexture('pools', t.pool.textures![0])
+      effect._bindTexture('poolWays', t.pool.textures![1])
+      this.draw()
+    }
     effect = this.bind('shade', t.lit)
+    effect._bindTexture('nearLight', exchange ? t.halo.texture! : engine.emptyTexture)
+    this.evening.bind(effect)
+    this.bindFacades(effect, settlement)
+    effect.setFloat2('streetLens', streetLens, frame.weather.wet)
     this.surfaces(effect)
     this.see(effect)
     bindAll(['bounceMap', 'mirrorMap'], from)
@@ -1240,12 +1314,20 @@ export class Pipeline {
     effect.setFloat('kindled', frame.kindled)
     effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
-    effect.setFloat4('airMass', ...frame.haze)
+    // Keep the street layer low. Rain, dust storms and the flight
+    // instruments still use the physical weather at this position.
+    const column = frame.haze[0] ? settlement : undefined
+    const city = column?.amount ?? 0
+    const clear = city * (1 - .75 * Math.min(1, frame.haze[1]))
+    const alpine = column?.theme === 'alpine' ? clear : 0
+    const ice = column?.theme === 'ice' ? city : 0
+    effect.setFloat4('cityLayer', alpine, ice, column?.base ?? 0, frame.weather.time % 65536)
+    effect.setFloat4('airMass', frame.haze[0] * (1 - .087 * clear), frame.haze[1], frame.haze[2], frame.haze[3])
     effect.setMatrix('toSite', this.toSite)
     this.creeping(effect)
-    effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
+    effect.setFloat4('dust', frame.dust.loss_per_km * (1 - .11 * clear), (1 + .21 * clear) / dustDepth, frame.dust.run[0], frame.dust.run[1])
     effect.setFloat4('dustTone', ...frame.dust.tone, frame.dust.foot)
-    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km, 1 / frame.dust.fog_m)
+    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km * (1 - .156 * clear), (1 + .34 * clear) / frame.dust.fog_m)
     effect.setArray4('whirls', frame.dust.whirls)
     effect.setArray4('whirlTurn', frame.dust.turns)
     effect.setFloat('view', this.view)
@@ -1278,6 +1360,7 @@ export class Pipeline {
       effect.setTexture('cloudLight', clouds?.light ?? null)
       effect.setTexture('cloudAway', clouds?.away ?? null)
       if (clouds) effect.setMatrix('cloudView', clouds.toScreen)
+      effect.setFloat2('aboveCity', clear, ice)
       effect.setVector3('sunward', frame.sunward)
       effect.setFloat('aloft', cover!.lens.y).setFloat('planetKm', RADIUS / 1000)
       engine.setAlphaMode(Constants.ALPHA_COMBINE)
@@ -1390,6 +1473,10 @@ export class Pipeline {
       effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
       const lamps = !i && this.haze.active && !this.view
       effect.setFloat('first', i ? 0 : lamps ? 2 : 1)
+      // Only the first glare reduction sees the actual lights. Keep
+      // exposure, raw views and all non-urban lighting independent.
+      effect.setFloat('streetScatter', i || this.view || frame.cabin ? 0 :
+        this.evening.scattering[0] * (.67 + .33 * frame.weather.wet))
       effect._bindTexture('lamps', lamps ? t.core.texture! : engine.emptyTexture)
       this.draw()
       source = target
@@ -1458,6 +1545,7 @@ export class Pipeline {
       effect.setFloat('shutter', 1 / 110)
       effect.setFloat('exposure', this.exposure)
       effect.setFloat('cabin', frame.cabin)
+      this.bindShelter(effect)
       effect.setFloat('mapped', this.roof && frame.site ? 1 : 0)
       effect.setFloat4('plan', ...plan)
       effect.setVector3('sunward', frame.sunward)
@@ -1480,7 +1568,10 @@ export class Pipeline {
       for (let i = 0; i < times; i++) {
         engine.bindFramebuffer(target)
         this.quad.setViewport()
-        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e), this.portShare)
+        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => {
+          this.see(e)
+          if (kind === 'halo') this.bindShelter(e)
+        }, this.portShare)
       }
     }
     const to = lit === t.hazy ? t.lit : t.hazy

@@ -2,16 +2,19 @@ import { type Inlay, type Plan } from '../../frontage/inlay'
 import { finish } from '../../frontage/stock'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
-import { fill } from './surface'
+import { fill, streetStone, type Paint } from './surface'
 import type { Footprint } from './survey'
 
 // These keys stay inside the paving inlay. The finish transmitted to
 // the mesh is the PortFace coating, including measured roughness.
-export const course = { traffic: -101, polish: -102, stud: -103 }
+export const course = { traffic: -101, polish: -102, stud: -103, patch: -104, mastic: -105 }
 const materials: Record<number, typeof metal.grit> = {
   [course.traffic]: metal.asphalt,
   [course.polish]: metal.wheelpath,
   [course.stud]: metal.tactile,
+  // A poured repair has no joints from the flags it replaced.
+  [course.patch]: metal.footway,
+  [course.mastic]: metal.elastic,
   [finish.nonslip]: metal.footway,
   [finish.drainage]: metal.grate,
   [finish.paint]: metal.stripe,
@@ -43,11 +46,13 @@ export function lay(
   leases?: readonly Footprint[],
   u = 0,
   v = 0,
-  throat = false,
+  palette?: Paint,
 ) {
+  const paver = palette && streetStone(palette)
   for (const { points, color, treatment } of d.cells) {
     const shape: Plan[] = points.map(([x, z]) => [dx * x, dz * z])
-    const material = materials[treatment] ?? metal.grit
+    const material = paver && (treatment === finish.plate || treatment === finish.nonslip)
+      ? paver : materials[treatment] ?? metal.grit
     if (!leases || material === metal.optic) {
       fill(g, shape, color, material)
       continue
@@ -59,10 +64,6 @@ export function lay(
       const light = visibility(dx * x, dz * z, leases, u, v)
       return (Math.round(r * light) << 16) + (Math.round(green * light) << 8) + Math.round(b * light)
     }
-    // The flared road surface forwards the same de-icing flag as
-    // the traffic lanes. The adjacent outdoor terrace can hold snow.
-    if (throat && points.every(([x, z]) => z <= 8.94 + ((x - u) * (8.94 - 5.72)) / 14.36 + 0.0001))
-      g.heatedFloor(() => fill(g, shape, tint, material))
-    else fill(g, shape, tint, material)
+    fill(g, shape, tint, material)
   }
 }

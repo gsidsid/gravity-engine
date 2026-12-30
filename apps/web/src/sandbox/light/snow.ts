@@ -34,7 +34,9 @@ export const skylineShader =
   String.raw`
 void main(){
   vec2 at=piece.xy+(gl_FragCoord.xy-piece.zw)*texel;
-  Hit h=castRay(vec3(at.x,900.,at.y),vec3(.0002,-1.,.0003),1000.);
+  // The two receiving decks lie 118 and 136 metres below apron grade.
+  // Cover the site's entire valid range. -150 separates it from a ray miss.
+  Hit h=castRay(vec3(at.x,900.,at.y),vec3(.0002,-1.,.0003),1050.);
   outColor=vec4(h.solid<0?-200.:900.-h.t,0.,0.,1.);
 }`
 /** The same for one solid alone, in its own axes. roots holds up to two. */
@@ -148,7 +150,8 @@ ivec2 mask;
 float H(ivec2 t){
   if(bed.z>.5)t=clamp(t,ivec2(0),mask);else t&=mask;
   float h=texelFetch(heights,t,0).r;
-  // Open ground beside the solids is the apron, level with the origin.
+  // A miss supplies a neighbour for surface relief only. The displaced
+  // mesh independently requires support from the surveyed grades.
   return h<-150.&&bed.z<.5?0.:h;
 }
 float least(float a,float b){return abs(a)<abs(b)?a:b;}

@@ -1,0 +1,140 @@
+import type { Capital } from '../../urban/chart'
+import { feeders } from './feeders.ts'
+import { portBoarding, trunkBoarding } from './platform.ts'
+import { lines } from './lines.ts'
+import { portTimes } from './serviceRoute.ts'
+import { interchanges, type Network, type Position } from './interchanges.ts'
+
+export const portStation=portBoarding
+
+export type Mode='express'|'metro'|'branch'|'regional'|'coach'|'workbus'
+export type Service={to:number,mode:Mode,line:string,seconds:number,metres:number}
+export type Stop={at:Position,ward:number,region:number,services:Service[],main:boolean}
+export type Railway={stops:Stop[],board:Int32Array,walks:Network,minutes:Float64Array,change:Int32Array}
+const grid=new WeakMap<Capital['wards'],Railway>()
+const speeds:Record<Mode,number>={express:47,metro:27,branch:19,regional:51,coach:30,workbus:17}
+
+export function* railwaySteps(city:Capital):Generator<void,Railway> {
+  const saved=grid.get(city.wards)
+  if(saved)return saved
+  const walks=interchanges(city)
+  const port=portStation(city)
+  const stops:Stop[]=[{at:port,ward:-1,region:0,services:[],main:true}]
+  const board=new Int32Array(city.wards.length).fill(-1)
+  const districts: number[][]=[]
+  for(const {ward,at} of walks.entrances.values()){
+    const region=walks.region[ward]
+    const k=stops.length
+    stops.push({ward,at,region,services:[],main:false})
+    board[ward]=k
+    ;(districts[region]??=[]).push(k)
+  }
+  function span(i:number,j:number){
+    const a=stops[i].at,b=stops[j].at
+    return Math.hypot(a[0]-b[0],a[2]-b[2])
+  }
+  function join(i:number,j:number,line:string,mode:Mode,metres=span(i,j),extra=0){
+    if(i===j||stops[i].services.some(s=>s.to===j))return
+    const seconds=metres/speeds[mode]+(mode==='branch'?15:24)+extra
+    stops[i].services.push({to:j,line,mode,seconds,metres})
+    stops[j].services.push({to:i,line,mode,seconds,metres})
+  }
+  // Only a commissioned, staffed interchange can cross a green belt.
+  // Link exactly the headhouses at the ends of each viaduct.
+  const home=new Map<number,number>()
+  for(const route of lines(city)){
+    const {from,to,mode,length,profile,level}=route
+    const elevator=profile[0]+profile[profile.length-1]-level[0]-level[1]
+    const i=board[from],j=board[to]
+    if(i<0||j<0)continue
+    home.set(walks.region[from],i)
+    join(i,j,'R'+walks.region[from],mode===2?'regional':mode===1?'coach':'workbus',
+      length,Math.max(0,elevator)/8+38)
+  }
+  const role=city.gate?.[6]??0
+  const main: number[]=[]
+  const core=districts[0]??[]
+  const spine=new Set<number>()
+  // Run one high-capacity line from the gantry to the nearest stations
+  // on its outward bearing. All city services change at real headhouses.
+  const c=city.gate?.[4]??1,s=city.gate?.[5]??0
+  // The shuttle changes from a side platform at the port to a
+  // centre island under A1 before the onward metro reservation.
+  const portal=stops.length
+  const at=trunkBoarding(city)
+  stops.push({at,ward:-2,region:0,services:[],main:true})
+  join(0,portal,'P1','express')
+  let last=portal
+  for(const reach of [1550,3650,5900,8200]){
+    let best=Infinity,choice=-1
+    for(const i of core){
+      if(spine.has(i))continue
+      const [x,,z]=stops[i].at
+      const dx=x-port[0],dz=z-port[2]
+      const along=dx*c-dz*s,side=dx*s+dz*c
+      if(along<reach-1160||along>reach+1160||Math.abs(side)>2970)continue
+      const price=Math.hypot(along-reach,side*1.54)
+      if(price<best){best=price;choice=i}
+    }
+    if(choice<0)continue
+    join(last,choice,'P1','express')
+    main.push(choice);spine.add(choice)
+    last=choice
+  }
+  if(!main.length&&core.length){
+    const closest=core.reduce((i,j)=>span(0,i)<=span(0,j)?i:j)
+    join(portal,closest,'P1','express')
+    main.push(closest);spine.add(closest)
+  }
+  yield
+  if(main.length){
+    main.unshift(portal)
+    const centre=stops[main[0]].at
+    const bearing=role===2?-.149:role===1?.653:.327
+    const count=role===2?7:role===1?8:9
+    const arms:number[][]=[]
+    for(let k=0;k<count;k++){
+      const angle=bearing+2*Math.PI*k/count
+      const cos=Math.cos(angle),sin=Math.sin(angle)
+      const ray:number[]=[]
+      for(const i of core){
+        if(spine.has(i))continue
+        const [x,,z]=stops[i].at
+        const dx=x-centre[0],dz=z-centre[2],a=dx*cos+dz*sin,b=Math.abs(dx*sin-dz*cos)
+        if(a<630||b>Math.min(a*Math.tan(Math.PI/count),1730))continue
+        const j=Math.max(1,Math.round(a/1650))
+        const prior=ray[j]
+        const score=(u:Position)=>Math.hypot(u[0]-centre[0]-j*1650*cos,u[2]-centre[2]-j*1650*sin)
+        if(!prior||score(stops[i].at)<score(stops[prior].at))ray[j]=i
+      }
+      const branch=ray.filter(Boolean)
+      if(!branch.length)continue
+      let previous=main.reduce((i,j)=>span(i,branch[0])<span(j,branch[0])?i:j)
+      for(const i of branch){
+        join(previous,i,'M'+(k+1),'metro')
+        previous=i;spine.add(i)
+      }
+      arms.push(branch)
+      yield
+    }
+    // Crosstown service avoids sending two neighbours back to arrivals.
+    for(const [j,radius] of [5300,10900].entries()){
+      const loop=arms.map(ray=>ray.reduce((i,k)=>Math.abs(span(main[0],i)-radius)<
+        Math.abs(span(main[0],k)-radius)?i:k)).filter(i=>Math.abs(span(main[0],i)-radius)<2200)
+      for(let k=0;k<loop.length;k++)join(loop[k],loop[(k+1)%loop.length],'C'+(j+1),'metro')
+    }
+    for(const i of spine)stops[i].main=true
+  }
+  yield* feeders(stops,districts,spine,home,join)
+  const {minutes,change}=yield* portTimes(city,{stops,board})
+  const plan={stops,board,walks,minutes,change}
+  grid.set(city.wards,plan)
+  return plan
+}
+
+export function railway(city:Capital) {
+  const saved=grid.get(city.wards)
+  if(saved)return saved
+  const study=railwaySteps(city)
+  for(;;){const entry=study.next();if(entry.done)return entry.value}
+}

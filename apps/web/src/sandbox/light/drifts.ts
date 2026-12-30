@@ -5,6 +5,9 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { Scene } from '@babylonjs/core/scene'
+import { BankGround, bankFootprint } from '../citykit/snowline'
+import type { PortTheme } from '../berths/reserve'
+import { RADIUS } from '../simulation/body'
 import { groundFaces } from '../illumination/bounds'
 import { portCoverage, reflectedSurface, surfaceOutputs } from './glsl'
 import { sheets } from './ledger'
@@ -22,20 +25,22 @@ import { across, bankCount, bankReach, bankStart, finest, gridCells, ringPlaces,
 // the one before. Near its rim a grid takes the shape of the next one, so no
 // gap opens between them.
 
-const reading = sheetRead + String.raw`
+const reading = sheetRead + bankFootprint + String.raw`
 uniform vec4 places[${rings}];  // origin x and z, cell, half width, all in metres
 uniform vec3 eyeAt;
 uniform int firstBank;
 // Thickness and crust. Neighbouring samples, including the shadow walk,
 // may leave either window even when the central sample is valid.
 vec2 driftAt(vec2 p,float k){
+  float support=bankSupport(p);
+  if(support<=0.)return vec2(0.);
   if(k>0.&&!holdsSnow(nearTiles,p,NEARPIECE,${sheets.near.texel * 0.5}))k=0.;
   vec2 drift=vec2(0.);
   if(k<1.&&holdsSnow(wideTiles,p,WIDEPIECE,${sheets.wide.texel * 0.5}))drift=textureLod(wideBed,p/WIDE,0.).ag;
   if(k>0.)drift=mix(drift,textureLod(nearBed,p/NEAR,0.).ag,k);
   // Sink the geometry gradually into the matching surface relief.
   float view=length(vec3(p-eyeAt.xz,eyeAt.y-drift.x));
-  return drift*wideSnow(p,eyeAt)*stays(drift.x,view);
+  return drift*support*wideSnow(p,eyeAt)*stays(drift.x,view);
 }
 `
 
@@ -48,6 +53,7 @@ varying vec3 site;
 varying vec3 away;
 varying float cellOf;
 uniform vec3 lensAt;
+uniform float bankBend;
 ` +
   snowNoise +
   `uniform highp sampler2D nearBed,wideBed;
@@ -64,6 +70,8 @@ void main(){
   float y=deep-${sinks.toFixed(3)};
   site=vec3(p.x,y,p.y);
   vec4 at=world*vec4(site,1.);
+  // Same physical chart and optical fall as the underlying pavement.
+  at.y-=dot(at.xz,at.xz)*bankBend;
   away=at.xyz-lensAt;
   gl_Position=viewProjection*at;
 }`
@@ -89,6 +97,9 @@ float deepAt(vec2 p,float k){return driftAt(p,k).x;}
 void main(){
   if(!commissioned(gl_FragCoord.xy))discard;
   vec2 q=site.xz;
+  // A coarse cell may have three supported corners over a cut. Never
+  // interpolate a triangle into the void, even from underneath.
+  if(bankSupport(q)<=0.)discard;
   // A finer grid has the word inside its own square.
   for(int i=firstBank;i<${rings - 1};i++){
     vec4 g=places[i];
@@ -160,11 +171,19 @@ function grids(scene: Scene) {
   return mesh
 }
 
+// Undo the optical bend before indexing metre-based snow sheets. The
+// observer can be many kilometres from the ship, including in flyby views.
+export function bankEye(lens: Vector3, back: Matrix) {
+  const drop = (lens.x*lens.x + lens.z*lens.z)/(2*RADIUS)
+  return Vector3.TransformCoordinates(lens, back).addInPlaceFromFloats(back.m[4]*drop, back.m[5]*drop, back.m[6]*drop)
+}
+
 export class Drifts {
   readonly mesh: Mesh
   private readonly material: ShaderMaterial
   private readonly centre = Vector3.Zero()
   private ceiling = 0
+  private readonly ground = new BankGround()
   constructor(scene: Scene, sheetsOf: () => SnowSheets | undefined) {
     this.mesh = grids(scene)
     this.material = new ShaderMaterial(
@@ -176,7 +195,7 @@ export class Drifts {
       },
       {
         attributes: ['position'],
-        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'glimpse', 'firstBank', 'portShare', 'deposit', 'nearTiles', 'wideTiles', 'snowShare', 'detailGrain'],
+        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'glimpse', 'firstBank', 'portShare', 'gradeCount', 'grades', 'shaft', 'bankBend', 'deposit', 'nearTiles', 'wideTiles', 'snowShare', 'detailGrain'],
         samplers: ['nearBed', 'wideBed', 'snowGrain'],
       },
     )
@@ -199,12 +218,17 @@ export class Drifts {
     const m = world.m
     const half = (across / 2 + 1) * finest * 2 ** (rings - 1)
     const up = (this.ceiling + sinks) / 2
-    const c = Vector3.TransformCoordinates(this.centre, world).subtractInPlace(origin)
+    const c = Vector3.TransformCoordinates(this.centre, world)
+    const range = Math.hypot(c.x,c.z)
+    c.y -= range*range/(2*RADIUS)
+    c.subtractInPlace(origin)
     const x = half * (Math.abs(m[0]) + Math.abs(m[8])) + up * Math.abs(m[4])
     const y = half * (Math.abs(m[1]) + Math.abs(m[9])) + up * Math.abs(m[5])
     const z = half * (Math.abs(m[2]) + Math.abs(m[10])) + up * Math.abs(m[6])
-    const mask = groundFaces(c.x-x, c.y-y, c.z-z, c.x+x, c.y+y, c.z+z)
-    const first = bankStart(pixels, Math.abs(c.y) - y)
+    const span = Math.hypot(x,z)
+    const sag = span*(2*range + span)/(2*RADIUS)
+    const mask = groundFaces(c.x-x, c.y-y-sag, c.z-z, c.x+x, c.y+y+sag, c.z+z)
+    const first = bankStart(pixels, Math.abs(c.y) - y - sag)
     this.mesh.subMeshes[0].indexCount = bankCount(first)
     this.material.setInt('firstBank', first)
     return mask
@@ -215,13 +239,16 @@ export class Drifts {
     this.material.setInt('firstBank', 0)
   }
   /** Before the scene is drawn. `site` carries the snow; without it there is none. */
-  update(site: TransformNode | undefined, depth: number, matter: Deposit, sunward: Vector3, lens: Vector3, pixel: number, share: number) {
+  update(site: TransformNode | undefined, depth: number, matter: Deposit, sunward: Vector3, lens: Vector3, pixel: number, share: number, theme: PortTheme) {
     if (!site?.isEnabled() || depth <= 0.02) return void this.mesh.setEnabled(false)
     const back = Matrix.Invert(site.computeWorldMatrix(true)),
-      eye = Vector3.TransformCoordinates(lens, back)
+      eye = bankEye(lens, back)
     // The sheet at an upper landing pad is still useful up here, but
     // this mesh belongs to the ground at the foot of the terminal.
     if (Math.abs(eye.y) >= bankReach('wide')) return void this.mesh.setEnabled(false)
+    // Include grid snapping, the bank shadow kernel and the fade margin.
+    const reach = (across / 2 + 1) * finest * 2 ** (rings - 1) + 16
+    if (!this.ground.place(theme, eye.x, eye.z, reach)) return void this.mesh.setEnabled(false)
     // Includes wind loads, plough banks, jet lips and the sheet's
     // hysteresis on depth changes. Keep a large margin above the pack.
     this.ceiling = 16 + depth * 24
@@ -230,6 +257,10 @@ export class Drifts {
     this.mesh.setEnabled(true)
     this.material
       .setArray4('places', ringPlaces(eye.x, eye.y, eye.z))
+      .setFloat('bankBend', 0.5 / RADIUS)
+      .setInt('gradeCount', this.ground.count)
+      .setArray4('grades', this.ground.sections)
+      .setArray4('shaft', this.ground.shaft)
       .setVector3('eyeAt', eye)
       .setVector3('lensAt', lens)
       .setVector3('toSun', Vector3.TransformNormal(sunward, back).normalize())

@@ -6,7 +6,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import type { Scene } from '@babylonjs/core/scene'
-import { Ink, bar, bare, inkGLSL, letters, ring, type Bounds, type Shape } from './ink'
+import { Ink, bar, bare, inkGLSL, letters, ring, pressurePrint, type Press, type Bounds, type Shape } from './ink'
 
 type Point = [number, number]
 type Six = [number, number, number, number, number, number]
@@ -114,7 +114,7 @@ export class Marking {
     const s = { ...shape, rgb, alpha } as Shape
     if (this.clip) {
       const [x, z, w, d] = this.clip
-      if ('hx' in s && !s.lean && Math.min(Math.abs(s.ax), Math.abs(s.az)) < 1e-6) {
+      if ('hx' in s && !s.lean && !s.outline && Math.min(Math.abs(s.ax), Math.abs(s.az)) < 1e-6) {
         // Straight bars end where their part of the site does.
         const along = Math.abs(s.ax) > 0.5
         const cut = (at: number, half: number, low: number, size: number) => {
@@ -241,6 +241,17 @@ export class Marking {
       for (const c of [g, this.far]) (c[name] as (...a: unknown[]) => void)(...args)
     }
     switch (key) {
+      case pressurePrint: {
+        const stamp: Press = (stamps, fill) => this.lay(g.fillStyle, () => stamps.map(({x,y,width,height,outline}) => {
+          const [cx,cz]=this.point(x,y)
+          const [ex,ez]=this.point(x+width*.5,y)
+          const [ux,uz]=this.point(x,y-height*.5)
+          const hx=Math.hypot(ex-cx,ez-cz),hy=Math.hypot(ux-cx,uz-cz)
+          const ax=(ex-cx)/hx,az=(ez-cz)/hx
+          return {x:cx,z:cz,ax,az,hx,hy,lean:0,outline,inverted:ax*(uz-cz)-az*(ux-cx)<0}
+        }),fill,true)
+        return stamp
+      }
       case 'beginPath':
         return () => {
           both('beginPath', [])
@@ -433,15 +444,17 @@ export class InkPaint extends MaterialPluginBase {
   private readonly place: Four
   private readonly grid: Four
   private readonly sheet: readonly [number, number] | undefined
+  private readonly runway: boolean
   constructor(
     material: Material,
     scene: Scene,
     marking: Marking,
     ground = 0.33,
-    sheet?: readonly [number, number],
+    receiver?: readonly [number, number] | 'runway',
   ) {
-    super(material, 'Ink', 129, { INK: true, INK_SHEET: false }, true, true)
-    this.sheet = sheet
+    super(material, 'Ink', 129, { INK: true, INK_SHEET: false, INK_AIRFIELD: false }, true, true)
+    this.sheet = receiver === 'runway' ? undefined : receiver
+    this.runway = receiver === 'runway'
     const { map, small, place, grid } = inkTextures(scene, marking)
     this.map = map
     this.small = small
@@ -456,6 +469,7 @@ export class InkPaint extends MaterialPluginBase {
   override prepareDefines(defines: MaterialDefines) {
     defines.INK = true
     defines.INK_SHEET = !!this.sheet
+    defines.INK_AIRFIELD = this.runway
   }
   override getSamplers(samplers: string[]) {
     samplers.push('inkMap', 'inkFar')
@@ -510,8 +524,18 @@ export class InkPaint extends MaterialPluginBase {
         if(coat.a>.002){
           vec3 below=pow(max(baseColor.rgb,vec3(0.)),vec3(2.2)),tone=coat.rgb/coat.a;
           float soot=clamp(dot(baseColor.rgb,vec3(.299,.587,.114))/inkGround,.35,1.08);
-          tone*=mix(1.,soot,.75);
+          #ifdef INK_AIRFIELD
+            // On the airfield the old skid film is below the paint.
+            tone*=mix(1.,soot,.51);
+          #else
+            tone*=mix(1.,soot,.75);
+          #endif
           float left=coat.a*inkWear(inkAt,.5*(length(dFdx(inkAt))+length(dFdy(inkAt))));
+          #if defined(LUMEN) && defined(INK_AIRFIELD) && PORT_FINISH==1
+            // Signed, post-wear paint coverage, including the atlas
+            // handover. Shared only with the active runway material.
+            apronCoat=smoothstep(.02,.84,left);
+          #endif
           baseColor.rgb=pow(mix(below,tone,left),vec3(1./2.2));
         }
       }`,

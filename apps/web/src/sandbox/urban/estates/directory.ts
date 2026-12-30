@@ -1,3 +1,8 @@
+import { merchant } from '../../citykit/merchants/shops'
+import { isStores, freightBrow } from '../../citykit/fitout/quayDock'
+import { signature, impression } from '../../citykit/merchants/lettering'
+import { finishes } from '../../citykit/merchants/paint'
+import { flag } from '../../citykit/merchants/suspension'
 import { exhibits } from './tenants/displays'
 import { trade } from './tenants/traders'
 import { vestibule } from './tenants/doors'
@@ -25,17 +30,17 @@ function blade(b: Room, x: number, y: number) {
   const { d, band, hot, market, stair, role, ink } = b
   const { g, t, p, fine } = d
   const z = -1.236
+  if (market) {
+    const tenant = trade(b)
+    if (fine) flag(g, merchant(d.theme,tenant.name,tenant.stock), b.x+(x-b.x)*.589,y,b.cap+.031)
+    return
+  }
+  if (!stair && !hot) return
   const name = hot
     ? 'BAY'
     : role === 'gallery'
       ? 'ART'
-      : market
-        ? trade(b).blade
-        : stair
-          ? 'UP'
-          : role === 'garden'
-            ? 'TEA'
-            : 'IN'
+      : 'UP'
   if (!fine) return
   d.box(band, x, y, z, 0.209, 1.089, 1.847, 0.063)
   for (const s of sides) {
@@ -70,6 +75,7 @@ function blade(b: Room, x: number, y: number) {
 }
 
 export function fascia(b: Room) {
+  if (isStores(b)) return freightBrow(b)
   const { d, x, z, l, r, w, cap, words, stair, hot, garden, market, band, s } = b
   const { t, g, p, box, fine, ice, dry } = d
   const raised = words.length > 0
@@ -120,25 +126,32 @@ export function fascia(b: Room) {
             : b.role === 'hall'
               ? 'ENTRY'
               : 'GALLERY'
-  const span = Math.min(width - 0.422, dest.length * 0.791 + 0.821)
+  const maker = market ? merchant(d.theme,trade(b).name,trade(b).stock) : undefined
+  const text = maker?.device === 'cross' || !raised ? 'signature' : 'name'
+  const span = Math.min(width - 0.422, maker ?
+    impression(maker,width-.712,.664,text).width + .411 : dest.length * .791 + .821)
   const height = stair ? 0.808 : 0.811
   const q = (width - span) * 0.265 * s
   if (raised || fine || market) {
-    box(band, x + q, y, end - 0.226, span + 0.343, height + 0.142, 0.31)
-    if (fine) d.flat(p.dark, x + q, y, end - 0.063, span + 0.132, height)
+    const paint = maker && finishes(maker)
+    box(paint?.wall ?? band, x + q, y, end - 0.226, span + 0.343, height + 0.142, 0.31)
+    if (fine) d.flat(paint?.field ?? p.dark, x + q, y, end - 0.063, span + 0.132, height)
     else
       t.face(
         pane(x + q - span * 0.5, x + q + span * 0.5, y - 0.316, y + 0.316, end - 0.063),
-        p.dark,
+        paint?.field ?? p.dark,
         Z,
       )
-    inscription(
+    if (maker) {
+      signature(g,maker,[x+q,y,end+(fine?-.029:-.042)],span-.171,fine?.664:.603,
+        fine?.048:.034,fine?2:0,text)
+    } else inscription(
       g,
       dest,
       [x + q, y, end + (fine && raised ? -0.029 : -0.055)],
       span - 0.171,
       0.727,
-      market ? pale : b.ink,
+      b.ink,
       fine && raised,
       true,
     )

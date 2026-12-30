@@ -6,6 +6,7 @@ import { tile } from '../../port/kit'
 import { legend, label } from '../../port/legends'
 import { foil, spire } from '../terminal/profiles'
 import { bed, type Block } from './section'
+import { arcadeTables } from '../../citykit/merchants/arcadeTables'
 
 function dining(b: Block) {
   const { g, detail, wall, accent, frame, day, wood, evening } = b
@@ -159,9 +160,9 @@ function hotel(b: Block) {
 function souk(b: Block) {
   const { g, detail, frame, accent, day, evening, wood, wall } = b
   const t = g.g
-  // Both alleys have a high translucent strip above a deeper timber
-  // canopy, with independent shutters at the front of each stall.
+  // Four freestanding trades under the existing deep timber canopy.
   for (const s of limbs) {
+    arcadeTables(b,s)
     if (!detail) {
       const x = s * 24.53
       web(g, s === 1 ? wall : wood, x, 33.46, [
@@ -184,12 +185,6 @@ function souk(b: Block) {
         t.box(accent, [q, 6.424, 30.882], [1.499, 0.739, 0.352])
         t.pipe(seam, [q, 6.137, 29.088], [q, 4.987, 29.088], 0.054, 6)
         t.pipe(i % 2 ? day : evening, [q, 4.253, 29.088], [q, 5.387, 29.088], 0.248, 6)
-      }
-      for (const x of [14.449, 31.117]) {
-        t.box(wood, [s * x, 0.541, 27.876], [3.997, 1.082, 1.267])
-        t.box(wall, [s * x, 1.073, 27.876], [4.148, 0.137, 1.442])
-        for (let i = -1; i <= 1; i++)
-          t.box(accent, [s * x + i * 1.161, 1.236, 27.93], [0.979, 0.461, 0.878])
       }
     }
   }

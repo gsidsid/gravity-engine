@@ -1,3 +1,4 @@
+import { altered, freightDistricts, incident, reach as wearRange, routeKey } from '../citykit/mobility/abrasion/places'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../berths/reserve'
 import type { Eye, Facilities } from '../metropolis/intercity'
@@ -6,18 +7,27 @@ import { worksMesh } from '../port/upload'
 import { place, type Streets, type Prototype } from './batches'
 import type { Capital } from './chart'
 import { fall, footing, spring } from './motorways/section'
-import { route, departures, type Route } from './motorways/timetable'
+import { route, departures, registration, type Route } from './motorways/timetable'
 import { cap, fork, intake, pier, tower } from './motorways/bearings'
+import { workSide } from '../citykit/mobility/ordinary'
+import { profiles } from '../citykit/mobility/ordinary/curvature'
 import { deck } from './motorways/deck'
 import { gantry, gate, leaf } from './motorways/gates'
 import { tendon, web } from './motorways/tendon'
 import { haunch } from './motorways/haunch'
 import { reach, stroke, offset } from '../citykit/lifts/survey'
 import { threshold, street, guides, carriage, tie } from '../citykit/lifts/steel'
+import { ladder } from '../citykit/lifts/machinery'
+import { loadTower } from '../citykit/lifts/tower'
 import { roadLighting } from '../citykit/roadlights/install'
 import { expressLoops } from '../citykit/orbits/install'
+import { orbits } from '../citykit/orbits/survey'
+import { guideBoards } from '../citykit/mobility/guideBoards'
 import { paving } from '../citykit/orbits/alignment'
 import { circulate } from '../citykit/orbits/traffic'
+import { interchange } from '../citykit/orbits/interchange'
+import { ramps } from './fleet/ramp'
+import { rampSignals } from '../citykit/mobility/rampSignals'
 
 type Model = (g: Works, theme: PortTheme, lod: number) => void
 
@@ -39,20 +49,60 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
   }
   const lights = roadLighting(city, streets, stock)
   const orbital = expressLoops(city, theme, streets, stock, lights.cap)
+  const leftRepair = stock('work left', (g,t,l) => deck(g,t,l,0,-1))
+  const rightRepair = stock('work right', (g,t,l) => deck(g,t,l,0,1))
   const plus = stock('merge right', (g,t,l) => deck(g,t,l,1))
   const minus = stock('merge left', (g,t,l) => deck(g,t,l,-1))
   const upper = stock('loading floor', threshold)
   const lower = stock('receiving siding', street)
   const columns = stock('paired guides', guides)
   const braces = stock('inspection ties', tie)
+  const brakes = stock('jack station', (g,t,l) => tie(g,t,l,true))
+  const rungs = streets.part('Expressway inspection ladder',ladder)
   const transfer = stock('roll-on gate', (g,t,l) => gate(g,t,l,true))
   const girder = stock('girder', deck),
     frame = stock('frame', cap),
     shoulder = stock('crutch', fork)
   const gates = stock('vehicle lift', gate),
-    signs = stock('direction', gantry),
     mast = stock('pylon', tower)
+  const directions = new Map<string, ReturnType<typeof stock>>()
+  const panels = new Map<Route, Map<number, ReturnType<typeof stock>>>()
+  const profilesByRoad = new Map<Route,Int8Array>()
+  const districts=freightDistricts(city)
+  const routes=new Map<Route,number>()
+  const curve = (code:number, range:number)=>{
+    // Do not retain the full set of handed bend meshes. Reacquire a
+    // transient by key and use the straight drawing while it warms up.
+    const stock = (level:number)=>streets.part('Expressway bend '+code+'/'+level,
+      g=>deck(g,theme,level,0,0,code),true)
+    if(range<162){
+      const near=stock(2)
+      if(streets.request(near,range+14))return near
+    }
+    if(range<1050){
+      const mid=stock(1)
+      if(streets.request(mid,range))return mid
+    }
+    return girder(Infinity)
+  }
+  const boards = guideBoards(paths, orbits(city))
+  for (const path of paths) {
+    profilesByRoad.set(path,profiles(path.road,path.c,path.s))
+    routes.set(path,routeKey(path.road[0][0],path.road[0][2]))
+    const sites = new Map<number, ReturnType<typeof stock>>()
+    for (const [i, plate] of boards.get(path.road)!) {
+      const name = plate.join(' ')
+      let choose = directions.get(name)
+      if (!choose) {
+        choose = stock('direction ' + name, (g, t, l) => gantry(g, t, l, plate))
+        directions.set(name, choose)
+      }
+      sites.set(i, choose)
+    }
+    panels.set(path, sites)
+  }
   const normal = stock('shaft', (g, t, lod) => pier(g, t, false, lod))
+  const terminal = stock('lift abutment',loadTower)
   const heavy = stock('bearing', (g, t, lod) => pier(g, t, true, lod))
   const lift = stock('street portal', intake)
   const tension = stock('lower chord', tendon)
@@ -116,11 +166,12 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
                 const hand = a > 0 ? -1 : 1
                 const streetLevel = Math.hypot(eye.x - x, eye.z - z, eye.y - w[4])
                 streets.stand(lift(streetLevel), x + s * a, w[4], z + c * a, hand * c, hand * s)
-                streets.stand(normal(base), x + s * a, y - 2, z + c * a, c, s, 1, (rise - 8.5) / 100, 1)
+                const column=role===2&&p.lifts?terminal:normal
+                streets.stand(column(base), x + s * a, y - 2, z + c * a, c, s, 1, (rise - 8.5) / 100, 1)
                 streets.stand(mast(d), x + s * a, y, z + c * a, c, s)
                 streets.stand(lights.cap(d), x + s * a, y, z + c * a, hand * c, hand * s)
               }
-              if (role === 1) streets.stand(signs(d), x, y, z, c, s)
+              if (role === 1) streets.stand(panels.get(p)!.get(i)!(d), x, y, z, c, s)
               else {
                 const e = i ? -1 : 1
                 const landing = p.lifts?.[i ? 1 : 0]
@@ -135,12 +186,28 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
                     const pz=z-e*stroke*s+side*c*offset
                     // Keep the rack and lifting chains continuous. Only
                     // the guide extrusion is scaled to the well height.
-                    streets.stand(columns(base),px,w[4],pz,c,s,1,(rise-2.5)/100,1)
+                    // The inspection face points away from the street.
+                    // Fit 40-rung flights to the actual run independently
+                    // of the wider-spaced brake stations.
+                    const ca=side*c,sa=side*s
+                    streets.stand(columns(base),px,w[4],pz,ca,sa,1,(rise-2.5)/100,1)
                     if(base>1150) continue
+                    if(base<198&&streets.request(rungs,base+34)){
+                      const height=(rise-2.5)*.982
+                      const flights=Math.max(3,Math.round(height/12))
+                      for(let j=0;j<flights;j++){
+                        const foot=w[4]+.001*(rise-2.5)+height*j/flights
+                        if(streets.visible(px,foot+6,pz,9))
+                          streets.stand(rungs,px,foot,pz,ca,sa,1,height/(12*flights),1)
+                      }
+                    }
+                    const spacing=2+((w[11]>>>7)%3)
                     for(let k=0;k<count;k++) {
                       const level=w[4]+4.311+(k+.5)*(rise-8.713)/count
-                      if(streets.visible(px,level,pz,5))
-                        streets.stand(braces(Math.hypot(eye.x-px,eye.y-level,eye.z-pz)),px,level,pz,c,s)
+                      if(streets.visible(px,level,pz,6)){
+                        const make=k===0||k===count-1||(k+(w[11]>>>10))%spacing===0 ? brakes : braces
+                        streets.stand(make(Math.hypot(eye.x-px,eye.y-level,eye.z-pz)),px,level,pz,ca,sa)
+                      }
                     }
                   }
                 }
@@ -159,9 +226,11 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
         const panel = p.panels[i]
         const cut = orbital.joins.get(road)?.get(i)
         const mouth = cut && orbital.openings.has(cut) ? cut : undefined
-        const distant = !panel.drop && d > len * 0.5 + 1070
-        const cuts = mouth && paving(mouth,len,distant)
-        const n = cuts?.length ?? (distant ? 1 : Math.max(1, Math.round(len / 36)))
+        // Keep guard shoes, stripe pitch and lift ferrules fixed as the
+        // camera crosses a distance band. Only the detail model changes.
+        const cuts = mouth && paving(mouth,len,false)
+        const n = cuts?.length ?? Math.max(1, Math.round(len / 36))
+        const bow = !mouth&&n===1?profilesByRoad.get(p)![i]:0
         for (let k = 0; k < n; k++) {
           // The terminal owns its first 12.8 metres, with a genuine
           // pair of lift shafts. Keep both cuts even on a single far chord.
@@ -179,8 +248,15 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
           const scale = (1 - (cutStart+cutEnd)/span)/36
           matrix[0] = east * scale
           matrix[2] = south * scale
-          const module = mouth && cuts?.[k].open ? (mouth.hand>0?plus:minus) : girder
-          streets.add(module(range),matrix)
+          const repair = !mouth && !cutStart && !cutEnd ? workSide(road[0][3],i,k,n,span) : 0
+          const module = mouth && cuts?.[k].open ? (mouth.hand>0?plus:minus) :
+            repair > 0 ? rightRepair : repair < 0 ? leftRepair : girder
+          const worn=range<wearRange&&!repair&&!mouth&&!cutStart&&!cutEnd?
+            incident(theme,routes.get(p)!,p.intervals[i-1]+len*centre,span,
+              districts[owner||road[i-1][3]||road[0][3]],0):undefined
+          const chord=worn&&altered(streets,'Expressway steel '+bow+'/'+worn.seed,
+            range,162,(g,lod)=>deck(g,theme,lod,0,0,bow,worn))
+          streets.add(chord??(bow ? curve(bow,range) : module(range)),matrix)
           if (!panel.drop) continue
           // Only the wearing deck is cut. The two deep chords run
           // inside the wells, continuously between crossheads.
@@ -226,6 +302,8 @@ export function* motorways(
     if ((paths.length & 31) === 0) yield
   }
   const {draw,chunks} = structures(paths, city, theme, streets)
+  const links = interchange(paths,chunks,registration)
+  const turns = ramps(city,chunks,links)
   const g = new Works()
   leaf(g, theme)
   // Upload yields before the thin instances are installed. Keep the
@@ -248,6 +326,7 @@ export function* motorways(
   cradle.isPickable = false
   const decks = new Float32Array(16*4*paths.length)
   cradle.thinInstanceSetBuffer('matrix',decks,16,false)
+  const signals=turns?yield* rampSignals(root,shop,hardware,turns):undefined
   shop.dispose()
   mesh.alwaysSelectAsActiveMesh = true
   mesh.doNotSyncBoundingInfo = true
@@ -259,13 +338,15 @@ export function* motorways(
     place(matrices, 16 * count++, x, y + 4.195 * k, z, c, s)
   }, (x,z,c,s,y)=>{
     place(decks,16*platforms++,x,y,z,c,s)
-  })
+  }, links)
   return {
     draw,
     update(time: number, eye: Eye) {
       count = platforms = 0
       const cars = moving(time, eye)
-      circulate(chunks,streets,time,eye,cars)
+      circulate(turns?.through??chunks,streets,time,eye,cars,links)
+      turns?.update(time,eye,streets,cars)
+      signals?.update(time,eye)
       cradle.isVisible = platforms > 0
       cradle.thinInstanceCount = platforms
       if (platforms) cradle.thinInstanceBufferUpdated('matrix')
@@ -275,6 +356,7 @@ export function* motorways(
       return cars
     },
     dispose() {
+      signals?.dispose()
       mesh.dispose(false, false)
       cradle.dispose(false, false)
     },

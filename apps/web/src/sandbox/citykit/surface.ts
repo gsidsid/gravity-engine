@@ -1,5 +1,6 @@
 import type { PortTheme } from '../berths/reserve'
 import { exposure } from './exposure.ts'
+import { specify } from './letterpress/measure.ts'
 import type { Works } from '../port/kit'
 import type { Coating, V } from '../vessel/geometry'
 
@@ -31,13 +32,28 @@ function middle(value: number) {
   return .5 + .457 * value / (.72 + Math.abs(value))
 }
 
+// Stamped equipment codes must still fit the clearance between the old
+// studs, lenses and borders. These dimensions describe the punched panel,
+// in cap heights. The type master handles all spacing within that field.
+const fields: Record<string, number> = {
+  A: .771, B: .745, C: .735, F: .635, I: .163, L: .623, R: .774, T: .71,
+  0: .735, 1: .521, 2: .745, 3: .746,
+}
+export function codeField(text: string, height: number) {
+  let width = 0
+  for (const c of text) width += (width ? .153 : 0) + (fields[c] ?? .735)
+  return width * height
+}
+
 export function finishedWorks(w: Works, theme: PortTheme, id: string): Works {
   const patina = exposure(theme, id)
   // A draw-scoped view inherits the caller's buffers and all production
   // geometry methods. Only the local vertex writer changes. Independent
   // Works can be assembled or nested without patching a prototype or caller.
   const source = w.g
-  const shell: typeof source = Object.create(source)
+  // Pressed labels can receive a Shell alone. Derived weather and articulated
+  // views inherit this choice without affecting the owner's shared buffers.
+  const shell: typeof source = specify(Object.create(source), theme)
   let corner = -1
   shell.face = function (points, paint, out, normals, decal) {
     // Only actual planar sheets receive four mapped edges. Do not put a
@@ -70,5 +86,10 @@ export function finishedWorks(w: Works, theme: PortTheme, id: string): Works {
     }
     return source.vertex(p,n,patina(paint,p,n),.018+.192*s,-4-2*surface-t)
   }
-  return Object.create(w, { g: { value: shell } })
+  // Ranges are accumulated lazily. Keep them on the owner's mesh so the
+  // very first heated surface survives a draw-scoped or nested finish.
+  return specify(Object.create(w, {
+    g: { value: shell },
+    heatedFloor: { value: (create: () => void) => w.heatedFloor(create) },
+  }),theme)
 }

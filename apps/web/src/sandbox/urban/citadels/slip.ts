@@ -1,3 +1,6 @@
+import { pierhead } from '../../citykit/crowns/pierhead'
+import { clamp, type Fairing } from '../../citykit/crowns/quayside'
+import { slipRoof } from '../../citykit/crowns/slip'
 import { core, web } from '../../headhouses/section'
 import { tile } from '../../port/kit'
 import { type V, X, Y, Z } from '../../vessel/geometry'
@@ -23,7 +26,7 @@ import {
   rail,
   pipe,
 } from './shop'
-import { lift, loggia, plant, lattice } from './plant'
+import { lift, loggia, lattice } from './plant'
 
 const vermilion = metal.enamel(0xb34c24)
 
@@ -59,16 +62,13 @@ function keel(b: District) {
     t.beam(frame, [-65, 166, 49 + 21.74 * s], [46, 166, 49 + 21.74 * s], 3.6, 2.31)
     t.beam(gasket, [-93, 181, 49 + 20.47 * s], [62, 181, 49 + 20.47 * s], 5.7, 2.91)
   }
-  t.loft(
-    vermilion,
-    [
-      [-71, 4, 13, 2, 1],
-      [-59, 9, 16, 3, 2],
-      [31, 9, 16, 3, 2],
-      [52, 3, 11, 2, 0],
-    ],
-    [0, 194, 49],
-  )
+  const fairing: Fairing[] = [
+    [-71, 4, 13, 2, 1],
+    [-59, 9, 16, 3, 2],
+    [31, 9, 16, 3, 2],
+    [52, 3, 11, 2, 0],
+  ]
+  t.loft(vermilion, fairing, [0, 194, 49])
   const seats = [-61, -29, 3, 35]
   for (const x of seats) {
     t.loft(
@@ -94,12 +94,7 @@ function keel(b: District) {
         [x, 176, 49],
       )
       for (const s of sides) t.beam(zinc, [x, 158, 49 + s * 21.4], [x, 190, 49 + s * 21.4], 1.94, 2.37)
-      if (close)
-        for (let j = 0; j < 4; j++) {
-          const u = x + j * 3.28
-          t.beam(gasket, [u, 205.26, 35], [u, 205.26, 63], 0.71, 0.957)
-          t.beam(edge, [u, 205.68, 35.218], [u, 205.68, 62.782], 0.153, 0.616)
-        }
+      if (close) for (let j = 0; j < 4; j++) clamp(b, x + j * 3.28, fairing)
     }
   }
   code(b, 'B1', -14, 188, 71.084, 6.17, b.light)
@@ -246,13 +241,12 @@ export function slip(b: District) {
   ])
   strip(b,0,292,92.1,287,1.41,b.glow)
   gallery(b,0,18,151,58,314,348,rib,tile.offices)
-  gallery(b,0,-59,154,34,414,h-2,shell,tile.ribbon)
+  pierhead(b)
   beacons(b,0,h,-59,111)
   loggia(b,0,379,-98,241,23,-1,tile.transit)
   loggia(b,0,379,-20,216,21,1,tile.offices)
   passage(b, [-148, 214, -6], [151, 228, -6], 6.51, true)
-  plant(b, 87, 348, 27, 7)
-  plant(b, -93, 348, 27, 6)
+  slipRoof(b)
   if (mid) {
     rail(b, [-134, 151, 93], [134, 151, 93])
     for (let i = 0; i < 12; i++) {

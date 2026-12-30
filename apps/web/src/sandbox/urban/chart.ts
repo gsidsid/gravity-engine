@@ -1,10 +1,15 @@
 import {gateBoxes,type Gate} from './admiralty/survey.ts'
 import {motorwayBoxes,type Station} from './motorways/section.ts'
+import { highwayBoxes } from '../citykit/mobility/highwaySurvey.ts'
+import { regionalBoxes } from '../citykit/mobility/survey.ts'
 import { orbitBoxes } from '../citykit/orbits/survey.ts'
 import { section } from './galleries/section.ts'
 import { connectorBoxes } from '../citykit/connectors/survey.ts'
 import { plazaPlan } from '../citykit/projectors/survey.ts'
 import { plazaBoxes, retired } from '../citykit/projectors/plan.ts'
+import { garagePlot } from '../citykit/garages/plan.ts'
+import { garageBoxes } from '../citykit/garages/contacts.ts'
+import { postalPlan, postalBoxes } from '../citykit/courtyards/postSurvey.ts'
 import basins from './basins.json' with {type:'json'}
 import commissions from './commissions.json' with {type:'json'}
 import {clients, estateIndex, familyLimit, firstAddition} from './estates/ledger.ts'
@@ -33,10 +38,18 @@ export type Capital = {
   plinths?:[bearing:number,style:number,turn:number,centimetres:number][]
   bearings?:[ward:number,dx:number,dz:number][]
   wards: Ward[]
+  /** Each contiguous group has one surveyed interchange. */
+  districts?: [line:number,first:number,count:number,station:number,purpose:number,mode:number][]
+  /** Sample i is 32*(i+1) metres beyond the outer P1 station wall. */
+  arterial?: [obstruction:number,ground:number,free:number][]
+  /** Outward and inward blocks, line mode, outward purpose, survey in ASL metres. */
+  trunks?: [from:number,to:number,mode:number,purpose:number,profile:[rail:number,ground:number,free:number][]][]
   houses: Address[]
   frontage?:number[]
   galleries?:[lower:number,higher:number][]
   motorways?: Station[][]
+  /** ASL survey heights at 512 m spacing over the orbital corridors. */
+  contours?: number[]
   walks: [number,number,number,number,number,number,number,number][]
   quays: [x:number,z:number,y:number,depth:number,c:number,s:number,role:number,group:number,index:number][]
 }
@@ -172,11 +185,20 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
     if(plaza)yield* plazaBoxes(plaza)
     // Distant clusters stay legible on the radar without rasterizing every house.
     const far=!plaza&&range&&!range.exact&&Math.max(Math.abs(range.x-x),Math.abs(range.z-z))>5000
+    const garage=!far&&!plaza?garagePlot(city,w):undefined
     let peak=0
     for(let i=first;i<first+count;i++){
       if(plaza&&retired(plaza,i))continue
       const h=address(city,i)
+      const branch=!far&&h[5]===86?postalPlan(city).get(i):undefined
       if(far&&h[4]<135)peak=Math.max(peak,h[4])
+      else if(branch){
+        for(const box of postalBoxes(branch))yield {box}
+      }
+      else if(i===garage?.i){
+        const lot=building(w,h)
+        yield* garageBoxes(lot,!!range&&Math.hypot(range.x-lot[0],range.z-lot[1])<290,garage.variant)
+      }
       else yield {box:building(w,h)}
     }
     if(peak)yield {box:[x,z,u,v,y,peak,c,s]}
@@ -203,6 +225,8 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
   if(!perimeter){
     // Each range filter here only removes boxes. An empty result in the
     // larger window proves every contained query empty, too.
+    if(city.trunks?.length)yield* regionalBoxes(city,range)
+    if(city.arterial?.length)yield* highwayBoxes(city,range)
     if(window)window.motorway??=!motorwayBoxes(city,window.area).next().done
     if(window?.motorway!==false)yield* motorwayBoxes(city,range)
     if(window)window.orbit??=!orbitBoxes(city,window.area).next().done

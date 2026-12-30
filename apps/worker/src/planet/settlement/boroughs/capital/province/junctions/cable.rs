@@ -1,7 +1,7 @@
 //! Two terminal lifts and a reversible ropeway across a valley.
 //! Open after the local network to reach the remaining island districts.
 //! Distances along the line match urban/viaducts/cableway.ts.
-use super::{GALLERY, Junctions, LIFT_RISE, Land, Mouth, Rect, Town, clear, gallery_run};
+use super::{Contract, GALLERY, Junctions, LIFT_RISE, Land, Mouth, Rect, Town, clear, gallery_run};
 use std::collections::HashMap;
 
 const REACH: f64 = 1600.;
@@ -132,6 +132,17 @@ struct Proposal {
     cost: f64,
 }
 
+pub(super) fn contacts(town: &mut Town, bed: Rect, walk: [f64; 8]) {
+    let [x, y, z, bx, by, bz, ..] = walk;
+    Line {
+        bed,
+        length: (bx - x).hypot(bz - z),
+        y,
+        rise: by - y,
+    }
+    .contacts(town);
+}
+
 fn option(a: Mouth, b: Mouth, delta: f64, passenger: usize) -> Option<Proposal> {
     let x = b.p[0] - a.p[0];
     let z = b.p[1] - a.p[1];
@@ -158,7 +169,6 @@ fn option(a: Mouth, b: Mouth, delta: f64, passenger: usize) -> Option<Proposal> 
 pub(super) fn connect(
     links: &mut Junctions<'_>,
     prior: usize,
-    town: &mut Town,
     land: &mut Land,
 ) -> Result<(), String> {
     let plots = &links.plots;
@@ -283,8 +293,11 @@ pub(super) fn connect(
         links.routes.connect(i, j, false);
         core[links.routes.component(i)] = core[a] || core[b];
         links.reserved.add(bed, 1.);
-        span.contacts(town);
-        town.capital.walks.push([x, y, z, bx, by, bz, GALLERY, 4.]);
+        links.contracts.push(Contract {
+            streets: [i, j],
+            walk: [x, y, z, bx, by, bz, GALLERY, 4.],
+            deck: bed,
+        });
     }
     Ok(())
 }

@@ -1,8 +1,8 @@
 import { roofPlan } from '../roofs'
-import { headlight, leeward } from './intakes'
+import { executive } from '../../citykit/transfers/executive'
+import { plant } from '../../citykit/stackskin/plant'
+import { auxiliary } from '../../citykit/stackskin/works'
 import { type V, Y } from '../../vessel/geometry'
-import { tile } from '../../port/kit'
-import { discharge } from './discharge'
 import { type Block, bounds } from './frame'
 import { terrace } from './deckhouses'
 import { framing, reservation, zinc } from './rooftop'
@@ -44,89 +44,6 @@ function available(b: Block, rise: number) {
     clear(x - w, x + w, z - h, z + h)
   }
   return lot
-}
-
-function utility(b: Block, lot: Lot, h: number) {
-  const { head, site, crown } = b
-  const { p, g, lod, copper, ice, accent, chalk, cheek, fine } = site
-  const t = g.g
-  const [x, X, z, Z] = lot
-  const turn = Z - z > X - x
-  const depth = turn ? X - x : Z - z
-  const width = turn ? Z - z : X - x
-  const n = Math.min(copper ? 3 : 2, Math.max(1, Math.floor(width / (ice ? 23.173 : 16.223))))
-  const run = width / n
-  const coldStore = ice || b.garden
-  const l = coldStore ? 0.134 : copper ? 0.089 : 0.221,
-    r = coldStore ? 0.49 : copper ? 0.709 : 0.587
-  const sill = ice ? 0.351 : copper ? 0.79 : 0.593
-  const pitch = Math.min(depth * (crown ? 0.677 : 0.57), ice ? 13.736 : 9.521)
-  const lane = depth - pitch
-  const axis: V = turn ? [0, 0, 1] : [1, 0, 0]
-  const facing: V = turn ? [1, 0, 0] : [0, 0, 1]
-  const reverse: V = [-facing[0], 0, -facing[2]]
-  const at = (u: number, y: number, d: number): V =>
-    turn ? [x + d, head + y, z + u] : [x + u, head + y, z + d]
-  const ward = site.hand === 1 ? 0.081 : 0.751
-  const start = lane * ward
-  const profile = (u: number, end: boolean) => {
-    const edge = end ? -1 : 1
-    return [
-      at(u, -0.176, start),
-      at(u, h * sill, start),
-      at(u + edge * 1.177, h, start + l * pitch),
-      at(u + edge * 1.177, h, start + r * pitch),
-      at(u, h * 0.429, start + pitch),
-      at(u, -0.176, start + pitch),
-    ]
-  }
-  // Each plant room discharges across its own leeward screen. Its roof
-  // rake is also the actual outline used by the long-range drawing.
-  for (let i = 0; i < (lod ? n : 1); i++) {
-    const low = lod ? run * (i + 0.063) : 0.063 * run
-    const high = lod ? run * (i + 0.947) : width - 0.053 * run
-    const a = profile(low, false),
-      c = profile(high, true)
-    if (!lod) {
-      t.face([a[0], a[2], a[3], a[5]], cheek, [-axis[0], 0, -axis[2]])
-      t.face([c[0], c[2], c[3], c[5]], ice ? p.rib : accent, axis)
-      t.face([a[0], a[2], c[2], c[0]], p.frame, reverse)
-      t.face([a[2], a[3], c[3], c[2]], b.work ? p.frame : site.rock, Y)
-      t.face([a[3], a[5], c[5], c[3]], b.garden || ice ? p.glass : accent, facing)
-      continue
-    }
-    for (let k = 2; k < a.length; k++) {
-      t.face([a[0], a[k - 1], a[k]], cheek, [-axis[0], 0, -axis[2]])
-      t.face([c[0], c[k - 1], c[k]], ice ? p.rib : accent, axis)
-    }
-    t.face([a[0], a[1], c[1], c[0]], p.frame, reverse)
-    t.face([a[1], a[2], c[2], c[1]], ice ? chalk : p.flank, reverse)
-    headlight(b, a, c, i)
-    leeward(b, a, c, facing)
-    g.sheet(tile.vent, 0xb8b7ae, [a[4], c[4], c[5], a[5]], facing)
-    t.beam(
-      p.trim,
-      at(low + 0.284, h * 0.433, start + pitch),
-      at(high - 0.284, h * 0.433, start + pitch),
-      0.188,
-      0.169,
-    )
-    if (!fine) continue
-    const bays = Math.ceil((high - low - 2.354) / 3.497)
-    for (let k = 0; k <= bays; k++) {
-      const q = low + 1.177 + ((high - low - 2.354) * k) / bays
-      t.beam(
-        coldStore ? chalk : p.rib,
-        at(q, h - 0.139, start + pitch * r + 0.103),
-        at(q, h * 0.401, start + pitch),
-        0.23,
-        0.181,
-      )
-    }
-  }
-  if (!lod || lane < 4.124) return
-  const rack = lane * (ward < 0.5 ? 0.56 : 0.36) + (ward < 0.5 ? pitch : 0)
-  discharge(b, at, n, run, rack, start + pitch * 0.5, h)
 }
 
 export function roof(b: Block) {
@@ -171,11 +88,13 @@ export function roof(b: Block) {
     }
     t.face(inner, deck, Y)
   }
+  if (crown && executive(g, site.theme, lod, 52 + site.index, head)) return
   if (drawing) {
     terrace(framing(b, drawing))
+    auxiliary(b)
     return
   }
   const rise = crown ? b.free : Math.min(3.217, height - head - 0.563)
   const lot = available(b, rise)
-  if (crown || (rise > 2.31 && room(lot) > 127)) utility(b, lot, rise)
+  if (crown || (rise > 2.31 && room(lot) > 127)) plant(b, lot, rise)
 }

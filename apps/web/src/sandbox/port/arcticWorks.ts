@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { inductor, exchanger, relay } from './arcticPower'
 import { add, type V } from '../vessel/geometry'
 import { type Works, coat, up, tile, tau } from './kit'
@@ -258,7 +259,8 @@ function ignition(g: Works, id: number) {
       g.beam(c.armour, [s * 43, 4, z - 6], [2 + s * 26, h - 9, z - 6], 3.21, 3.461)
       g.lamp([2 + s * 32, h - 8, z], c.lamp, 4.989)
     }
-    facade(g, tile.terminal, [2, h - 6.221, s * 48.87], 29.3, 4.1, 'z', s)
+    // The original top edge ran directly behind the snow lip.
+    airport(g, 'ignition', [2, h - 6.66, s * 48.87], 'z', s, 29.3, 3.09)
     g.face(tile.orange, 3 + s * 33.73, h - 4, 0, 62.183, 0.831, s)
     handrail(g, [3 + s * 31.21, h - 3.117, -32], [3 + s * 31.21, h - 3.117, 32], 20)
     truss(g, [s * 14, h + 3, -32], [s * 14, h + 3, 33], [0, 4.17, 0], 11, 0.644)

@@ -1,6 +1,7 @@
 // The foundry's pad is cut into four flame races. Each feeds its own
 // refractory expansion channel. The payload crane only travels above its
 // loading dock, clear of the rocket's upward path.
+import { airport } from '../citykit/letterpress/airport'
 import { type Works, steel, tile, carbon, aluminium, night, oxide, safety } from '../port/kit'
 import {
   type Yard,
@@ -237,7 +238,7 @@ function mast(g: Works, height: number, paint: number) {
     g.lamp([reach, y + 4.3, 7.63], arc, 3.8)
   }
   g.box(paint, [117, height + 7, z], [53, 14, 48], 2.47)
-  g.face(tile.company, 90.36, height + 7, z, 34.19, 9.62, -1)
+  airport(g, 'derrick', [90.203, height + 7, z], 'x', -1, 34.19, 9.62)
   for (const k of sides) {
     g.box(steel, [117, height + 13.71, z + k * 22], [47.67, 2.48, 4])
     g.beam(steel, [118, height - 5, z + k * 13], [143, height + 2, z + k * 13], 2.89, 3.96)
