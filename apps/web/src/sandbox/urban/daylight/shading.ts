@@ -372,6 +372,15 @@ void cityLight(vec3 point,vec3 normal,vec3 look,inout vec3 encoded) {
   float depth=clamp(well*.225+roof*.55,0.,1.);
   lumenMeta.g*=1.-max(shadow,weight*.94*shade);
   lumenMeta.b*=1.-weight*.59*depth;
+  vec3 t=point-streetFloor.xyz;
+  vec2 tile=t.xz*streetFloor.w+.5;
+  vec2 size=vec2(textureSize(cityRelief,0));
+  float cover=nearbyCover(point,normal);
+  vec2 address=floor(clamp(tile*size,vec2(0.),size-1.));
+  lumenNormal=texelFetch(cityRelief,ivec2(address),0);
+  vec2 bits=mod(address,4.);
+  lumenBase=vec4(floor(address/4.)/255.,dot(bits,vec2(1.,4.))/255.,cover);
+  lumenMeta.rgb=vec3(float(textureSize(cityDepth,0).x)/4096.,size.y/4096.,local.x*local.y);
 }
 #endif
 `
