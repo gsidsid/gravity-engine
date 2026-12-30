@@ -1,3 +1,5 @@
+import { namiRails, namiWeb, webFoot, webX, webLean } from './namiPlan.ts'
+
 // Nami's cloth and frame have matching dimensions through both side
 // glasses and the Alpine winding sash. Work in the same sheared chair
 // coordinates as roadGlass, on the near ray only. No map or extra pass.
@@ -68,7 +70,6 @@ export const namiCover=String.raw`
                 vec3 wool=lotCode>=42.?vec3(.309,.275,.217):
                   lotCode>=21.?vec3(.204,.268,.313):vec3(.192,.249,.235);
                 vec3 shell=vec3(.086,.092,.101);
-                if(second)leatherEdge=mix(vec3(.121,.127,.143),wool,.26);
                 float y=r.y+size.y;
                 float end=abs(r.x)-size.x*.673+(rest?.174:.403)*max(.0,r.y-size.y+.132);
                 // A wrapped headrest. Continue the textile over its
@@ -89,16 +90,18 @@ export const namiCover=String.raw`
                   facing*=1.-.183*edge;
                   facing+=vec3(.117,.098,.071)*(1.-smoothstep(.001,.005+aa,abs(seam-.008)));
                 }else if(second){
-                  // Shallow vertical channels stop below the piping on
-                  // the folded upper rail. The centre back splits once.
-                  float binding=abs(r.x)-size.x+.044;
-                  float course=1.-smoothstep(.002,.006+aa,abs(y-.329+.064*r.x));
-                  float rib=abs(fract(14.*r.x+.5)-.5);
-                  float bunch=1.-smoothstep(.022,.124+aa*8.,rib);
-                  facing=mix(wool,leatherEdge,smoothstep(-.038-aa,.004+aa,binding));
-                  facing*=1.-.127*bunch-.197*course;
-                  facing+=.062*(1.-smoothstep(.002,.007+aa,abs(binding)));
-                  if(y>.365)facing=mix(facing,leatherEdge,.56);
+                  // The two inserts follow the headrests on an unequal
+                  // pair of leaves. Bind the top with the same cut of
+                  // hide as the front shoulder, retaining the fold.
+                  float offset=abs(r.x+centre.x);
+                  float binding=abs(r.x)-size.x+.055;
+                  float yoke=y-.294+.164*offset;
+                  float rib=abs(fract((r.y+.358*offset)*15.+.5)-.5);
+                  float pinch=1.-smoothstep(.018,.103+aa*9.,rib);
+                  float welt=max(binding,yoke);
+                  rollStitch=1.-smoothstep(.002,.006+aa,abs(welt+.006));
+                  facing=mix(wool*(1.-.17*pinch),leatherEdge,smoothstep(-.014-aa,.009+aa,welt));
+                  facing*=1.-.31*(1.-smoothstep(.001,.006+aa,abs(yoke)));
                 }else{
                   float rib=abs(fract((r.y+.358*abs(r.x))*15.+.5)-.5);
                   float pinch=1.-smoothstep(.018,.103+aa*9.,rib);
@@ -106,9 +109,9 @@ export const namiCover=String.raw`
                   // Sew the yoke down over each outer bolster. The
                   // weave turns up toward the shoulder, while the low
                   // carrier and side bolster meet in a welt over foam.
-                  float yoke=y-(second?.334:.349)+abs(r.x)*.182+.461*r.z;
+                  float yoke=y-.349+abs(r.x)*.182+.461*r.z;
                   float ridge=1.-smoothstep(.001,.005+aa,abs(yoke));
-                  float toe=y-(second?.226:.176)-.55*r.z;
+                  float toe=y-.176-.55*r.z;
                   float lower=1.-smoothstep(-.006-aa,.005+aa,toe);
                   facing=mix(facing,leatherEdge*.892,smoothstep(.0,.021+aa,yoke));
                   facing=mix(facing,vec3(.17,.146,.128),lower*(1.-panel));
@@ -122,7 +125,7 @@ export const namiCover=String.raw`
                   float grip=abs(length(vec2(max(0.,abs(r.x)-.079),r.y-.136))-.017);
                   shell+=.067*(1.-smoothstep(-aa,aa,pocket))+.076*edgeBack;
                   shell+=vec3(.138,.122,.108)*(1.-smoothstep(.001,.006+aa,grip));
-                  if(!second&&r.x*sign(x)>.159){
+                  if(r.x*sign(x)>.159){
                     float tab=max(abs(r.z-.01)-.017,abs(y-.297-.179*r.z)-.007);
                     float loop=1.-smoothstep(-aa,aa,tab);
                     facing=mix(facing,vec3(.512,.463,.347),loop);
@@ -138,20 +141,22 @@ export const namiCover=String.raw`
 // of reels occupies one plane just inboard of the door. The roller
 // plate, turned web and loose tongue stay within that plane, so even
 // oblique rays cannot pick up the anchor over the nearer seat.
+const front=namiWeb(true),rear=namiWeb(false)
 export const namiGuides=String.raw`
           if(senTrim){
             for(int sideIndex=0;sideIndex<2;sideIndex++){
               float side=sideIndex==0?1.:-1.;
-              float den=side*D.x-.026*D.y;
+              float den=side*D.x-(${webLean})*D.y;
               if(abs(den)<.009)continue;
-              float t=(.612+.026*(P.y-.769)-side*P.x)/den;
+              float t=(${webX}+(${webLean})*(P.y-${webFoot})-side*P.x)/den;
               if(t<=.0||t>=closest)continue;
               vec2 yz=P.yz+D.yz*t;
               bool front=yz.y>-.62;
-              float span=front?.626:.581;
-              float y=yz.x-.769,h=y/span;
+              float span=front?${front.span}:${rear.span};
+              float y=yz.x-${webFoot},h=y/span;
               if(h<-.05||y>span+.047)continue;
-              float z=yz.y-(front?mix(-.129,-.165,h):mix(-1.308,-1.102,h));
+              float z=yz.y-(front?mix(${front.low.toFixed(6)},${front.high.toFixed(6)},h):
+                mix(${rear.low.toFixed(6)},${rear.high.toFixed(6)},h));
               if(abs(z)>.094)continue;
               float belt=max(abs(z)-.0235,y-span);
               float stop=span*(front ? .508 : .357);
@@ -245,10 +250,14 @@ export const namiMeter=String.raw`
 // opening. Show the same physical seat across its upper edge. The 319
 // tag guarantees that the near film was submitted. Rays on the fixed
 // quarter and all three intact sides keep the full cabin calculation.
+function atHeight(index:number){
+  const [z,y,,end,h]=namiRails[index]
+  return z+'+('+((end-z)/(h-y)).toFixed(6)+')*(P.y-'+y+')'
+}
 export const namiSash=String.raw`
             if(cabinID==11&&lotCode<21.&&flank&&P.x<0.&&D.x>.0&&abs(fitted.x-319.)<.25){
-              float post=-.184-.05204*(P.y-.888);
-              float latch=.944-.58646*(P.y-.895);
+              float post=${atHeight(3)};
+              float latch=${atHeight(4)};
               if(P.z>post&&P.z<latch)discard;
             }
 `

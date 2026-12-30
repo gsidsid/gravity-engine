@@ -185,11 +185,12 @@ export function innerCard(b:Car,f:Frame,s:number,a:V,c:V){
 }
 
 type Opening = {hand:number;index:number;draw:(b:Car,p:Hole)=>void}
+type SideTrim = {sail:(side:number,p:Hole)=>void; divider:number}
 export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Opening,
     roof?:(b:Car,s:number)=>void, backed=b.model===3,
     // The landau callback on gauge four belongs to the Ordo alone.
     // Other curved lights opt in at the body drawing.
-    backlightBow=b.model===4 && roof ? .012 : 0, backlightShoulder=0) {
+    backlightBow=b.model===4 && roof ? .012 : 0, backlightShoulder=0, trim?:SideTrim) {
   const {t,model,mid}=b
   const foot=(i:number,s:number):V=>{
     const [z]=posts[i],r=rib(f,z)
@@ -209,14 +210,19 @@ export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Open
     if(!roof)t.beam(black,add(a,[0,.016,-s*.016]),add(c,[0,.016,-s*.016]),.068,.063)
     for(let j=1;j<=last;j++){
       const a=head(j-1,s),c=head(j,s),d=foot(j,s),e=foot(j-1,s)
-      if(opening?.hand===s && opening.index===j)opening.draw(b,[a,c,d,e])
+      if(trim && j===solid)trim.sail(s,[a,c,d,e])
+      else if(opening?.hand===s && opening.index===j)opening.draw(b,[a,c,d,e])
       else aperture(b,[a,c,d,e],[s,0,0],true,backed,j===solid)
       if(mid) {
         innerCard(b,f,s,e,d)
         const a0=add(e,[0,.016,0]),a1=add(d,[0,.016,0])
         t.beam(rubber,mix(a0,a1,.011),mix(a0,a1,.989),.031,.027)
       }
-      if(j!==last && b.fine){
+      // A stamped sail has its own folded edge. A bonded quarter only
+      // needs the narrow dark web between the two pressure seals.
+      if(trim && j===trim.divider){
+        if(b.fine)t.beam(rubber,c,d,.028,.032,.004)
+      }else if(j!==last && b.fine && !(trim && j===solid)){
         const dir:V=[s,0,0]
         t.beam(j===solid?b.ink:black,c,d,.053,.062,.009)
         t.beam(steel,add(c,mul(dir,.027)),add(d,mul(dir,.027)),.011,.019)

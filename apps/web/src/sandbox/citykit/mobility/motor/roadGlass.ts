@@ -2,6 +2,7 @@ import { cabSun, cabExposure, cabContrast } from './cabExposure.ts'
 import { gtTrim } from '../workshop/gtTrim.ts'
 import { coupeForm, coupeRoll, coupeCarrier, coupeStays, coupeDash } from '../workshop/vesperCockpit.ts'
 import { namiForm, namiBolster, namiCover, namiGuides, namiHoop, namiMeter, namiSash } from '../workshop/namiUpholstery.ts'
+import { namiRails } from '../workshop/namiPlan.ts'
 import { sojiWindows, sojiShoulder, sojiBack, sojiRack, sojiEntry } from '../workshop/sojiCabin.ts'
 import { h82Rails, h82X } from '../workshop/h82Plan.ts'
 import { coupeRails } from '../workshop/coupePlan.ts'
@@ -35,13 +36,7 @@ const stations:Rail[][]=[
     [-1.012,.88624,.81027, -.776,1.312,.651],
     [-.642,.865,.802, -.552,1.353,.667],
     [1.158,.826,.811, .404,1.301,.616],
-  ],[
-    [-2.061,1.043,.776, -1.326,1.393,.608],
-    [-1.510,.963,.843, -.991,1.511,.673],
-    [-.184,.888,.828, -.221,1.599,.734],
-    [.944,.895,.831, .537,1.589,.706],
-    [1.611,.848,.798, .878,1.486,.632],
-  ],[
+  ],namiRails,[
     [-2.017,1.021,.849, -1.896,1.618,.736],
     [-1.277,.98737,.84752, -1.293,1.651,.764],
     [-.111,.928,.839, -.173,1.653,.762],
@@ -65,7 +60,7 @@ const sidelights=stations.map((rails,i)=>{
   const panels:string[]=[]
   const span=(a:Rail,b:Rail,k:number)=>Math.hypot(a[k]-b[k],a[k+1]-b[k+1],a[k+2]-b[k+2])
   const height=(p:Rail)=>Math.hypot(p[0]-p[3],p[1]-p[4],p[2]-p[5])
-  for(let j=i===0||i===3||i===4||i===7?2:1;j<rails.length;j++){
+  for(let j=i===0||rails===namiRails||i===3||i===4||i===7?2:1;j<rails.length;j++){
     const a=rails[j-1],b=rails[j]
     const slope=(b[3]-b[0])/(b[4]-b[1])
     const test=j===rails.length-1?'':'if(at.z<'+b[0]+'+(at.y-'+b[1]+')*'+slope.toFixed(6)+')'
@@ -460,7 +455,8 @@ const chairs = String.raw`
           vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.296,.203,.129):
             coach?vec3(.096,.184,.177):vec3(.106,.124,.14);
           if(cabinID==10)leather=rotTrim?vec3(.173,.161,.142):vec3(.281,.164,.109);
-          if(cabinID==11)leather=vec3(.238,.219,.196);
+          if(cabinID==11)leather=lotCode>=42.?vec3(.337,.208,.139):
+            lotCode>=21.?vec3(.247,.28,.297):vec3(.307,.222,.166);
           if(cabinID==12)leather=vec3(.136,.151,.143);
           if(soji)leather=lotCode>=42.?vec3(.214,.124,.086):
             lotCode>=21.?vec3(.102,.149,.18):vec3(.087,.174,.154);
@@ -623,7 +619,7 @@ const chairs = String.raw`
               float bolster=smoothstep(.54,.904,abs(r.x)/size.x);
               float roll=smoothstep(.0,.035,r.y+size.y);
               float ribs=1.-smoothstep(.031,.105+aa*12.,abs(fract(r.y*12.+.5)-.5));
-              vec3 cloth=cabinID==11&&x>0.&&!second?vec3(.294,.163,.106):leather;
+              vec3 cloth=leather;
               if(riva&&chair>0)cloth=cover;
               vec3 upholstery=cloth*(.75+.25*roll)*(edge?.76:1.);
               upholstery*=.66+.34*smoothstep(-size.y,size.y,r.y);
