@@ -18,7 +18,7 @@ test('isolated fragment controls preserve submission, coverage and all attachmen
   same(1, port, '  let site = fragmentInputs.site;')
   assert.ok(port.includes('s.kind=7.;') && port.includes('s.kind=2.;'))
   assert.ok(!port.includes('textureSampleGrad(grainMap,'))
-  assert.ok(!city.includes('  s = cityLight(s,input.site,n);'))
+  assert.ok(!city.includes('  s = cityLight(s,input.site,cityNormal,cityEye);'))
   assert.ok(city.includes('terminalFlood(s,input.site') && city.includes('cityTop(s,eye,n'))
   assert.ok(city.includes('discard;') && city.includes('textureSampleLevel(portFlux'))
   for(const i of [0,1,2,3]) assert.ok(city.includes('fragmentOutputs.fragData'+i+' ='))

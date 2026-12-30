@@ -27,7 +27,7 @@ const cases = {
 #endif
 `)],
   'city-light': ['port/exterior/surface.wgsl.ts', source => section(source,
-    '  s = cityLight(s,input.site,n);', '  s.light += terminalFlood(s,', '  // diagnosticCityLight\n#ifndef CITY_SHAPES\n')],
+    '  s = cityLight(s,input.site,cityNormal,cityEye);', '  s.light += terminalFlood(s,', '  // diagnosticCityLight\n#ifndef CITY_SHAPES\n')],
   ground: ['land/appearance.wgsl.ts', source => {
     // The biome mix, interpolated exposure, contact cuts, water coverage
     // and reflected colour still use the normal renderer. Neutral samples

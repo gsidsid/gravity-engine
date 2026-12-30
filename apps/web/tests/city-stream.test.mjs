@@ -470,7 +470,10 @@ test('a near street waits for worker lighting and never exposes a partial model'
   assert.ok(near.mesh)
   assert.equal(near.mesh.isVisible, false)
   assert.equal(near.mesh.parent, root)
-  assert.deepEqual(near.mesh.getIndices(), expected.mesh.getIndices())
+  // The worker narrows small index buffers for transfer. Check precision
+  // and every submitted index against the ordinary JavaScript mesh.
+  assert.ok(near.mesh.getIndices() instanceof Uint16Array)
+  assert.deepEqual(Array.from(near.mesh.getIndices()), Array.from(expected.mesh.getIndices()))
   for (const kind of expected.mesh.getVerticesDataKinds()) {
     assert.deepEqual(near.mesh.getVerticesData(kind), expected.mesh.getVerticesData(kind))
   }

@@ -76,8 +76,8 @@ function instrument(code, file) {
       '    globalThis.__flightWork.gravel(root,eye,clearance,pebbledFrame)')
   }
   if (file === 'urban/daylight/projection') {
-    code = mark(code, 'width * .29) job = undefined',
-      "width * .29) {globalThis.__flightWork.daylight('drop',job.field,eye); job = undefined}")
+    code = mark(code, 'dark !== job.night))) job = undefined',
+      "dark !== job.night))) {globalThis.__flightWork.daylight('drop',job.field,eye); job = undefined}")
     code = mark(code, 'if (job.lines.next().done)',
       "globalThis.__flightWork.daylight('paint',job.field,eye)\n      " +
       "if (globalThis.__flightWork.run('city.daylight.paint',()=>job.lines.next().done))")
@@ -89,20 +89,20 @@ function instrument(code, file) {
   if (file === 'urban/capital') {
     // Count only placements accepted by the current frustum. Pending
     // buildings still receive their completed profile for this frame.
-    const house = 'streets.house(mesh,book.matrix,i)'
+    const house = 'stand(mesh,i)'
     code = mark(code, house, 'const before=mesh.count\n      ' + house +
       '\n      if(mesh.count>before&&sharedWall(f,k))globalThis.__flightWork.wall(type,level,distance)')
     code = mark(code, 'let distant=false', 'let distant=false,awaiting=-1')
-    code = mark(code, 'if(dist<reach&&near(j,dist,h))continue',
-      'if(dist<reach){if(near(j,dist,h))continue;if(sharedWall(type>>2,type&3))awaiting=dist}')
-    const profile = 'if(!distant)streets.house(mass[type],book.matrix,j)'
-    code = mark(code, profile, 'if(!distant){const before=mass[type].count;streets.house(mass[type],book.matrix,j);' +
+    code = mark(code, 'if(dist<reach&&near(j,dist,h,ward))continue',
+      'if(dist<reach){if(near(j,dist,h,ward))continue;if(sharedWall(type>>2,type&3))awaiting=dist}')
+    const profile = 'if(!distant)stand(mass[type],j)'
+    code = mark(code, profile, 'if(!distant){const before=mass[type].count;stand(mass[type],j);' +
       'if(awaiting>=0&&mass[type].count>before)globalThis.__flightWork.wall(type,0,awaiting)}')
     code = mark(code, '    const wall=streetLens()', "    globalThis.__flightWork.run('city.wards',()=>{\n    const wall=streetLens()")
     code = mark(code, '      seen.set(settled)', "      globalThis.__flightWork.run('city.reuse',()=>seen.set(settled))")
     code = mark(code, '      if(capture){', "      if(capture){globalThis.__flightWork.run('city.distant',()=>{")
     code = mark(code, '        streets.endDistant()', '        streets.endDistant()\n        })')
-    code = mark(code, '    streetLife.draw()', '    })\n    streetLife.draw()')
+    code = mark(code, '    streetLife.draw(eye)', '    })\n    streetLife.draw(eye)')
     code = mark(code, '    signs.draw()', "    signs.draw()\n    globalThis.__flightWork.run('city.links',()=>{")
     code = mark(code, '    lower.finish()', '    lower.finish()\n    })')
   }
