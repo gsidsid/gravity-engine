@@ -16,7 +16,7 @@ import { effects } from '../src/sandbox/terrain/effects.ts'
 
 export async function exercise(fixture) {
   const { scene, Vector2, Vector3, Vector4, RawTexture, Constants } = fixture
-  const { root, shot, finish } = stage(fixture, { native: false })
+  const { root, shot, finish } = stage(fixture)
   const camera = scene.activeCamera
   const air = new Airflow()
   const guide = new RawTexture(new Float32Array(4), 1, 1, Constants.TEXTUREFORMAT_RGBA,
