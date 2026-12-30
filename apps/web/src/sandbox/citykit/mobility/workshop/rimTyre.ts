@@ -5,6 +5,7 @@ import type { Jig } from './rimTool'
 const trough = metal.elastic(0x080b0c), returnWall = metal.elastic(0x111314)
 const gum = metal.elastic(0x17191a), bead = metal.elastic(0x1d2123), raised = metal.elastic(0x2d3030)
 const wet = metal.elastic(0x212527), winter = metal.elastic(0x24282a), gravel = metal.elastic(0x252421)
+const polishedHeel = metal.elastic(0x292d2f), stoneEdge = metal.elastic(0x34312b)
 const wetEdge = metal.elastic(0x1a1e1e), winterEdge = metal.elastic(0x232729), gravelEdge = metal.elastic(0x22201d)
 
 type Sample = { p: V; n: V }
@@ -54,6 +55,8 @@ function shoulders(q: Jig, crown: number, belt: Coating, edge: Coating) {
   const entryAt = (i:number) => i%(count/4)===0 ? 0 : .248*center(i)
   const inner = (j:number) => sample(q,fine?.037:crown,r,j*pitch,0)
   const heel = (j:number) => sample(q,.106,.322,j*pitch,.816)
+  const recess = dry?.0029:cold?.0048:.0036
+  const wall = dry?stoneEdge:polishedHeel
   for(let i=0;i<count;i++){
     const shift = center(i), width = span*(1+shift)
     const entry = entryAt(i)
@@ -65,6 +68,9 @@ function shoulders(q: Jig, crown: number, belt: Coating, edge: Coating) {
       const row=[ridge(i-width*.31,0),ridge(i,.0042),ridge(i+width*.31,0),ridge(i+1-span*(1+center(i+1))*.31,0)]
       fillet(q,belt,inner(i),inner(i+1),row)
       fillet(q,edge,heel(i),heel(i+1),row)
+      const toe = (a:number) => sample(q,.115,.306,a*pitch,.971)
+      skin(q,gum,heel(i),toe(i),heel(i+1))
+      skin(q,gum,heel(i+1),toe(i),toe(i+1))
       continue
     }
     const crownPoint=(a:number,h:number)=>sample(q,crown,r-h,a*pitch,.114)
@@ -75,7 +81,25 @@ function shoulders(q: Jig, crown: number, belt: Coating, edge: Coating) {
     ]
     const run=groove(crownPoint,depth),roll=groove(treadPoint,depth*.692)
     fillet(q,belt,inner(i),inner(i+1),run)
-    fillet(q,edge,heel(i),heel(i+1),roll)
+    // Carry each slot over the edge. Its two flanks are cut into
+    // the rubber and meet at one drain floor on the heel. The
+    // shoulder guards end at the first sidewall bead mould line.
+    const a=heel(i), d=heel(i+1)
+    const cut=sample(q,.106-recess,.322-.54*recess,(i+.49*width)*pitch,.816)
+    const exit=sample(q,.106,.322,(i+width)*pitch,.816)
+    skin(q,returnWall,a,roll[0],roll[1],true)
+    skin(q,returnWall,a,roll[1],cut,true)
+    skin(q,trough,cut,roll[1],roll[2],true)
+    skin(q,returnWall,cut,roll[2],exit,true)
+    skin(q,returnWall,exit,roll[2],roll[3],true)
+    skin(q,edge,exit,roll[3],d)
+    skin(q,edge,d,roll[3],roll[4])
+    const toe=sample(q,.115,.306,i*pitch,.971)
+    const next=sample(q,.115,.306,(i+1)*pitch,.971)
+    skin(q,returnWall,toe,a,cut,true)
+    skin(q,returnWall,toe,cut,exit,true)
+    skin(q,i%4===phase?wall:edge,toe,exit,d)
+    skin(q,edge,toe,d,next)
     for(let j=0;j<4;j++){
       const m=j===3?belt:j===1?trough:returnWall
       skin(q,m,run[j],run[j+1],roll[j],j!==3)
@@ -86,13 +110,13 @@ function shoulders(q: Jig, crown: number, belt: Coating, edge: Coating) {
 
 // A raised wear index and direction pairs are part of the vulcanised
 // cheek. Sink their complete perimeter into the wall, leaving just
-// the narrow 1.5 mm trapezoidal crown to catch grazing light.
+// the narrow trapezoidal crown to catch grazing light.
 function witnesses(q: Jig) {
   const { t, s, at, z } = q
   const bar = (a:number,p:number,b:number,h:number,width:number,m:Coating) => {
     const point=(u:number,side:number,x:number) => at(x,p+(h-p)*u,a+(b-a)*u+side*width)
-    const l=point(0,-1,.1147),r=point(0,1,.1147),u=point(1,-1,.1147),v=point(1,1,.1147)
-    const low=point(.085,0,.1171),high=point(.915,0,.1171)
+    const l=point(0,-1,.1133),r=point(0,1,.1133),u=point(1,-1,.1133),v=point(1,1,.1133)
+    const low=point(.085,0,.1179),high=point(.915,0,.1179)
     const n:V=[s,0,0]
     t.face([l,r,low],m,n)
     t.face([u,v,high],m,n)
@@ -104,29 +128,30 @@ function witnesses(q: Jig) {
   for(let j=0;j<4;j++){
     const a=j*tau/4+(z<0?.215:.087)
     // A pair of directional witness bars precedes the factory block.
-    bar(a,.281,a+.028*s,.2895,.009,raised)
-    bar(a,.299,a+.028*s,.2905,.009,raised)
+    bar(a,.281,a+.032*s,.2895,.013,raised)
+    bar(a,.299,a+.032*s,.2905,.013,raised)
     const code = j%2===0 ? [1,.68,.68,.9,1] : [.64,1,.8]
     for(const [k,b] of code.entries()){
-      const v=a+(.059+k*.021)*s
-      bar(v,.282,v+.006*s,.282+.017*b,.007,k===0?raised:bead)
+      const v=a+(.072+k*.032)*s
+      bar(v,.282,v+.014*s,.282+.017*b,.011,k===0?raised:bead)
     }
   }
 }
 
 function cheek(q:Jig) {
-  // Blend the transition from tread to sidewall. The turned lower
-  // protector is a hard step to protect the polished outer wheel lip.
+  // A three-millimetre mould break divides the scuffed shoulder
+  // from the darker vulcanised rubber carrying the wear witnesses.
   const profile=(i:number)=>{
     const a=i*tau/q.count
-    return [sample(q,.106,.322,a,.816),sample(q,.115,.306,a,.971),sample(q,.116,.278,a,1)]
+    return [sample(q,.115,.306,a,.971),sample(q,.1137,.302,a,.998),sample(q,.116,.278,a,1)]
   }
   let row=profile(0)
   for(let i=1;i<=q.count;i++){
     const next=profile(i)
     for(let j=0;j<2;j++){
-      skin(q,gum,row[j],row[j+1],next[j])
-      skin(q,gum,next[j],row[j+1],next[j+1])
+      const stock=j===0?returnWall:gum
+      skin(q,stock,row[j],row[j+1],next[j],j===0)
+      skin(q,stock,next[j],row[j+1],next[j+1],j===0)
     }
     row=next
   }

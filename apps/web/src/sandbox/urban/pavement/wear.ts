@@ -13,6 +13,12 @@ export const streetWear = String.raw`
   float outside=step(-1.5,fitted.x);
   float dry=float(portDust.w>.26&&portDust.w<.45);
   float polarWeight=step(.48,portDust.w);
+  // The ordinary viaduct carries the undeformed offset on its hot
+  // running faces. Keep the street, all other decks and indoor uses
+  // on their original charts. Both shader paths use this same datum.
+  float chain=-224.-fitted.y;
+  bool viaduct=(coat==76||coat==77)&&abs(fitted.x+1.)<.001&&chain>.438&&chain<12.402;
+  float shoulder=0.,sweep=0.,wash=0.;
   vec2 world=siteP.xz;
   float bank=.5,scuff=.5,bed=.5,stone=.5,fines=.5,pitting=0.,grit=0.;
   float damage=0.,rub=0.;
@@ -20,6 +26,31 @@ export const streetWear = String.raw`
     bank=siteNoise(world*vec2(.132,.071));
     scuff=siteNoise(world*vec2(.327,.48)+bank*.62);
     if(roadRange>0.)bed=siteNoise(world*.0371+vec2(17.4,5.2));
+    if(viaduct){
+      // Follow first and pitch in motorways/timetable and the .84 m
+      // tyre offsets in ordinary/wear. Ribbons in all three lanes meet
+      // continuously even when a curved panel changes detail level.
+      float lane=chain-(2.42+3.76*clamp(floor((chain-.54)/3.76),0.,2.));
+      float wander=(bank-.5)*.109+(scuff-.5)*.063;
+      float track=abs(abs(lane+wander)-.84);
+      float blur=min(.194,span*.76);
+      float channel=1.-smoothstep(.041-blur,.251+blur,track);
+      wheel=asphalt*channel*roadRange;
+      // Restore nominal binder roughness before applying pressure.
+      // A close-in engraved band is already .208 smoother. Rebuild
+      // the same continuous gradient from either side of that band.
+      if(asphalt>.5&&coating<.71)surface=min(.984,surface+.208);
+      surface-=.266*wheel;
+      shoulder=max(1.-smoothstep(.628,1.312,chain),smoothstep(10.914,12.084,chain));
+      // Wind along the guard and rubber over the wheel paths polish
+      // narrow streaks. Longitudinal phase comes from the site, never
+      // from the per-instance origin which resets every 36 metres.
+      wash=bank*.46+scuff*.34+bed*.20;
+      if(closeRange>0.){
+        sweep=(siteNoise(vec2(chain*12.47+scuff*.62,bank*4.92+bed*.75))-.5)
+          *(1.-smoothstep(.017,.114,span));
+      }
+    }
     if(closeRange>0.){
       // Exposed aggregate clumps in the binder. Chips span 5–18 mm
       // and their pale arris and occluded underside share one contour.
@@ -31,7 +62,7 @@ export const streetWear = String.raw`
       // paths plus braking allowance. The polished contact is narrower.
       // Roll off its tint AND roughness before the edge, so a light raking
       // across loose sand never reveals a pair of unbroken ruler lines.
-      if(wheel>.5&&outside>.5){
+      if(!viaduct&&wheel>.5&&outside>.5){
         float distanceToRoller=abs(abs(abs(at.y)-2.35)-.849);
         float offset=(bank-.5)*.065+(scuff-.5)*.092;
         float cuff=.119+offset+(stone-.5)*.085+(fines-.5)*.067;
@@ -97,8 +128,13 @@ export const streetWear = String.raw`
     // crossings and halt lines. A wheel closes the pores but allows some
     // churned gravel under braking, especially where two repairs meet.
     float glaze=smoothstep(.41,.758,.43*bank+.57*scuff-.11*pitting);
+    if(viaduct){
+      mottling*=.46;
+      grit*=.81;
+    }
     rub=wheel*glaze;
     float chip=marked*closeRange*clamp(1.37*pitting+.12-.25*scuff,0.,1.);
+    if(viaduct)chip*=.49;
     brightness*=max(.31,1.+mottling*(.84-.42*marked)
        +grit*(.77+.31*asphalt-.26*wheel)-wheel*.041-.156*rub-.63*chip);
     surface+=wheel*.187-.102*rub+.12*(scuff-.5)+.073*(bank-.5)+.163*chip;
@@ -108,12 +144,25 @@ export const streetWear = String.raw`
   if(coat==76||coat==77){
     float press=asphalt*(1.-wheel*.61);
     float oil=smoothstep(.614,.891,.48*bank+.34*bed+.18*scuff);
-    brightness*=1.+press*(bed-.5)*.292-oil*.237;
+    if(viaduct)oil*=.51;
+    brightness*=1.+press*(bed-.5)*(viaduct?.146:.292)-oil*.237;
     surface-=oil*.116+wheel*.028;
     // Keep forecourt rubber under a roof. Outside, a sparse set of
     // utility trenches cuts through the compacted course. Use a different
     // extent, age and shoulder for each saw cut, never a repeated decal.
-    if(roadRange>0.&&outside>.5){
+    if(viaduct){
+      // Saw cuts at service trenches belong on city streets. Physical
+      // joints and incident repairs are already laid into this deck.
+      // Wheel drag and polishing run along traffic. Lane paint sheds
+      // small flecks first at the edges of the thermoplastic.
+      float polish=(.31+.69*wash)*wheel;
+      float edge=chain<.94?abs(chain-.68):chain>11.36?abs(chain-11.84):min(abs(chain-4.3),abs(chain-8.06));
+      float fringe=smoothstep(.026,.086+min(.085,span),edge);
+      float paintLoss=marked*closeRange*(.049+.264*fringe)*smoothstep(.39,.82,wash+pitting*.22+sweep*.133);
+      brightness*=1.+asphalt*sweep*(.043+.126*polish)-paintLoss-.042*polish;
+      surface+=.118*paintLoss-.033*polish+.031*sweep*asphalt;
+      damage=clamp(.372*pitting+.691*paintLoss,0.,1.);
+    }else if(roadRange>0.&&outside>.5){
       vec2 pitch=vec2(6.32,5.57);
       vec2 bay=(world+vec2(8.14,-3.79))/pitch;
       bay.x+=.409*mod(floor(bay.y),2.);
@@ -259,7 +308,18 @@ export const streetWear = String.raw`
     float sidewalk=float(coat==78);
     float dustBed=clamp(.59*damage+.243*pitting+.132*scuff,0.,1.);
     float acrossPaint=1.-.77*marked;
-    if(dry>.5){
+    if(viaduct){
+      // Fast traffic keeps the middle clear. Entrained sand and salt
+      // settle at the actual .44 m divider and the outer slotted drain.
+      // The porous asphalt takes a trace even between two wheel runs.
+      float trough=smoothstep(.246,.796,wash+dustBed*.216+sweep*.089);
+      float drift=clamp(.066+.174*trough+.643*shoulder*(.5+.66*trough)+sweep*.057,0.,1.);
+      float film=drift*acrossPaint*roadRange*(1.-.843*wheel);
+      vec3 mineral=dry>.5?vec3(1.103,.653,.231):mix(vec3(.158,.153,.126),vec3(.467,.505,.56),polarWeight);
+      pavementTint+=film*mineral;
+      surface=mix(surface,.871,film*.529);
+      slope*=1.-film*.418;
+    }else if(dry>.5){
       vec2 wind=vec2(dot(world,vec2(.917,.399)),dot(world,vec2(-.399,.917)));
       float wave=siteNoise(wind*vec2(.239,1.34)+vec2(scuff*.7,bank*1.83));
       // On a street section the longitudinal local axis begins at
