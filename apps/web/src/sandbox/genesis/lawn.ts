@@ -1069,6 +1069,7 @@ export function lawn(
     waiting: 0,
     whole: false,
   }
+  const overlap = { visible: false, ready: false, offer: fields.offer, inherit: fields.inherit }
   let turn = 1,
     gone = false
   function hand() {
@@ -1586,8 +1587,12 @@ export function lawn(
     // The chart follows in whole squares, and wraps round in its texture.
     const surveying = !paved && above < 500
     chartAt.set(x, z, surveying ? 1 : 0, above)
+    overlap.visible = fields.stats.blades > 0
+    overlap.ready = false
     if (surveying) {
       let changed = false
+      const hidden = !root.isEnabled() && !!data.globe && !data.town && !data.port
+      let covered = hidden && overlap.visible
       const wide = across / block
       texels.forEach((texel, scale) => {
         const side = texel * block
@@ -1599,6 +1604,18 @@ export function lawn(
               v = ((j % wide) + wide) % wide
             const slot = (scale * wide + v) * wide + u,
               key = i + ' ' + j
+            // Hand off on actual coverage of the broad colour chart, not
+            // jobs sent. All cells of a square share the same fade byte.
+            if (covered && scale === texels.length - 1) {
+              const dx = (i + .5) * side - x, dz = (j + .5) * side - z
+              const visible = line ? line.chart(dx, dz, side, 0) < 0 :
+                inSight(cone, dx * gaze.x + dz * gaze.z - above * gaze.y,
+                  dx * dx + dz * dz + above * above, side * Math.SQRT1_2)
+              if (visible && Math.max(Math.abs(dx), Math.abs(dz)) < 2 * side) {
+                const start = ((scale * wide + v) * riseAcross + u) * riseSide
+                if (squares[slot] !== key || rises[4 * start + 1] < 240) covered = false
+              }
+            }
             if (squares[slot] === key) continue
             if (squares[slot] !== undefined) {
               // Hide expired data now, even if the next owner is still
@@ -1611,7 +1628,7 @@ export function lawn(
             const dx = (i + 0.5) * side - x, dz = (j + 0.5) * side - z
             const rank = 3 + Math.hypot(dx, dz) * 0.35 - 2 * scale
             wanted.push({
-              rank: line ? line.chart(dx, dz, side, rank) : rank,
+              rank: line ? line.chart(dx, dz, side, rank, hidden) : rank,
               go() {
                 squares[slot] = key
                 const id = turn++
@@ -1639,6 +1656,7 @@ export function lawn(
         if (tile.progress === 1) arriving.delete(slot)
         changed = true
       }
+      overlap.ready = covered
       const texture = changed && chart.getInternalTexture()
       if (texture)
         (engine as Engine).updateTextureData(texture, rises, 0, chartRows, riseAcross, riseRows)
@@ -1670,6 +1688,7 @@ export function lawn(
   return {
     materials,
     field: fields.materials[0],
+    overlap,
     drawn,
     chart,
     chartAt,
