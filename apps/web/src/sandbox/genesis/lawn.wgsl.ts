@@ -4,10 +4,11 @@ import { fading } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
 import { species } from './kinds.ts'
 import { bladeShape } from './twig.wgsl.ts'
-import { full, litterReach, longest, ranges, span, steps, tallestTuft, thinning, widest } from './pasture.ts'
+import { full, litterReach, longest, ranges, rings, span, steps, tallestTuft, thinning, widest } from './pasture.ts'
 
-/** The plot table wraps in both directions. No two resident plots alias. */
-export const wrap = 32
+import { plotWrap as wrap } from '../renderer/grassSweep.ts'
+
+export { wrap }
 const last = forms.grass.forms[1].until
 const real = (v: number) => v.toFixed(6)
 const spread = ([lo, hi]: readonly [number, number]) => `${real(lo)} + ${real(hi-lo)} *`
@@ -31,6 +32,7 @@ var table: texture_2d<f32>;
 uniform ring: vec4f;
 uniform ringNext: vec2f;
 uniform detailGrain: f32;
+uniform fillLawn: f32;
 uniform grid: vec4f;
 
 // The two axes of the exposure map are sampled independently.
@@ -122,7 +124,15 @@ fn blade() {
   if (lie.x < -1e4) { return; }
   let ratio = ring.y / max(rangeToEye,.001);
   let share = min(1.,ratio*ratio);
-  let keep = share * smoothstep(ring.y,ring.z,rangeToEye) * (1. - smoothstep(next.x,next.y,rangeToEye));
+  let ramp = smoothstep(ring.y,ring.z,rangeToEye);
+  // While the parked camera swings, keep real tufts beneath the arriving blades.
+  var fill = 0.f;
+  if (ring.x == ${real(rings[0].side)} && uniforms.fillLawn > 0. && rangeToEye < ring.z) {
+    let cell = vec2i(floor(xz / ${span}.)) & vec2i(${wrap-1});
+    let ready = textureLoad(table,vec2i(cell.x + cell.y * ${wrap},0),0).z;
+    fill = uniforms.fillLawn * (1. - ready) * smoothstep(3.,10.,rangeToEye) * (1. - ramp);
+  }
+  let keep = share * (ramp + fill) * (1. - smoothstep(next.x,next.y,rangeToEye));
 #else
   let range = rangeToEye - max(0.,rangeToEye - ${full}.) * (1. - uniforms.plotScale);
   let ratio = ${thinning.from} / max(range,.001);
@@ -136,7 +146,8 @@ fn blade() {
   let height = grown * mix(.6,1.,here);
   let opacity = here * smoothstep(${real(last)},${real(fading.from)},height / (rangeToEye*pixel)) * mix(1.,need,mate);
   if (opacity <= 0.) { return; }
-  let wide = max(turn.y*turn.y*${widest}*12.,1.6*grain)*opacity;
+  let wide = max(turn.y*turn.y*${widest}*12.,1.6*grain)*opacity
+           * (1. + 2.4*fill*(1. - smoothstep(11.,36.,rangeToEye)));
   let size = height * (1. - .13*mate);
   let way = 6.2831853 * fract(turn.z + mate*.31);
   let faint = clamp(turn.y*turn.y*${widest}*8. / (1.6*grain),.2,1.);
