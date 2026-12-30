@@ -25,15 +25,15 @@ export function stopMask(b:Car,q:number){
   const route=stations.filter((_,i)=>fine||!(mid?[2,11,15]:[1,3,4,11,13,15]).includes(i))
   const rows=route.map(([x,d,k])=>{
     const p=(y:number,z:number):V=>[x*q,.675+(y-.675)*(1-k*3.31),d+z-nose]
-    // The deep black seal steps forward into a mill-finished bezel.
-    // The two lit faces form the outside of the guides. Empty land
-    // between them takes individual prisms and the reversing lamp.
+    // The bottom guide shares its centre line with the road spill.
+    // Bring the lower weather lip down with it. Keep the top guide
+    // and the reversing lens on the hatch release datum.
     return [
-      p(.535,.133),p(.546,.035),p(.549,.019),p(.556,.011),
-      p(.562,.008),p(.566,.003),p(.57,.001),p(.574,.002),
-      p(.582,.009),p(.591,.01),p(.596,.004),
-      p(.6,0),p(.622,0),p(.626,.004),p(.633,.008),
-      p(.646,.009),p(.651,.012),p(.706,.012),
+      p(.535,.133),p(.54,.035),p(.543,.019),p(.547,.011),
+      p(.551,.008),p(.554,.003),p(.557,.001),p(.56,.002),
+      p(.566,.009),p(.573,.01),p(.577,.004),
+      p(b.beam-.013,0),p(b.beam+.013,0),p(.612,.004),p(.618,.008),
+      p(.633,.009),p(.651,.012),p(.706,.012),
       p(.711,.008),p(.72,.009),p(.724,.004),p(.727,0),
       p(.745,0),p(.749,.004),p(.754,.009),p(.761,.006),
       p(.766,.002),p(.772,.002),p(.778,.009),p(.784,.019),

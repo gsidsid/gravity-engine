@@ -1,4 +1,4 @@
-import { type Car, iron, seal, steel } from '../../../urban/fleet/schedule'
+import { type Car, iron, seal, steel, lamps } from '../../../urban/fleet/schedule'
 import { type V, unit } from '../../../vessel/geometry'
 import { projectorFace } from './lowOptic'
 import { diode } from '../../../motorpool/shop'
@@ -77,17 +77,21 @@ export function headUnit(b:Car,q:number){
     }
   }
   bar(.212,.766,.659,.019)
-  // Dipped and high beam are separately focussed. Each lens has a
-  // short machined tunnel with a lip under the cutoff shield.
-  for(const x of [.432,.613]){
-    bar(x-.046,x+.046,.584,.017,true)
+  // A narrow inboard spot and the larger dipped optic share a level
+  // cut-off. Put the latter over the surveyed beam centre. Their
+  // rocking frames have different widths but one seal and trim gauge.
+  const [pilot,axis]=lamps[b.model]
+  for(const dipped of [false,true]){
+    const x=dipped?pilot:.364
+    const aperture=dipped?.071:.038,half=dipped?.015:.011
+    bar(x-aperture,x+aperture,axis-half,2*half,true)
     if(!mid)continue
     const body=(w:number,h:number,d:number,c:number)=>{
       const ring:[number,number][]=[[-w+c,-h],[w-c,-h],[w,-h+c],[w,h-c],[w-c,h],[-w+c,h],[-w,h-c],[-w,-h+c]]
-      return ring.map(([u,v])=>p(x+u,.593+v,d))
+      return ring.map(([u,v])=>p(x+u,axis+v,d))
     }
-    const a=body(.079,.046,.047,.012),c=body(.077,.045,.014,.011)
-    const e=body(.071,.039,.01,.009),j=body(.063,.034,.016,.006)
+    const a=body(aperture+.035,.047,.047,.014),c=body(aperture+.032,.045,.013,.012)
+    const e=body(aperture+.027,.04,.01,.01),j=body(aperture+.021,.034,.016,.007)
     const shell=a.map((u,i)=>[u,c[i],e[i],j[i]])
     shell.push(shell[0])
     press(b,black,shell,q,0,1)
@@ -95,9 +99,14 @@ export function headUnit(b:Car,q:number){
     press(b,iron,shell,q,2,3)
     t.face(j,smoke,[0,0,1])
     if(fine){
-      t.beam(silver,p(x-.051,.614,.013),p(x+.051,.614,.013),.004,.01)
-      for(const u of [-.048,-.024,0,.024,.048])
-        t.beam(iron,p(x+u,.564,.015),p(x+u,.576,.015),.003,.008)
+      const head=axis+half+.008,foot=axis-half-.006
+      t.beam(silver,p(x-aperture-.006,head,.013),p(x+aperture+.006,head,.013),.003,.009)
+      // Keep the vent slots inside their own recessed cup. A short
+      // shoe below the cut-off limits glare off the retaining screws.
+      for(let i=-2;i<=2;i++){
+        const u=x+.468*i*aperture
+        t.beam(iron,p(u,axis-.031,.015),p(u,foot,.015),.003,.008)
+      }
     }
   }
   // Cast a single amber guide around the outer bend. The broad
@@ -114,7 +123,7 @@ export function headUnit(b:Car,q:number){
   const path=shoulder.filter((_,i)=>fine||(mid?[0,1,3,4,5,6,7,9,10,11]:[0,1,4,6,7,9,10,11]).includes(i))
   const side=path.map(([x,d,u,turn])=>{
     const way=turn*Math.PI*.5
-    const l=.601+.008*u,h=.637-.009*u
+    const l=.601+.008*u,h=.637-.008*u
     const at=(r:number,y:number)=>p(x-Math.sin(way)*r,y,d+Math.cos(way)*r)
     return [at(.044,l-.012),at(.011,l-.01),at(.004,l-.006),at(.0012,l-.003),
       at(0,l),at(0,h),at(.0012,h+.003),at(.004,h+.006),at(.012,h+.01),at(.043,h+.012)]
