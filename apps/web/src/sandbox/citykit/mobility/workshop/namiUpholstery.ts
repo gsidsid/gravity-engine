@@ -1,4 +1,4 @@
-import { namiRails, namiWeb, webFoot, webX, webLean } from './namiPlan.ts'
+import { namiRails, namiWeb, namiShelf, webFoot, webX, webLean } from './namiPlan.ts'
 
 // Nami's cloth and frame have matching dimensions through both side
 // glasses and the Alpine winding sash. Work in the same sheared chair
@@ -189,7 +189,7 @@ export const namiGuides=String.raw`
             // The parcel screen clicks into two ledges behind the rear
             // seats, just below the sill of the hinged screen.
             if(D.y<-.002){
-              float t=(.942-P.y)*inv.y;
+              float t=(${namiShelf}-P.y)*inv.y;
               vec2 at=P.xz+D.xz*t;
               if(t>.0&&t<closest&&abs(at.x)<.69&&abs(at.y+1.49)<.361){
                 float bead=abs(abs(at.y+1.49)-.348);
@@ -252,8 +252,8 @@ export const namiMeter=String.raw`
 
 // The Alpine driver's sash only rises through the lower part of the
 // opening. Show the same physical seat across its upper edge. The 319
-// tag guarantees that the near film was submitted. Rays on the fixed
-// quarter and all three intact sides keep the full cabin calculation.
+// tag guarantees that the near film was submitted. The full door has
+// one pane and the moving edge ends directly against the A-pillar.
 function atHeight(index:number){
   const [z,y,,end,h]=namiRails[index]
   return z+'+('+((end-z)/(h-y)).toFixed(6)+')*(P.y-'+y+')'
