@@ -6,7 +6,7 @@ import { approach, indicator, reach, stagger, traverse, type Driver, type Journe
 
 type Registration = (seed:number,slot:number)=>{id:number,number:number}
 type Trip = {
-  driver:Driver, slot:number, phase:number, span?:Passage, p?:State, signal?:number
+  driver:Driver, slot:number, phase:number, span?:Passage, p?:State, signal?:number, rate?:number
 }
 type Dispatch = { first:number, step:number }
 export type Interchange = {
@@ -172,11 +172,11 @@ function connect(mouths:Mouth[],links:Interchange,lane:Lane,spans:Passage[],leng
         if(t<first.time){
           const distance=first.travel(t)
           const left=first.time-t
-          return {driver,distance,wheel:distance,brake:left<first.trim?1:0,
+          return {driver,distance,wheel:distance,brake:left<first.trim?1:0,airSpeed:first.airSpeed(t),
             signal:left<2?-indicator(time,driver):0}
         }
         const x=(time-event+stagger)*v
-        const {p}=turn.cross(g.gate,time,driver,x,at-reach,true)
+        const {p}=turn.cross(g.gate,time,driver,x,at-reach,true,v)
         return {driver,distance:at+x,wheel:p.wheel,signal:p.signal,brake:0,p}
       }
       const driver=predecessor(i,n)
@@ -185,10 +185,10 @@ function connect(mouths:Mouth[],links:Interchange,lane:Lane,spans:Passage[],leng
       if(remaining<last.time){
         const distance=run-last.travel(remaining)
         return {driver,distance,wheel:start+turn.distance+distance-at-reach,
-          brake:remaining<last.pull?1:0,signal:0}
+          brake:remaining<last.pull?1:0,airSpeed:last.airSpeed(remaining),signal:0}
       }
       const x=(time-event-stagger)*v
-      const {p}=turn.cross(g.gate,time,driver,x,start,false)
+      const {p}=turn.cross(g.gate,time,driver,x,start,false,v)
       return {driver,distance:at+x,wheel:p.wheel,signal:p.signal,brake:0,p}
     })
   }
@@ -216,7 +216,7 @@ function connect(mouths:Mouth[],links:Interchange,lane:Lane,spans:Passage[],leng
         const edge=Math.abs(dt)-reach/g.v
         if(edge<=0){
           const start=entering?g.at-reach:station(g,n)+driver.origin-reach
-          const {p}=turn.cross(g.gate,time,driver,dt*g.v,start,entering)
+          const {p}=turn.cross(g.gate,time,driver,dt*g.v,start,entering,g.v)
           return {driver,slot,phase,p}
         }
         // Take up at most half a headway plus the stagger over 40 s.
@@ -228,7 +228,10 @@ function connect(mouths:Mouth[],links:Interchange,lane:Lane,spans:Passage[],leng
           let clock=g.center+adjusted*rate,k=n
           if(clock<0){clock+=lap;k+=count}
           else if(clock>=lap){clock-=lap;k-=count}
-          return {driver,slot:k,phase:clock,span:locate(spans,clock),
+          // Slope of the same smooth clock correction. Both ownership
+          // changes retain the speed and thus the same slipstream.
+          const rateAt=rate*(1+(rel-dt)*6*u*(1-u)*Math.sign(dt)/approachTime)
+          return {driver,slot:k,phase:clock,span:locate(spans,clock),rate:rateAt,
             signal:!entering&&edge<2?indicator(time,driver):0}
         }
       }

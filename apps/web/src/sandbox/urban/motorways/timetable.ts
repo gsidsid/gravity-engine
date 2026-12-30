@@ -152,7 +152,7 @@ function position(path: Route, d: number, hand: number, offset: number, y: numbe
   // Heading relative to the avenue, unwrapped across the world's ±π seam.
   const yaw = Math.atan2(a1 * s + a2 * c, a1 * c - a2 * s) * -1
   const bend = f <= 0 || f >= 1 ? 0 : (hand * (ux * tz - uz * tx)) / (2 * blend)
-  return { x, z, dx, dz, yaw, bend, y, wheel, grade: 0, signal: 0, brake: 0 }
+  return { x, z, dx, dz, yaw, bend, y, wheel, grade: 0, signal: 0, brake: 0, airSpeed: 0 }
 }
 
 function model(lane: number, key: number) {
@@ -210,7 +210,7 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
             const {driver,distance,wheel,brake,signal} = trip
             const d = berth + (hand > 0 ? distance : run - distance)
             const p = trip.p ?? position(path,d,hand,offset,y+.014,wheel)
-            if (!trip.p) { p.brake=brake; p.signal=signal }
+            if (!trip.p) { p.brake=brake; p.signal=signal; p.airSpeed=trip.airSpeed??0 }
             const range = (p.x-eye.x)**2+(p.y-eye.y)**2+(p.z-eye.z)**2
             // Identical visibility on both sides of the ownership change.
             if (range <= (trip.p ? 1625 : 1650)**2 && (range <= 75**2 || streets.visible(p.x,p.y+1,p.z,6)))
@@ -218,6 +218,7 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
             continue
           }
           const near = Math.min(t, remaining)
+          let airSpeed = near < easing ? creep + accel * near : speed
           let reach =
             near < easing
               ? near * (creep + accel * 0.5 * near)
@@ -226,13 +227,11 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
           // clear cruise, limited to 9.6 m so adjacent slots cannot converge.
           if (near > easing) {
             const k = Math.min(1, (near - easing) / 12)
-            reach +=
-              k *
-              k *
-              (3 - 2 * k) *
-              Math.sin((Math.PI * (near - easing)) / (duration * 0.5 - easing)) *
-              (mix(key + 1) - 0.5) *
-              19.2
+            const phase = (Math.PI * (near - easing)) / (duration * 0.5 - easing)
+            const wave = Math.sin(phase), scale = mix(key + 1) - 0.5, envelope = k*k*(3-2*k)
+            reach += envelope * wave * scale * 19.2
+            airSpeed += (envelope * Math.cos(phase)*Math.PI/(duration*.5-easing) +
+              .5*k*(1-k)*wave) * scale * 19.2
           }
           const wheel = t < remaining ? reach : run - reach
           const d = berth + (hand > 0 ? wheel : run - wheel)
@@ -242,6 +241,7 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
           const deflection = axleSeat(p,id,firstEnd ? d : path.length-d,firstEnd ? hand : -hand,!!clock)
           const range = (p.x - eye.x) ** 2 + (p.y - eye.y) ** 2 + (p.z - eye.z) ** 2
           if (range > 1650 ** 2 || (range > 75 ** 2 && !streets.visible(p.x, y + 1, p.z, 5))) continue
+          p.airSpeed = airSpeed
           p.brake = remaining < easing ? Math.min(1, easing - remaining) : 0
           traffic.push({
             id, deflection,
@@ -259,7 +259,7 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
             // same safe dwell after the wheels leave the sill.
             const outward = end === hand
             const age = outward ? now : duration - now
-            const { drop, loaded, retreat } = stop(clock, end === 1, age)
+            const { drop, loaded, retreat, airSpeed } = stop(clock, end === 1, age)
             const base = y - drop
             const x0 = u + c * end * stroke + s * offset
             const z0 = v - s * end * stroke + c * offset
@@ -272,7 +272,7 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
                 const x = x0+c*end*retreat, z = z0-s*end*retreat
                 const id = trip?.driver.id ?? model(lane.lane, key + 3)
                 const p = { x, z, y:base, dx:hand*c, dz:-hand*s, yaw:0, bend:0,
-                  grade:0, signal:0, brake:1, wheel:(trip?.wheel ?? (outward ? 0 : run)) + (outward ? retreat : -retreat) }
+                  grade:0, signal:0, brake:1, airSpeed, wheel:(trip?.wheel ?? (outward ? 0 : run)) + (outward ? retreat : -retreat) }
                 const deflection = trip ? 0 : axleSeat(p,id,stroke+retreat,outward?1:-1,true,true)
                 if (trip) p.y += .014
                 const range = (x-eye.x)**2+(z-eye.z)**2+(p.y-eye.y)**2

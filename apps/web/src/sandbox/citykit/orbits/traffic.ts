@@ -126,6 +126,7 @@ export function circulate(chunks:Section[],streets:Pick<Streets,'visible'>,time:
         traffic.push({
           id:trip?.driver.id??id,number:trip?.driver.number??1+(code*47)%230,range,
           p:{x,y,z,dx,dz,bend:-angle/a.length,yaw:0,
+            airSpeed:(initial+acceleration*seconds)*(trip?.rate??speed/cruise),
             grade:plane.dx*dx+plane.dz*dz,signal:trip?.signal??0,brake,wheel},
         })
       }
