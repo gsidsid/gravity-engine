@@ -16,6 +16,8 @@ import type { Capital } from './chart'
 import { fleet, rolling, spec } from './fleet'
 import { dispatch, type Passing } from './carriageways/dispatch'
 import { spill } from './carriageways/lighting'
+import { roadDetail, useSilhouette } from './fleet/roadDetail'
+import { silhouette } from './fleet/silhouette'
 import { controls } from './signals/controls'
 
 const limits = [242, 35, 5]
@@ -46,11 +48,12 @@ function* batch(
   theme: PortTheme,
   kit: Facilities,
   id: number,
-  lod: number,
+  lod: number | 'profile',
   contact: ReturnType<typeof rollingContact>,
 ) {
   const g = new Works()
-  fleet(g, theme, id, lod)
+  if (lod === 'profile') silhouette(g,theme,id)
+  else fleet(g, theme, id, lod)
   registerDye(g,id)
   const mesh = yield* worksMesh(g, kit.material, garage, 'Urban • traffic ' + id + '/' + lod)
   mesh.metadata = { gravityMobile: true, skipRadiance: true, city: true }
@@ -58,7 +61,10 @@ function* batch(
   mesh.doNotSyncBoundingInfo = true
   mesh.isVisible = false
   mesh.parent = root
-  const size=limits[lod]+(lod===2?floorCapacity:reserved[lod])
+  // Motion can move a reservation one drawing down. Keep its slot
+  // even when all of the receiving class's ordinary places are full.
+  const size=lod==='profile' ? limits[0] : lod===2 ? limits[2]+floorCapacity :
+    limits[lod]+reserved[lod]+limits[lod+1]+reserved[lod+1]
   const matrix = new Float32Array(16 * size)
   const motorSpeed = new Float32Array(size)
   const phase = new Float32Array(4 * size),
@@ -165,15 +171,18 @@ export function* carriageways(
   garage.setEnabled(false)
   const contact = rollingContact(root, 'Urban')
   const parking = rollingContact(root, 'Forecourt')
-  function* prepare(id: number, lod: number) {
+  function* prepare(id: number, lod: number | 'profile') {
     return yield* batch(garage, root, theme, hardware, id, lod, contact)
   }
   type Batch = ReturnType<typeof batch> extends Generator<unknown, infer T, unknown> ? T : never
-  const models: Batch[][] = []
+  const models: Batch[][] = [], profiles: Batch[] = [], batches: Batch[] = []
   for (let i = 0; i < spec.length + coachworks.length; i++) {
     const base = yield* prepare(i, 0)
     const mid = yield* prepare(i, 1)
+    const profile = yield* prepare(i, 'profile')
     models.push([base, mid])
+    profiles.push(profile)
+    batches.push(base,mid,profile)
   }
   const glow = spill(root)
   const posts = yield* controls(root, garage, theme, hardware)
@@ -182,6 +191,7 @@ export function* carriageways(
     const id = loading
     const complete = yield* prepare(id, 2)
     models[id].push(complete)
+    batches.push(complete)
   }
   let pending: ReturnType<typeof commission> | undefined
   // A sales floor is underneath a public garage. Straight-line distance
@@ -217,7 +227,10 @@ export function* carriageways(
         visible.push(...express)
         visible.sort((a, b) => a.range - b.range)
       }
-      for (const list of models) for (const part of list) part.begin()
+      for (const part of batches) part.begin()
+      const road = roadDetail(root.getScene())
+      const near2 = (47*road.shown)**2, middle2 = (196*road.shown)**2
+      const request2 = (84*road.warm)**2
       let close = 0,
         mid = 0,
         far = 0
@@ -226,20 +239,23 @@ export function* carriageways(
         const id = coachSlot(car.id, car.number, !car.local)
         const [distant, street, detail] = models[id]
         if (range < 188 ** 2) distant.cast(car)
-        // Leave 37 m of assembly time before the 47 m exchange. This also
-        // covers a 26-frame software fallback at 31 m/s and 24 frames/s.
-        if (range < 84 ** 2 && !detail && !pending) {
+        // Prewarm on braking, without switching visible detail early.
+        // At rest retain 37 m for the 26-slice fine assembly.
+        if (range < request2 && !detail && !pending) {
           loading = id
           pending = commission()
         }
-        if (range < 47 ** 2 && detail && close < limits[2]) {
-          detail.submit(car)
+        if (range < 47**2 && detail && close < limits[2]) {
+          const body = range < near2 ? detail : street
+          body.submit(car)
           close++
-        } else if (range < 196 ** 2 && mid < limits[1]) {
-          street.submit(car)
+        } else if (range < 196**2 && mid < limits[1]) {
+          const body = range < middle2 ? street : distant
+          body.submit(car)
           mid++
         } else if (far < limits[0]) {
-          distant.submit(car)
+          const body = useSilhouette(range,id,road.far) ? profiles[id] : distant
+          body.submit(car)
           far++
         }
       }
@@ -247,7 +263,9 @@ export function* carriageways(
         let curb=0,apron=0,edge=0
         // A third display stand can borrow one street place while the
         // observer is on the same floor. Retain the 27-car parking cap
-        // and every original distance threshold on the roof and street.
+        // and the full 23 m close inspection radius in every speed band.
+        const curb2=Math.max(23**2,(31*road.shown)**2)
+        const apron2=(87*road.shown)**2, warm2=(63*road.warm)**2
         const upClose=Math.max(display.length,reserved[2])
         const nearby=reserved[1]+reserved[2]-upClose
         const count=display.length
@@ -256,16 +274,18 @@ export function* carriageways(
           if(i>=0&&count&&car.showroom&&display.includes(car))continue
           if(car.range>=195**2)break
           const [distant,street,detail]=models[car.id]
-          if(car.range<63**2&&!detail&&!pending){
+          if(car.range<warm2&&!detail&&!pending){
             loading=car.id
             pending=commission()
           }
           if(car.range<148**2)distant.shade(car)
           if(car.range<31**2&&detail&&curb<upClose){
-            detail.park(car,parking)
+            const body=car.range<curb2 ? detail : street
+            body.park(car,parking)
             curb++
           }else if(car.range<87**2&&apron<nearby){
-            street.park(car,parking)
+            const body=car.range<apron2 ? street : distant
+            body.park(car,parking)
             apron++
           }else if(edge<reserved[0]){
             distant.park(car,parking)
@@ -273,7 +293,7 @@ export function* carriageways(
           }
         }
       }
-      for (const list of models) for (const part of list) part.commit()
+      for (const part of batches) part.commit()
       contact.commit()
       parking.commit()
       glow?.update(visible)
@@ -285,7 +305,7 @@ export function* carriageways(
       parking.dispose()
       glow?.dispose()
       posts.dispose()
-      for (const list of models) for (const part of list) part.dispose()
+      for (const part of batches) part.dispose()
     },
   }
 }
