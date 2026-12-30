@@ -1,7 +1,6 @@
 import { type Car, seal, iron, steel, alloy } from '../../../urban/fleet/schedule'
 import { type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
-import { label, legend } from '../../../port/legends'
 import { type Frame, rib } from './monocoque'
 import { press } from './pressingDie'
 import { black, obsidian, panel } from './die'
@@ -33,7 +32,7 @@ function die(s:number,f:Frame,aft:boolean,k:number,b:Car):Row{
   const base=.914-.046*bowl-.005*foot*foot
   const knee=.93-.023*bowl
   const radius=.926-.006*foot*foot
-  // The rear door is pressed flat across the transit glass. The
+  // The rear door is pressed flat under the tap reader. The
   // forward door has a narrower shoulder and a shallow hollow below.
   const face=knee-(aft?0:.0035*v)
   // The jamb starts vertical, then sweeps in a continuous tangent into
@@ -118,9 +117,10 @@ function outer(b:Car,s:number,f:Frame,aft:boolean){
   painted(b,s,skin)
 }
 
-// Sleeve around an actual aperture. The transit print sits in the
-// throat and touches the rubber undercut on all four sides. The first
-// opaque surface behind the display is now 15.5 mm inside its face.
+// Contactless reader and protected manual release. Both parts are
+// socketed in the pressed door, between the stripe and the lower shoe.
+// The small fan is inlaid brass on smoked glass. No destination label.
+const ready=metal.optic(0xb68b49)
 function reader(b:Car,s:number){
   const {t,fine}=b
   const p=(x:number,z:number,v:number):V=>[s*x,.518+v,-.55+z]
@@ -130,24 +130,38 @@ function reader(b:Car,s:number){
     r.push(r[0])
     return r
   }
-  const groups=[
-    loop(.918,.219,.051,.009),loop(.939,.219,.051,.009),
-    loop(.946,.216,.049,.007),loop(.949,.212,.046,.005),
-    loop(.947,.208,.043,.004),loop(.943,.205,.039,.003),
-  ]
-  press(b,black,groups.slice(0,3),s)
-  press(b,fine?chamfer:iron,groups.slice(2,4),s)
-  press(b,seal,groups.slice(3),s)
-  legend(t,label.transit,p(.9455,0,0),.414,.082,.195,[0,0,-s])
-  // Thumb pad is protected on all sides, including the ticket reader's
-  // leading edge. Bronze trim marks the contact, not an extra lamp.
-  const eye=(x:number)=>p(x,.273,-.001)
-  t.box(iron,eye(.922),[.034,.087,.084],.011)
-  t.box(obsidian,eye(.938),[.013,.067,.058],.005)
+  const a=loop(.916,.087,.039,.009),c=loop(.939,.087,.039,.009)
+  const d=loop(.945,.084,.037,.007),f=loop(.942,.075,.03,.004)
+  press(b,polymer,[a,c],s)
   if(fine){
-    t.pipe(redBrass,eye(.938),eye(.946),.017,14)
-    t.pipe(black,eye(.945),eye(.949),.011,14)
+    const fillet=loop(.947,.082,.035,.006)
+    press(b,iron,[c,d],s)
+    press(b,redBrass,[d,fillet],s)
+    press(b,black,[fillet,f],s)
+  }else press(b,iron,[c,d,f],s)
+  t.box(obsidian,p(.934,0,0),[.0188,.064,.153])
+  t.box(ready,p(.9436,-.056,.0003),[.0018,.021,.0031])
+  // The manual detent has just enough projection for the finger. Its
+  // spring and socket bottom out on the reinforced door, not on glass.
+  const at=(x:number)=>p(x,.046,0)
+  t.pipe(iron,at(.941),at(.946),.019,fine?16:8)
+  t.pipe(fine?chamfer:panel,at(.945),at(.948),.016,fine?16:8)
+  if(!fine)return
+  t.pipe(black,at(.947),at(.949),.013,16)
+  t.beam(redBrass,p(.949,.039,0),p(.949,.053,0),.002,.0028)
+  for(const radius of [.008,.014,.020]){
+    const arc=(i:number)=>{
+      const a=1.742*(i/6-.5)
+      const point=(x:number,r:number)=>p(x,-.019+r*Math.cos(a),r*Math.sin(a))
+      return [point(.943,radius-.00115),point(.94425,radius-.00115),
+        point(.94425,radius+.00115),point(.943,radius+.00115)]
+    }
+    const rows=Array.from({length:7},(_,i)=>arc(i))
+    press(b,redBrass,rows,s)
+    t.face(rows[0],redBrass,[0,-1,0])
+    t.face(rows[6],redBrass,[0,1,0])
   }
+  t.pipe(redBrass,p(.942,-.019,0),p(.9445,-.019,0),.00235,8)
 }
 
 // Finger clearance behind a bowed satin palm release. Press the recess
