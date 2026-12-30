@@ -1,4 +1,7 @@
 import { metal, formedTube } from '../../port/metalwork'
+import { collector,diverter } from './airDust'
+import { coldTrap,frostReturn } from './airMelt'
+import { manifold,saddle } from './airRange'
 import { type Yard, nickel, iron, steel, seal, ochre, paper, sides } from './yard'
 
 // All the equipment is on the immobile side of the ramp. The 3.5 m
@@ -26,7 +29,7 @@ function abutment(b:Yard,a:number,d:number){
   for(let j=0;j<=n;j++){
     const q=x+step*(j-n*.5)
     box(b.stone,q,3.68,v-1.462,.919,7.325,2.247)
-    box(b.skin,q,1.111,v-1.414,1.27,2.146,2.573,.071)
+    saddle(b,q,j,n)
     if(!mid)continue
     box(b.frame,q,4.504,v-.399,.78,1.522,.341,.052)
     for(const h of [4.133,4.919]){
@@ -48,15 +51,10 @@ function abutment(b:Yard,a:number,d:number){
   for(let i=0;i<n;i++){
     const q=x+step*(i-(n-1)*.5)
     box(b.earth,q,5.787,v-1.924,step-1.03,1.948,1.332)
+    manifold(b,q,step,i===n-1)
     if(!mid)continue
-    box(iron,q,1.718,v-1.209,step-1.278,1.402,.213)
-    const rows=fine?7:3
-    for(let j=0;j<rows;j++)
-      box(steel,q,1.143+j*1.154/(rows-1),v-1.038,step-1.356,fine?.063:.117,.269)
     box(b.frame,q,6.643,v-.964,step-1.174,.342,1.526)
     box(b.light,q,6.483,v-.647,step-1.688,.084,.194)
-    if(fine)for(const hand of sides)
-      box(b.frame,q+hand*step*.353,1.704,v-.937,.083,1.334,.127)
   }
   // Slip bearings are exposed above the recess, with a real reveal
   // between the vertical load spreader and the illuminated face.
@@ -82,28 +80,8 @@ function melt(b:Yard,a:number,d:number){
   for(let i=0;i<n;i++){
     const u=x+(i-(n-1)*.5)*spacing,l=spacing-.176
     box(b.skin,u,3.914,v-1.289,l,6.751,1.573,.148)
-    box(b.frame,u,1.881,v-.653,l-.258,2.417,.588,.062)
-    if(!mid)continue
-    b.lid(b.stone,u,1.894,v-.286,l-.439,2.205,.266,.108)
-    const h=5.319,z=v-.394
-    if(i!==n-1){
-      box(iron,u,h,z-.133,l-.612,3.222,.297,.072)
-      const rows=fine?9:4
-      for(let j=0;j<rows;j++)
-        box(j%3===0?b.skin:steel,u,h-1.251+j*2.497/(rows-1),z+.041,
-          l-.837,fine?.108:.189,.179,.023)
-      if(fine)for(const s of sides)
-        box(b.frame,u+s*(l*.5-.533),h,z+.129,.108,3.251,.176,.016)
-    }
-    for(const hand of sides){
-      const q=u+hand*(l*.5-.657)
-      box(b.paint,q,1.761,v-.277,.203,.773,.143,.024)
-      if(fine){
-        t.pipe(steel,[q,1.411,v-.184],[q,2.106,v-.184],.059,8)
-        for(const y of [1.497,2.039])
-          box(nickel,q,y,v-.224,.169,.083,.129,.011)
-      }
-    }
+    coldTrap(b,u,l,i,i===n-1)
+    if(mid&&i!==n-1)frostReturn(b,u,l-.794,i)
   }
   marker(b,x+(n-1)*.5*spacing,5.851,v-.229,Math.min(3.01,spacing-.526),2.154)
   if(!mid)return
@@ -136,8 +114,7 @@ function dust(b:Yard,a:number,d:number){
   marker(b,d-1.734,6.134,v-.113,2.804,2.106)
   for(let i=0;i<n;i++){
     const x=a+step*(i+.5)
-    box(iron,x,1.272,v-1.451,step-.641,2.476,2.214,.094)
-    box(rust,x,1.354,v-.472,step-1.012,1.814,.478,.041)
+    collector(b,x,step,i)
     t.pipe(b.frame,[x,2.279,cz],[x,4.164,cz],.293,mid?11:6,.78)
     t.pipe(paint,[x,4.109,cz],[x,6.771,cz],.801,fine?18:9)
     t.pipe(steel,[x,6.723,cz],[x,7.323,cz],.597,fine?14:8)
@@ -146,18 +123,9 @@ function dust(b:Yard,a:number,d:number){
       t.pipe(iron,[x,h,cz],[x,h+.169,cz],.877,fine?18:9)
     box(rust,x+.653,6.192,cz-.692,.742,.594,1.579,.071)
     box(seal,x,2.65,cz,1.139,.299,.918,.053)
-    for(const s of sides){
-      box(ochre,x+s*.611,.833,v-.237,.227,.628,.148,.018)
-      if(fine){
-        const a=x+s*1.238
-        t.pipe(iron,[a,.452,v-.343],[a,2.181,v-.343],.068,8)
-        t.pipe(steel,[a,1.213,v-.282],[a,1.741,v-.282],.051,7)
-      }
-    }
     if(!fine)continue
     formedTube(t,steel,[[x,2.672,cz-.168],[x-.896,2.672,cz-.127],
       [x-.963,3.712,cz-.124],[x-.944,3.744,cz-1.238]],.052,.161,9)
-    for(const j of [1.079,1.428,1.773])box(steel,x,j,v-.222,.552,.066,.092)
   }
   if(!mid)return
   const l=a+.278,r=d-3.291
@@ -173,12 +141,7 @@ function dust(b:Yard,a:number,d:number){
   }
   for(const y of [3.687,4.258])
     t.pipe(steel,[l,y,v-.164],[r,y,v-.164],.052,8)
-  if(fine){
-    const x=d-1.831
-    box(b.frame,x,2.216,v-.285,1.774,3.074,.258,.041)
-    b.lid(rust,x,2.177,v-.108,1.581,2.793,.131,.106)
-    for(let j=0;j<7;j++)box(iron,x,1.013+j*.171,v-.086,1.147,.053,.097)
-  }
+  diverter(b,d-1.831)
 }
 
 export function intake(b:Yard,edge:number){
