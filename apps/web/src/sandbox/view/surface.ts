@@ -312,13 +312,14 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      show(){land!.unveil();tellTrees()},
    }
    if(!world.port)return [plants]
-   // Begin both downloads with the survey. Landing aids never wait for
-   // the long-range transit and building libraries to finish loading.
+   // The street worker can fetch its own modules alongside the survey.
+   // Landing aids and the roof atlas need not wait for the city library.
    let terminal:typeof import('./terminal')|undefined
    let city:typeof import('./city')|undefined
    const failed=(e:unknown)=>{if(!retired)onFailure(String(e))}
    import('./terminal').then(m=>{terminal=m},failed)
-   import('./city').then(m=>{if(!retired){city=m;m.primeElevations(theme,preparing)}},failed)
+   import('./cityEntry').then(m=>{if(!retired)m.prepareCity(theme,preparing)},failed)
+   import('./city').then(m=>{if(!retired)city=m},failed)
    const location={...world,seed:designSeed(world)}
    const initial=planted?data:undefined,firstLand=planted?land?.data:undefined
    const web=webOf(scene),theme=portTheme(world.theme)

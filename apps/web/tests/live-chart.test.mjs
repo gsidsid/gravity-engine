@@ -23,7 +23,7 @@ import { worldFor } from '../src/sandbox/simulation/worlds.ts'
 // controller and surface lifetime. Replace workers and large GPU builders at
 // their module boundaries so a test frame can hold a survey or a terminal.
 const standIns = new Set([
-  './weather', './fallout', './terminal', './city', '../port/distant',
+  './weather', './fallout', './terminal', './cityEntry', './city', '../port/distant',
   '../land', '../land/reading', '../ocean', '../ocean/liquids', '../ocean/inView',
   '../light/substance', '../light/pipeline', '../light/creep', '../light/dust',
 ])
@@ -53,7 +53,7 @@ const noop = () => {}
 export const substances = noop, substancesReady = () => true, pipelineOf = noop,
   reading = noop, highest_m = 0, liftsSand = 0, liftsSnow = noop, stir = noop,
   toneOf = () => [.5, .5, .5], seas = {}, inClimate = noop, shoreline = () => () => true,
-  primeElevations = noop, portHalfExtents = () => [2000, 2000], valleyAir = noop, createFallout = noop
+  prepareCity = noop, portHalfExtents = () => [2000, 2000], valleyAir = noop, createFallout = noop
 
 let nextLand, terminalHeld, web, water
 export function createOcean(scene) {

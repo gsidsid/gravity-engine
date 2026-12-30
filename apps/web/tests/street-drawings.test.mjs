@@ -155,7 +155,7 @@ test('a turn cancels an unneeded worker, and root disposal releases an unclaimed
 // chunk can still pull page-only dependencies such as document into the worker.
 if (process.argv.includes('--dist')) {
   test('the published workers reproduce the original city, skyline and passenger gate', { timeout: 60000 }, async t => {
-    const { readFileSync, readdirSync } = await import('node:fs')
+    const { readdirSync } = await import('node:fs')
     const { isDeepStrictEqual } = await import('node:util')
     const { fileURLToPath } = await import('node:url')
     const { build, preview } = await import('vite')
@@ -165,8 +165,8 @@ if (process.argv.includes('--dist')) {
     const entry = files.find(name => /^streetModels\.worker-.*\.js$/.test(name))
     const skyline = files.find(name => /^skyline\.worker-.*\.js$/.test(name))
     const city = files.find(name => /^city-.*\.js$/.test(name))
-    assert.ok(entry && city && skyline, 'Build the web application first')
-    assert.ok(readFileSync(new URL('assets/' + city, dist), 'utf8').includes(entry))
+    const boot = files.find(name => /^cityEntry-.*\.js$/.test(name))
+    assert.ok(entry && city && skyline && boot, 'Build the web application first')
 
     const server = await preview({ configFile: false, build: { outDir: fileURLToPath(dist) },
       preview: { host: '127.0.0.1', port: 0 } })
@@ -174,13 +174,48 @@ if (process.argv.includes('--dist')) {
     const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER })
     t.after(() => browser.close())
     const page = await browser.newPage()
-    await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/sandbox.html')
-    // A stand-alone build in this same browser is the control. V8 versions
-    // used by Node and Chromium can disagree on near-zero normal components.
-    const input = fileURLToPath(new URL('../src/sandbox/port/skyline.worker.ts', import.meta.url))
-    const { output } = await build({ configFile: false, logLevel: 'error',
-      build: { write: false, minify: false, rollupOptions: { input } } })
-    const source = output.find(chunk => chunk.isEntry).code
+    const origin = 'http://127.0.0.1:' + server.httpServer.address().port
+    // Start with no game script or previously cached modules. The worker
+    // must deliver real geometry even while the entire city entry is offline.
+    await page.goto(origin + '/credits.txt')
+    const blocked = []
+    await page.route(origin + '/assets/' + city, route => {
+      blocked.push(route.request().url())
+      return route.abort()
+    })
+    const command = await page.evaluate(async ({ boot, entry }) => {
+      Object.defineProperty(navigator, 'hardwareConcurrency', { value: 6 })
+      const { prepareCity } = await import('/assets/' + boot)
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('No early terminal drawing')), 15000)
+        window.Worker = class extends Worker {
+          constructor(url, options) {
+            super(url, options)
+            if (new URL(url, location).pathname !== '/assets/' + entry) return
+            this.addEventListener('error', e => reject(Error(e.message)))
+            this.addEventListener('message', ({ data }) => {
+              clearTimeout(timer)
+              this.terminate()
+              resolve({ id: data.id, vertices: data.part?.data.position.length })
+            }, { once: true })
+          }
+        }
+        prepareCity('ice', true)
+      })
+    }, { boot, entry })
+    assert.deepEqual(blocked, [])
+    assert.equal(command.id, 0)
+    assert.ok(command.vertices > 0)
+    await page.unroute(origin + '/assets/' + city)
+    await page.goto(origin + '/sandbox.html')
+    // Compare unminified, isolated and shipped workers in one JS engine.
+    // Node and Chromium differ in the last bit of some normals and lamp positions.
+    async function independent(path) {
+      const input = fileURLToPath(new URL('../src/sandbox/' + path, import.meta.url))
+      const { output } = await build({ configFile: false, logLevel: 'error',
+        build: { write: false, minify: false, rollupOptions: { input } } })
+      return output.find(chunk => chunk.isEntry).code
+    }
     const results = await page.evaluate(async ({ source, skyline }) => {
       function draw(url) {
         return new Promise((resolve, reject) => {
@@ -209,32 +244,29 @@ if (process.argv.includes('--dist')) {
           }
         return current.length
       } finally { URL.revokeObjectURL(url) }
-    }, { source, skyline })
+    }, { source: await independent('port/skyline.worker.ts'), skyline })
     assert.ok(results > 50)
 
     const orders = [{ id: 0, design: { section: 'apron', theme: 'ice' } }, ...layouts]
-    const actual = await page.evaluate(async ({ entry, orders }) => {
-      const w = new Worker('/assets/' + entry, { type: 'module' })
-      const replies = []
-      try {
-        for (const job of orders)
-          replies.push(await new Promise((resolve, reject) => {
-            w.onmessage = ({ data }) => resolve(data)
-            w.onerror = error => reject(Error(error.message))
-            w.postMessage(job)
-          }))
-        return replies
-      } finally { w.terminate() }
-    }, { entry, orders })
-
-    const before = globalThis.self
-    globalThis.self = worker
-    t.after(() => { if (before === undefined) delete globalThis.self; else globalThis.self = before })
-    let expected
-    worker.postMessage = (data, options) => { expected = structuredClone(data, options) }
-    for (const [i, data] of orders.entries()) {
-      worker.onmessage({ data })
-      assert.ok(isDeepStrictEqual(actual[i], expected), 'Different response for ' + JSON.stringify(data))
-    }
+    const [actual, expected] = await page.evaluate(async ({ source, entry, orders }) => {
+      async function draw(url) {
+        const w = new Worker(url, { type: 'module' })
+        const replies = []
+        try {
+          for (const job of orders)
+            replies.push(await new Promise((resolve, reject) => {
+              w.onmessage = ({ data }) => resolve(data)
+              w.onerror = error => reject(Error(error.message))
+              w.postMessage(job)
+            }))
+          return replies
+        } finally { w.terminate() }
+      }
+      const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+      try { return [await draw('/assets/' + entry), await draw(url)] }
+      finally { URL.revokeObjectURL(url) }
+    }, { source: await independent('view/streetModels.worker.ts'), entry, orders })
+    for (const [i, data] of orders.entries())
+      assert.ok(isDeepStrictEqual(actual[i], expected[i]), 'Different response for ' + JSON.stringify(data))
   })
 }
