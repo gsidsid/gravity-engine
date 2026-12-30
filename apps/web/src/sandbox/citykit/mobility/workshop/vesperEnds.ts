@@ -359,6 +359,7 @@ export function wingGuide(b:Car,s:number){
 
 function frontPress(b:Car){
   const {fine,mid}=b
+  const seats:[V[],V[]]=[[],[]]
   // Keep the lens corners, ducts and both metal lands at every level.
   const keep=mid?[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,22,23]:
     [0,1,2,4,7,9,11,12,14,15,16,17,18,19,21,23]
@@ -407,6 +408,9 @@ function frontPress(b:Car){
       for(let j=21;j<=25;j++)a[j][2]=2.412
       a[26]=p(.011,h-.004)
     }
+    // Station 19 is the tangent behind the lamp, available in all
+    // three meshes. Keep its physical lip for the return from the arch.
+    if(z===rails[19][1])seats[s>0?1:0]=a
     const selection=fine?null:mid?
       [0,2,4,6,8,9,10,11,12,14,16,17,18,19,20,21,22,24,25,27,29]:
       [0,2,5,8,9,10,11,12,13,17,19,20,22,25,27,29]
@@ -459,7 +463,7 @@ function frontPress(b:Car){
     coat(b.ink,8,9)
     mask(b.ink,orbit,9,12,2,19)
     coat(b.ink,12,15)
-    return
+    return seats
   }
   const paint=b.ink
   // Central cooler, separate side coolers and a dark visor around the
@@ -501,6 +505,7 @@ function frontPress(b:Car){
     coat(paint,21,23)
     coat(paint,23,25)
   }
+  return seats
 }
 
 const shade=metal.elastic(0x080e11),graphite=metal.carbon(0x22272a)
@@ -730,7 +735,7 @@ function lids(b:Car){
 // receives a pressed lower apron. The part turns back over the iron
 // tray and laps under the upper skin. Its heel stands outside the
 // tyre sweep, with an opening inboard to clear the formed splash dog.
-function spat(b:Car,f:Frame,s:number){
+function spat(b:Car,f:Frame,s:number,seat:V[]){
   const {fine,mid}=b
   const outer=f.arch+f.welt
   const edge=b.axles[1]+outer+.0007
@@ -743,7 +748,7 @@ function spat(b:Car,f:Frame,s:number){
     [edge,.191,.855,.351,.37],[1.921,.189,.861,.352,.372],
     [1.961,.191,.868,.354,.378],[2.026,.196,.873,.36,.391],
     [2.099,.205,.874,.368,.403],[2.154,.211,.872,.381,.418],
-    [2.199,.214,.863,.389,.425],[2.247,.216,.832,.397,.431],
+    [2.186,.215,.87,.389,.425],[2.247,.217,.832,.397,.431],
   ]
   const stations=fine?shape:(mid?[0,2,4,6,7]:[0,4,7]).map(i=>shape[i])
   const rows=stations.map(([z,h,width,crown,top])=>{
@@ -759,6 +764,19 @@ function spat(b:Car,f:Frame,s:number){
       p(upper-.002,crown+.006),p(foot+.001,top-.007),
       p(foot-.024,top)]
   })
+  // Mate the two leading edges exactly. The wing runs on under the
+  // cheek. Only the pressure edge, its bead and lower turn share
+  // the bumper contour. The hidden shelf folds into the undertray.
+  const toe=rows.at(-1)!
+  if(fine){
+    for(let i=1;i<=6;i++)toe[i]=seat[i]
+    toe[0]=[s*.789,.232,seat[1][2]]
+  }else{
+    toe[0]=[s*.789,.232,seat[2][2]]
+    toe[mid?3:2]=seat[2]
+    toe[mid?5:4]=seat[mid?4:5]
+    if(mid)toe[7]=seat[6]
+  }
   const hand=-s
   const join=(endLine:V[])=>{
     // Split at the valley between the lower curl and the shoulder
@@ -792,10 +810,10 @@ function spat(b:Car,f:Frame,s:number){
 export function vesperEnds(b:Car,f:Frame){
   lids(b)
   tailPress(b,f)
-  frontPress(b)
+  const seats=frontPress(b)
   for(const s of sides){
     cooling(b,s)
     returnAir(b,s)
-    spat(b,f,s)
+    spat(b,f,s,seats[s>0?1:0])
   }
 }
