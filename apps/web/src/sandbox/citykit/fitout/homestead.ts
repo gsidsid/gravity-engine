@@ -100,6 +100,10 @@ export function homeWalls(g: Works, theme: PortTheme, family: number, k: number,
       const d = (dry ? .687 : ice ? .391 : .442) + (principal ? .074 : 0)
       wall(start, a, 0, h, i && principal ? skin.accent : field)
       const count = front ? floors : 1
+      // Each pier is a single full-height return. A landing or spandrel
+      // seats between the jambs without requiring another pair of edges.
+      for (const u of [a,c]) g.g.face(
+        [point(u,0), point(u,h), point(u,h,d), point(u,0,d)], skin.return, u === a ? run : back)
       let prev = 0
       for (let j = 0; j < count; j++) {
         // The first two drawings start at the window cill. Arcade
@@ -115,9 +119,7 @@ export function homeWalls(g: Works, theme: PortTheme, family: number, k: number,
         const pane = face(a, c, low, high, d)
         wall(a, c, prev, low, j && principal ? skin.field : field)
         g.g.face([rim[0], rim[1], pane[1], pane[0]], revealShadow, down)
-        g.g.face([rim[1], rim[2], pane[2], pane[1]], skin.return, back)
         g.g.face([rim[2], rim[3], pane[3], pane[2]], skin.zinc, Y)
-        g.g.face([rim[3], rim[0], pane[0], pane[3]], skin.return, run)
         g.sheet(id, tint, pane, n)
         prev = high
       }
@@ -202,6 +204,12 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
     box(m.accent, cx, top * .531, edge + .005, shield * .71, top * .665, .052)
     box(m.zinc, l + shield - .046, top * .502, edge - .014, .081, top - .038, .143)
     box(m.roof, 0, top - .147, edge - .228, r - l + .183, .321, .379)
+    if (narrow) {
+      // The end above the landing is supported between the side rail
+      // and the horizontal stop, leaving the main window in the clear.
+      box(m.roof, r - .017, top * .5, edge - .154, .136, top - .042, .162)
+      box(m.roof, 0, top - .168, b + cover * .493, r - l + .076, .141, cover + .166)
+    }
     if (terrace) {
       box(m.zinc, 0, top - .052, edge - 1.843, r - l + .273, .175, 3.719)
       for (let i = 0; i < bays; i += 2) {

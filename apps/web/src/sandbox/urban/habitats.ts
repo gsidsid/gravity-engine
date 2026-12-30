@@ -1,5 +1,6 @@
 // Work in the leased rectangle. The finished floor is y=0, the court is
 // at +v. The same section is cut twice, for the shell and its close fittings.
+import { dooryard } from '../citykit/fitout/dooryard'
 import { dwelling, foldedFrame, gallery, homeWalls } from '../citykit/fitout/homestead'
 import { cottage, atrium, arcadeFloor } from './roofline/patterns'
 import { plant, collector, well } from './roofline/dwelling'
@@ -202,6 +203,7 @@ function maisonettes(p: Lot) {
     panel(g, tile.glazing, 0, (stairHead + 3.78) / 2, stair + .038, 3.397, stairHead - 3.78, 1)
   }
   entry(p, stair, false, true)
+  if (detail) dooryard(p, 0, stair)
   plant(p, 0, -2.06, crown, 3.338, 1.097)
   // The escape stair is exposed at the back. A hood over the lower door
   // picks up the continuous coping of the two stair cheeks.
@@ -312,6 +314,7 @@ function wintergarden(p: Lot) {
   const { rear, door, face, ridge, eave } = atrium(u, v, h, variant, 1, ice, dry)
   const ledge = 4.377
   entry(p, door, false, true)
+  if (detail) dooryard(p, 1, door)
   if (!detail) {
     shell(g, dark, 0, 10.732, rear, door, ledge)
     foldedFrame(g, shadow, 0, 2.236, rear - .037, 8.346, 2.141, rear)
