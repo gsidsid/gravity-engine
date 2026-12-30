@@ -2,6 +2,7 @@ import { frameBudget } from '../optics/budget'
 import { RADIUS } from '../simulation/body'
 import { snowClearance } from '../renderer/snowReach'
 import { GroundRain } from '../renderer/rainGround'
+import { TerrainAir } from '../renderer/terrainAir'
 import { bankReach } from './rings'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
@@ -189,6 +190,11 @@ export class Pipeline {
   private snowMargin = -Infinity
   private soaked = false
   private readonly groundRain = new GroundRain()
+  private readonly terrainAir = new TerrainAir()
+  bindTerrainAir(effect: Effect) {
+    const { metadata, activeCamera } = this.scene
+    this.terrainAir.bind(effect, this.opaquePixels && !metadata?.portCapture && !metadata?.reflectionGrain ? activeCamera : null)
+  }
   /** Captures and launch warmups have no subsequent weather pass. */
   bindGroundRain(effect: Effect, terrain: boolean) {
     this.groundRain.bind(effect, !!this.opaquePixels && !this.scene.metadata?.portCapture, terrain)
@@ -608,6 +614,7 @@ export class Pipeline {
     this.lens[2] = this.drawn.m[8]
     this.lens[3] = this.drawn.m[9]
     scene.setTransformMatrix(view, this.drawn)
+    this.terrainAir.prepare(camera, this.drawn, this.lens, w, h, frame, this.view, RADIUS)
   }
 
   /** End the sampling pass before borrowing the opaque depth attachment.

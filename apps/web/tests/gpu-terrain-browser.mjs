@@ -6,7 +6,7 @@ import { fragmentSource } from '../src/sandbox/land/appearance.wgsl.ts'
 // inputs. Read every output so a missing draw or routing error cannot look
 // like successful simplification. The direct controls are physical inputs,
 // e.g. a flooded vs dry wood, not a second implementation of the shader.
-export async function exercise({ engine, scene, fragment, Matrix, RawTexture, RawTexture2DArray, Constants, ShaderLanguage }) {
+export async function exercise({ engine, scene, fragment, Matrix, RawTexture, RawTexture2DArray, Constants, ShaderLanguage }, air = false) {
   const index = engine.createIndexBuffer([0,1,2,0,2,3])
   const corners = [[-1,-1],[1,-1],[1,1],[-1,1]]
   const uv = [0,0,0,0]
@@ -23,17 +23,24 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
   // Orthogonal flyover, height goes to clip-space Z.
   const vp = Matrix.FromArray([1,0,0,0, 0,0,1,0, 0,1,0,0, 0,0,0,1])
   const result = {}
-  for (const tiled of [true,false]) {
+  for (const tiled of air ? [true] : [true,false]) {
     const fields = ['position','climate','pasture','arid','earth','state','burnt','uv','normal']
     if (tiled) fields.push('shape','farNormal','farPasture','farArid','farState')
     const program = await fragment({
       name: tiled ? 'Terrain • streamed' : 'Terrain • contact',
       vertexShader:vertexSource, source:fragmentSource, shaderLanguage:ShaderLanguage.WGSL,
-      defines:['#define GLOBE','#define STREETS','#define SHORE 0.0',tiled ? '#define TILED' : '#define CONTACT_GROUND'],
+      defines:['#define GLOBE',air ? '#define TERRAIN_AIR' : '#define STREETS','#define SHORE 0.0',tiled ? '#define TILED' : '#define CONTACT_GROUND'],
       outputs:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
       width:12, height:12, attributeNames:fields, samplers:Object.keys(textures),
     })
-    const cases = {
+    const cases = air ? {
+      dry:{}, sand:{arid:[0,1,0,0]}, hidden:{mist:true}, buried:{mist:true,arid:[0,1,0,0]},
+      bank:{depth:.04,mist:true}, bankClear:{depth:.04},
+      lake:{depth:.62,mist:true}, lakeClear:{depth:.62}, deepForest:{depth:.62,woods:1},
+      ice:{depth:.62,cold:true,mist:true}, frozen:{depth:.62,cold:true},
+      fires:{burnt:[1,0,0,0],mist:true}, clearFires:{burnt:[1,0,0,0]},
+      snowLine:{mist:true,limit:3}, spray:{mist:true,tide:20},
+    } : {
       soil:{}, grass:{pasture:[1,0,0,0]}, sand:{arid:[0,1,0,0]},
       ash:{burnt:[1,0,0,0]}, ice:{state:[0,1,0,0]},
       snow:{cold:true,arid:[0,0,1,0]}, cliff:{normal:[.8,.6,0]},
@@ -65,8 +72,20 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
         engine.bindBuffers(buffers,index,effect)
         for (const [name,map] of Object.entries(textures)) effect.setTexture(name,map)
         effect.setMatrix('world',Matrix.Identity())
-        effect.setMatrix('worldViewProjection',vp)
-        effect.setFloat3('cameraPosition',0,range,0)
+        if (air) {
+          // A patch at a fixed 5 km camera depth. Use real perspective W
+          // and exercise the actual four attachment writes at this range.
+          const d = 5000, near = .25, far = 300000
+          const z = (d - near) / (1 - near / far)
+          effect.setMatrix('worldViewProjection', Matrix.FromArray([d,0,0,0, 0,0,0,0, 0,d,0,0, 0,0,z,d]))
+          effect.setFloat3('cameraPosition',0,65,d)
+          effect.setFloat4('airScreen',settings.mist ? 1280 : 0,720,near,far)
+          effect.setFloat4('airColumn',19.5,0,.0481,1)
+          effect.setFloat4('airLimits',settings.limit ?? 1000,.5/6371000,settings.tide ?? -1200,.001)
+        } else {
+          effect.setMatrix('worldViewProjection',vp)
+          effect.setFloat3('cameraPosition',0,range,0)
+        }
         effect.setFloat3('climateAir',0,0,0)
         effect.setFloat4('moisture',...(settings.rain ? [1,1,1,1] : [0,0,0,0]))
         effect.setFloat4('shelterAt',0,0,settings.roof ?? 0,0)

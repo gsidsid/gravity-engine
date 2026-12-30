@@ -77,7 +77,7 @@ test('seasonal cover starts before traced geometry without drawing port sheets i
     web,
     frame: { weather, ice: 0 },
     toSite: Matrix.Identity(),
-    scene: { activeCamera: { globalPosition: Vector3.Zero() } },
+    scene: { activeCamera: { globalPosition: Vector3.Zero(), getWorldMatrix: () => Matrix.IdentityReadOnly } },
     targets: { hasWeather: () => true, weather: () => soak, w: 8, h: 8, main: { textures: [0, 1, 2, 3] } },
     snow: new SnowSheets(engine, { write: assert.fail, publish: assert.fail }, {}),
     canopy() {},

@@ -1,4 +1,5 @@
 import { prepareLanding } from '../renderer/landing'
+import { airUniforms } from '../renderer/terrainAir'
 import { cloudCoverOf } from '../sky/cloudscape'
 import type { Felled } from '../simulation/schema'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -236,6 +237,7 @@ export function createLand(
   const contactBand = rays && data.theme !== 'ice' && data.sea !== undefined ? new Vector4() : undefined
   /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
   function geology(name: string, tiled = false, cut = false) {
+    const openCountry = tiled && data.globe && !cut && data.theme !== 'ice' && !site && !guide
     const uniforms = [
       ...common.uniforms,
       'extent',
@@ -244,6 +246,7 @@ export function createLand(
       'detailGrain',
       'mantle',
       'shoreLevel',
+      ...(openCountry ? airUniforms : []),
       'waterLimits',
       'shelterAt',
       'lay',
@@ -267,6 +270,7 @@ export function createLand(
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
           ...(cut ? ['#define CUT'] : []),
+          ...(openCountry ? ['#define TERRAIN_AIR'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
@@ -326,6 +330,7 @@ export function createLand(
       const effect = slopes.getEffect()
       if (!effect) return
       effect.setFloat4('mantle', ...pipeline.mantle)
+      if (openCountry) pipeline.bindTerrainAir(effect)
       pipeline.bindGroundRain(effect, true)
     })
     // A cube texel spans many display pixels. The relief search must

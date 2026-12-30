@@ -1,5 +1,6 @@
 import { encodeNormal } from '../light/normal.wgsl.ts'
 import { roofSize, roofTexel, tints } from '../genesis/forest.ts'
+import { extinction } from './extinction.wgsl.ts'
 import { relief } from './relief.wgsl.ts'
 import { pool, terrainInputs } from './surface.wgsl.ts'
 
@@ -258,6 +259,7 @@ ${paint}
 ${relief}
 ${canopy}
 ${paving}
+${extinction}
 
 fn reflected(n: vec3f, surface: Surface, range: f32) -> vec3f {
   let sun = max(0.,dot(n, uniforms.sun)) * surface.sun;
@@ -292,17 +294,32 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #ifdef CUT
   if (all(p.xz > uniforms.aperture.xy) && all(p.xz < uniforms.aperture.zw)) { discard; }
 #endif
-  var surface = ground(p,n,footprint,big,mid,fine);
 #ifdef CONTACT_GROUND
   let pooled = waterDepth(p.xz);
 #else
   let pooled = fragmentInputs.site.w;
 #endif
-  floorDetail(p,n,range,footprint,span,mid,&surface);
-  let crowns = forestLight(p.xz,n,view,range,sqrt(span * max(.001,narrow)),big,pooled,&surface);
-#ifdef STREETS
-  street(p.xz,span,mid.z,&surface);
+  // Finish implicit derivatives above. An opaque lake still receives
+  // the shadow map, but needs no soil or relief below its surface.
+  let light = fragmentInputs.illumination;
+  let plain = Surface(vec3f(.116,.098,.076),vec3f(0.),.88,light.x,light.y,0.,0.);
+  var surface = plain;
+  var crowns = 0.;
+#ifdef TERRAIN_AIR
+  let hidden = airShare(p,n,pooled,range);
+#else
+  let hidden = 0.;
 #endif
+  if (hidden < 1.) {
+    if (pooled < .18) {
+      surface = ground(p,n,footprint,big,mid,fine);
+      floorDetail(p,n,range,footprint,span,mid,&surface);
+    }
+    crowns = forestLight(p.xz,n,view,range,sqrt(span * max(.001,narrow)),big,pooled,&surface);
+#ifdef STREETS
+    street(p.xz,span,mid.z,&surface);
+#endif
+  }
   if (pooled > -.09) {
     let water = smoothstep(-.09,.08,pooled) * (1. - crowns);
     let lid = 1. - smoothstep(272.,274.,fragmentInputs.biome.z);
@@ -343,6 +360,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let grainRoughness = clamp(.67 - .16 * hollow + .084 * fragmentInputs.green.x,.51,.75);
     surface.roughness = mix(surface.roughness,min(surface.roughness,mix(grainRoughness,.47,mean)),amount);
   }
+#ifdef TERRAIN_AIR
+  surface.tone = mix(surface.tone,plain.tone,hidden);
+  surface.roughness = mix(surface.roughness,plain.roughness,hidden);
+  surface.sun = mix(surface.sun,plain.sun,hidden);
+  surface.sky = mix(surface.sky,plain.sky,hidden);
+  surface.slope *= 1. - hidden;
+#endif
   let plane = normalize(mix(n,vec3f(0.,1.,0.),surface.water));
   let perturbed = normalize(plane + surface.slope - dot(plane,surface.slope) * plane);
   let world = normalize((uniforms.world * vec4f(perturbed,0.)).xyz);
