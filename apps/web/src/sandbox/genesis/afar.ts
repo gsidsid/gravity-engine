@@ -8,6 +8,7 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { inSight, type sight } from '../land/footprint'
+import type { PlotPriority } from '../land/motionDetail'
 import { canopyOf } from '../light/canopy'
 import { airflowOf } from '../particles/airflow'
 import { grain, reach as projects, seen } from '../view/detail'
@@ -232,6 +233,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     cone: ReturnType<typeof sight> | undefined,
     send: Send,
     resting = false,
+    priority?: PlotPriority,
   ) {
     if (!resting && dormant.size) dormant.trim(8)
     const camera = scene.activeCamera
@@ -244,7 +246,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     const air = airflowOf(scene),
       snow = canopyOf(scene)
     stats.blades = stats.draws = stats.bytes = 0
-    const missing: Field[] = []
+    const missing: Field[] = [], later: Field[] = []
     let arriving = false
     const kept = new Set<string>()
     reaches[0].y = ringStart(0, stretch)
@@ -274,7 +276,6 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           )
           if (Math.hypot(out, above) < from) continue
           const key = ring + ' ' + i + ' ' + j
-          kept.add(key)
           let p = fields.get(key)
           if (!p && dormant.size) {
             p = dormant.take(key)
@@ -287,16 +288,21 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
               v = (j + 0.5) * side - z
             const ahead = u * gaze.x + v * gaze.z - above * gaze.y
             if (!inSight(cone, ahead, u * u + v * v + above * above, side + 2)) continue
+          }
+          const spare = 2 * longest + 0.15 * side
+          const rank = p?.count === undefined && priority ? priority(i, j, side, 1 + tallestTuft, spare) : 2
+          if (!rank) continue
+          kept.add(key)
+          if (!p) {
             p = { ring, i, j, near: 0, low: 0, high: 0, asked: false, arrived: 0, tallest: longest, each: 1 }
             fields.set(key, p)
           }
           // The drawn terrain can differ from the survey. Use the same
           // vertical allowance as the mesh bounds before clipping its blades.
-          const spare = 2 * longest + 0.15 * side
           p.near = p.sight
             ? Math.hypot(dx, dz, Math.max(y - p.high - spare, p.low - spare - y, 0))
             : Math.hypot(dx, dz)
-          if (!p.asked) missing.push(p)
+          if (!p.asked) (rank === 2 ? missing : later).push(p)
           if (!p.mesh || !p.sight || !p.count) continue
           // Introduce scattered stalks over several frames, longest sight first.
           const t = (p.arrived = Math.min(1, p.arrived + advance))
@@ -329,7 +335,9 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
       }
     stats.dormantBytes = dormant.bytes
     // Nearest first, as a share of what the ring reaches.
-    missing.sort((a, b) => a.near / rings[a.ring].from - b.near / rings[b.ring].from || a.ring - b.ring)
+    const nearest = (a: Field, b: Field) => a.near / rings[a.ring].from - b.near / rings[b.ring].from || a.ring - b.ring
+    missing.sort(nearest)
+    if (later.length) missing.push(...later.sort(nearest))
     const now = performance.now()
     const until = now + Math.min(most, patience * (now - last))
     last = now

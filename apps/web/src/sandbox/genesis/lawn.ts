@@ -18,6 +18,7 @@ import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { inSight, sight } from '../land/footprint'
+import type { PlotPriority } from '../land/motionDetail'
 import { locate } from '../land/detail'
 import { fading, reach as projects } from '../view/detail'
 import { forms } from '../view/forms'
@@ -1195,7 +1196,7 @@ export function lawn(
     gaze = new Vector3(),
     forward = Vector3.Forward(true)
   /** `x`, `y`, `z`: the camera in site metres. */
-  function update(x: number, y: number, z: number, pixel = 0) {
+  function update(x: number, y: number, z: number, pixel = 0, priority?: PlotPriority) {
     const paved =
       port &&
       Math.abs(x - port.apron[0]) + margin + port.corner < port.apron[2] &&
@@ -1397,7 +1398,7 @@ export function lawn(
       ...fields.update(x, y, z, !paved, stretch, advance, gaze, cone, (task, done) => {
         const id = turn++
         ask({ afar: { ...task, id } }, id, ({ plot }) => done(plot!))
-      }, resting),
+      }, resting, priority),
     )
     stats.draws += fields.stats.draws
     stats.blades += fields.stats.blades

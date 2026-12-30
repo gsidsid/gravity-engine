@@ -220,13 +220,16 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
   // Cache small world-anchored blocks. A flight updates only the entering
   // strip, never reseeding the entire disk as it crosses a cell boundary.
   let cache = new Map<string, ReturnType<typeof sow>>()
-  function* nearby(x: number, z: number, east = 0, south = 0): Slices<Groundcover> {
+  function* nearby(x: number, z: number, east = 0, south = 0, radius = Infinity): Slices<Groundcover> {
     const grasses: Float32Array[] = [],
       flowers: Float32Array[] = [],
       reeds: Float32Array[] = []
     const next = new Map<string, ReturnType<typeof sow>>()
     const centerX = Math.floor(x / span),
       centerZ = Math.floor(z / span)
+    // Pad the eye's horizontal stock radius by the 8 m camera snap,
+    // a whole bed's half diagonal and the furthest jittered stem.
+    const limit = radius + (8 + span) * Math.SQRT1_2 + 3
     for (let row = centerZ - 7; row <= centerZ + 7; row++)
       for (let col = centerX - 7; col <= centerX + 7; col++) {
         const dx = (col + 0.5) * span - x,
@@ -237,7 +240,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
         const seen = cache.get(key)
         // Keep an extra block of margin behind and to each side. At steep
         // camera pitches or wide fields of view the caller passes zeroes.
-        if (east * dx + south * dz < 0.34 * d - 13 && (east || south)) {
+        if (d > limit || (east * dx + south * dz < 0.34 * d - 13 && (east || south))) {
           if (seen) next.set(key, seen)
           continue
         }

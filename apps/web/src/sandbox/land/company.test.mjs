@@ -56,6 +56,19 @@ test('reeds stand in soaked ground and not in a dry meadow', () => {
   assert.equal(dry.filter(swims).length, 0)
 })
 
+test('a clipped contact receiver preserves all reachable reeds and flowers, including after a stop', () => {
+  const all = nursery(data, company(data), false), clipped = nursery(data, company(data), false)
+  const x = 147, z = -3, radius = 23
+  const a = finish(all(144, 0)), b = finish(clipped(144, 0, 0, 0, radius))
+  const inside = blocks => rows(blocks).filter(r => Math.hypot(r[0] - x, r[2] - z) <= radius)
+  assert.ok(inside(a.reeds).length > 0)
+  for (const k of ['flowers', 'reeds']) {
+    assert.deepEqual(inside(b[k]), inside(a[k]))
+    assert.ok(b[k].length < a[k].length)
+  }
+  assert.deepEqual(finish(clipped(144, 0)), a)
+})
+
 test('the outer beds retain entire original seed cells and their positions during travel', () => {
   const all = nursery(data, company(data))
   const beds = nursery(data, company(data), false)

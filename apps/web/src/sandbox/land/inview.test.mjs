@@ -103,6 +103,16 @@ test('a small move or turn shows nothing that was left out', () => {
   assert.ok(beds.show(0, 30, 0, level(3), cone))
 })
 
+test('visible plots precede speculative ones and a stationary lens restores the missing ring', () => {
+  const jobs = []
+  const beds = inView((i, j) => { jobs.push([i, j]); return [] }, side, reach)
+  const view = { gaze: { x: 0, y: -1, z: 0 }, cone, priority: (i, j) => j === 0 ? i === 3 ? 2 : i === 0 ? 1 : 0 : 0 }
+  beds.advance(0, 0, Infinity, view)
+  assert.deepEqual(jobs, [[3, 0], [0, 0]])
+  beds.advance(0, 0, Infinity)
+  assert.ok(jobs.length > 300)
+})
+
 test('squares grow a few at a time, the nearest first', () => {
   const order = []
   const slow = (i, j) => {

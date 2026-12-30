@@ -6,7 +6,7 @@ import { passingGround } from './motionDetail.ts'
 const forward = Float64Array.of(.8, 0, .6, -.8, 0, .6, 0, .8, .6, 0, -.8, .6)
 const level = () => ({ seat: { step: 8, heights: new Float32Array(65 * 65) } })
 const run = (data = level(), z = 535, y = 0) => {
-  const gate = passingGround(data, .48 * 128)
+  const gate = passingGround(data, .5 * 128)
   gate.course({ x: 0, y, z })
   gate.move(0, 76, -18, forward)
   return gate
@@ -14,20 +14,20 @@ const run = (data = level(), z = 535, y = 0) => {
 
 test('only omit a high, passing field when its last visible texel misses the lens', () => {
   const fast = run()
-  assert.equal(fast.outside(), false)
+  assert.equal(fast.stockRadius(54.5), undefined)
   const needs = fast.move(0, 76, 0, forward)
   assert.ok(needs)
-  assert.ok(fast.outside())
+  assert.equal(fast.stockRadius(54.5), 0)
   assert.ok(needs(0, 0, 230, 16))
   assert.equal(needs(0, 0, -240, 12), false)
   assert.ok(needs(0, 0, -5, 24), 'a tall, close crown retains its turn reserve')
   assert.equal(fast.move(0, 76, 0, forward), undefined)
   assert.ok(needs(0, 0, -240, 12), 'a paused camera cannot inherit the cap')
-  assert.equal(fast.outside(), false)
+  assert.equal(fast.stockRadius(54.5), undefined)
   for (const [speed, up, y] of [[0, 0, 76], [80, 0, 76], [535, -200, 76], [535, 0, 64]]) {
     const slow = run(level(), speed, up)
     slow.move(0, y, 0, forward)
-    assert.equal(slow.outside(), false)
+    assert.equal(slow.stockRadius(54.5), undefined)
   }
 })
 
@@ -35,11 +35,11 @@ test('contact work follows the actual nursery sphere independently of close tree
   const out = (height, offset = 0, rise = 0, reach = 54.5) => {
     const data = level()
     data.seat.heights[32 * 65 + 32 + offset] = rise
-    const gate = passingGround(data, .48 * 128)
+    const gate = passingGround(data, .5 * 128)
     gate.course({ x: 0, y: 0, z: 535 })
     gate.move(0, height, -34, forward)
     gate.move(0, height, 0, forward)
-    return gate.outside(reach)
+    return gate.stockRadius(reach) === 0
   }
   assert.equal(out(56), true)
   assert.equal(out(56, 0, 0, 57), false)
@@ -49,17 +49,21 @@ test('contact work follows the actual nursery sphere independently of close tree
   assert.equal(out(54.5), false)
 })
 
-test('a hillside, missing survey, turn, braking, cut or zoom keeps ordinary detail', () => {
-  for (const h of [22, NaN]) {
+test('a hillside retains stock, and a visible receiver, missing survey, turn, brake or cut retains full detail', () => {
+  for (const h of [22, 30, NaN]) {
     const ground = level()
     ground.seat.heights[32 * 65 + 34] = h
     const gate = run(ground)
     gate.move(0, 76, 0, forward)
-    assert.equal(gate.outside(), false)
+    const radius = gate.stockRadius(54.5)
+    // The low corner ray descends 48 m over the square. A 22 m rise
+    // can bring a stem into range, but even the highest receiver misses.
+    if (h === 22) assert.ok(radius >= Math.sqrt(54.5 ** 2 - 54 ** 2) && radius < 16)
+    else assert.equal(radius, undefined)
   }
   const missing = run({})
   missing.move(0, 76, 0, forward)
-  assert.equal(missing.outside(), false)
+  assert.equal(missing.stockRadius(54.5), undefined)
   const reverse = run()
   reverse.course({ x: 0, y: 0, z: -535 })
   assert.equal(reverse.move(0, 76, 0, forward), undefined)
@@ -71,14 +75,14 @@ test('a hillside, missing survey, turn, braking, cut or zoom keeps ordinary deta
     [0, Float64Array.of(.6, 0, .8, -.6, 0, .8, 0, .6, .8, 0, -.6, .8)]]) {
     const gate = run()
     assert.equal(gate.move(0, 76, z, edges), undefined)
-    assert.equal(gate.outside(), false)
+    assert.equal(gate.stockRadius(54.5), undefined)
   }
 })
 
 test('a fast crossing retains every point along the forecast, including a sideways look', () => {
   const left = Float64Array.of(.6, 0, .8, .6, 0, -.8, .6, .8, 0, .6, -.8, 0)
   for (const speed of [135, 535, 1605, 2140]) for (const hz of [15, 25, 30, 60]) {
-    const gate = passingGround(level(), .48 * 128)
+    const gate = passingGround(level(), .5 * 128)
     gate.course({ x: 0, y: -20, z: speed })
     gate.move(0, 76 + 20 / hz, -speed / hz, left)
     const needed = gate.move(0, 76, 0, left)
@@ -94,21 +98,64 @@ test('a fast crossing retains every point along the forecast, including a sidewa
   }
 })
 
-test('verify the complete contact ring against a moving, pitched lens', () => {
+test('verify the complete contact receiver against a moving, pitched lens', () => {
   for (let i = 0; i < 90; i++) {
     const edge = forward.slice(), tilt = i * Math.PI / 180
     edge[7] = Math.cos(tilt)
     edge[8] = Math.sin(tilt)
-    const gate = passingGround(level(), .48 * 128)
+    const gate = passingGround(level(), .5 * 128)
     gate.course({ x: 0, y: 0, z: 535 })
     for (let k = 0; k < 11; k++) {
       const z = 17.83 * k - 90, y = 70 - 8 * Math.sin(k)
       gate.move(0, y, z, edge)
-      if (!gate.outside()) continue
+      if (gate.stockRadius(54.5) === undefined) continue
       for (let n = 0; n < 128; n++) {
-        const v = Math.round(z / 8) * 8 + .48 * 128 * Math.sin(n * Math.PI / 64)
+        const v = Math.round(z / 8) * 8 + .5 * 128 * Math.sin(n * Math.PI / 64)
         assert.ok((v - z) * edge[8] - y * edge[7] < 0)
       }
     }
   }
+})
+
+test('a diagonal sees the corners of a square mask and an invisible mask retains nearby stock', () => {
+  const roots = passingGround(level(), 64)
+  roots.course({ x: 0, y: 0, z: 535 })
+  roots.move(0, 53, -24, forward)
+  roots.move(0, 53, 0, forward)
+  const radius = roots.stockRadius(54.5)
+  assert.ok(radius > Math.sqrt(54.5 ** 2 - 53 ** 2) && radius < 30)
+  const side = forward.slice()
+  side[6] = side[8] = .6 * Math.SQRT1_2
+  const diagonal = passingGround(level(), 64)
+  diagonal.course({ x: 0, y: 0, z: 535 })
+  diagonal.move(0, 64, -24, side)
+  diagonal.move(0, 64, 0, side)
+  assert.equal(diagonal.stockRadius(54.5), undefined)
+})
+
+test('priority keeps the visible corners, high slopes and swept lens across planting scales', () => {
+  const ground = level()
+  const eye = passingGround(ground, 64)
+  eye.course({ x: 535, y: 0, z: 0 })
+  eye.move(-20, 76, 0, forward)
+  eye.move(0, 76, 0, forward)
+  assert.equal(eye.priority(0, 0, 16, 5, 12), 0, 'below the visible ground')
+  assert.equal(eye.priority(10, 7, 16, 5, 12), 1, 'entry through the right edge')
+  assert.equal(eye.priority(0, 7, 16, 5, 12), 2, 'already visible')
+  for (const side of [16, 32, 64]) {
+    const cells = 192 / side
+    for (let i = -cells; i < cells; i++) for (let j = -cells; j < cells; j++) {
+      const rank = eye.priority(i, j, side, 5, 12)
+      for (const advance of [0, 20, 60, 120]) for (const u of [-5, side + 5]) for (const v of [-5, side + 5]) {
+        const x = i * side + u - advance, z = j * side + v
+        if (.8 * Math.abs(x) <= .6 * z && .8 * (76 - 12) <= .6 * z)
+          assert.ok(rank >= (advance ? 1 : 2))
+      }
+    }
+  }
+  ground.seat.heights[32 * 65 + 32] = 68
+  assert.equal(eye.priority(0, 0, 16, 5, 12), 2, 'a ridge lifts the same bed into view')
+  assert.equal(eye.priority(-200, 0, 16, 5, 12), 2, 'an unknown survey keeps ordinary detail')
+  eye.move(0, 76, 0, forward)
+  assert.equal(eye.priority(-10, -10, 16, 5, 12), 2, 'stopping restores the full ring')
 })

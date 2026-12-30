@@ -3,6 +3,8 @@ import { plotBounds } from './shorePlants.ts'
 import type { LandData } from './field.ts'
 
 type Course = { x: number; y: number; z: number }
+/** 2 for this frame, 1 for a later frame, 0 outside both. */
+export type PlotPriority = (i: number, j: number, side: number, over: number, slack: number) => 0 | 1 | 2
 
 /** A moving camera and a course must agree. A camera cut, a world rebase
  * and a pause are all poor evidence about where to spend the next frame. */
@@ -26,7 +28,30 @@ export function passingGround(data: LandData, radius: number) {
     return true
   }
 
+  // A plot's roots can lie anywhere over its survey cells. Test the
+  // highest supporting corner of that volume against each plane at
+  // both ends of the flight. Only used before generating new foliage.
+  const priority: PlotPriority = (i, j, side, over, slack) => {
+    if (!field) return 2
+    const bounds = plotBounds(data, i * side, j * side, side, over)
+    if (!bounds) return 2
+    const x = (i + .5) * side - lastX, z = (j + .5) * side - lastZ
+    const pad = reserve + .035 * Math.sqrt(x * x + z * z)
+    let rank: 1 | 2 = 2
+    for (let k = 0; k < 12; k += 3) {
+      const u = field[k], v = field[k + 1], w = field[k + 2]
+      const y = v > 0 ? bounds.high + slack : bounds.low - slack
+      const edge = u * x + v * (y - lastY) + w * z + (side / 2 + over) * (Math.abs(u) + Math.abs(w))
+      if (edge < 0) {
+        if (edge + sweep[k / 3] < -pad) return 0
+        rank = 1
+      }
+    }
+    return rank
+  }
+
   return {
+    priority,
     course(velocity?: Course) {
       east = velocity?.x ?? 0
       south = velocity?.z ?? 0
@@ -56,32 +81,28 @@ export function passingGround(data: LandData, radius: number) {
         sweep[k / 3] = Math.max(0, -lead * (edges[k] * dx + edges[k + 1] * dy + edges[k + 2] * dz))
       return needed
     },
-    /** Skip ground contacts only when the complete receiver misses the
-     * lens and no root can enter the nursery's 3D selection sphere.
-     * Trees have their own positions and are selected separately. */
-    outside(stockReach = 54.5) {
-      if (!field) return false
+    /** An undefined radius requests the full contact map and its plants.
+     * If the entire map misses, retain only roots inside the stock sphere.
+     * A zero radius skips both. Trees have their own selection. */
+    stockRadius(stockReach: number) {
+      if (!field) return
       const a = Math.round(lastX / 8) * 8, b = Math.round(lastZ / 8) * 8
       const square = plotBounds(data, a - 72, b - 72, 144)
-      if (!square) return false
+      if (!square) return
       const clearance = lastY - square.high - descent
-      if (clearance <= 0) return false
-      if (clearance <= stockReach) {
-        // A high point at the outer edge cannot put a stem at the eye.
-        // Include the adjacent survey cell at a terrain transition.
-        const r = Math.sqrt(stockReach * stockReach - clearance * clearance) + data.seat!.step
-        const near = plotBounds(data, lastX - r, lastZ - r, 2 * r)
-        if (!near || lastY - near.high - descent <= stockReach) return false
-      }
-      // A vertical cylinder against the four clip planes. Leave a rim
-      // for motion relative to sampled roots. Never shorten the actual
-      // radius, including when fully at speed.
+      if (clearance <= 0) return
+      // The receiver fades at max(abs(x),abs(z)) in relief.wgsl.ts.
+      // Project its square, including the corners on a diagonal heading.
       for (let k = 0; k < 12; k += 3) {
         const u = field[k], v = field[k + 1], w = field[k + 2]
-        if (v > 0 && v * clearance > u * (a - lastX) + w * (b - lastZ) + radius * Math.hypot(u, w) + reserve)
-          return true
+        const edge = u * (a - lastX) + w * (b - lastZ) + radius * (Math.abs(u) + Math.abs(w))
+        if (v <= 0 || v * clearance <= edge + reserve) continue
+        if (clearance > stockReach) return 0
+        // A high point on the outer edge cannot put a stem at the eye.
+        const r = Math.sqrt(stockReach * stockReach - clearance * clearance) + data.seat!.step
+        const near = plotBounds(data, lastX - r, lastZ - r, 2 * r)
+        return near && lastY - near.high - descent > stockReach ? 0 : r
       }
-      return false
     },
   }
 }

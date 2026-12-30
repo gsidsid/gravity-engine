@@ -665,7 +665,8 @@ export function* stands(
   /** Plants that are on their way, and where the camera is meanwhile. */
   let planting: ReturnType<typeof plant> | undefined
   const here = { x: 0, y: 0, z: 0 }
-  const passage = passingGround(data, 0.48 * maskExtent), edges = new Float64Array(12)
+  const passage = passingGround(data, 0.5 * maskExtent), edges = new Float64Array(12)
+  let stockOnly = false
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
     const above = Math.abs(y - h)
@@ -674,7 +675,8 @@ export function* stands(
     wild?.forecast(needed)
     const c = Math.round(y / 8) * 8
     const low = Math.abs(c - h) < 52
-    const passed = above > stockReach && above <= 87 && !low && !!turf && !!shelf && passage.outside(stockReach)
+    const radius = above <= 87 && !low && turf && shelf ? passage.stockRadius(stockReach) : undefined
+    const passed = radius === 0
     // The outer seed heads, tall grass, tree crowns and shrubs keep
     // their own selection and continue even when the inner disk misses.
     const range = shelf ? herbRange() : 0
@@ -682,7 +684,7 @@ export function* stands(
       // A survey can be drawn for the first time many frames after its
       // creation. Put the ring under the live camera before that handoff.
       const live = root.isEnabled()
-      ready.move(x, z, live && !passed ? above : Infinity, live && below, above <= range + 64 ? range : 0)
+      ready.move(x, z, live && radius === undefined ? above : Infinity, live && below, above <= range + 64 ? range : 0)
     }
     here.x = x
     here.y = y
@@ -701,7 +703,17 @@ export function* stands(
       close = ''
       planting = undefined
       focus.w = 0
+    } else if (stockOnly !== (radius !== undefined)) {
+      // A new request supersedes the unfinished one. The last published
+      // stock remains available until its replacement is complete.
+      planting = undefined
+      lightDirty = true
+      if (radius !== undefined) {
+        for (const { draw } of brush) draw([])
+        focus.w = 0
+      }
     }
+    stockOnly = radius !== undefined
     if (above > 87) {
       if (groveKey) {
         for (const draw of timber) draw([])
@@ -732,7 +744,7 @@ export function* stands(
     if (passed) return
     if (!planting && (key !== close || lightDirty)) {
       lightDirty = false
-      planting = plant(a, b, c, angle, low)
+      planting = plant(a, b, c, angle, low, radius)
       close = key
     }
     // More time the further the camera is from what stands there now.
@@ -741,7 +753,7 @@ export function* stands(
   }
   /** Plants around a place, in pieces. What stood there before stays until
    * all of the new is ready. */
-  function* plant(a: number, b: number, c: number, angle: number | null, low: boolean) {
+  function* plant(a: number, b: number, c: number, angle: number | null, low: boolean, radius?: number) {
     // Keep the small root stock around a turning camera. The shelf culls
     // geometry against the current lens, including roll, on the draw frame.
     const plants = yield* local(
@@ -749,7 +761,16 @@ export function* stands(
       b,
       shelf || angle === null ? 0 : Math.cos(angle * 0.25),
       shelf || angle === null ? 0 : Math.sin(angle * 0.25),
+      radius,
     )
+    // Beyond the close floor layers only shadow contacts consume the
+    // heath. Don't grow it or upload a 768² map when the receiver misses.
+    if (radius !== undefined) {
+      crowd.plants = [...plants.flowers, ...plants.reeds]
+      crowd.reeds = new Set(plants.reeds)
+      gather(here.x, here.y, here.z, true)
+      return
+    }
     yield* contacts(traces, plants, a, b, light)
     const floor = groundLayer && (yield* groundLayer(a, c, b, angle, low))
     if (floor) {
@@ -883,7 +904,7 @@ export function* stands(
         if (!below || !clumps) return
         // More time after a jump, when hundreds of squares are missing.
         const gaze = lens.getDirection(ahead)
-        const view = passing ? { gaze, cone } : undefined
+        const view = passing ? { gaze, cone, priority: passage.priority } : undefined
         clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60), view)
         const list = clumps.show(x, y, z, gaze, cone)
         if (list) grass?.([list])
@@ -902,7 +923,7 @@ export function* stands(
       // Upload the list of live replacements in the same frame as the
       // close meshes, including removals when leaving the ground.
       wild?.update(x, y, z, lens.getDirection(ahead), cone, arrival, elapsed)
-      turf?.update(x, y, z, outputLens().pixel)
+      turf?.update(x, y, z, outputLens().pixel, passing ? passage.priority : undefined)
       if (!branches || !grass || !clumps) return
       const i = Math.round(x / branchStep),
         j = Math.round(z / branchStep),

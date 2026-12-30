@@ -1,6 +1,7 @@
 // Clumps of the undergrowth stand by the hundred thousand around the camera,
 // and most of them lie behind it or too far off to have any height. They grow
 // square by square, a few in each frame, and only squares in view are drawn.
+import type { PlotPriority } from './motionDetail.ts'
 
 /** Numbers of one record, see `scatter.ts`. */
 const stride = 8
@@ -27,7 +28,7 @@ type Square = {
   records: Float32Array
 }
 type Way = { x: number; y: number; z: number }
-type View = { gaze: Way; cone: number }
+type View = { gaze: Way; cone: number; priority?: PlotPriority }
 
 // Project the enclosing camera cone onto XZ. A pole inside the cone makes
 // every azimuth possible. Otherwise a square can miss a side plane for all
@@ -80,16 +81,22 @@ export function inView(
     lastZ = z
     const key = i0 + ' ' + j0
     // A turn, zoom or stop in the same cell restores the entire ring.
-    if (!wantedAt && here === key) return
-    here = wantedAt ? '' : key
+    if (!wantedAt && !view?.priority && here === key) return
+    here = wantedAt || view?.priority ? '' : key
     for (const [key, s] of squares)
       if ((s.column - i0) ** 2 + (s.row - j0) ** 2 > ((far + lead) / side) ** 2) squares.delete(key)
     wanted = []
+    const visible: typeof wanted = []
     for (const point of ring) {
       const i = i0 + point.i, j = j0 + point.j
       if (wantedAt && !wantedAt((i + 0.5) * side - x, (j + 0.5) * side - z)) continue
-      if (!squares.has(i + ' ' + j)) wanted.push([i, j])
+      if (squares.has(i + ' ' + j)) continue
+      const rank = view?.priority?.(i, j, side, over, slack) ?? 2
+      if (rank) (rank === 2 ? visible : wanted).push([i, j])
     }
+    // pop() services the current view before the forecast. Both lists
+    // retain the ring's exact nearest-first tie breaking.
+    wanted.push(...visible)
   }
   function add(column: number, row: number) {
     const records = Float32Array.from(grow(column, row))
