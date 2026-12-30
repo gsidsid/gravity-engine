@@ -106,9 +106,9 @@ On broad crowns the leaves of each bough form a rounded heap that leans, shades 
 
 The colours, stiffness and crown of a kind come from `kinds.ts`, and `form` in `natives.ts` picks the way it is measured, so a new kind of tree needs no code here.
 
-Two forms share one grain while they change over, so each pixel shows exactly one of them. `burden` in `farview.ts` adds exhaust, wakes, snow and dust to every form from `airflow.ts` and `canopy.ts`.
+Two forms share one grain while they change over, so each pixel shows exactly one of them. The crown materials add exhaust, wakes, snow and dust to each form.
 
-`node tools/genesis/far.mjs NAME QUERY 'JSON shots' 960x540` draws them in a browser with a plain sun and sky, for example `far.mjs row "scene=row&n=8" '[{"name":"L","eye":[0,7,90],"at":[0,7,0],"fov":0.23,"only":1,"bare":true}]'`. `only` picks one form: 0 grown, 1 branches, 2 bodies. The tool also prints the covered area, mean tone and triangles. In the sandbox `?shared=1` shows the old shared pictures.
+`node tools/genesis/far.mjs NAME QUERY 'JSON shots' 960x540` draws them in a browser with a plain sun and sky, for example `far.mjs row "scene=row&n=8" '[{"name":"L","eye":[0,7,90],"at":[0,7,0],"fov":0.23,"only":1,"bare":true}]'`. `only` isolates grown trees (0), branches (1) or bodies (2). Omit it to study the automatic transition. The tool reads the WebGPU geometry buffers and submitted triangle counts, including the indirect canopy draw. It reports area and mean tone under controlled lighting. These images isolate foliage and omit the full flight post-processing chain.
 
 ## Far forest
 
