@@ -1,4 +1,4 @@
-name: Capital kerbwing1531 study
+name: Capital kerbpay1537 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,60 +38,37 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: garage
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee garage.txt
-      - name: salesfit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/salesfit.mjs 2>&1 | tee salesfit.txt
-      - name: spanGate
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/spanGate.mjs seatplan/live.json 2>&1 | tee spanGate.txt
-      - name: intakeSurvey
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/intakeSurvey.mjs seatplan/live.json 2>&1 | tee intakeSurvey.txt
-      - name: intakeBlade
+      - name: boothShift
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/intakeBlade.mjs 2>&1 | tee intakeBlade.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/boothShift.mjs 2>&1 | tee boothShift.txt
           fi
-      - name: chiselRFit
+      - name: ticketBladeFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ticketBladeFit.mjs 2>&1 | tee ticketBladeFit.txt
+          fi
+      - name: boothGlass
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/chiselRFit.mjs 2>&1 | tee chiselRFit.txt
+          PLATES=1 THEMES=$name node tools/capital/dispatch/boothGlass.mjs 2>&1 | tee boothGlass.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbwing1531-${{ matrix.mission }}
+          name: kerbpay1537-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

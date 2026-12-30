@@ -36,6 +36,9 @@ function handover(q:Stand,h:number){
     box(gun,s*(.414+width*.5),h-.011,-.286,width,.029,.063)
     box(rubber,s*.353,h+.029,-.741,.057,.084,.974)
     box(trim,s*.354,h+.069,-.709,.047,.028,.85)
+    box(gun,s*.357,h+.047,-.328,.071,.072,.093)
+    box(rubber,s*.358,h+.068,-.301,.045,.029,.049)
+    box(iron,s*.283,h+.023,-.732,.017,.021,.719)
   }
   box(iron,0,h-.003,-.672,.768,.042,1.037)
   box(carbon,0,h+.015,-.681,.621,.022,.883)
@@ -53,15 +56,40 @@ function handover(q:Stand,h:number){
   pad(charcoal,0,0,0,.188,.246,.063)
   pad(trim,0,.018,.033,.166,.169,.018)
   pad(glass,0,.022,.045,.154,.149,.014)
-  pad(tin,-.017,.049,.051,.082,.014,.009)
+  pad(gun,0,.065,.052,.128,.053,.009)
+  pad(tin,-.017,.068,.057,.077,.011,.006)
+  for(let i=0;i<9;i++)
+    pad(i===8?ledger:i===6?wax:gun,(i%3-1)*.038,.017-Math.floor(i/3)*.026,.054,.031,.017,.011)
+  for(const s of sizes)pad(iron,s*.083,-.028,.026,.019,.133,.077)
   pad(iron,0,-.087,.032,.158,.031,.029)
   pad(rubber,0,-.084,.048,.129,.008,.01)
   flex(q,.009,.037,[x+.071,y-.038,z-.009],[x+.153,h+.112,z-.069],
     [x+.176,h+.034,z-.218],[x+.157,h-.013,z-.303])
 }
 
-// A customer display with a pivot, riser, cable return and three blocks
-// of numbered seats reduced to a small plan. No new wording on the glass.
+// Three rake sections with their two splayed aisles preserved on the
+// little selection display. Printed figures, with a live pair of seats.
+// The folded lower edge keys each printed row to the existing monitor.
+function seating(q:Stand,x:number,y:number,z:number,colour:Coating){
+  const {t,at}=q
+  for(let i=0;i<5;i++){
+    const w=.147+i*.011
+    for(let j=-1;j<=1;j++){
+      const a=j*.639*w,b=y+.053-i*.027-Math.abs(j)*.014
+      const k=w*(j===0?.323:.227),s=.009*j
+      const point=(hand:number,l:number,r=0)=>at(x+a+hand*k,b+s*hand+l*.008,z+r)
+      const left=point(-1,-1),right=point(1,-1)
+      t.face([left,right,point(1,1),point(-1,1)],i===2?ledger:tin,Z)
+      t.face([left,right,point(1,-1,-.008),point(-1,-1,-.008)],carbon,[0,-1,0])
+    }
+  }
+  cell(q,colour,x+.097,y-.015,z,.021,.014)
+  cell(q,colour,x+.122,y-.011,z,.019,.014)
+  cell(q,colour,x,y+.093,z-.003,.172,.009)
+}
+
+// A customer display on a counterbalanced arm. The cable drops through
+// a hooded grommet into the foot instead of vanishing behind the display.
 function plan(q:Stand,h:number){
   const {box,pipe,t,at,dry,ice}=q
   const x=dry?-1.118:ice?1.342:.99
@@ -79,16 +107,11 @@ function plan(q:Stand,h:number){
   box(glass,x,y,z+.009,.445,.256,.016)
   box(charcoal,x,y+.156,z-.006,.537,.036,.116)
   for(const side of sizes)box(gun,x+side*.243,y+.062,z+.001,.038,.211,.088)
-  // Each sector has an aisle and a different seating depth. Muted lines
-  // are printed. Only the currently offered pair and stage return emit.
-  for(let i=-2;i<=2;i++){
-    const a=x+.071*i,b=y-.021+i*i*.009
-    const width=i===0?.058:.048
-    box(i===1?edge:gun,a,b,z+.017,width,.116-.009*i*i,.007)
-    box(glass,a,b-.012,z+.02,width-.015,.018,.006)
-  }
-  cell(q,m,x+.071,y+.026,z+.0205,.036,.017)
-  cell(q,m,x,y+.093,z+.017,.173,.012)
+  seating(q,x,y,z+.021,m)
+  for(const s of sizes)box(gun,x+s*.211,y-.12,z+.012,.019,.042,.016)
+  pipe(iron,[u,y+.061,z-.167],[u,y+.097,z-.167],.041,8)
+  box(gun,u,h+.078,z-.162,.111,.073,.126)
+  box(carbon,x-.047,y-.139,z-.072,.118,.083,.051)
   flex(q,.012,.039,[x-.054,y-.04,z-.099],[x-.088,y-.129,z-.162],
     [x-.021,h+.087,z-.197],[u,h+.079,z-.178])
 }
@@ -100,6 +123,7 @@ function voice(q:Stand,h:number){
   const x=dry?1.223:-1.112,y=h+.413,z=-.563
   const s=dry?-1:1
   box(iron,x,h+.018,z-.222,.127,.058,.164)
+  box(edge,x,h+.044,z-.158,.094,.023,.054)
   pipe(gun,[x,h+.02,z-.222],[x,h+.093,z-.222],.032,8)
   formedTube(q.t,gun,[[x,h+.058,z-.222],[x,h+.236,z-.208],[x+s*.042,y-.05,z-.112],
     [x+s*.04,y,z-.048]].map(([a,b,c])=>q.at(a,b,c)),.013,.039,6)
@@ -109,8 +133,27 @@ function voice(q:Stand,h:number){
   for(const j of [-1,0,1])box(gun,u,y+.014*j,z+.016,j?.046:.054,.005,.008)
 }
 
+// A shielded feed climbs the hollow upright to the sign transformer.
+// The slack in the tail lets the service cover come off. Keep all of it
+// outside the transfer opening and clear of the header letters.
+function feed(q:Stand,h:number){
+  const {box,dry,ice}=q
+  const s=ice?1:-1,x=.184+s*1.812
+  box(charcoal,x,.774,-1.334,.169,.17,.184)
+  box(dry?saddle:gun,x,.793,-1.248,.151,.114,.052)
+  box(iron,x-s*.385,.943,-1.09,.192,.099,.215)
+  flex(q,.014,.082,[x,.765,-1.312],[x-s*.048,.642,-1.174],
+    [x-s*.262,.599,-1.111],[x-s*.39,.748,-1.079],[x-s*.39,.928,-1.076])
+  for(const k of sizes){
+    const a=.184+1.812*k
+    box(gun,a,h+.099,-1.381,.133,.067,.189)
+    box(rubber,a,h+.127,-1.383,.122,.036,.167)
+    box(saddle,a,.961,-1.384,.166,.147,.183)
+  }
+}
 export function desk(q:Stand,h:number){
   handover(q,h)
+  feed(q,h)
   plan(q,h)
   voice(q,h)
 }
