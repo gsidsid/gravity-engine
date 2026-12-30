@@ -79,3 +79,15 @@ int rainReceiver(inout vec4 material){
   return tag-128;
 }
 `
+
+export const rainReceiverWGSL = /* wgsl */ `
+fn rainReceiver(raw: ptr<function,vec4f>) -> i32 {
+  if (i32((*raw).a * 255. + .5) != 3) { return 0; }
+  let tag = i32((*raw).r * 255. + .5);
+  if (tag <= 0 || tag == 128 || tag == 255) { return 0; }
+  (*raw).r = 0.;
+  if (tag < 128) { return -tag; }
+  (*raw).a = 1. / 255.;
+  return tag - 128;
+}
+`

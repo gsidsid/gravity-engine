@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
-import { GroundRain, rainReceiver } from '../src/sandbox/renderer/rainGround.ts'
+import { GroundRain, rainReceiver, rainReceiverWGSL } from '../src/sandbox/renderer/rainGround.ts'
 import { climate } from '../src/sandbox/light/climate.ts'
 import { liquids } from '../src/sandbox/light/matter.ts'
 
@@ -101,8 +101,8 @@ test('primary terrain and leaves see one snapshot, captures and warmups cannot i
   assert.deepEqual(draw().moisture, dry)
   stage.drawing = true
   assert.deepEqual(draw().moisture, valid)
-  assert.ok(soakShader.includes(rainReceiver) && resolveShader.includes(rainReceiver))
-  assert.ok(soakShader.includes('rainReceiver(meta);\n  outMeta=meta;'))
+  assert.ok(soakShader.includes(rainReceiverWGSL) && resolveShader.includes(rainReceiver))
+  assert.ok(soakShader.indexOf('rainReceiver(&raw.material)') > 0)
   assert.ok(resolveShader.includes('rainReceiver(material);'))
 })
 

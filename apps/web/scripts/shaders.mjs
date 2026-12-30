@@ -86,7 +86,7 @@ async function sweep({ first, size, streetsOnly }) {
   }
   const jobs = streetsOnly ? streets : [
     ['rain on water', water],
-    ['surface weather', { vertexSource: weatherVertex, fragmentSource: soakShader }],
+    ['surface weather', { vertexSource: weatherVertex, fragmentSource: soakShader, shaderLanguage: lit.shaderLanguage, attachments: 3 }],
     ['drifts', drifts],
     ['ground of mountains', lit, 'TILED', 'GLOBE', 'SURVEY_AXIS', 'WOODLAND', 'FOREST_FLOOR'],
     ['ground of streets', lit, 'TILED', 'GLOBE', 'STREETS', 'GRADED_SITE', 'ROUNDED_APRON', 'SHORE 0.'],
@@ -107,7 +107,7 @@ async function sweep({ first, size, streetsOnly }) {
     ...streets,
   ]
 
-  async function link(name, effect, native) {
+  async function link(name, effect, native, attachments = 4) {
     phase('effect compilation')
     await effect.whenCompiledAsync()
     const { sources, stages, shaderProcessingContext } = effect.getPipelineContext()
@@ -138,8 +138,8 @@ async function sweep({ first, size, streetsOnly }) {
     const output = /layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\b/g
     const outputs = native ? locations(sources.fragment,'FragmentOutputs').matchAll(/@location\((\d+)\)/g) : sources.fragment.matchAll(output)
     const count = Math.max(0, ...Array.from(outputs, m => Number(m[1]))) + 1
-    if (native && count !== 4) throw Error('Incomplete surface attachments')
-    const targets = Array.from({ length: count }, (_, i) => ({ format: native && !i ? 'rgba16float' : 'rgba8unorm' }))
+    if (native && count !== attachments) throw Error('Incomplete surface attachments')
+    const targets = Array.from({ length: count }, (_, i) => ({ format: native && attachments === 4 && !i ? 'rgba16float' : 'rgba8unorm' }))
     phase('pipeline creation')
     await device.createRenderPipelineAsync({
       label: name, layout: 'auto',
@@ -149,7 +149,7 @@ async function sweep({ first, size, streetsOnly }) {
   }
 
   const results = []
-  for (const [name, { vertexSource, fragmentSource, shaderLanguage }, ...flags] of jobs.slice(first, first + size)) {
+  for (const [name, { vertexSource, fragmentSource, shaderLanguage, attachments }, ...flags] of jobs.slice(first, first + size)) {
     let wrapper
     console.debug('WebGPU probe ' + name)
     const result = { name }
@@ -161,7 +161,7 @@ async function sweep({ first, size, streetsOnly }) {
         name, engine, shaderLanguage, vertexShader: vertexSource, fragmentShader: fragmentSource.replace('in vec2 vUV', 'varying vec2 vUV'),
         defines: [...(shaderLanguage || streetSamplers.has(name) ? [] : [bend()]), ...flags.map(flag => '#define ' + flag)],
       })
-      Object.assign(result, await link(name, wrapper.effect, shaderLanguage))
+      Object.assign(result, await link(name, wrapper.effect, shaderLanguage, attachments))
     } catch (error) {
       result.error = String(error)
     } finally {

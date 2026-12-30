@@ -1,8 +1,8 @@
 // Compare the regular weather draw with the same tiled submission used over water.
 export async function weather(fixture, receivers = false) {
-  const { engine, Matrix, EffectRenderer, EffectWrapper, Constants, read } = fixture
+  const { engine, Matrix, EffectRenderer, EffectWrapper, Constants, read, device } = fixture
   const { Pipeline } = await import('/src/sandbox/light/pipeline.ts')
-  const { rainPoints, soakShader, weatherVertex } = await import('/src/sandbox/light/rain.ts')
+  const { rainPoints, soakShader, weatherSurfaces } = await import('/src/sandbox/light/rain.ts')
   const quad = new EffectRenderer(engine)
   const w = receivers ? 21 : 79, h = receivers ? 19 : 53, n = w * h
   const byte = Constants.TEXTURETYPE_UNSIGNED_BYTE, rgba = Constants.TEXTUREFORMAT_RGBA
@@ -13,15 +13,14 @@ export async function weather(fixture, receivers = false) {
   const main = mrt([Constants.TEXTURETYPE_HALF_FLOAT, byte, byte, byte]), soak = mrt([byte, byte, byte])
   const names = ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed',
     'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern']
-  function make(tiled) {
+  function dense() {
     return new EffectWrapper({
-      engine, ...(tiled && { vertexShader: weatherVertex, attributeNames: [] }),
-      fragmentShader: soakShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+      engine, shaderLanguage: fixture.ShaderLanguage.WGSL, fragmentShader: soakShader,
       uniformNames: ['weatherTiles', 'full', 'fall', 'yard', 'observer', 'toSite', 'toShip', 'toCoat',
         'clip', 'lens', 'plan', 'liquid', 'chill', 'pile', 'detailGrain', 'tide', 'portShare'], samplerNames: names.slice(),
     })
   }
-  const before = make(false), after = make(true)
+  const before = dense(), after = weatherSurfaces(engine)
   await Promise.all([before, after].map(m => m.effect.whenCompiledAsync()))
   const stage = Object.assign(Object.create(Pipeline.prototype), {
     engine, quad, images: { current: { main, weather: () => soak, w, h } },
@@ -55,7 +54,19 @@ export async function weather(fixture, receivers = false) {
   // Depth is addressed by pixel. Shelter rejects a roof with no valid
   // 3x3 neighborhood, so give it the full survey extent as well.
   const roof = engine.createRawTexture(new Uint8Array(n*4).fill(255), w, h, rgba, false, false, 1, null, byte)
-  const depth = engine.createRawTexture(new Uint8Array(n*4).fill(128), w, h, rgba, false, false, 1, null, byte)
+  const depth = engine.createMultipleRenderTarget({ width: w, height: h }, {
+    textureCount: 1, generateMipMaps: false, generateDepthBuffer: true, generateDepthTexture: true,
+    depthTextureFormat: Constants.TEXTUREFORMAT_DEPTH32_FLOAT,
+  }, true)
+  const image = depth.depthStencilTexture._hardwareTexture.underlyingResource
+  if (image.format !== 'depth32float') throw Error('Expected a production depth texture')
+  const commands = device.createCommandEncoder()
+  commands.beginRenderPass({
+    colorAttachments: [], depthStencilAttachment: {
+      view: image.createView(), depthLoadOp: 'clear', depthClearValue: 128 / 255, depthStoreOp: 'store',
+    },
+  }).end()
+  device.queue.submit([commands.finish()])
   const bind = (wrapper, clipped, sheltered) => {
     engine.bindFramebuffer(soak)
     // Poison all channels to expose holes in the copy or the edge quads.
@@ -65,11 +76,10 @@ export async function weather(fixture, receivers = false) {
     engine.setDepthWrite(false)
     if (clipped) engine.enableScissor(3, 2, w - 5, h - 8)
     const e = wrapper.effect
-    names.forEach((s, i) => e._bindTexture(s, i > 0 && i < 4 ? main.textures[i] : spare))
+    names.forEach((s, i) => e._bindTexture(s, i === 0 ? depth.depthStencilTexture : i < 4 ? main.textures[i] : spare))
     e.setFloat2('full', w, h)
     if (receivers) {
       e._bindTexture('roof', roof)
-      e._bindTexture('depthMap', depth)
       e.setFloat3('tide', -10, 1, 5e-7)
       e.setFloat('portShare', sheltered ? 1 : 0)
     }
@@ -120,7 +130,7 @@ export async function weather(fixture, receivers = false) {
 }
 
 export async function checkReceivers({ scene, RawTexture, fragment, EffectWrapper, engine, ShaderLanguage }) {
-  const { rainReceiver } = await import('../src/sandbox/renderer/rainGround.ts')
+  const { rainReceiver, rainReceiverWGSL } = await import('../src/sandbox/renderer/rainGround.ts')
   const { bend } = await import('../src/sandbox/land/curve.ts')
   const { blades: near, tufts, debris } = await import('../src/sandbox/genesis/lawn.wgsl.ts')
   const { blades, undergrowth, snowy } = await import('../src/sandbox/light/growth.ts')
@@ -140,7 +150,7 @@ export async function checkReceivers({ scene, RawTexture, fragment, EffectWrappe
   const grid = new Uint8Array(256*256*4)
   for (let i=0; i<grid.length/4; i++) grid.set([i & 255, 33, 196, i >> 8], 4*i)
   const raw = RawTexture.CreateRGBATexture(grid, 256, 256, scene, false, false, 1)
-  const decoder = await fragment({
+  const glsl = {
     width: 256, height: 256, samplers:['raw'],
     source: `precision highp float;
       precision highp int;
@@ -152,11 +162,30 @@ export async function checkReceivers({ scene, RawTexture, fragment, EffectWrappe
         decoded.g = float(tag + 127) / 255.;
         gl_FragColor = decoded;
       }`,
-  })
-  decoder.draw(effect => effect.setTexture('raw',raw))
-  const decoded = await decoder.read()
-  decoder.dispose()
+  }
+  const wgsl = {
+    ...glsl, shaderLanguage: ShaderLanguage.WGSL,
+    source: `var raw: texture_2d<f32>;
+      ${rainReceiverWGSL}
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        var decoded = textureLoad(raw, vec2i(fragmentInputs.position.xy), 0);
+        let tag = rainReceiver(&decoded);
+        decoded.g = f32(tag + 127) / 255.;
+        fragmentOutputs.color = decoded;
+      }`,
+  }
+  for (const options of [glsl,wgsl]) {
+    const decoder = await fragment(options)
+    decoder.draw(effect => effect.setTexture('raw',raw))
+    const decoded = await decoder.read()
+    decoder.dispose()
+    verify(decoded)
+  }
   raw.dispose()
+}
+
+function verify(decoded) {
   for (let code=0; code<256; code++) for (let r=0; r<256; r++) {
     const i = 4 * (code * 256 + r)
     const tag = code !== 3 || !r || r === 255 ? 0 : r < 128 ? -r : r - 128

@@ -25,7 +25,7 @@ test('only an active wilderness sea under the craft can use weather squares', ()
   assert.equal(rainPoints(sea, true, weatherTile - 1, 182), 0)
   assert.equal(rainPoints(sea, true, 322, weatherTile - 1), 0)
   // Primitive boundaries cannot affect a gradient or implicit LOD.
-  assert.doesNotMatch(soakShader, /\b(?:texture|textureOffset|dFdx|dFdy|fwidth)\s*\(/)
+  assert.doesNotMatch(soakShader, /\b(?:textureSample|textureSampleBias|dpdx\w*|dpdy\w*|fwidth\w*)\s*\(/)
 })
 
 if (process.argv.includes('--gpu'))

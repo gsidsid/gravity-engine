@@ -15,7 +15,7 @@ const hook = registerHooks({
 })
 
 const { Pipeline } = await import('../light/pipeline.ts')
-const { calmWeather, soakShader } = await import('../light/rain.ts')
+const { calmWeather, soakShader, weatherVertex } = await import('../light/rain.ts')
 const { SnowSheets } = await import('../light/snow.ts')
 hook.deregister()
 
@@ -126,7 +126,7 @@ test(
   async (t) => {
     const { withGPU } = await import('../../../tests/gpu-fixture.mjs')
     const pixels = await withGPU(
-      async ({ source, deposit }) => {
+      async ({ source, vertexShader, deposit }) => {
         const { engine, scene, fragment, Matrix, RawTexture, Texture, Constants } = window.fixture
         const size = 9
         const uniforms = [
@@ -141,7 +141,7 @@ test(
           'coatHeights', 'coatBed', 'snowGrain', 'frostFern',
         ]
         const fx = await fragment({
-          source: source.replace('in vec2 vUV', 'varying vec2 vUV'),
+          source, shaderLanguage: window.fixture.ShaderLanguage.WGSL, vertexShader, attributeNames: [],
           width: size, height: size, uniforms, samplers, outputs: Array(3).fill('rgba8unorm'),
         })
         function texture(values, floating = false) {
@@ -176,7 +176,7 @@ test(
             effect.setFloat2('clip', depth, depth + 1)
             effect.setFloat('yard', yard)
             effect.setFloat4('fall', 0, 0, snow, 0)
-          })
+          }, { indexCount: 6 })
           const bytes = await fx.read(1)
           shelter.dispose()
           const offset = (size * 4 + 4) * 4
@@ -195,7 +195,7 @@ test(
         fx.dispose()
         return samples
       },
-      { source: soakShader, deposit: packDeposit(deposits.snow) },
+      { source: soakShader, vertexShader: weatherVertex, deposit: packDeposit(deposits.snow) },
     )
     t.diagnostic(JSON.stringify(pixels))
     assert.deepEqual(pixels.deck, pixels.bare)

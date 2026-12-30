@@ -30,7 +30,7 @@ if (process.argv.includes('--gpu'))
       cases.push({ x: 151, z: 91, d, yard: -1, expected: 'wind' })
     const report = await withGPU(async ({ cases, matter, y, sheets }) => {
       const { scene, fragment, RawTexture, Constants, Matrix } = window.fixture
-      const { soakShader } = await import('/src/sandbox/light/rain.ts')
+      const { soakShader, weatherVertex } = await import('/src/sandbox/light/rain.ts')
       const size = 9
       const textures = new Map()
       function tex(name, data, n = size) {
@@ -56,7 +56,7 @@ if (process.argv.includes('--gpu'))
       }
       const fx = await fragment({
         width: size, height: size,
-        source: soakShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+        source: soakShader, shaderLanguage: window.fixture.ShaderLanguage.WGSL, vertexShader: weatherVertex, attributeNames: [],
         uniforms: ['toSite', 'toShip', 'toCoat', 'observer', 'full', 'lens', 'detailGrain', 'deposit', 'snowWind',
           'sunward', 'pile', 'fall', 'most', 'clip', 'plan', 'portShare', 'yard', 'snowShare', 'nearTiles', 'wideTiles'],
         samplers: [...textures.keys(), 'surfaceMeta', 'roof'],
@@ -86,7 +86,7 @@ if (process.argv.includes('--gpu'))
           e.setFloat2('snowShare', sheet, sheet)
           for (const [key, { piece, texel }] of Object.entries(sheets))
             e.setFloat4(key + 'Tiles', Math.floor(x / (piece * texel)) - 3, Math.floor(z / (piece * texel)) - 3, 262143, 262143)
-        })
+        }, { indexCount: 6 })
         const pixels = []
         for (let i = 0; i < 3; i++) pixels.push([...await fx.read(i, { x: 4, y: 4, width: 1, height: 1 })])
         results.push(pixels)

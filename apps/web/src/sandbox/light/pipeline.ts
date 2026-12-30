@@ -54,7 +54,7 @@ import {
   shrinkShader,
 } from './passes'
 import { coatingDepth, fittedCoat, mantle, uncovered } from './climate'
-import { calmWeather, copyWeather, rainPoints, soakShader, weatherVertex, type Weather } from './rain'
+import { calmWeather, copyWeather, rainPoints, weatherSurfaces, type Weather } from './rain'
 import { frostShader, grainShader, settleShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
@@ -302,11 +302,10 @@ export class Pipeline {
       char: 0,
       ice: 0,
     }
-    const stage = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[], vertexShader?: string) =>
+    const stage = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
       new EffectWrapper({
         engine: this.engine,
         name: 'Light • ' + name,
-        ...(vertexShader && { vertexShader, attributeNames: [] }),
         // The declared outputs replace the default one.
         fragmentShader: fragmentShader.replace('in vec2 vUV', 'varying vec2 vUV'),
         uniformNames,
@@ -314,7 +313,6 @@ export class Pipeline {
       })
     const eye = ['lens', 'clip', 'observer'],
       main = ['depthMap', 'emission', 'surfaceNormal', 'surfaceBase', 'surfaceMeta']
-    const above = ['toSite', 'plan', 'fall', 'pile']
     this.stages = {
       shroud: stage(
         'hot air',
@@ -327,13 +325,7 @@ export class Pipeline {
         [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'airMass', 'overview'],
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
-      soak: stage(
-        'rain on surfaces',
-        soakShader,
-        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind', 'snowShare', 'detailGrain', 'weatherTiles'],
-        ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
-        weatherVertex,
-      ),
+      soak: weatherSurfaces(this.engine),
       grain: stage('snow grain', grainShader, [], []),
       fern: stage('frost feathers', frostShader, [], []),
       settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'WIND'], ['heights']),
