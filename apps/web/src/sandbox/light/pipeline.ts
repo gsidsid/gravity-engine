@@ -56,7 +56,9 @@ import {
 } from './passes'
 import { coatingDepth, fittedCoat, mantle, uncovered } from './climate'
 import { calmWeather, copyWeather, rainPoints, weatherSurfaces, type Weather } from './rain'
-import { frostShader, grainShader, settleShader, SnowSheets, type Coat, type Placed } from './snow'
+import { frostShader, grainShader } from './crystals.wgsl.ts'
+import { settleShader } from './settle.wgsl.ts'
+import { SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
 import { Drifts } from './drifts'
@@ -337,9 +339,9 @@ export class Pipeline {
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
       mingle: screen('hot air over the frame', minglesShader, [], ['lit', 'air']),
       soak: weatherSurfaces(this.engine),
-      grain: stage('snow grain', grainShader, [], []),
-      fern: stage('frost feathers', frostShader, [], []),
-      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'WIND'], ['heights']),
+      grain: screen('snow grain', grainShader, [], []),
+      fern: screen('frost feathers', frostShader, [], []),
+      settle: screen('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'WIND'], ['heights']),
       // Compile the reference shaders only during an explicit development comparison.
       smooth: !controls || (this.denoise && !this.waveletCheck) ? undefined : stage(
         'wavelet',
@@ -373,7 +375,7 @@ export class Pipeline {
     pipelines.set(scene, this)
   }
 
-  /** Let a blended material fade where it meets a surface (see softEdge). */
+  /** Let a blended material fade where it meets a surface (see surfaceDepth). */
   soften(material: Material) {
     const bound = material.onBindObservable.add(() => {
       const { guide } = this

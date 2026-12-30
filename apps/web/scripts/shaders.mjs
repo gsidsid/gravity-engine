@@ -11,9 +11,9 @@ async function sweep({ first, size, streetsOnly }) {
     phase(path)
     return import('/src/sandbox/' + path + '.ts')
   }
-  const drifts = await load('light/drifts'), snow = await load('light/snow')
-  const { weatherVertex, soakShader, ...rain } = await load('light/rain')
-  const passes = await load('light/passes')
+  const drifts = await load('light/drifts.wgsl'), snow = await load('light/crystals.wgsl')
+  const { settleShader } = await load('light/settle.wgsl')
+  const { weatherVertex, soakShader } = await load('light/rain')
   const lighting = await load('light/shade.wgsl')
   const { bend } = await load('land/curve')
   const lawn = await load('genesis/lawn.wgsl')
@@ -80,7 +80,7 @@ async function sweep({ first, size, streetsOnly }) {
   const jobs = streetsOnly ? streets : [
     ['rain on water', water],
     ['surface weather', { vertexSource: weatherVertex, fragmentSource: soakShader, shaderLanguage: lit.shaderLanguage, attachments: 3 }],
-    ['drifts', drifts],
+    ['drifts', { ...drifts, shaderLanguage: lit.shaderLanguage }],
     ['ground of mountains', lit, 'TILED', 'GLOBE', 'SURVEY_AXIS', 'WOODLAND', 'FOREST_FLOOR'],
     ['ground of streets', lit, 'TILED', 'GLOBE', 'STREETS', 'GRADED_SITE', 'ROUNDED_APRON', 'SHORE 0.'],
     ['ground of ice', lit, 'TILED', 'GLACIAL', 'GRADED_SITE'],
@@ -93,9 +93,8 @@ async function sweep({ first, size, streetsOnly }) {
         ...(environment === 'woodland' ? ['WOODLAND'] : [])])),
     ['probe lighting', { fragmentSource: lighting.shadeShader(false), shaderLanguage: lit.shaderLanguage, attachments: 1 }],
     ['path lighting', { fragmentSource: lighting.shadeShader(true), shaderLanguage: lit.shaderLanguage, attachments: 1 }],
-    ...Object.entries({ ...snow, ...rain, ...passes })
-      .filter(([, source]) => typeof source === 'string' && /void main/.test(source))
-      .map(([name, fragmentSource]) => [name, { fragmentSource }]),
+    ...Object.entries({ ...snow, settleShader })
+      .map(([name, fragmentSource]) => [name, { fragmentSource, shaderLanguage: lit.shaderLanguage, attachments: 1 }]),
     ...streets,
   ]
 
