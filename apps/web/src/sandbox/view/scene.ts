@@ -538,7 +538,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   if(site&&low&&!stationView){
     terrain??=createTerrain(scene)
     terrain.root.position.set(-chartE,-altitude-foot,-chartS)
-    terrain.update(t,Math.max(0,altitude-(air?.ground_m??0)),power)
+    terrain.update(t,Math.max(0,altitude-(air?.ground_m??0)))
   }
   terrain?.root.setEnabled(site&&low&&!stationView)
   camera.getViewMatrix(true)

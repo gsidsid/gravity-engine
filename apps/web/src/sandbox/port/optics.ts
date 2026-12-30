@@ -5,7 +5,6 @@ import { overlay } from '../renderer/overlay.ts'
 import { apronOptics } from './optics.wgsl.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { effects } from '../terrain/effects'
 import { tau, type Works } from './kit'
 
 export function lighting(
@@ -18,20 +17,17 @@ export function lighting(
 ) {
   const optics = signals(scene, root, works, moving)
   const vapor = vent(scene, root, sites, outlets)
-  const dust = effects(scene, root, [])
   let time = Number.NaN
   return {
-    update(...args: Parameters<typeof dust.update>) {
-      if (time !== args[0]) {
-        time = args[0]
+    update(t: number) {
+      if (time !== t) {
+        time = t
         vapor.update(time)
       }
       optics.update(time)
-      dust.update(...args)
     },
     dispose() {
       optics.dispose()
-      dust.material.dispose()
       vapor.dispose()
     },
   }

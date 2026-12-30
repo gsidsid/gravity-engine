@@ -77,8 +77,9 @@ export async function exercise(fixture) {
     spray.update({ time: i/20, offset: [0,0], power: .9, clearance: 5, wind: [6,0,1], sun: direction },[])
     if (i===6 || i===18) await shot('mist'+i,scene.meshes.at(-1),[2,4,18],[0,1,0])
   }
+  const pipe = new Pipeline(scene,root)
   const lights = effects(scene,root,[[[-3,1,0],0,.4],[[0,1,0],1,.2],[[3,1,0],2,.8]])
-  lights.update(.22,8,.75)
+  lights.update(.22,8)
   await shot('range',scene.meshes.at(-1),[0,4,27])
   const plume = outflow(scene,root)
   for (const power of [0,.82]) {
@@ -91,7 +92,6 @@ export async function exercise(fixture) {
     await shot('deck'+on,scene.meshes.at(-1),[0,42,7])
   }
   guide.dispose()
-  const pipe = new Pipeline(scene,root)
   const slice = new Float32Array(64*64*4)
   const depth = new RawTexture(slice,64,64,Constants.TEXTUREFORMAT_RGBA,
     scene,false,false,Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)

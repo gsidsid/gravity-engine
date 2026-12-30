@@ -673,7 +673,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         transit?.update(time,here)
         boroughs?.update(time,here,sun,weather.wind_m_s)
       }
-      port?.update(time,Math.max(0,craft.altitude_m-180),power)
+      port?.update(time)
       flights?.update(time)
    }
    if(ocean&&data&&a&&wet){
