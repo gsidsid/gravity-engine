@@ -20,7 +20,7 @@ import { settling } from '../maneuver/path.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood,relativeFrame} from './neighborhood.ts'
 import {airframeOf} from './airModel.ts'
-import {treesNear,treesOf,row,stood,type Trees} from './trees.ts'
+import {treesNear,treesOf,type Trees} from './trees.ts'
 import {unpack,unseat,grain,soilBytes,seating} from './survey.ts'
 import {decodeSite} from './sites.ts'
 import {neighborOf} from '../view/neighbor.ts'
@@ -148,12 +148,6 @@ const HAVEN_REACH=400
 const PIECE=2
 let trees:Trees|undefined
 let nearest:{key:string,at:Triple,slack:number,haven:Haven|null}|undefined
-/** The trees that no ship has broken. */
-function standing(list:Float32Array,felled?:Felled[]){
- if(!felled)return list
- const down=(k:number)=>felled.some(f=>stood(f,list[k],list[k+1]))
- return list.filter((_,i)=>!down(i-i%row))
-}
 let seeking:{key:string,at:Triple}|undefined
 let regrown=false,lost:unknown
 /** Goes on with the search for up to `ms`. True once it has its answer. */
@@ -203,7 +197,7 @@ function havenOf(t:Tick,fresh:boolean):Haven|null|undefined{
  const moved=regrown||nearest?.key!==key||Math.hypot(at[0]-nearest.at[0],at[2]-nearest.at[2])>nearest.slack||Math.abs(at[1]-nearest.at[1])>15
  if(moved&&(fresh||regrown||seeking?.key!==key)){
   // Crowns reach some metres out from their stems.
-  const around=trees&&JSON.stringify(trees.world)===key?treesNear(standing(trees.list,t.felled),at[0],at[2],HAVEN_REACH+40):new Float32Array()
+  const around=trees&&JSON.stringify(trees.world)===key?treesNear(trees.list,at[0],at[2],HAVEN_REACH+40,t.felled):new Float32Array()
   const waiting=!!seeking
   seek_haven(JSON.stringify({world,offset_m:[at[0],at[2]],altitude_m:at[1],reach_m:HAVEN_REACH}),around)
   seeking={key,at};regrown=false

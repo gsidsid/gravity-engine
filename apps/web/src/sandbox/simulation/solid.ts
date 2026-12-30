@@ -6,7 +6,7 @@ import { offSite } from '../land/rubble.ts'
 import { type Felled, type Hit, type Pose, type State } from './schema.ts'
 import { decodeSite } from './sites.ts'
 import { offsetOn } from './stations.ts'
-import { row, stood, type Trees } from './trees.ts'
+import { treeRows, stood, type Trees } from './trees.ts'
 import type { WorldKey } from './worlds.ts'
 
 // What stands around a ship and gives no way: the rocks and trunks that are
@@ -85,9 +85,7 @@ function treesBy(list: Float32Array, x: number, z: number, reach: number) {
   const a = Math.round(x / cell) * cell,
     b = Math.round(z / cell) * cell
   if (forest?.of !== list || forest.x !== a || forest.z !== b) {
-    const near: number[] = []
-    for (let k = 0; k < list.length; k += row)
-      if (Math.abs(list[k] - a) < 64 && Math.abs(list[k + 1] - b) < 64 && wooded(list[k + 4], list[k + 5])) near.push(k)
+    const near = treeRows(list, a, b, 64, k => wooded(list[k + 4], list[k + 5]))
     forest = { x: a, z: b, of: list, near }
   }
   // Trunks lean by up to a third of their height.
