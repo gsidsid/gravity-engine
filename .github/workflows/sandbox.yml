@@ -1,4 +1,4 @@
-name: Capital kerbbore1345 study
+name: Capital kerbflat1352 study
 on:
   workflow_dispatch:
 permissions:
@@ -82,7 +82,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbbore1345-${{ matrix.mission }}
+          name: kerbflat1352-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
