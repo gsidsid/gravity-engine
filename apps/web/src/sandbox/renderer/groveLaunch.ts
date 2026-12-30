@@ -32,11 +32,11 @@ function grownTriangle(mesh: Mesh) {
   mesh.onDisposeObservable.addOnce(() => buffer.dispose())
 }
 
-// The fallback trees are drawn as copies. Their normals and traits sit
+// The near species meshes use instancing. Their normals and profiles sit
 // in separate float streams and their index buffer is 16-bit.
 function timberTriangle(mesh: Mesh) {
   mesh.setVerticesData('position', new Float32Array(9))
-  mesh.setVerticesData('trait', new Float32Array(12), false, 4)
+  mesh.setVerticesData('profile', new Float32Array(12), false, 4)
   mesh.setVerticesData('treeNormal', new Float32Array([0,1,0, 0,1,0, 0,1,0]), false, 3)
   mesh.setIndices(new Uint16Array(3))
   const data = new Float32Array(256 * 8)

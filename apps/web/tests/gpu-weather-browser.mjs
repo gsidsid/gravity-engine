@@ -131,19 +131,11 @@ export async function weather(fixture, receivers = false) {
 
 export async function checkReceivers({ scene, RawTexture, fragment, EffectWrapper, engine, ShaderLanguage }) {
   const { rainReceiver, rainReceiverWGSL } = await import('../src/sandbox/renderer/rainGround.ts')
-  const { bend } = await import('../src/sandbox/land/curve.ts')
-  const { blades: near, tufts, debris } = await import('../src/sandbox/genesis/lawn.wgsl.ts')
-  const { blades, undergrowth, snowy } = await import('../src/sandbox/light/growth.ts')
-  const { plantVertex, plantFragment } = await import('../src/sandbox/land/botany.ts')
-  const { floorVertex, floorFragment } = await import('../src/sandbox/land/bracken.ts')
-  const materials = [
-    ...[near, tufts, debris].map(source => ({ ...source, shaderLanguage: ShaderLanguage.WGSL })),
-    snowy(blades({ vertexSource: plantVertex, fragmentSource: plantFragment })),
-    snowy(undergrowth({ vertexSource: floorVertex, fragmentSource: floorFragment })),
-  ]
-  for (const { vertexSource, fragmentSource, shaderLanguage } of materials) {
-    const wrapper = new EffectWrapper({ engine, shaderLanguage, vertexShader: vertexSource, fragmentShader: fragmentSource,
-      defines: shaderLanguage ? [] : [bend(), '#define GLOBE'] })
+  const { blades, tufts, debris } = await import('../src/sandbox/genesis/lawn.wgsl.ts')
+  const { plants, trees, floor } = await import('../src/sandbox/land/understorey.wgsl.ts')
+  for (const { vertexSource, fragmentSource } of [blades, tufts, debris, plants, trees, floor]) {
+    const wrapper = new EffectWrapper({ engine, shaderLanguage: ShaderLanguage.WGSL,
+      vertexShader: vertexSource, fragmentShader: fragmentSource })
     await wrapper.effect.whenCompiledAsync()
     wrapper.dispose()
   }

@@ -1,9 +1,41 @@
 import { cell, cells, close, far, finer, layers, side } from './sprigs.ts'
 
-// Pigment, silhouettes and normals used by full plants and distant branches.
-export const leafCore = /* wgsl */ `
+// Trunk fibres and the common grain at a change of scale.
+export const barkPattern = /* wgsl */ `
 uniform tick: f32;
 
+fn grainAt(pixel: vec2f) -> f32 {
+  return fract(52.9829189*fract(dot(pixel + 5.588238*uniforms.tick,vec2f(.06711056,.00583715))));
+}
+
+fn fiberHash(p: vec3f) -> f32 {
+  var q = fract(p*vec3f(.1078,.1133,.1041));
+  q += dot(q,q.yxz + 17.43);
+  return fract((q.x + q.z)*q.y);
+}
+fn tissue(p: vec3f) -> f32 {
+  var i = floor(p);
+  let t = fract(p);
+  let f = t*t*(3. - 2.*t);
+  let low = mix(mix(fiberHash(i),fiberHash(i + vec3f(1,0,0)),f.x),
+    mix(fiberHash(i + vec3f(0,1,0)),fiberHash(i + vec3f(1,1,0)),f.x),f.y);
+  i.z += 1.;
+  let high = mix(mix(fiberHash(i),fiberHash(i + vec3f(1,0,0)),f.x),
+    mix(fiberHash(i + vec3f(0,1,0)),fiberHash(i + vec3f(1,1,0)),f.x),f.y);
+  return mix(low,high,f.z);
+}
+
+fn barkGrain(site: vec4f) -> vec3f {
+  let grain = site.xyz*vec3f(9.8,2.87,11.3);
+  let curl = tissue(grain);
+  let ridge = tissue(grain*vec3f(3.76,1.37,3.19) + curl*.69);
+  let speck = tissue(grain*vec3f(9.21,16.93,8.11) + ridge*.79);
+  return vec3f(curl,ridge,speck);
+}
+`
+
+// Pigment, silhouettes and normals used by full plants and distant branches.
+export const leafCore = barkPattern + /* wgsl */ `
 struct Leaf {
   normal: vec3f,
   hue: vec3f,
@@ -36,35 +68,6 @@ fn fate(a: u32, b: u32) -> vec4f {
   var k = h*0x9E3779B1u;
   k ^= k >> 14u;
   return vec4f(vec4u(h & 65535u,h >> 16u,k & 65535u,k >> 16u))/65535.;
-}
-
-fn grainAt(pixel: vec2f) -> f32 {
-  return fract(52.9829189*fract(dot(pixel + 5.588238*uniforms.tick,vec2f(.06711056,.00583715))));
-}
-
-fn fiberHash(p: vec3f) -> f32 {
-  var q = fract(p*vec3f(.1078,.1133,.1041));
-  q += dot(q,q.yxz + 17.43);
-  return fract((q.x + q.z)*q.y);
-}
-fn tissue(p: vec3f) -> f32 {
-  var i = floor(p);
-  let t = fract(p);
-  let f = t*t*(3. - 2.*t);
-  let low = mix(mix(fiberHash(i),fiberHash(i + vec3f(1,0,0)),f.x),
-    mix(fiberHash(i + vec3f(0,1,0)),fiberHash(i + vec3f(1,1,0)),f.x),f.y);
-  i.z += 1.;
-  let high = mix(mix(fiberHash(i),fiberHash(i + vec3f(1,0,0)),f.x),
-    mix(fiberHash(i + vec3f(0,1,0)),fiberHash(i + vec3f(1,1,0)),f.x),f.y);
-  return mix(low,high,f.z);
-}
-
-fn barkGrain(site: vec4f) -> vec3f {
-  let grain = site.xyz*vec3f(9.8,2.87,11.3);
-  let curl = tissue(grain);
-  let ridge = tissue(grain*vec3f(3.76,1.37,3.19) + curl*.69);
-  let speck = tissue(grain*vec3f(9.21,16.93,8.11) + ridge*.79);
-  return vec3f(curl,ridge,speck);
 }
 
 fn bark(site: vec4f, n: vec3f, kind: vec4f, stem: bool, pattern: vec3f) -> Leaf {

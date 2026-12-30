@@ -5,6 +5,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
@@ -20,7 +21,7 @@ import { opacity, crownSize } from './crownLight'
 import { crownField, crownKernel } from './crownField'
 import { clumpFade, clumpReach } from './foliage.wgsl.ts'
 import { pipelineOf } from '../light/pipeline'
-import * as growth from '../light/growth'
+import * as growth from './understorey.wgsl.ts'
 import { grow } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
 import { herbRange, seedHeadTriangle, stock, stockPad, stockReach } from '../genesis/stock'
@@ -41,13 +42,13 @@ import { canopyOf, canopyUniforms } from '../light/canopy'
 import { airflowOf, airUniforms } from '../particles/airflow'
 
 import { contacts, maskExtent, maskSize, nursery, type Groundcover } from './groundcover'
-import { plantShape, plantVertex, plantFragment } from './botany'
+import { plantShape } from './botany'
 import { advance, finish } from '../view/slices'
 import { follow, grain, seen as outputLens } from '../view/detail'
 import type { refine } from './detail'
 import { alive, elevation as heightOf, floored, smooth, type LandData } from './field'
-import { treeShape, treeVertex, treeFragment } from './tree'
-import { floorShape, floorVertex, floorFragment } from './bracken'
+import { treeShape } from './tree'
+import { floorShape } from './bracken'
 import { thickets, floorContacts, floorReach, type Floor } from './understorey'
 import { inView } from './inview'
 import { branchLayers, branchStep } from './branchLayers'
@@ -266,11 +267,52 @@ export function* stands(
   let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
   let branchMaterial: ShaderMaterial | undefined
   const groveMeshes: GroveMeshes = {}
+  // One layout per authored layer. The six near trees vary by instance data,
+  // and all three tuft meshes use the same layer, weather and contact inputs.
+  const layers = new Map<number, ShaderMaterial>()
+  function material(name: string, layer: number) {
+    const held = layers.get(layer)
+    if (held) return held
+    let mat: ShaderMaterial
+    if (layer < 3) {
+      mat = crownMaterial(scene, common.defines, name, layer === 0 ? 'crowns' : 'crossed')
+      mat.setTexture('atlas', atlas)
+      if (layer !== 0) mat.setTexture('relief', relief)
+      if (layer < 2) mat.setVector2('planting', progress)
+    } else {
+      const floor = layer >= 9, tree = layer === 6
+      const source = floor ? growth.floor : tree ? growth.trees : growth.plants
+      const variants = floor ? /^#define (WOODLAND|MEADOW)$/ : tree
+        ? /^#define (WOODLAND|MEADOW|MARSH|BADLANDS)$/ : /^#define (WOODLAND|MEADOW|MARSH|DESERT)$/
+      const defines = common.defines.filter(d => variants.test(d))
+      mat = new ShaderMaterial(tree ? 'Small trees' : name, scene, source, {
+        shaderLanguage: ShaderLanguage.WGSL, defines,
+        attributes: ['position', 'origin', 'detail', 'profile', ...(tree || floor ? ['treeNormal'] : [])],
+        uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'climateAir', 'moisture', 'curvature',
+          'prevailing', 'direction', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,
+          ...(tree ? ['tick'] : ['layer', ...airUniforms]), ...(floor ? ['focus', 'detailGrain'] : [])],
+        samplers: ['exposure', 'heightfield', 'terrain', 'cover', ...(defines.includes('#define WOODLAND') ? ['crownLight'] : []),
+          ...(tree || floor ? ['shoots'] : []), ...(floor ? ['relief', 'shadows'] : [])],
+      })
+      surfaceMaterial(mat, floor || tree ? 'cutout' : 'solid')
+      if (floor || tree) mat.setTexture('shoots', shoots)
+      if (floor) follow(mat).setTexture('relief', relief).setTexture('shadows', shadows).setVector4('focus', focus)
+      if (!tree) windy.push(mat)
+    }
+    if (layer !== 0 && layer !== 6) mat.setFloat('layer', layer)
+    if (layer > 0) dusted.push(mat)
+    mat.setTexture('cover', cover).setVector3('extent', sheet)
+    mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
+    mat.backFaceCulling = false
+    materials.push(mat)
+    layers.set(layer, mat)
+    return mat
+  }
   function layer(name: string, index: number, species = 0) {
     const mesh = new Mesh(name, scene)
     const { positions, indices, traits, normals } = shape(index, species, lively)
     mesh.setVerticesData('position', positions)
-    if (traits) mesh.setVerticesData('trait', traits, false, 4)
+    if (traits) mesh.setVerticesData('profile', traits, false, 4)
     if (normals) mesh.setVerticesData('treeNormal', normals, false, 3)
     mesh.setIndices(indices)
     mesh.isPickable = false
@@ -278,43 +320,11 @@ export function* stands(
     mesh.alwaysSelectAsActiveMesh = true
     mesh.isVisible = false
     mesh.metadata = { skipRadiance: true }
-    const shaded = !!pipeline
-    const airy = index >= 9 || !!traits
-    const snowed = index > 0 && shaded
-    let mat: ShaderMaterial
-    if (index < 3) {
-      mat = crownMaterial(scene, common.defines, name, index === 0 ? 'crowns' : 'crossed')
-      if (index === 0) painted = { mesh, mat }
-      else mat.setTexture('relief', relief)
-    } else {
-      const [drawn, lit, phase] =
-        index >= 9
-          ? ([{ vertexSource: floorVertex, fragmentSource: floorFragment }, growth.undergrowth, 'cutout'] as const)
-          : index === 6
-            ? ([{ vertexSource: treeVertex, fragmentSource: treeFragment }, growth.boughs, 'cutout'] as const)
-            : ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades, 'solid'] as const)
-      mat = new ShaderMaterial(name, scene, snowed ? growth.snowy(lit(drawn)) : drawn, {
-        ...common,
-        attributes: ['position', 'origin', 'detail', ...(traits ? ['trait'] : []), ...(normals ? ['treeNormal'] : [])],
-        uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus',
-          ...(index >= 9 ? ['detailGrain'] : []), ...(airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
-        samplers: [...common.samplers, 'atlas', 'heightfield', 'terrain', 'cover', 'relief', 'shoots', 'shadows'],
-      })
-      if (shaded) surfaceMaterial(mat, phase)
-      mat.setTexture('shoots', shoots).setTexture('relief', relief)
-    }
+    const mat = material(name, index === 7 || index === 8 ? 3 : index)
+    if (index === 0) painted = { mesh, mat }
     if (index === 1) branchMaterial = mat
     if (index === 6 && lively) groveMeshes.timber ??= mesh
-    if (index === 0 || index === 1) mat.setVector2('planting', progress)
-    if (airy) windy.push(mat)
-    if (snowed) dusted.push(mat)
-    if (index >= 9) follow(mat).setTexture('shadows', shadows).setVector4('focus', focus)
-    if (index > 0) mat.setFloat('layer', index === 7 || index === 8 ? 3 : index)
-    mat.setTexture('atlas', atlas).setTexture('cover', cover).setVector3('extent', sheet)
-    mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
-    mat.backFaceCulling = false
     mesh.material = mat
-    materials.push(mat)
     mesh.setEnabled(false)
     let stream: Buffer | undefined,
       room = 0

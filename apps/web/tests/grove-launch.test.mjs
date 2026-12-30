@@ -93,7 +93,7 @@ test('the three grove trials keep exact buffer formats, no triangle area and pre
     assert.deepEqual(mesh.getIndices(), shared ? new Uint16Array(3) : new Uint32Array(3))
     const layout = shared ? {
       position: [3, 12, 0, 5126, false, 0], treeNormal: [3, 12, 0, 5126, false, 0],
-      trait: [4, 16, 0, 5126, false, 0], origin: [4, 32, 0, 5126, false, 1], detail: [4, 32, 16, 5126, false, 1],
+      profile: [4, 16, 0, 5126, false, 0], origin: [4, 32, 0, 5126, false, 1], detail: [4, 32, 16, 5126, false, 1],
     } : {
       position: [3, 28, 0, 5126, false, 0], treeNormal: [3, 28, 16, 5120, true, 0],
       profile: [4, 28, 12, 5121, true, 0], own: [4, 28, 20, 5123, true, 0],

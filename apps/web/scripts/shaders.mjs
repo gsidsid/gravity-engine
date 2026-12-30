@@ -21,20 +21,10 @@ async function sweep({ first, size, streetsOnly }) {
   const { leaves } = await load('genesis/leaves.wgsl')
   const { stockShader: stock, herbs, timber } = await load('genesis/stock.wgsl')
   const { crossed } = await load('land/foliage.wgsl')
-  const low = [], sharedPlants = new Set()
+  const { plants: flowers, trees: shrubs, floor: ferns } = await load('land/understorey.wgsl')
+  const sharedPlants = new Set()
   {
-    const growth = await load('light/growth')
     phase('land plant sources')
-    const [plants, trees, floor] = await Promise.all(['botany', 'tree', 'bracken'].map((n) => import(`/src/sandbox/land/${n}.ts`)))
-    for (const [name, change, vertexSource, fragmentSource] of [
-      ['flowers', growth.blades, plants.plantVertex, plants.plantFragment],
-      ['shrubs', growth.boughs, trees.treeVertex, trees.treeFragment],
-      ['ferns', growth.undergrowth, floor.floorVertex, floor.floorFragment],
-    ]) {
-      const plain = change({ vertexSource, fragmentSource }), made = growth.snowy(plain)
-      if (made.vertexSource === plain.vertexSource) throw Error('No snow on ' + name)
-      low.push([name, made])
-    }
     const { species } = await load('genesis/kinds')
     if (species.data.byteLength > device.limits.maxUniformBufferBindingSize) throw Error('Oversized plant table')
     for (const [name, program] of Object.entries({ timber, leaves, herbs, stock })) {
@@ -94,8 +84,7 @@ async function sweep({ first, size, streetsOnly }) {
     ['cut terrain', lit, 'CUT'],
     ['grounded stone', { ...rubbleShader, shaderLanguage: lit.shaderLanguage }, 'DRAWN_GROUND', 'GLOBE', 'WOODLAND'],
     ['grounded stone shade', { ...shadeShader, shaderLanguage: lit.shaderLanguage, attachments: 1 }, 'DRAWN_GROUND'],
-    ...low.map(([name, material]) => [name, material, 'TILED']),
-    ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, crowns, crossed, limbs, stock, herbs, timber, leaves })
+    ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, flowers, shrubs, ferns, crowns, crossed, limbs, stock, herbs, timber, leaves })
       .map(([name, source]) => [name + ' ' + environment, { ...source, shaderLanguage: lit.shaderLanguage },
         ...(environment === 'woodland' ? ['WOODLAND'] : [])])),
     ['probe lighting', { fragmentSource: passes.shadeShader(false) }],

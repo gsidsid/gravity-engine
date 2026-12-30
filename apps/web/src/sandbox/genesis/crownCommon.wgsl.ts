@@ -1,6 +1,18 @@
 import { overtopping } from '../land/crownLight.ts'
 import { handover, last, pixels } from './branchSurvey.ts'
 
+export const neighbourLight = /* wgsl */ `
+// Sun transmitted by neighbouring crowns at a point along a stem.
+fn overtopped(xz: vec2f, above: f32, tall: f32) -> f32 {
+  let sun = uniforms.sun;
+  let end = xz - sun.xz / max(.145,sun.y)*above;
+  let uv = (end - uniforms.extent.xy)/uniforms.extent.z + .5;
+  let cut = textureSampleLevel(cover,coverSampler,uv,0.).b * ${overtopping}.;
+  let start = above + .15*tall + 1.;
+  return 1. - .88*smoothstep(start,start + 6.,cut);
+}
+`
+
 // Pigments shared with the grown organs and the species table.
 export const crownColor = /* wgsl */ `
 fn foliage(i: i32, seed: f32, stage: f32, turn: f32, tree: bool, age: f32) -> vec3f {
@@ -23,15 +35,7 @@ fn foliage(i: i32, seed: f32, stage: f32, turn: f32, tree: bool, age: f32) -> ve
   return mix(c,mix(vec3f(.2,.135,.075),vec3f(.36,.27,.16),variation),.88*dry);
 }
 
-// Sun transmitted by neighbouring crowns at a point along a stem.
-fn overtopped(xz: vec2f, above: f32, tall: f32) -> f32 {
-  let sun = uniforms.sun;
-  let end = xz - sun.xz / max(.145,sun.y)*above;
-  let uv = (end - uniforms.extent.xy)/uniforms.extent.z + .5;
-  let cut = textureSampleLevel(cover,coverSampler,uv,0.).b * ${overtopping}.;
-  let start = above + .15*tall + 1.;
-  return 1. - .88*smoothstep(start,start + 6.,cut);
-}
+${neighbourLight}
 
 fn branchEnd(height: f32) -> f32 {
   return clamp(height/max(.000001,${pixels}.*uniforms.detailGrain),${handover.far[1]}.,${last}.);

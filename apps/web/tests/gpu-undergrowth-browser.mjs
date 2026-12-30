@@ -1,20 +1,12 @@
 import { plantStudy, record } from './plant-study.mjs'
-import { plantShape, plantVertex, plantFragment } from '../src/sandbox/land/botany.ts'
-import { floorShape, floorVertex, floorFragment } from '../src/sandbox/land/bracken.ts'
-import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
+import { plantShape } from '../src/sandbox/land/botany.ts'
+import { floorShape } from '../src/sandbox/land/bracken.ts'
+import { plants, trees, floor } from '../src/sandbox/land/understorey.wgsl.ts'
 import { grow } from '../src/sandbox/light/trees.ts'
-import { bend } from '../src/sandbox/land/curve.ts'
-import { blades, boughs, undergrowth, snowy } from '../src/sandbox/light/growth.ts'
-import { airUniforms } from '../src/sandbox/particles/airflow.ts'
-import { canopyUniforms } from '../src/sandbox/light/canopy.ts'
-
-const plants = snowy(blades({ vertexSource: plantVertex, fragmentSource: plantFragment }))
-const trees = snowy(boughs({ vertexSource: treeVertex, fragmentSource: treeFragment }))
-const floor = snowy(undergrowth({ vertexSource: floorVertex, fragmentSource: floorFragment }))
 
 // Use the real meshes. The instance record is constant except for
 // autumn colour. Changing the lens leaves geometry, time and textures fixed.
-export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture }) {
+export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, ShaderLanguage }) {
   const size = 80, rows = {}
   const study = plantStudy({ scene, engine, RawTexture, Matrix })
   const tile = f => RawTexture.CreateRGBATexture(Uint8Array.from({ length: 256 },
@@ -35,11 +27,9 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     const tree = shader === trees, small = shader === plants
     const program = await fragment({
       name: tree ? 'Small tree' : small ? 'Sward' : 'Forest floor',
-      vertexShader:shader.vertexSource, source:shader.fragmentSource, width:size, height:size,
-      attributeNames:['position','origin','detail','trait',...small ? [] : ['treeNormal']],
-      defines:[bend(),...theme ? ['#define ' + theme] : [],...theme === 'MEADOW' ? ['#define WOODLAND'] : []],
-      uniforms:['world','worldViewProjection','cameraPosition','sun','prevailing','direction','tick','climateAir',
-        'moisture','layer','bounds','extent','nested','focus','detailGrain','crownFrame',...airUniforms,...canopyUniforms],
+      shaderLanguage:ShaderLanguage.WGSL, vertexShader:shader.vertexSource, source:shader.fragmentSource, width:size, height:size,
+      attributeNames:['position','origin','detail','profile',...small ? [] : ['treeNormal']],
+      defines:[...theme ? ['#define ' + theme] : [],...theme === 'MEADOW' ? ['#define WOODLAND'] : []],
       samplers:[...study.samplers,...Object.keys(maps)], outputs:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
     })
     for (const layer of layers) {
@@ -48,7 +38,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       const tall = tree ? (layer < 4 ? 8 : 2) : layer === 12 ? 10 : .68
       const buffers = {
         origin:buffer('origin',[0,0,0,tall],4,true),
-        position:buffer('position',positions,3), trait:buffer('trait',traits,4),
+        position:buffer('position',positions,3), profile:buffer('profile',traits,4),
       }
       if (normals) buffers.treeNormal = buffer('treeNormal',normals,3)
       const id = (theme || 'PLAIN') + (tree ? 'tree' : small ? 'plant' : 'floor') + layer
