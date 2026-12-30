@@ -3,11 +3,18 @@ import { type Car, down, seal, iron } from '../../../urban/fleet/schedule'
 import { sheet, rubber, panel, edge } from './die'
 import type { Frame, Rib } from './monocoque'
 import { press } from './pressingDie'
+import { fareWell } from './fareWell'
+
+type Section=(frame:Frame,z:number)=>Rib
+
+export function hireWing(b:Car,f:Frame,s:number,section:Section) {
+  drawnWing(b,f,s,section,fareWell)
+}
 
 // Wheel wells, door skins and shoulders share a single set of station
 // normals. The lower edge follows the arch all the way to the kick plate.
 // At the top it meets the same belt line used for the doors and glazing.
-export function drawnWing(b:Car,f:Frame,s:number,section:(frame:Frame,z:number)=>Rib) {
+export function drawnWing(b:Car,f:Frame,s:number,section:Section,well?:typeof fareWell) {
   const {r,fine,axles,t}=b
   const wagon=b.model===4
   const wall=b.track-b.halfTyre-.53*r
@@ -54,6 +61,7 @@ export function drawnWing(b:Car,f:Frame,s:number,section:(frame:Frame,z:number)=
     }
   }
   const arch=(center:number)=>{
+    if(well)return well(b,f,s,center,section,side)
     const n=fine?32:16, rim:V[][]=[]
     for(let i=-1;i<=n+1;i++){
       const angle=Math.PI*Math.min(n,Math.max(0,i))/n

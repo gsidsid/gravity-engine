@@ -172,14 +172,18 @@ export function estateHardware(b:Car){
     // Twin concealed step pads sit on the outboard lip of a hollow
     // rocker. At the wheel return it turns inward and down to meet a
     // replaceable rubber apron, never the sidewall of the steered tyre.
-    const sole=[[-1.036,.873,.252],[-.957,.921,.235],[-.819,.941,.226],
-      [-.582,.949,.225],[-.164,.953,.225],[.319,.951,.225],[.669,.946,.225],
-      [.821,.937,.226],[.936,.914,.235],[1.04,.862,.252]]
-    const base=sole.map(([z,w,h])=>{
+    // The return follows the door foot and folds into the boxed sill.
+    // Leave the lifting seam above the elastomer, including at the two
+    // outer corners where the step pad climbs back to the wheelhouse.
+    const sole=[[-1.036,.873,.252,.836],[-.957,.921,.235,.88],[-.819,.941,.226,.894],
+      [-.582,.949,.225,.904],[-.164,.953,.225,.902],[.319,.951,.225,.902],[.669,.946,.225,.903],
+      [.821,.937,.226,.894],[.936,.914,.235,.882],[1.04,.862,.252,.829]]
+    const base=sole.map(([z,w,h,seat])=>{
       const p=(d:number,u:number)=>at(w+d,h+u,z)
+      const lift=Math.max(0,h-.234)
       return [p(-.129,.102),p(-.093,.014),p(-.047,.002),p(-.025,.008),p(-.016,.021),
-        p(-.006,.064),p(0,.074),p(.003,.082),p(.001,.091),p(-.009,.1),
-        p(-.026,.117),p(-.032,.142),p(-.075,.198)]
+        p(-.006,.064-.7*lift),p(0,.074-.8*lift),p(.003,.082-.9*lift),p(.001,.091-lift),p(-.009,.098-lift),
+        at(seat+.011,.336,z),at(seat,.341,z),at(seat-.044,.353,z)]
     })
     press(b,seal,base,-s,0,3)
     press(b,b.ink,base,-s,3,6)

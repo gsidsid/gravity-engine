@@ -1,4 +1,5 @@
 import { frontLid } from './ordoPress'
+import { ordoSide } from './ordoSide'
 import { type Car, sides, iron, steel, seal } from '../../../urban/fleet/schedule'
 import { type V, Z, X, Y } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
@@ -73,91 +74,14 @@ function lids(b:Car) {
   }
 }
 
-// Short die split at each pillar. Roll the lower kick out into a thin
-// nickel swage well clear of the grab recesses and door hardware. The
-// sill, outer door and corner leave no long plank across the joint.
+// The apertures and their hardware share the hard points of the outer
+// pressing. The outer skin, including both door leaves, lives in ordoSide.
 function leaves(b:Car,s:number){
   const {t,mid,fine}=b,posts=estatePosts
   const at=(x:number,h:number,z:number):V=>[s*x,h,z]
-  // The edge of a door, its rubber gasket and the return of the
-  // adjoining wing all come off the same die. Kick the leading seam
-  // forward into the A post and hold the rear cut above the wheel.
-  // At the centre post the two pressings share a single channel.
-  const profile=(leaf:number,u:number)=>{
-    const z=(rear:number,front:number)=>leaf===0?
-      rear+(-.149-rear)*u:-.149+(front+.149)*u
-    // A straight kick pressing takes the eye through both doors.
-    // Draw the cut rearward around the wheel in one radius, ending
-    // vertically under the C post so the door opens past the arch.
-    const low=z(-.918,.866),flare=low*low
-    const swell=.936+.009*flare-.004*low
-    const y=.519-.004*low
-    const swage=(x:number,h:number,run:number)=>at(x,y+h,z(-.918-.098*run,.866+.033*run))
-    const cheek=(rear:number,front:number,relief:number,dy:number)=>{
-      const v=z(rear,front),[,,,x,h]=rib(estateFrame,v)
-      return at(x+relief,h+dy,v)
-    }
-    const last=z(-1.258,.949)
-    const [,,,x,h,r,l]=rib(estateFrame,last)
-    return [
-      at(.822,.359,low),at(.916,.376,low),at(.928,.386,low),at(.935,.416+.014*flare,low),
-      swage(swell-.006,-.022,.28),swage(swell,-.005,.31),
-      swage(swell+.001,.001,.34),swage(swell-.003,.012,.39),
-      swage(swell-.022-.005*flare,.073,.61),
-      cheek(-1.083,.919,.004,-.153),cheek(-1.164,.927,.01,-.102),
-      cheek(-1.212,.932,.012,-.077),cheek(-1.244,.944,.012,-.054),
-      cheek(-1.256,.948,.013,-.033),at(x+.009,h-.008,last),at(x+.006,h+.002,last),
-      at(x+.001,h+.014,last),at(x-.013,h+.027,last),at(r+.006,l,last),at(r-.015,l-.011,last),
-    ]
-  }
-  const draws=[profile(0,0),profile(0,1),profile(1,1)]
-  // Measure flange width normal to each cut. A pure offset in Z
-  // would collapse the seam as it runs over the top of the arch.
-  const offset=(edge:number,d:number,roll:number)=>draws[edge].map(([x,y,z],i):V=>{
-    let a=0,c=1
-    if(i>=9&&i<=13){
-      const p=draws[edge][i-1],r=draws[edge][i+1]
-      a=p[2]-r[2];c=r[1]-p[1]
-      const k=1/Math.sqrt(a*a+c*c)
-      a*=k;c*=k
-    }
-    return [x-s*roll,y+d*a,z+d*c]
-  })
-  const paint=(rows:V[][])=>{
-    if(!mid){
-      press(b,b.ink,rows.map(r=>[r[0],r[2],r[6],r[8],r[11],r[13],r[15],r[18]]),-s)
-      return
-    }
-    press(b,black,rows,-s,0,2)
-    press(b,b.ink,rows,-s,2,5)
-    press(b,satin,rows,-s,5,6)
-    press(b,b.ink,rows,-s,6,8)
-    press(b,b.ink,rows,-s,8,15)
-    press(b,b.ink,rows,-s,15,17)
-    press(b,b.ink,rows,-s,17,19)
-  }
-  for(let leaf=0;leaf<2;leaf++){
-    const list=(mid?[.054,.203,.493,.801,.955]:[.53]).map(k=>profile(leaf,k))
-    const gap=mid?.005:0
-    paint([offset(leaf,gap,0),...list,offset(leaf+1,-gap,0)])
-  }
   for(const front of [false,true])latch(b,s,front)
   extractor(b,s)
   if(!mid)return
-  for(const j of [0,1,2]){
-    press(b,seal,[offset(j,-.005,0),offset(j,-.003,.0023),
-      offset(j,.003,.0023),offset(j,.005,0)],-s)
-    if(j===1)continue
-    const hand=j-1
-    // The hidden return is deep at the waist. Close to the window
-    // draw it straight into the shoulder below the nickel reveal.
-    const turn=(k:number,d:number)=>draws[j].map(([x,y,z],i):V=>{
-      const u=i>=11&&i<=13?.32:i>=14?.47:1
-      return [x-s*d*(i>=14?.029:.087),y,z+hand*k*u]
-    })
-    const lap=[offset(j,.005*hand,0),offset(j,.012*hand,.0009),turn(.055,.27),turn(.084,1)]
-    paint(j===0?lap.reverse():lap)
-  }
   mirror(b,s,at(.828,1.091,.887),.17)
   t.beam(iron,at(.811,.892,.897),at(.825,1.109,.888),.051,.061,.012)
   // Sweep from the bottom of each actual quarterlight. No stacked
@@ -268,7 +192,7 @@ function extractor(b:Car,s:number){
 export function estate(b:Car) {
   // Leave the foredeck open for the full-width bonnet. Its outer row
   // shares every station of the wheelhouse, including the coarse draw.
-  monocoque(b,{...estateFrame,front:estateFrame.ribs.at(-1)![0]})
+  monocoque(b,{...estateFrame,front:estateFrame.ribs.at(-1)![0],wing:ordoSide})
   glasshouse(b,estateFrame,estatePosts,-1,undefined,(car,s)=>landau(car,s,estatePosts))
   salon(b)
   lids(b)
