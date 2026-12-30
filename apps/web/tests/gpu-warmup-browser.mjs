@@ -1,3 +1,4 @@
+import { canopyGPU } from '../src/sandbox/genesis/canopyGPU.ts'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
@@ -64,7 +65,7 @@ function panel(scene, instanced, blended = false) {
   return mesh
 }
 
-export async function exercise({ scene, engine, canvas, device, FreeCamera, Vector3, Matrix, read }) {
+export async function exercise({ scene, engine, canvas, device, FreeCamera, Vector3, Matrix, RawTexture, Constants, read }) {
   scene.activeCamera = new FreeCamera('observer', new Vector3(0, 0, -2), scene)
   scene.clearColor.set(0, 0, 0, 1)
   canvas.dataset.launch = 'preparing'
@@ -123,9 +124,24 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
     const grouped = await draw()
     const complete = await draw(), ready = await draw(), published = await draw()
     delete canvas.dataset.launch
+    // Reproduce a flight into the first patch of trees. Start the actual
+    // async kernels and enter the camera draw before their first microtask.
+    const stand = new Mesh('late stand', scene)
+    stand.setEnabled(false)
+    stand.setVerticesData('position', [0,0,0, 0,1,0, 1,0,0])
+    stand.setIndices([0,1,2])
+    const records = new RawTexture(new Float32Array(8), 2, 1, Constants.TEXTUREFORMAT_RGBA,
+      scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
+    const list = canopyGPU(stand, records, new Uint8Array(), [])
+    const cold = [pipe.ready(true), pipe.ready()]
     const live = await draw(true)
+    await list.prepared
+    cold.push(pipe.ready(true))
+    list.dispose()
+    records.dispose()
+    stand.dispose()
     const untouched = !dormant._thinInstanceDataStorage?.matrixBuffer && !dormant.isVerticesDataPresent('cityDrawing')
-    return { first, pending, grouped, complete, ready, published, live, untouched, layouts: held.map(h => h.layout) }
+    return { first, pending, grouped, complete, ready, published, live, cold, untouched, layouts: held.map(h => h.layout) }
   } finally {
     release.resolve()
     delete device.createRenderPipelineAsync

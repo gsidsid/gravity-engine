@@ -429,7 +429,6 @@ export class Pipeline {
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
       this.geometry.submitted(submission(engine))
       order.begin()
-      if (!this.ready()) return
       const status = engine.getRenderingCanvas()?.dataset
       const launching = status?.launch === 'preparing'
       const { ship, weather, site } = this.frame
@@ -534,9 +533,12 @@ export class Pipeline {
     return root
   }
 
-  ready() {
+  // Optional instance selection can begin when the first stand arrives
+  // kilometres into a flight. Wait for that stand during departure only.
+  // An admitted frame must always bind its surface attachments.
+  ready(launching = false) {
     return (this.visibility ?? this.paths)!.ready() && this.survey.ready() && this.fields.ready() && this.geometry.ready() && contactPipelines(this.engine).ready() &&
-      canopyReady(this.engine) && (!this.temporal || this.temporal.ready()) && this.haze.ready &&
+      (!launching || canopyReady(this.engine)) && (!this.temporal || this.temporal.ready()) && this.haze.ready &&
       Object.values(this.stages).every((s) => !s || s.effect.isReady())
   }
 

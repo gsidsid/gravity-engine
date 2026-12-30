@@ -731,8 +731,9 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     if(test){Object.assign(frame.flow,test);if(test.skin)frame.skin=test.skin}
     frame.bloom=.035+.02*lens.seat
   }
-  // Wait for the lighting targets before drawing materials with four outputs.
-  if(preparing&&!lumen.ready())return
+  // Decide before entering the scene. Returning from a draw observer
+  // would send every four-output material straight to the canvas.
+  if(!lumen.ready(preparing))return
   lumen.fields.flush()
   effects.draw(near&&!stationView)
   const film=lumen.filmSubmissions

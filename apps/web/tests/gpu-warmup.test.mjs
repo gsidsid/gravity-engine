@@ -76,6 +76,7 @@ if (process.argv.includes('--gpu')) {
     }, undefined, { width: 64, height: 64 })
     const { first, pending, grouped, complete, ready, published, live, untouched, layouts } = result
     const diagnostic = JSON.stringify(result)
+    assert.deepEqual(result.cold, [false, true, true], diagnostic)
     assert.equal(untouched, true, diagnostic)
     const formats = ['rgba16float', 'rgba8unorm', 'rgba8unorm', 'rgba8unorm']
     assert.deepEqual(layouts.sort((a,b) => (b.formats.length - a.formats.length) || a.instances - b.instances), [
