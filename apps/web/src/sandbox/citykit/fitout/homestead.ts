@@ -2,6 +2,7 @@ import { tile, type Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { Y, type V, type Coating } from '../../vessel/geometry'
 import type { PortTheme } from '../../berths/reserve'
+import { insulatedEnd, soffit, sunnyEnd } from './balcony'
 
 // A lease carries the same finishes at the far roof, the street and the
 // door. White is the plaster or faced concrete, dark the protected plinth,
@@ -197,13 +198,13 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
   if (!terrace) box(shadow, 0, -.157, edge + .067, width - .182, .094, .189)
   if (!terrace) box(m.zinc, 0, -.097, edge + .145, width - .258, .049, .078)
 
+  // Vary the occupied ends by landing and hand. The leases of the
+  // stair and terrace, rail datum and the entire lower storey stay fixed.
+  const use = (3 * variant + 2 * family + (sign < 0 ? 2 : 0) + (family === 1 ? Math.ceil(j / 2) : j)) % 5
+  const porch = { m, t, at, box, family, l, r, b, edge, shield, top, use, narrow }
+  soffit(porch)
   if (ice) {
-    // Access panel and folded cap of the insulated end bay. A cover
-    // joint on the soffit drains into the service chase at its outer edge.
-    const cx = l + shield * .522
-    box(m.roof, cx, top * .527, edge - .023, shield * .782, top * .704, .062)
-    box(m.accent, cx, top * .531, edge + .005, shield * .71, top * .665, .052)
-    box(m.zinc, l + shield - .046, top * .502, edge - .014, .081, top - .038, .143)
+    insulatedEnd(porch)
     box(m.roof, 0, top - .147, edge - .228, r - l + .183, .321, .379)
     if (narrow) {
       // The end above the landing is supported between the side rail
@@ -215,7 +216,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
       box(m.zinc, 0, top - .052, edge - 1.843, r - l + .273, .175, 3.719)
       for (let i = 0; i < bays; i += 2) {
         const a = r - (r - l) * i / bays
-        box(m.roof, a, top * .5, edge - .217, .209, top - .062, .191)
+        box(m.roof, a, top * .5, edge - .1685, .209, top - .062, .191)
       }
     }
     box(m.zinc, 0, top - .287, edge - .038, r - l + .144, .073, .087)
@@ -225,17 +226,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
     return
   }
   if (dry) {
-    // A fired-clay wind baffle. Clear holes between the fins allow a
-    // cross breeze without an exposed balustrade facing the harsh sky.
-    const u = r - (terrace ? 1.991 : narrow ? 1.197 : 2.095)
-    const w = terrace ? 3.579 : narrow ? 1.96 : 3.338
-    const count = narrow ? 4 : 7
-    box(m.dark, u, .935, edge - .447, w + .156, .187, .744)
-    box(m.fill, u, 1.783, edge - .415, w + .093, .137, .472)
-    for (let i = 0; i < count; i++) {
-      const a = u + (i - (count - 1) / 2) * w / count
-      box(i % 4 ? m.fill : m.field, a, 1.368, edge - .413, .188, .773, .383)
-    }
+    sunnyEnd(porch, true)
     box(m.zinc, l + shield * .5, 1.751, edge - .111, shield + .086, .071, .319)
     if (!narrow) box(m.field, l + .032, 2.174, b + cover * .502, .278, .112, cover + .116)
     return
@@ -255,16 +246,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
       box(i === wave ? warm : m.accent, xx, 1.237, edge + .035, shield * .232, .983, .059)
     }
   }
-  // A short cedar planting trough is set behind the rail, supported by
-  // two brackets. The centre remains a recess rather than a solid lid.
-  const u = r - 1.811, z = edge - .469
-  for (const side of [-1, 1]) {
-    box(m.roof, u + side * .664, .834, edge - .337, .063, .541, .584)
-    box(m.fill, u + side * .933, 1.163, z, .078, .324, .513)
-  }
-  box(shadow, u, 1.156, z, 1.858, .178, .438)
-  box(m.fill, u, 1.161, z + .237, 1.847, .323, .068)
-  box(warm, u, 1.162, z - .233, 1.841, .33, .061)
+  sunnyEnd(porch, false)
 }
 
 // Close the gap around an exposed sheet with a folded return to the wall
