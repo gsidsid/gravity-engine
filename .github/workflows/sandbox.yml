@@ -1,4 +1,4 @@
-name: Capital kerbmilling30 study
+name: Capital kerbglaretest30 views
 on:
   workflow_dispatch:
 permissions:
@@ -9,15 +9,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  photographs:
     strategy:
       fail-fast: false
       matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
+        mission: ["snowport", "dustport", "spaceport"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 176
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1360
+      H: 765
+      VIEWS: grand
+      FRAMES: 3
+      HOLD_CAMERA: "1"
+      BOOT_SMALL: "1"
+      PREVIEW_WIDTH: "336"
+      OBSERVER: "1"
+      MODEL_LOG: "1"
+      SETTLE: "1"
+      PREFETCH: "1"
+      SCOUT_NEAR: "1"
+      WET_PASS: "1"
+      QUERY: "&watch=night"
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,82 +44,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-      - name: Web
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: rollerPrism
-        if: success() || failure()
+          cd tools/capital
+          PLAN="$MISSION-poses.json" node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rollerPrism.mjs 2>&1 | tee rollerPrism.txt
-      - name: carrierwayCamber
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/carrierwayCamber.mjs seatplan/live.json 2>&1 | tee carrierwayCamber.txt
-      - name: curbs
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/curbs.mjs 2>&1 | tee curbs.txt
-      - name: scuffs
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/scuffs.mjs seatplan/live.json 2>&1 | tee scuffs.txt
-      - name: macadam
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/macadam.mjs 2>&1 | tee macadam.txt
-      - name: rollerLight
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          TILE=512 PLATES=1 THEMES=$name node tools/capital/dispatch/rollerLight.mjs 2>&1 | tee rollerLight.txt
-      - name: rollerForward
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rollerForward.mjs 2>&1 | tee rollerForward.txt
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbmilling30-${{ matrix.mission }}
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
-            *.jpg
-            *.json
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
