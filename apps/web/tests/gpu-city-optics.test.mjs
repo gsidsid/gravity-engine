@@ -10,7 +10,8 @@ async function capture() {
   const port = await withGPU(async () => (await import('/tests/gpu-city-optics-browser.mjs')).port(window.fixture))
   if (process.argv.includes('--port')) return port
   const city = await withGPU(async () => (await import('/tests/gpu-city-optics-browser.mjs')).city(window.fixture))
-  return { ...port, ...city }
+  const street = await withGPU(async () => (await import('/tests/gpu-streets-browser.mjs')).street(window.fixture))
+  return { ...port, ...city, ...street }
 }
 
 if (process.argv.includes('--gpu')) test('native city optics retain signs, projection, haze and approach lighting', async t => {
@@ -28,4 +29,5 @@ if (process.argv.includes('--gpu')) test('native city optics retain signs, proje
   assert(frames.apron.data !== frames.pulse.data)
   assert(frames.approach.data !== frames.snow.data)
   assert(frames.approach.data !== frames.zoom.data)
+  if (frames.steam) assert(frames.steam.data !== frames.wind.data)
 })

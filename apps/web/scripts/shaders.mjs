@@ -41,8 +41,7 @@ async function sweep({ first, size, streetsOnly }) {
   const { rubbleShader, shadeShader } = await load('land/rubble.wgsl')
   const water = await load('ocean/surface')
   const streets = [], streetSamplers = new Map()
-  // Register the actual instancing includes before linking street furniture.
-  await load('streetscape/index')
+  const { releaseShader } = await load('streetscape/emissions')
   const { pavilionVertex, pavilionFragment } = await load('streetscape/promenade/medium')
   const { kerbVertex, kerbFragment } = await load('streetscape/promenade/finish')
   const road = await load('streetscape/light')
@@ -55,8 +54,11 @@ async function sweep({ first, size, streetsOnly }) {
   function street(name, vertexSource, fragmentSource, ...flags) {
     const active = flags.filter(Boolean)
     const label = [name, ...active].join(' ')
-    streetSamplers.set(label, active.flatMap(flag => switches[flag] ?? []))
-    streets.push([label, { vertexSource, fragmentSource }, ...active, ...mesh])
+    const required = name === 'pavilion' ? ['castPage','mineral','timber']
+      : name === 'pavement' ? ['castPage'] : name === 'condensate' ? ['field'] : []
+    streetSamplers.set(label, required.concat(active.flatMap(flag => switches[flag] ?? [])))
+    const native = name === 'pavilion' || name === 'pavement' ? {} : { shaderLanguage: lit.shaderLanguage, attachments: 1 }
+    streets.push([label, { vertexSource, fragmentSource, ...native }, ...active, ...mesh])
   }
   for (const routes of ['STREETS', '']) {
     for (const climate of ['SUMMIT', 'ICE', 'COPPER', ''])
@@ -71,6 +73,7 @@ async function sweep({ first, size, streetsOnly }) {
   street('light spill', road.spreadVertex, road.spreadFragment, ...instances, 'POSTER')
   street('tread shadow', road.contactVertex, road.contactFragment, ...instances)
   street('boarding guide', projectionVertex, projectionFragment, ...instances)
+  street('condensate', releaseShader.vertexSource, releaseShader.fragmentSource, ...instances)
   for (const environment of ['woodland', 'open']) {
     for (const name of ['litter','crowns','limbs','stock','timber','herbs','leaves']) sharedPlants.add(name + ' ' + environment)
   }
@@ -104,7 +107,7 @@ async function sweep({ first, size, streetsOnly }) {
     // A misspelled define can silently compile a different shader. Verify
     // the texture bindings Babylon actually emitted on both sides of each switch.
     const expected = streetSamplers.get(name)
-    if (expected) for (const sampler of Object.values(switches).flat())
+    if (expected) for (const sampler of [...Object.values(switches).flat(),'castPage','mineral','timber','field'])
       if (Object.hasOwn(shaderProcessingContext.availableTextures, sampler) !== expected.includes(sampler))
         throw Error('Unexpected ' + sampler + ' binding in ' + name)
     // Link both entry points in one validation operation. A successful
@@ -133,6 +136,8 @@ async function sweep({ first, size, streetsOnly }) {
     await device.createRenderPipelineAsync({
       label: name, layout: 'auto',
       vertex: { ...stages.vertexStage, buffers }, fragment: { ...stages.fragmentStage, targets },
+      depthStencil: sources.fragment.includes('@builtin(frag_depth)')
+        ? { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' } : undefined,
     })
     return { attributes: attributes.length, targets: count }
   }
@@ -180,7 +185,7 @@ do {
   const { names, results } = await withGPU(sweep, { first, size, streetsOnly }, { timeout, stallMs: 120000 })
   manifest ??= names
   assert.deepEqual(names, manifest, 'Shader list changed between batches')
-  assert.ok(names.length >= (streetsOnly ? 27 : 65) && new Set(names).size === names.length, 'Missing or duplicate shader jobs')
+  assert.ok(names.length >= (streetsOnly ? 28 : 66) && new Set(names).size === names.length, 'Missing or duplicate shader jobs')
   assert.deepEqual(results.map(r => r.name), names.slice(first, first + size), 'Incomplete shader batch')
   for (const { name, attributes, targets, error } of results) {
     if (error) {

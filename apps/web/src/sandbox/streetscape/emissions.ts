@@ -2,8 +2,10 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
+import { overlay } from '../renderer/overlay.ts'
+import { streetInstance } from './instance.wgsl.ts'
 import type { Outlet } from '../districts'
 import type { WorldKey } from '../simulation/worlds'
 import { Shell, X, Y, type Coating, type V, type Axes } from '../vessel/geometry'
@@ -119,116 +121,139 @@ export function obstructionLights() {
   return g
 }
 
-const common = `
-precision highp float;
-uniform mat4 viewProjection,projection;
-uniform vec3 sun,wind,mist;
-uniform float seconds,density,air;
-varying vec3 observer,volume;
-varying vec4 vent;
-varying vec2 drift;
+const plume = /* wgsl */ `
+varying observer: vec3f;
+varying volume: vec3f;
+varying vent: vec4f;
+varying drift: vec2f;
 `
-const vertexSource =
-  common +
-  `
-attribute vec3 position;
-attribute vec4 duty;
-uniform vec3 cameraPosition;
-#include<instancesDeclaration>
-void main(){
-  #include<instancesVertex>
-  bool power=duty.x>=1.;
-  float phase=fract(duty.x);
-  float radius=duty.y;
-  float height=(power?39.:12.6)*(.871+.291*phase);
-  float reach=radius+height*.351;
-  observer=cameraPosition-finalWorld[3].xyz;
-  drift=wind.xz/(3.8+.69*length(wind.xz))*1.27;
-  vec3 p=position*vec3(reach,height,reach);
-  p.xz+=drift*p.y;
-  volume=p;
-  vent=vec4(radius,height,reach,phase);
-  gl_Position=viewProjection*vec4(p-observer,0.)+projection[3];
-}`
 
-const fragmentSource =
-  common +
-  `
-uniform sampler2D field;
-float fog(vec3 p){
-  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  vec2 q=i.xz+vec2(39.,17.)*i.y;
-  vec2 slices=texture2D(field,(q+f.xz+.5)/128.).rg;
+export const releaseShader = {
+  vertexSource: /* wgsl */ `
+${streetInstance}
+${plume}
+uniform wind: vec3f;
+@vertex
+fn main(input: VertexInputs) -> FragmentInputs {
+  let power = input.duty.x>=1.;
+  let phase = fract(input.duty.x);
+  let radius = input.duty.y;
+  let height = select(12.6,39.,power)*(.871+.291*phase);
+  let reach = radius+height*.351;
+  let observer = uniforms.cameraPosition-streetWorld(input)[3].xyz;
+  let wind = uniforms.wind.xz;
+  let drift = wind/(3.8+.69*length(wind))*1.27;
+  let p = input.position*vec3f(reach,height,reach);
+  let volume = vec3f(p.xz+drift*p.y,p.y).xzy;
+  vertexOutputs.volume = volume;
+  vertexOutputs.observer = observer;
+  vertexOutputs.drift = drift;
+  vertexOutputs.vent = vec4f(radius,height,reach,phase);
+  vertexOutputs.position = streetClip(observer-volume);
+}
+`,
+  fragmentSource: /* wgsl */ `
+${plume}
+uniform viewProjection: mat4x4f;
+uniform projection: mat4x4f;
+uniform sun: vec3f;
+uniform mist: vec3f;
+uniform seconds: f32;
+uniform density: f32;
+uniform air: f32;
+var field: texture_2d<f32>;
+var fieldSampler: sampler;
+
+fn fog(p: vec3f) -> f32 {
+  let i = floor(p);
+  let t = fract(p);
+  let f = t*t*(3.-2.*t);
+  let q = i.xz+vec2f(39.,17.)*i.y;
+  let slices = textureSampleLevel(field,fieldSampler,(q+f.xz+.5)/128.,0.).rg;
   return mix(slices.x,slices.y,f.y);
 }
-vec3 upright(vec3 point){return vec3(point.xz-drift*point.y,point.y).xzy;}
-void main(){
-  vec3 ray=normalize(volume-observer);
-  vec3 O=upright(observer),D=upright(ray);
-  vec3 lower=vec3(-vent.z,0.,-vent.z),upper=vec3(vent.z,vent.y,vent.z);
-  vec3 inv=sign(D)/max(vec3(.000001),abs(D));
-  vec3 a=(lower-O)*inv,b=(upper-O)*inv;
-  vec3 lo=min(a,b),hi=max(a,b);
-  float start=max(max(lo.x,lo.y),lo.z);
-  float finish=min(min(hi.x,hi.y),hi.z);
-  bool within=start<=0.;
-  if(within==gl_FrontFacing)discard;
-  start=max(.031,start);
-  if(finish<=start)discard;
-  float travel=length(observer);
-  bool power=vent.x>2.;
-  float rate=power?.69+.083*cos(seconds*.483+vent.w*41.):
-    smoothstep(-.858,.103,cos(seconds*(.17+.12*vent.w)+vent.w*93.193));
-  float fade=1.-smoothstep(power?916.:370.,power?1420.:644.,travel);
-  if(rate*fade<.001)discard;
-  float day=smoothstep(-.17,.313,sun.y);
-  float forward=max(0.,dot(ray,sun));
-  float age=seconds*(power?3.3:1.497);
-  float steps=travel<117.?19.:travel<298.?13.:9.;
-  float dt=(finish-start)/steps;
-  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-  float transmission=1.,weighted=0.,lit=0.;
-  for(int i=0;i<19;i++){
-    if(float(i)>=steps)break;
-    float t=start+(float(i)+jitter)*dt;
-    vec3 p=O+t*D;
-    float f=p.y/vent.y;
-    float width=vent.x+vent.y*f*(.119+.134*f);
-    float first=.921*vent.x;
+fn upright(point: vec3f, drift: vec2f) -> vec3f {
+  return vec3f(point.xz-drift*point.y,point.y).xzy;
+}
+
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let vent = input.vent;
+  let sun = uniforms.sun;
+  let boundary = input.volume-input.observer;
+  let ray = normalize(boundary);
+  let origin = upright(input.observer,input.drift);
+  let direction = upright(ray,input.drift);
+  let lower = vec3f(-vent.z,0.,-vent.z);
+  let upper = vec3f(vent.z,vent.y,vent.z);
+  let inv = select(vec3f(-1.),vec3f(1.),direction>=vec3f(0.))/max(vec3f(.000001),abs(direction));
+  let a = (lower-origin)*inv;
+  let b = (upper-origin)*inv;
+  let lo = min(a,b);
+  let hi = max(a,b);
+  let entry = max(max(lo.x,lo.y),lo.z);
+  let start = max(.031,entry);
+  let finish = min(min(hi.x,hi.y),hi.z);
+  // Integrate only at the exit wall. The entrance clips away when the eye
+  // crosses the volume, and target winding depends on the current pass.
+  if (finish<=start || length(boundary)<.5*(start+finish)) { discard; }
+
+  let travel = length(input.observer);
+  let power = vent.x>2.;
+  let seconds = uniforms.seconds;
+  let rate = select(smoothstep(-.858,.103,cos(seconds*(.17+.12*vent.w)+vent.w*93.193)),
+    .69+.083*cos(seconds*.483+vent.w*41.),power);
+  let fade = 1.-smoothstep(select(370.,916.,power),select(644.,1420.,power),travel);
+  if (rate*fade<.001) { discard; }
+  let day = smoothstep(-.17,.313,sun.y);
+  let forward = max(0.,dot(ray,sun));
+  let age = seconds*select(1.497,3.3,power);
+  let steps = select(select(9,13,travel<298.),19,travel<117.);
+  let dt = (finish-start)/f32(steps);
+  let jitter = fract(52.982*fract(dot(fragmentInputs.position.xy,vec2f(.06711056,.00583715))));
+  var transmission = 1.;
+  var weighted = 0.;
+  var lit = 0.;
+  for (var i=0; i<steps; i++) {
+    let t = start+(f32(i)+jitter)*dt;
+    let p = origin+t*direction;
+    let f = p.y/vent.y;
+    let width = vent.x+vent.y*f*(.119+.134*f);
+    let first = .921*vent.x;
     // At the lip the discharge is vertical. It entrains crosswind over
     // the next two diameters, with a buoyant, widening turbulent edge.
-    p.xz+=drift*p.y*exp(-p.y/(first+.1));
-    vec3 q=p/(vent.x*.67+.33);
-    q.y-=age;
-    q.x+=139.*vent.w;q.z+=vent.w*71.;
-    vec2 roll=vec2(fog(q*.413),fog(q.zxy*.473+5.73))-.5;
-    p.xz+=roll*width*.93;
-    float radius=length(p.xz)/width;
-    if(radius>1.277)continue;
-    float smoke=.53*fog(q*.897)+.31*fog(q*1.981+roll.x)+.16*fog(q*4.728);
-    float profile=1.-smoothstep(.16,.967,radius+.748*(.51-smoke));
-    float condensate=smoothstep(.008,.169,f)*(1.-smoothstep(.317,1.,f));
+    var offset = p.xz+input.drift*p.y*exp(-p.y/(first+.1));
+    let q = vec3f(offset,p.y).xzy/(vent.x*.67+.33)+vec3f(139.*vent.w,-age,vent.w*71.);
+    let roll = vec2f(fog(q*.413),fog(q.zxy*.473+5.73))-.5;
+    offset += roll*width*.93;
+    let radius = length(offset)/width;
+    if (radius>1.277) { continue; }
+    let smoke = .53*fog(q*.897)+.31*fog(q*1.981+roll.x)+.16*fog(q*4.728);
+    let profile = 1.-smoothstep(.16,.967,radius+.748*(.51-smoke));
+    let condensate = smoothstep(.008,.169,f)*(1.-smoothstep(.317,1.,f));
     // Diameter-normalized optical depth for a saturated stack and
     // intermittent tertiary service exhaust. The lip stays transparent.
-    float strength=power?.046+.435*smoke:.017+.23*smoke;
-    float tau=strength*profile*condensate*dt*air*rate/max(1.,vent.x*.49);
-    float extinction=transmission*(1.-exp(-tau));
-    weighted+=extinction*t;
-    lit+=extinction*clamp(.363+.491*smoke+.217*f+.166*dot(p.xz/width,sun.xz),.22,1.);
-    transmission-=extinction;
+    let strength = select(.017+.23*smoke,.046+.435*smoke,power);
+    let tau = strength*profile*condensate*dt*uniforms.air*rate/max(1.,vent.x*.49);
+    let extinction = transmission*(1.-exp(-tau));
+    weighted += extinction*t;
+    lit += extinction*clamp(.363+.491*smoke+.217*f+.166*dot(offset/width,sun.xz),.22,1.);
+    transmission -= extinction;
   }
-  float alpha=1.-transmission;
-  if(alpha<.0041)discard;
-  float mean=weighted/alpha;
-  vec4 anchor=viewProjection*vec4(mean*ray,0.)+projection[3];
-  gl_FragDepth=anchor.z/anchor.w;
-  float back=pow(forward,11.)*.479;
-  vec3 color=mix(vec3(.193,.232,.269),vec3(.789,.828,.875)+vec3(.489,.414,.248)*back,day);
-  color*=.389+.876*lit/alpha;
-  color+=vec3(.092,.041,.009)*(1.-day)*float(power);
-  float haze=exp(-mean*min(.0021,density+.000043));
-  gl_FragColor=vec4(mix(mist,color,haze),alpha*fade*.811);
-}`
+  let alpha = 1.-transmission;
+  if (alpha<.0041) { discard; }
+  let mean = weighted/alpha;
+  let anchor = uniforms.viewProjection*vec4f(mean*ray,0.)+uniforms.projection[3];
+  fragmentOutputs.fragDepth = anchor.z/anchor.w;
+  let back = pow(forward,11.)*.479;
+  var color = mix(vec3f(.193,.232,.269),vec3f(.789,.828,.875)+vec3f(.489,.414,.248)*back,day);
+  color *= .389+.876*lit/alpha;
+  color += vec3f(.092,.041,.009)*(1.-day)*f32(power);
+  let haze = exp(-mean*min(.0021,uniforms.density+.000043));
+  fragmentOutputs.color = vec4f(mix(uniforms.mist,color,haze),alpha*fade*.811);
+}
+`,
+}
 
 function noise(scene: Scene) {
   // Store adjacent vertical slices in the two filtered channels. A
@@ -249,6 +274,9 @@ function noise(scene: Scene) {
     Texture.BILINEAR_SAMPLINGMODE,
   )
   tex.wrapU = tex.wrapV = Texture.WRAP_ADDRESSMODE
+  // Adjacent atlas rows represent unrelated heights. Anisotropic taps
+  // across a slice boundary have no physical meaning in this volume.
+  tex.anisotropicFilteringLevel = 1
   tex.name = 'Exhaust • entrainment'
   return tex
 }
@@ -259,10 +287,10 @@ export function release(scene: Scene, world: Pick<WorldKey,'theme'>) {
     material() {
       if (mat) return mat
       field = noise(scene)
-      mat = new ShaderMaterial(
+      mat = overlay(
         'Heated condensate',
         scene,
-        { vertexSource, fragmentSource },
+        releaseShader,
         {
           attributes: ['position', 'duty'],
           uniforms: [
@@ -278,14 +306,11 @@ export function release(scene: Scene, world: Pick<WorldKey,'theme'>) {
             'air',
           ],
           samplers: ['field'],
-          needAlphaBlending: true,
         },
+        Constants.ALPHA_COMBINE,
       )
       mat.setTexture('field', field)
       mat.setFloat('air', world.theme === 'ice' ? 1.77 : world.theme === 'badlands' ? 0.371 : 1.19)
-      mat.backFaceCulling = false
-      mat.alphaMode = Constants.ALPHA_COMBINE
-      mat.disableDepthWrite = true
       return mat
     },
     update(t: number, sun: Vector3, wind: readonly number[]) {

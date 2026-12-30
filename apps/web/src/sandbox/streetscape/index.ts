@@ -1,4 +1,6 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
+import { overlay } from '../renderer/overlay.ts'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -7,8 +9,6 @@ import type { Scene } from '@babylonjs/core/scene'
 import { sceneReflection } from './reflections'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import '@babylonjs/core/Meshes/thinInstanceMesh'
-import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration'
-import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex'
 import type { Fronts, Outlet } from '../districts'
 import type { District } from '../simulation/sites'
 import type { WorldKey } from '../simulation/worlds'
@@ -208,6 +208,7 @@ export function createStreetscape(
         fragmentSource: additive ? spreadFragment : fragment,
       },
       {
+        shaderLanguage: ShaderLanguage.WGSL,
         attributes: ['position', 'normal', 'color', 'uv', 'uv2', 'duty'],
         uniforms: [
           'world',
@@ -237,28 +238,16 @@ export function createStreetscape(
   let hologram: ShaderMaterial | undefined
   function projector() {
     if (hologram) return hologram
-    hologram = new ShaderMaterial(
+    hologram = overlay(
       'Boarding guide',
       scene,
       { vertexSource: projectionVertex, fragmentSource: projectionFragment },
       {
         attributes: ['position', 'normal', 'color', 'uv', 'uv2', 'duty'],
-        uniforms: [
-          'world',
-          'viewProjection',
-          'projection',
-          'cameraPosition',
-          'sun',
-          'mist',
-          'seconds',
-          'density',
-        ],
-        needAlphaBlending: true,
+        uniforms: ['world', 'viewProjection', 'projection', 'cameraPosition', 'sun', 'seconds', 'density'],
       },
+      Constants.ALPHA_ADD,
     )
-    hologram.alphaMode = Constants.ALPHA_ADD
-    hologram.disableDepthWrite = true
-    hologram.backFaceCulling = false
     return hologram
   }
   let fabric: ShaderMaterial | undefined, shadow: ShaderMaterial | undefined
@@ -269,6 +258,7 @@ export function createStreetscape(
       scene,
       { vertexSource: contactVertex, fragmentSource: contactFragment },
       {
+        shaderLanguage: ShaderLanguage.WGSL,
         attributes: ['position', 'duty'],
         uniforms: ['world', 'viewProjection', 'projection', 'cameraPosition'],
         needAlphaBlending: true,

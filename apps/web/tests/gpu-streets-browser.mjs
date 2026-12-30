@@ -1,3 +1,5 @@
+import { stage } from './gpu-flight-overlay.mjs'
+import { createStreetscape } from '../src/sandbox/streetscape/index.ts'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
@@ -85,4 +87,48 @@ export async function exercise({ scene, engine, FreeCamera, Vector3, RawTexture,
   const shaded = [await draw(true), await draw(false)]
   street.dispose()
   return { before, pending, shaded, bindings }
+}
+
+export async function street(fixture) {
+  const { scene, Vector3, RawCubeTexture, Constants } = fixture
+  const { root, shot, finish } = stage(fixture)
+  const site = {
+    x: 0, z: 0, kind: 'habitat', seed: 70417, base: 0, openGround: true, halfX: 125,
+    halfZ: 158, hub: [32, -29], stop: [0, 0], pad: 32, core: 0,
+    uses: ['habitat', 'habitat', 'habitat', 'habitat', 'yards', 'plant'],
+    blocks: [[0,82,45,25,72], [-82,76,21,25,46], [-61,-41,31,34,113],
+      [84,-96,14,21,51], [-21,-123,28,15,26], [93,89,19,46,41]],
+  }
+  const platform = [0,26,52,78].map(x => ({
+    block: [x,0,7.26,4.18,5.438], base: 0, tile: 0, tint: .811, turn: 0,
+  }))
+  const live = createStreetscape(scene, root, { theme: 'ice', port: true, seed: 7 }, [site], {
+    fronts: { platform, lobby: [], service: [] },
+    outlets: [{ position: [0,0,0], radius: 5.32, kind: 'power', district: 0, seed: 41709 }],
+  })
+  const draw = (view, subject, eye, focus) =>
+    shot(view, scene.meshes.find(m => m.name === 'Street • ' + subject), eye, focus)
+  const sun = new Vector3(.279,.951,.12)
+  live.update(2,[0,2,0],sun,[0,0,0])
+  const art = scene.textures.find(t => t.name === 'Argent • local campaign')
+  if (!art.isReady()) await new Promise(resolve => art.onLoadObservable.addOnce(resolve))
+  await draw('reader','Waiting traveller',[-4,1.5,-1],[-4,1.2,.96])
+  await draw('queue','Local resident',[4,1.35,.7],[5,1.2,-2])
+  await draw('boots','Boot contacts',[4.2,2,-2],[5,0,-2])
+  await draw('campaign','Travel print',[-4.6,2.7,-3],[-4.6,2.7,1.5])
+  await draw('spill','Light on paving',[-4.3,1.5,-4],[-4.6,0,-1])
+  await draw('guide','Guide projection',[5,2.6,-2],[4.52,2.19,-.8])
+  await draw('insideSteam','Forced draught',[0,7,-1],[0,15,0])
+  await draw('steam','Forced draught',[0,6,-40],[0,14,0])
+  const faces = Array.from({ length: 6 }, () => new Uint8Array([32,42,52,255]))
+  const probe = new RawCubeTexture(scene,faces,1,Constants.TEXTUREFORMAT_RGBA,0,false,false,1)
+  scene.metadata = { gravityRadianceTarget: 'vessel', gravityRadiance: probe }
+  live.update(9,[0,2,0],sun,[8,0,2])
+  await draw('visor','Waiting traveller',[-4,1.5,-1],[-4,1.2,.96])
+  await draw('lamp','Fan service warning',[5.7,.48,-1.6],[5.727,.18,0])
+  await draw('wind','Forced draught',[0,6,-40],[12,14,0])
+  await draw('distantSteam','Forced draught',[0,20,-162],[23,13,0])
+  live.dispose()
+  probe.dispose()
+  return finish()
 }
