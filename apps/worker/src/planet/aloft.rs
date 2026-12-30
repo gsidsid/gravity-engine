@@ -162,7 +162,7 @@ fn rock_of(key: WorldKey, s: &Surface) -> [f64; 2] {
 fn colour(key: WorldKey, s: &Surface, [rains, summer]: [f64; 2]) -> Rgb {
     let [iron, pale] = rock_of(key, s);
     let (c, k, m) = (s.cover, s.temperature_k, s.moisture);
-    // Display values as in land/palette.ts, squared to light.
+    // Square the display values to approximate linear light before mixing.
     let iron = iron.clamp(0., 1.).powf(0.6);
     let light = |v: Rgb| v.map(|x| (x * x).min(0.85));
     let hue = mix([1.02, 1., 0.95], [1.34, 0.93, 0.63], iron);
