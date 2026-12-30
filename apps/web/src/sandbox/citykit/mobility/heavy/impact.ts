@@ -153,19 +153,21 @@ export function impact(b:Car,s:number) {
   else {
     insert(b,seal,at(0,beam+.004,.059),a,throat,.236,.035,.137,.012)
     if(tractor||model===5) {
-      // The fleet die is applied in the renderer at y=.498 m. Its two
-      // live digits must stay below the badge, lamps and pintle.
+      // The live die covers six glyphs and two validation strips at
+      // y=.498 m. Keep the entire registration pan below the two small
+      // fleet tags in the badge rail, including on the refrigerator.
       insert(b,hydraulic,at(0,.701,.043),a,.587,.109,.013,.046,mid?.005:0)
       insert(b,oil,at(0,.498,.016),a,.54,.202,.018,.113,mid?.004:0)
       insert(b,metal.enamel(0xccc8ac),at(0,.498,.01),a,.462,.172,.011,.016)
       if(mid){
         const region=b.theme==='ice'?'FST':b.theme==='badlands'?'COP':'RNG'
         for(const q of sides){
-          const x=q*.151
-          insert(b,q>0?iron:grit,at(x,.498,.008),a,.11,.101,.006,.014)
-          if(fine)stamp(b.rig,at(x,.498,.0055),a,q>0?region:'HV',.083,.033)
-          if(fine)pin(b,at(q*.216,.501,.01),a,.007,steel)
-          t.box(iron,at(q*.186,.695,.043),[.086,.044,.036])
+          const x=q*.186
+          insert(b,q>0?iron:grit,at(x,.701,.026),a,.116,.061,.007,.026)
+          if(fine){
+            stamp(b.rig,at(x,.701,.0235),a,q>0?region:'HV',.084,.033)
+            pin(b,at(q*.216,.501,.01),a,.007,steel)
+          }
         }
       }
     }else{
