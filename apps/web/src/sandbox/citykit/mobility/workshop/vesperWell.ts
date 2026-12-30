@@ -1,9 +1,12 @@
 import type { V } from '../../../vessel/geometry'
 import { type Car, down, iron, seal } from '../../../urban/fleet/schedule'
+import { metal } from '../../../port/metalwork'
 import type { Frame, Rib } from '../motor/monocoque'
 import { black, lining, panel, rubber } from '../motor/die'
 import { press } from '../motor/pressingDie'
 import { drawnWing } from '../motor/pressingWing'
+
+const mark=metal.cord(0x242929)
 
 type Section=(f:Frame,z:number)=>Rib
 
@@ -47,10 +50,18 @@ function returnWell(b:Car,f:Frame,s:number,z:number,section:Section,
     if(fine){
       // Captive liner. Two shallow stiffeners running beside the tyre
       // turn out before reaching the underside of the stone guard.
+      // Four stiffening ribs feed the outboard gutter, with a wider
+      // landing beside each formed tab. Both edges of the gutter stay
+      // at the original radial stop, outside the steering envelope.
+      const tie=!drop&&i%8===4?1:0
       strip.push(seat(.619,-.006),seat(.691,-.008),seat(.701,-.008+.004*v),
-        seat(.711,-.008),seat(.75,-.011),seat(.769,-.011+.0037*v),seat(.782,-.011))
+        seat(.711,-.008),seat(.75,-.011),seat(.769,-.011+.0037*v+.003*tie),
+        seat(.782-.005*tie,-.011+.005*tie))
     }else if(mid)strip.push(seat(.75,-.011))
-    if(fine)strip.push(seat(.799,-.009,.22),seat(mouth-.011,-.004,.65))
+    if(fine){
+      const edge=span*.072
+      strip.push(seat(.797,-.005,.22),seat(mouth-.012-edge,-.009,.65))
+    }
     strip.push(seat(mouth,0,1))
     if(fine)strip.push(seat(mouth+span*.066,.0027,.96),seat(mouth+span*.17,.006,.89))
     if(mid)strip.push(seat(mouth+span*.52,.011,.69))
@@ -69,7 +80,8 @@ function returnWell(b:Car,f:Frame,s:number,z:number,section:Section,
     press(b,lining,rows,-s,0,5)
     press(b,black,rows,-s,5,7)
     press(b,panel,rows,-s,7,8)
-    press(b,rubber,rows,-s,8,10)
+    press(b,mark,rows,-s,8,9)
+    press(b,rubber,rows,-s,9,10)
     press(b,iron,rows,-s,10,11)
     press(b,b.ink,rows,-s,11)
   }else{

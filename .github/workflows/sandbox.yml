@@ -1,4 +1,4 @@
-name: Capital kerbshelter0956 study
+name: Capital kerbgripping1034 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,13 +38,6 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Browser
         if: success() || failure()
         shell: bash
@@ -55,50 +48,64 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Floor
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/lipTest.mjs 2>&1 | tee canopy.txt
-      - name: Contact
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
-      - name: Bounce
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/dryLamp.mjs seatplan/live.json 2>&1|tee alley.txt
-      - name: readingRoom
+      - name: coachbodies
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/readingWell.mjs 2>&1 | tee readingRoom.txt
-      - name: counterLight
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 10 2>&1 | tee coachbodies.txt
+      - name: coupe
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/counterLight.mjs 2>&1 | tee counterLight.txt
-      - name: Matched
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
+      - name: weltingFit
         if: success() || failure()
         shell: bash
         run: |
-          cd apps/web
-          node tests/snow-reach.test.mjs
-          case "$MISSION" in
-           spaceport) target=street-rays;;
-           snowport) target=natural-rain;;
-           dustport) target=rain-skip;;
-          esac
-          node_modules/.bin/playwright install chromium --no-shell
-          GRAVITY_BROWSER=chromium node tests/$target.test.mjs --gpu 2>&1|tee ../../matched.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/weltingFit.mjs 2>&1 | tee weltingFit.txt
+      - name: machinedFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/machinedFit.mjs 2>&1 | tee machinedFit.txt
+      - name: vesperFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/vesperFit.mjs 2>&1 | tee vesperFit.txt
+      - name: pressureFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureFit.mjs 2>&1 | tee pressureFit.txt
+      - name: footprintFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/footprintFit.mjs 2>&1 | tee footprintFit.txt
+      - name: footprintGloss
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/footprintGloss.mjs 2>&1 | tee footprintGloss.txt
+      - name: footprintTraffic
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/footprintTraffic.mjs 2>&1 | tee footprintTraffic.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbshelter0956-${{ matrix.mission }}
+          name: kerbgripping1034-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

@@ -1,6 +1,6 @@
 import { type Car, sides } from '../../../urban/fleet/schedule'
 import { jig } from './rimTool'
-import { tyre } from './rimTyre'
+import { roadCasing } from './rimTyre'
 import { upright, rotor } from './rimBrake'
 import { forging } from './rimCasting'
 
@@ -11,8 +11,8 @@ export function coupeWheels(b: Car) {
     const q = jig(b, s, z)
     upright(q)
     b.g.articulated(-32 - z, () => {
-      tyre(q,true)
-      if (b.mid) rotor(q)
+      roadCasing(q,true)
+      if (b.mid) rotor(q,2)
       forging(q)
     }, b.r * .25)
   }
