@@ -1,3 +1,4 @@
+import { levelLight } from './portal'
 import { deckPier } from './deckPier'
 import { type V, Z, Y } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
@@ -31,11 +32,8 @@ export function frame(b:Yard){
       const z=(j/count-.5)*(2*v-3.412)
       box(b.frame,0,8.524,z,2*u-1.092,.491,.482)
       box(iron,0,8.338,z,2*u-1.21,.113,.613)
-      for(const x of [-14.12,.744,u-4.315]){
-        box(steel,x,8.209,z,3.911,.222,.427,.024)
-        box(b.light,x,8.078,z,3.471,.053,.29)
-        if(fine&&x>0&&j%2===1)g.lamp([x,7.911,z],b.light[0],2.27,-1)
-      }
+      for(const x of [-14.12,.744,u-4.315])
+        levelLight(b,x,z,j===count,fine&&x>0&&j%2===1)
     }
     for(const s of sides){
       const x=s*4.221

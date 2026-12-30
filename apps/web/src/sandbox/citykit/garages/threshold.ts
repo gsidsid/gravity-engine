@@ -1,3 +1,4 @@
+import { exitSpan } from './portal'
 import { passagePlant, passageWall } from './passagePlant'
 import { wayBeam } from './wayBeam'
 import { X, Y, Z } from '../../vessel/geometry'
@@ -173,8 +174,7 @@ function gate(b:Yard){
     t.pipe(hand>0?openLight:red,[a,1.41,v-.956],[a,1.41,v-.859],.071,10)
   }
   // Public underpass beside the two vehicle gates.
-  sign('WAY OUT',0,4.329,v-.253,5.77,.859,b.light)
-  box(b.frame,0,4.39,v-.643,6.782,1.367,.541)
+  exitSpan(b)
   const strip=b.dry?metal.optic(0xffe5c5):b.light
   for(let i=0;i<=4;i++){
     const z=(i/4-.5)*(2*v-2.64)
