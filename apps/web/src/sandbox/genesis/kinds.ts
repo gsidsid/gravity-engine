@@ -28,6 +28,11 @@ const float = (v: number) => {
 // existing view of its own branches. The close grove holds roots to 47 m.
 const branchPixels = forms.shrub.forms[0].until
 export const plantFrames = 10
+// One set of metre limits for slot selection and the four shader intervals.
+export const stockLimits = {
+  close: 12, fineLimit: 17, distant: 34, bedLimit: 38, reedLimit: 53,
+  leavesUntil: forms.herb.forms[0].until,
+} as const
 export const shrubReach = (species: number, height: number) =>
   Math.min(47, Math.max(16, height * Math.max(1, 2 * spread[species]) *
     Math.max(45, 1 / (branchPixels * grain()))))

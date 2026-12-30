@@ -173,44 +173,6 @@ ${snowOnPlant}
 ${natural}
 ${exchange}
 ${sprigs}
-uniform tick: f32;
-
-fn grainAt(pixel: vec2f) -> f32 {
-  return fract(52.9829189*fract(dot(pixel + 5.588238*uniforms.tick,vec2f(.06711056,.00583715))));
-}
-
-fn fiberHash(p: vec3f) -> f32 {
-  var q = fract(p*vec3f(.1078,.1133,.1041));
-  q += dot(q,q.yxz + 17.43);
-  return fract((q.x + q.z)*q.y);
-}
-fn tissue(p: vec3f) -> f32 {
-  var i = floor(p);
-  let t = fract(p);
-  let f = t*t*(3. - 2.*t);
-  let low = mix(mix(fiberHash(i),fiberHash(i + vec3f(1,0,0)),f.x),
-    mix(fiberHash(i + vec3f(0,1,0)),fiberHash(i + vec3f(1,1,0)),f.x),f.y);
-  i.z += 1.;
-  let high = mix(mix(fiberHash(i),fiberHash(i + vec3f(1,0,0)),f.x),
-    mix(fiberHash(i + vec3f(0,1,0)),fiberHash(i + vec3f(1,1,0)),f.x),f.y);
-  return mix(low,high,f.z);
-}
-
-fn bark(site: vec4f, n: vec3f, kind: vec4f) -> Leaf {
-  let grain = site.xyz*vec3f(9.8,2.87,11.3);
-  let curl = tissue(grain);
-  let ridge = tissue(grain*vec3f(3.76,1.37,3.19) + curl*.69);
-  let speck = tissue(grain*vec3f(9.21,16.93,8.11) + ridge*.79);
-  let plate = smoothstep(.231,.628,.36*curl + .42*ridge + .24*speck);
-  var tone = .591 + .48*plate + .23*speck + .186*curl;
-  if (abs(kind.x - 3.) < .48) {
-    let pore = tissue(site.xyz*vec3f(10.17,62.53,7.17) + .69*curl);
-    tone *= 1. - .63*smoothstep(.648,.873,pore + .081*(speck - .5));
-  }
-  let normal = normalize(n + vec3f(ridge - .5,speck - .5,curl - .5)*.25);
-  let moss = (1. - smoothstep(.06,.68,site.w + .327*(curl - .41)))*plate;
-  return Leaf(normal,mix(vec3f(1.),vec3f(.47,.67,.384),moss),vec2f(0.),tone*(1. - kind.w),1.,0.,0.);
-}
 
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
@@ -239,14 +201,14 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let key = u32(organ.x*65535. + .5);
   let leafy = code > .5;
   var blade: Leaf;
-  if (!leafy) { blade = bark(site,n,kind); }
+  if (!leafy) { blade = bark(site,n,kind,false); }
   else if (code == 255.) { blade = bunch(n,key,dx.zw,dy.zw); }
   else if (code == 8.) {
     let scale = vec2f(width,1.);
     blade = twig(uv,key,max(length(dx.xy*scale),length(dy.xy*scale)));
   } else if (code == 4.) { blade = greenStem(uv,n,ribs); }
   else if (code == 2.) { blade = fan(uv,key,select(n,-n,dot(n,fragmentInputs.eye) < 0.),2.*max(length(dx.xy),length(dy.xy))); }
-  else { blade = frond(uv,key,n,foot,px,py,dx.xy,dy.xy); }
+  else { blade = frond(uv,key,n,foot,px,py,dx.xy,dy.xy,fragmentInputs.edge.x); }
   if (leafy && blade.cover <= .04 + .92*fract(grainAt(screen + vec2f(37.,17.)) + organ.x*397.)) { discard; }
 
   var skin = fragmentInputs.tint;
@@ -258,17 +220,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let light = fragmentInputs.light;
   let gap = blade.fleck;
   let sun = light.x*mix(light.z,smoothstep(gap.x - .2,gap.x + .2,1.2*light.z - .08),gap.y);
-  let sky = light.y*light.w*(.6 + .4*smoothstep(.02,.76,site.w));
-  let rough = mix(.9,.55 - blade.gloss,blade.share);
-  var plant = Plant(normalize(blade.normal),tone,rough,vec2f(sun,sky),leafy && code != 4.,1.);
-  if (uniforms.laden.x + uniforms.laden.y > .002) {
-    let needles = kind.z < .5;
-    let y = select(.08,.22,needles) + .25*plant.normal.y + .62*snow.w;
-    let up = select(blade.normal,vec3f(plant.normal.x*.3,clamp(y,-1.,1.),plant.normal.z*.3),leafy);
-    let hold = select(.3,select(.6,.8,needles),leafy);
-    plant = snowPlant(plant,snow.xyz,up,pixel,select(0.,.4 + .6*uv.y,leafy),hold,.85*(1. - smoothstep(.06,.42,light.w)));
-  }
-  leafSurface(plant.normal,plant.tone,plant.roughness,plant.light,plant.thin,plant.exposed);
+  writeLeaf(blade,tone,sun,uv.y,pixel,leafy,leafy && code != 4.);
 }
 `
 

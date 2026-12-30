@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { crowns as crown } from '../src/sandbox/genesis/crowns.wgsl.ts'
 import { limbs as limb } from '../src/sandbox/genesis/limbs.wgsl.ts'
+import { stockShader as stock } from '../src/sandbox/genesis/stock.wgsl.ts'
 import { leaves } from '../src/sandbox/genesis/leafview.ts'
 import { burden, sprays } from '../src/sandbox/genesis/spray.ts'
 import { crossed as brush } from '../src/sandbox/land/foliage.wgsl.ts'
@@ -37,11 +38,11 @@ test('tree forms share only the varyings needed by their fragment shader', () =>
     .flatMap(([, flat, type, list]) => list.split(',').map(name => [name.trim(), type, Boolean(flat)]))
     .sort(([a], [b]) => a.localeCompare(b))
   const native = source => source.match(/^(?:flat )?varying [^;]+;/gm)
-  for (const { vertexSource, fragmentSource } of [crown, limb]) {
+  for (const [{ vertexSource, fragmentSource }, max] of [[crown,4], [limb,7], [stock,9]]) {
     const fields = native(vertexSource)
     assert.deepEqual(native(fragmentSource), fields)
     assert.ok(fields.length > 0 && fields.length <= 16, 'portable interstage variable limit')
-    assert.ok(fields.filter(line => !line.startsWith('flat')).length <= (vertexSource === crown.vertexSource ? 4 : 7))
+    assert.ok(fields.filter(line => !line.startsWith('flat')).length <= max)
   }
   for (const { vertexSource, fragmentSource } of [close, plate]) {
     const outputs = varyings(vertexSource)

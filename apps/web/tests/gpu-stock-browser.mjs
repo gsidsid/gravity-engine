@@ -1,12 +1,10 @@
 import { plantKinds } from '../src/sandbox/genesis/species.ts'
-import { pack, stride } from '../src/sandbox/genesis/pack.ts'
+import { pack } from '../src/sandbox/genesis/pack.ts'
 import { profiles, tuft, tuftQuads, sproutQuads } from '../src/sandbox/genesis/tuft.ts'
-import { sizes, stocked } from '../src/sandbox/genesis/stock.ts'
-import { barkless, burden, sprays } from '../src/sandbox/genesis/spray.ts'
-import { bend } from '../src/sandbox/land/curve.ts'
-import { boughs } from '../src/sandbox/light/growth.ts'
-import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
-import { natives } from '../src/sandbox/genesis/natives.ts'
+import { sizes, stockRow } from '../src/sandbox/genesis/stock.ts'
+import { stockShader as shader } from '../src/sandbox/genesis/stock.wgsl.ts'
+import { fall } from '../src/sandbox/land/curve.ts'
+import { grown, natives } from '../src/sandbox/genesis/natives.ts'
 import { jetLimit, wakeLimit } from '../src/sandbox/particles/airflow.ts'
 
 function table(species, layer) {
@@ -15,21 +13,12 @@ function table(species, layer) {
   const data = layer < 2
     ? pack({ species, id:0, slot:0, x:90080, z:90000, height, fullness:1, fine:layer===0, quads, world:4101 }).data
     : tuft(species,false,quads)
-  const words = new Uint32Array(data), stock = new Uint32Array(quads*32)
-  const near = layer === 2 && new Float32Array(tuft(species,true))
-  const far = new Float32Array(data)
-  for (let v = 0; v < 4*quads; v++) {
-    const k = v * stride / 4
-    stock.set(words.subarray(k,k+7),v*8)
-    if (!near) continue
-    const x = Math.round((near[k]-far[k])*1024), z = Math.round((near[k+2]-far[k+2])*1024)
-    stock[v*8+7] = (x & 65535) | (z << 16)
-  }
+  const stock = new Uint32Array(quads*32)
+  stockRow(data,quads,stock,layer === 2 ? tuft(species,true) : undefined)
   return { quads, stock, height }
 }
 
 export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }) {
-  const shader = stocked(barkless(burden(sprays(boughs({vertexSource:treeVertex,fragmentSource:treeFragment})))))
   const size = 88, seed = .42, rows = {}
   const texel = (...v) => RawTexture.CreateRGBATexture(Uint8Array.from(v),1,1,scene,false,false,1)
   const textures = {
@@ -38,20 +27,19 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     heightfield: RawTexture.CreateRGBATexture(new Uint8Array(16),2,2,scene,false,false,1),
   }
   const program = await fragment({
-    name:'Meadow plants', vertexShader:shader.vertexSource, source:shader.fragmentSource, shaderLanguage:ShaderLanguage.GLSL,
-    width:size, height:size, attributeNames:['position','origin','detail','plot'], samplers:[...Object.keys(textures),'stock'],
-    defines:[bend(),'#define TILED','#define WOODLAND'], outputs:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
+    name:'Meadow plants', vertexShader:shader.vertexSource, source:shader.fragmentSource, shaderLanguage:ShaderLanguage.WGSL,
+    width:size, height:size, attributeNames:['origin','detail','plot'], samplers:[...Object.keys(textures),'stock'],
+    defines:['#define WOODLAND'], outputs:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
   })
   const field = (name,...values) => new VertexBuffer(engine,Float32Array.from(values),name,false,false,4,true)
-  for (const id of ['reed','daisy','swordfern','bracken','cattail','lotus','taro','agave','barrel','heath','shrub','ginger']) {
-    const species = natives.findIndex(row => row.id === id)
+  for (const [species,{id,tree}] of natives.entries()) {
+    if (tree || species < grown) continue
     for (let layer = 0; layer < 4; layer++) {
       const {quads,stock,height} = table(species,layer)
       const texture = new RawTexture(stock,quads*8,1,C.TEXTUREFORMAT_RGBA_INTEGER,scene,false,false,1,C.TEXTURETYPE_UNSIGNED_INTEGER)
       const indices = Uint16Array.from({length:quads*6},(_,i) => Math.floor(i/6)*4+[0,1,2,0,2,3][i%6])
       const index = engine.createIndexBuffer(indices)
       const buffers = {
-        position:new VertexBuffer(engine,new Float32Array(quads*12),'position',false,false,3),
         origin:field('origin',0,0,0,height), detail:field('detail',.45,.63,seed,species),
         plot:field('plot',0,layer===2?0:1,layer===3?88:layer===2?0:1,2),
       }
@@ -70,6 +58,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
           effect.setTexture('stock',texture)
           effect.setFloat('meadowLayer',layer)
           effect.setFloat('meadowLimit',64)
+          effect.setFloat('curvature',fall(1))
           engine.bindUniformBufferBase(plantKinds(scene).getBuffer(),0,'PlantKinds')
           for (const [name,map] of Object.entries(textures)) effect.setTexture(name,map)
           effect.setMatrix('world',Matrix.Identity())

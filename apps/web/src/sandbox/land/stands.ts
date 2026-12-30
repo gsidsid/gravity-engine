@@ -23,7 +23,7 @@ import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
-import { herbRange, seedHeadTriangle, stock, stocked, stockPad, stockReach } from '../genesis/stock'
+import { herbRange, seedHeadTriangle, stock, stockPad, stockReach } from '../genesis/stock'
 import { prepareSeedHeads, type LaunchPlant } from '../renderer/landing'
 import { approachingLand, branchTriangle, canopyTriangle, fieldTriangle, limbTriangle } from '../renderer/shore'
 import { company, drought, shading } from './company'
@@ -379,7 +379,7 @@ export function* stands(
     const mat = new ShaderMaterial(name, scene, change(source), {
       ...common,
       attributes,
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', 'meadowLayer', 'meadowLimit', ...canopyUniforms, ...airUniforms],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', ...canopyUniforms, ...airUniforms],
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
     surfaceMaterial(mat, 'cutout')
@@ -432,7 +432,7 @@ export function* stands(
   const friends = hire && company(data)
   const shelf = hire && stock(scene, (mesh) => {
     mesh.parent = root
-    return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], (s) => stocked(barkless(s)))
+    return rootedPlant(crownMaterial(scene, common.defines, 'Meadow plants', 'stock'))
   }, 4101, hire, dry)
   yield
   const crowd = { plants: [] as (Float32Array | number[])[], reeds: new Set<ArrayLike<number>>(), x: Infinity, y: 0, z: 0 }

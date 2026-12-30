@@ -11,6 +11,7 @@ import { airUniforms } from '../particles/airflow.ts'
 import { crowns } from './crowns.wgsl.ts'
 import { limbs } from './limbs.wgsl.ts'
 import { bindPlantKinds } from './species.ts'
+import { stockShader } from './stock.wgsl.ts'
 
 // A city boundary, a new shoreline or the contact chart changing resolution
 // must not create another copy of a pipeline with identical inputs.
@@ -20,6 +21,7 @@ const plantDefines = (defines: readonly string[]) =>
 const forms = {
   crowns: { source: crowns, attributes: ['position', 'pick'], textures: ['atlas', 'bodies', 'habits', 'records', 'plots', 'roots'] },
   crossed: { source: crossed, attributes: ['position', 'origin', 'detail'], textures: ['atlas', 'relief'] },
+  stock: { source: stockShader, attributes: ['origin', 'detail', 'plot'], textures: ['stock'] },
   limbs: { source: limbs, attributes: ['corner', 'plot'], textures: ['roots', 'limbs', 'sprigs'] },
 }
 
@@ -29,8 +31,9 @@ export function crownMaterial(scene: Scene, flags: readonly string[], name: stri
   const mat = new ShaderMaterial(name, scene, source, {
     shaderLanguage: ShaderLanguage.WGSL, defines, attributes: [...attributes],
     uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'climateAir',
-      'moisture', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,
-      ...(form === 'limbs' ? [] : ['prevailing', 'direction', 'planting']),
+      'moisture', 'curvature', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,
+      ...(form === 'crowns' || form === 'crossed' ? ['prevailing', 'direction', 'planting'] : []),
+      ...(form === 'stock' ? ['meadowLayer', 'meadowLimit'] : []),
       ...(form === 'crossed' ? ['layer'] : ['tick', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', ...airUniforms])],
     samplers: ['exposure', 'heightfield', 'terrain', 'cover', ...textures,
       ...(defines.includes('#define WOODLAND') ? ['crownLight'] : [])],
