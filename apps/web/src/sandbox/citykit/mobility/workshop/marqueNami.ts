@@ -38,12 +38,13 @@ export const nami:Body={
       landing(4,.25,.894,.91,.857,.013),
       [1.07,.25,.889,.919,.855,.838,.946,0],
       landing(5,.25,.878,.923,.844),
-      [1.611,.25,.864,.922,.831,.798,.921,0],
-      [1.91,.261,.854,.892,.773,.778,.848,0],
-      // Keep the crown outboard all the way through the lamp saddle.
-      // Only the bumper pressing turns the corner into the front face.
-      [2.058,.265,.853,.887,.745,.769,.803,.0014],
-      [2.144,.267,.85,.878,.733,.752,.792,0],
+      // Pull the door weatherstrip out into a single shoulder above
+      // the strut top. The return is narrow enough to clear the lamp
+      // cartridge. The bonnet has a separate, parallel leading edge.
+      [1.611,.25,.864,.922,.843,.796,.932,0],
+      [1.91,.261,.854,.897,.838,.799,.918,0],
+      [2.058,.265,.853,.886,.835,.796,.907,.0014],
+      [2.144,.267,.85,.878,.833,.789,.898,0],
     ],
   },
   posts:namiRails.map(([z,,,head,y,x])=>[z,head,x,y]),

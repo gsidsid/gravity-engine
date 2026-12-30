@@ -1,4 +1,4 @@
-name: Capital kerbcuff1549 study
+name: Capital kerbcc1604 study
 on:
   workflow_dispatch:
 permissions:
@@ -43,34 +43,40 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: rivaBody2
+      - name: namiBodyFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=$([ "$MISSION" = snowport ] && echo 1 || printf 0) THEMES=$name node tools/capital/dispatch/rivaBody2.mjs 2>&1 | tee rivaBody2.txt
-      - name: rivaFold
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiBodyFit.mjs 11 2>&1 | tee namiBodyFit.txt
+      - name: namiCanopy
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rivaFold.mjs 2>&1 | tee rivaFold.txt
-      - name: rivaWell
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiCanopy.mjs 2>&1 | tee namiCanopy.txt
+      - name: wingForm
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rivaWell.mjs 2>&1 | tee rivaWell.txt
-      - name: rivaDrawFit2
+          SHEET=1 THEMES=$name node tools/capital/dispatch/wingForm.mjs 2>&1 | tee wingForm.txt
+      - name: namiSight2
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=$([ "$MISSION" = snowport ] && echo 1 || printf 0) THEMES=$name node tools/capital/dispatch/rivaDrawFit2.mjs 2>&1 | tee rivaDrawFit2.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiSight2.mjs 2>&1 | tee namiSight2.txt
+      - name: namiSeating
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiSeating.mjs 2>&1 | tee namiSeating.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcuff1549-${{ matrix.mission }}
+          name: kerbcc1604-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

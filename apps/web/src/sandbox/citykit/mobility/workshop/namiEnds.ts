@@ -18,8 +18,8 @@ const front:Section[]=[
   [.465,.862,2.407,.001],[.473,.863,2.402,.002],
   [.552,.868,2.412,0],[.627,.873,2.412,.001],
   [.707,.879,2.412,.009],[.728,.878,2.412,.005],
-  [.739,.874,2.404,.007],[.747,.86,2.378,.009],
-  [.764,.813,2.29,.008],[.783,.755,2.181,.0115],
+  [.761,.881,2.408,.002],[.831,.878,2.398,.002],
+  [.854,.862,2.389,.006],[.883,.786,2.183,.015],
 ]
 const tail:Section[]=[
   [.238,.767,2.186,.021],[.238,.8,2.265,.023],[.251,.824,2.303,.019],
@@ -70,7 +70,11 @@ function die(b:Car,f:number){
       const turn=Math.max(0,1-t/.59)
       const heel=Math.max(0,Math.min((level-.296)/.179,(.552-level)/.077))
       const roll=turn*turn*(3-2*turn)*heel
-      return [s*(w*(u-kick)-.012*roll),level-.132*roll,2.135+(h-2.135)*t-draw*shoulder-bed]
+      // Slip under the wheelhouse draw at the common tangent.
+      // The upper shoulder is further inboard there than the
+      // return of the lens case. Ease out the tool over 98 mm.
+      const lap=Math.max(0,1-t/.42)*Math.max(0,Math.min(1,(level-.492)/.212))
+      return [s*(w*(u-kick)-.012*roll-.0086*lap),level-.132*roll,2.135+(h-2.135)*t-draw*shoulder-bed]
     }
     const collapse=Math.min(1,Math.max(0,(u-.676)*3))
     const foot=1.996
@@ -310,21 +314,25 @@ function shutter(b:Car){
 
 function bonnet(b:Car){
   const {t,mid,fine}=b
-  // Keep the higher cowl underneath the screen seal, with the nozzles
-  // on the back of the crown. The twin gutters lose height toward the
-  // unchanged rolled hem over the charge door and lamp saddles.
+  // Make a shallow full-width lid. Above the outboard rail the
+  // pressing breaks along the front wing. The last three stations
+  // turn down into the reveal above the charge door. Keep the gap
+  // between the lid and the wing a constant 6 mm right round the tip.
+  // z, half width, height, pullback of the outside corner.
   const sections=[
-    [1.453,.768,.958],[1.559,.789,.978],[1.72,.788,.957],
-    [1.944,.781,.887],[2.159,.774,.816],[2.284,.712,.797],
-    [2.337,.626,.783],[2.366,.483,.765],
-    [2.372,.46,.758],[2.373,.45,.752],[2.369,.438,.74],
+    [1.453,.788,.958,0],[1.559,.814,.978,0],[1.72,.815,.974,0],
+    [1.944,.816,.956,0],[2.159,.814,.933,.008],[2.284,.813,.919,.027],
+    [2.355,.804,.908,.052],[2.391,.799,.901,.072],
+    [2.402,.797,.893,.078],[2.407,.795,.879,.08],[2.389,.788,.85,.08],
   ]
   for(const s of sides){
-    const ribs=sections.filter((_,i)=>fine||!(mid?[2,8]:[2,4,6,8]).includes(i)).map(([z,w,y])=>{
-      const p=(k:number,h:number):V=>[s*w*k,y+h,z]
-      return [p(0,0),p(.47,-.005),p(.748,-.014),p(.76,-.018),p(.776,-.015),
-        p(.82,-.007),p(.877,-.007),p(.913,-.012),p(.983,-.033),p(1,-.061),p(.864,-.099)]
+    const ribs=sections.filter((_,i)=>fine||!(mid?[2,8]:[2,4,6,8]).includes(i)).map(([z,w,y,corner])=>{
+      const p=(k:number,h:number):V=>[s*w*k,y+h,z-corner*k*k*k*k*k*k]
+      const edge=.805
+      return [p(0,0),p(.47,-.002),p(edge,-.009),p(edge+.003/w,-.013),p(edge+.006/w,-.009),
+        p(.852,-.003),p(.919,-.002),p(.964,-.009),p(.992,-.027),p(1,-.047),p(.933,-.09)]
     })
+
     if(!mid){
       press(b,b.ink,ribs.map(r=>[r[0],r[2],r[6],r[9],r[10]]),s)
       continue
