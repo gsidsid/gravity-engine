@@ -17,6 +17,7 @@ import { ahead, inFrame, misses, passage, reedSpan, shrubSpan, turn, type Eye } 
 import { cameraEdges } from './sight'
 import { grain } from '../view/detail'
 import { flightDetail } from '../renderer/motionDetail.ts'
+import { branchFade } from './branchFade.ts'
 import { inSight } from '../land/footprint'
 import { rankTag, resolved, settling, type Ranks } from '../land/standing'
 import { sprigmap } from './sprigmap'
@@ -458,7 +459,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   // before it receives its first live reveal clocks from the land.
   let planting = source ? 0 : 1, elapsed = source ? 0 : settling
   let view = ''
-  let visibleReach: number = branchLimits[0]
+  const fade = branchFade(scene)
+  let visibleReach: number = branchLimits[0], sharing = false
   const frame: Pick<Eye, 'edges'> = {}
   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
     if (latest.edges) (frame.edges ??= new Float64Array(12)).set(latest.edges)
@@ -492,7 +494,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (!admitted(id)) continue
       if (hidden.has(id)) continue
       const close = grown.has(id)
-      if (close && d < handover.near[0] - 14) continue
+      if (!sharing && close && d < handover.near[0] - 14) continue
       const at = reaches.findIndex((to) => d < to + 7)
       const ring = rings[(at < 0 ? reaches.length - 1 : at) * sizes + shaped[slot]]
       // Keep all branches until a nearer form is actually being drawn.
@@ -568,6 +570,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   let disposed = false
   const result = {
     material,
+    weights: fade.weights,
     meshes: rings.map((r) => r.mesh),
     stats,
     /** Leave the selected set and every resident slot intact. A stop
@@ -580,7 +583,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     /** Camera on the site chart, its direction, and half its widest angle. */
     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
       const { tier, preparing } = flightDetail(scene)
-      const limit = branchLimits[preparing], target = branchLimits[tier]
+      const limit = branchLimits[preparing], target = fade.advance(tier)
       // Never let a queued zoom or a late sorter refill the previous band.
       // Resident limbs and the underlying canopy remain available throughout.
       const initial = latest.branchLimit === undefined
@@ -592,13 +595,11 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
         view = ''
       }
       latest.branchLimit = limit
-      if (visibleReach !== target) {
-        // Move the same dissolve band through both shaders before withdrawing
-        // a ring. A braking forecast can populate slots but cannot expose them.
-        const ratio = 2 ** (Math.max(1, Math.min(50, engine.getDeltaTime())) / 60)
-        visibleReach = initial ? target : Math.min(visibleReach * ratio, Math.max(visibleReach / ratio, target))
-        material.setFloat('branchLimit', visibleReach)
-        painted.setFloat('branchLimit', visibleReach)
+      // The shader blends resident slots. Rebuild lists only to include
+      // a newly opening band or retire it after the final shared sample.
+      if (visibleReach !== target || sharing !== (fade.weights.y > 0)) {
+        visibleReach = target
+        sharing = fade.weights.y > 0
         changed = true
       }
       // Keep the grower supplied even if the sorter falls behind.

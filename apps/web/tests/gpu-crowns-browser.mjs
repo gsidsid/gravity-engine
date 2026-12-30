@@ -52,16 +52,15 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     if (id !== 'reed') modes.push('middle','far','branch','exchange')
     if (id === 'larch' || id === 'oak') modes.push('winter')
     if (id === 'oak') modes.push('body','arriving')
-    for (const mode of modes) {
+    async function capture(mode,distance,slot,cruise = 0,fast = 0) {
       const tall = id === 'reed' ? 1.5 : 12
-      const distance = ({ gone: 4400, branch: 28, exchange: 42, arriving: 320, middle: 450, far: 2400 })[mode] ?? 85
       const pitch = mode === 'overhead' ? 1.37 : .18
       const s = Math.sin(pitch), c = Math.cos(pitch)
       const zoom = mode === 'middle' ? .42 : mode === 'far' ? .16 : 1.5
       const k = zoom / tall
       const projection = Matrix.FromArray([k,0,0,0, 0,k*c,0,0, 0,-k*s,0,0, 0,-.48*c*zoom,.5,1])
       textures.records.update(Float32Array.of(0,0,0,tall,.45,.63,seed,kind(id)+(mode === 'winter' ? .37 : 0)))
-      textures.plots.update(Uint16Array.of(+(mode === 'body'),mode === 'arriving' ? 3 : ['branch','exchange'].includes(mode) ? 2 : 0))
+      textures.plots.update(Uint16Array.of(+(mode === 'body'),slot))
       program.draw(effect => {
         engine.setState(false)
         engine.bindBuffers(buffers,index,effect)
@@ -81,6 +80,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
         effect.setFloat('plantFrame',3)
         effect.setFloat('treeDensity',1)
         effect.setFloat('detailGrain',.001)
+        effect.setFloat2('branchWeights',cruise,fast)
         effect.setFloat('tick',3)
         effect.setFloat4('airWind',mode === 'wind' ? 16 : 0,0,0,0)
         effect.setFloat4('airPlace',31,2,5,0)
@@ -93,7 +93,22 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       const emission = await program.read(0)
       if (emission.some(n => n !== 0)) throw Error(id+' emitted light')
       const normal = await program.read(1), base = await program.read(2), meta = await program.read(3)
-      rows[id+'.'+mode] = [normal,base,meta].map(bytes => bytes.toBase64())
+      return [normal,base,meta]
+    }
+    for (const mode of modes) {
+      const distance = ({ gone: 4400, branch: 28, exchange: 42, arriving: 320, middle: 450, far: 2400 })[mode] ?? 85
+      const slot = mode === 'arriving' ? 3 : ['branch','exchange'].includes(mode) ? 2 : 0
+      rows[id+'.'+mode] = (await capture(mode,distance,slot)).map(bytes => bytes.toBase64())
+    }
+    // Hold the camera and branch slots fixed across both speed changes.
+    if (id === 'oak') for (const d of [28,150,260]) {
+      const pixels = []
+      for (const t of [0,.5,1]) {
+        const [, ,meta] = await capture('side',d,d === 28 ? 2 : 1,d === 260 ? t : 1-t,d === 260 ? 0 : t)
+        pixels.push(meta.filter((a,i) => i%4 === 3 && a > 0).length)
+      }
+      if (pixels[0] || !pixels[2] || Math.abs(pixels[1]/pixels[2] - .5) > .12)
+        throw Error('Crown handover at ' + d + ' m yielded ' + pixels + ' pixels')
     }
   }
   for (const buf of Object.values(buffers)) buf.dispose()

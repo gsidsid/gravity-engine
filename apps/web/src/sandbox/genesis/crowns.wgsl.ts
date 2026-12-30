@@ -105,8 +105,6 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
   let reach = select(simple[min(3,i)],shape.x,genes);
   let green = select(0.,select(1.,2.,shape.z < .05),genes);
   let full = .665 + .691*fract(72.347*seed);
-  let end = branchEnd(tall,round < -.5);
-  let branchStart = end*(${handover.far[0]}./${handover.far[1]}.);
   var plot = slot;
   var arrival = 1.f;
   if (slot.y > 2.5) {
@@ -114,8 +112,12 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
     arrival = branchArrival(first,d);
     plot.y = 1.;
   }
-  let start = select(select(branchStart,end*(${handover.open[0]}./${handover.open[1]}.),round < -.5),${handover.near[0]}.,plot.y > 1.5);
-  if (plot.y > .5 && d <= start && !(round > -.5 && uniforms.sprigCover > 0.) && arrival >= 1.) { return; }
+  var passed = 0.f;
+  if (plot.y > .5) {
+    let open = round < -.5;
+    passed = select(branchShare(tall,open,d),individual(d),plot.y > 1.5)*select(1. - uniforms.sprigCover,1.,open)*arrival;
+    if (passed >= 1.) { return; }
+  }
 
   let bend = select(1.,shape.z,genes)*stemLean(foot,tall,seed);
   var axis = vec4f(0.,0.,.09*vec2f(seed - .5,fract(23.21*seed) - .5));
@@ -166,10 +168,10 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
   vertexOutputs.wood.w = trunk;
   vertexOutputs.kind = vec4f(select(0.,select(1.,-1.,genes && round < .5),needle),round,reach,green);
   vertexOutputs.span = vec4f(high,centre,fronds,saturate(mask.r + .27*mask.g));
-  vertexOutputs.nearby = vec4f(overtopped(base.xz,.25*tall,tall),overtopped(base.xz,.55*tall,tall),overtopped(base.xz,.85*tall,tall),1. + arrival);
+  vertexOutputs.nearby = vec4f(overtopped(base.xz,.25*tall,tall),overtopped(base.xz,.55*tall,tall),overtopped(base.xz,.85*tall,tall),1.);
   vertexOutputs.own = vec4f(plot,bend);
   vertexOutputs.axis = axis;
-  vertexOutputs.form = vec4f(full,f32(i),end,floor(seed*65535. + .5));
+  vertexOutputs.form = vec4f(full,f32(i),passed,floor(seed*65535. + .5));
   vertexOutputs.site = vec4f(foot,tall);
   vertexOutputs.plane = vec4f(quad,d,coverage);
   vertexOutputs.view = look;
@@ -404,13 +406,7 @@ fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   let open = kind.y < -.5;
   let genes = kind.w > .5;
   let leafy = !open && !conifer && !cone;
-  if (own.y > .5) {
-    var visible = smoothstep(form.z*(${handover.far[0]}./${handover.far[1]}.),form.z,plane.z);
-    if (open) { visible = smoothstep(form.z*(${handover.open[0]}./${handover.open[1]}.),form.z,plane.z); }
-    if (own.y > 1.5) { visible = smoothstep(${handover.near[0]}.,${handover.near[1]}.,plane.z); }
-    let passed = (1. - visible)*select(1. - uniforms.sprigCover,1.,open)*(nearby.w - 1.);
-    if (branchGrain(grain,passed,form.w,select(plane.z,0.,own.y > 1.5)) < passed) { discard; }
-  }
+  if (form.z > 0. && branchGrain(grain,form.z,form.w,select(plane.z,0.,own.y > 1.5)) < form.z) { discard; }
   let right = normalize(vec3f(view.z + 1e-5,0.,-view.x));
   let up = cross(view,right);
   let dir = -view;

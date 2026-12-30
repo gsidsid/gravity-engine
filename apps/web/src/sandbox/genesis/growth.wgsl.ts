@@ -197,7 +197,7 @@ fn visible(root: Root) -> f32 {
   let d = root.distance;
   if (root.tree) {
     let ready = select(1.,1. - uniforms.sprigCover,root.habit.y > -.5);
-    return (1. - smoothstep(38.,47.,d))*ready;
+    return individual(d)*ready;
   }
   let span = root.height*max(1.,2.*root.habit.x);
   var scale = 45.f;

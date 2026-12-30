@@ -535,6 +535,7 @@ export function* stands(
   function groves(x: number, y: number, z: number, angle: number | null) {
     if (!timber.length) return
     const { tier, preparing } = flightDetail(scene)
+    if (wild && preparing === 2 && !down.size) return
     last.splice(0, 4, x, y, z, angle)
     const near: Near[] = []
     const herbs: Near[] = []
@@ -739,7 +740,9 @@ export function* stands(
     stockOnly = radius !== undefined
     const asleep = preparing === 2 && wild && !down.size
     if (above > 87 || asleep) {
-      if (groveKey) {
+      // Keep the last close batch in place during the exit fade. Its
+      // own 47 m screen test retires it sooner if the aircraft moves on.
+      if (groveKey && (!asleep || wild.weights.y === 1)) {
         for (const draw of timber) draw([])
         close20?.show([])
         close55?.show([])

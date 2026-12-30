@@ -70,11 +70,8 @@ fn build() {
   let foot = (uniforms.world*vec4f(p,1.)).xyz;
   let eye = uniforms.cameraPosition - foot;
   let d = length(eye);
-  let end = branchEnd(tall,open);
-  var turns = vec2f(select(0.,1. - smoothstep(${handover.near[0]}.,${handover.near[1]}.,d),plot >= ${grownBit}),
-    1. - smoothstep(end*(${handover.far[0]}./${handover.far[1]}.),end,d));
-  if (open) { turns.y = 1. - smoothstep(end*(${handover.open[0]}./${handover.open[1]}.),end,d); }
-  else { turns *= 1. - uniforms.sprigCover; turns.y *= branchArrival(form.z,d); }
+  var turns = vec2f(select(0.,individual(d),plot >= ${grownBit}),branchShare(tall,open,d));
+  if (!open) { turns *= 1. - uniforms.sprigCover; turns.y *= branchArrival(form.z,d); }
   if (turns.x >= 1. || turns.y <= 0.) { return; }
 
   let genes = i >= ${grown};

@@ -8,6 +8,7 @@ import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { crossed } from '../land/foliage.wgsl.ts'
 import { canopyUniforms } from '../light/canopy.ts'
 import { airUniforms } from '../particles/airflow.ts'
+import { branchFade } from './branchFade.ts'
 import { crowns } from './crowns.wgsl.ts'
 import { limbs } from './limbs.wgsl.ts'
 import { bindPlantKinds } from './species.ts'
@@ -38,14 +39,16 @@ export function crownMaterial(scene: Scene, flags: readonly string[], name: stri
     uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'climateAir',
       'moisture', 'curvature', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,
       ...(form === 'crowns' || form === 'crossed' ? ['prevailing', 'direction', 'planting'] : []),
-      ...(form === 'limbs' || form === 'crowns' ? ['branchLimit'] : []),
       ...(form === 'stock' ? ['meadowLayer', 'meadowLimit'] : []),
-      ...(form === 'crossed' ? ['layer'] : ['tick', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', ...airUniforms])],
+      ...(form === 'crossed' ? ['layer'] : ['tick', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', 'branchWeights', ...airUniforms])],
     samplers: ['exposure', 'heightfield', 'terrain', 'cover', ...textures,
       ...(defines.includes('#define WOODLAND') ? ['crownLight'] : [])],
   })
   surfaceMaterial(mat, 'cutout')
-  if (form !== 'crossed') bindPlantKinds(mat)
+  if (form !== 'crossed') {
+    bindPlantKinds(mat)
+    mat.setVector2('branchWeights', branchFade(scene).weights)
+  }
   mat.backFaceCulling = false
   return mat
 }

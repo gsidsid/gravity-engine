@@ -5,6 +5,7 @@ import { trackFlight } from '../src/sandbox/renderer/motionDetail.ts'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { branchFade } from '../src/sandbox/genesis/branchFade.ts'
 import { branchSurvey } from '../src/sandbox/genesis/branchSurvey.ts'
 import { pack } from '../src/sandbox/genesis/far.ts'
 
@@ -50,7 +51,6 @@ function fixture(t) {
     const stands = [{ x: 0, z: 192, yMin: 0, yMax: 16, trees, ...ranks }]
     const mat = {
       setTexture(name, t) { t.getInternalTexture().label = name; return this },
-      setFloat(name, value) { this[name] = value; return this },
     }
     const view = woods(scene, stands, new Mesh('Trees', scene), mat, () => mat, 4101, undefined, undefined, prior?.stands)
     views.push(view)
@@ -187,7 +187,7 @@ test('speed caps branch production even during zoom and brakes warm slots withou
   assert.equal(f.choose().branches, 1)
   assert.deepEqual(f.finish(), [0, 1], 'only the near branch and next body')
   f.advance(32)
-  assert.equal(f.mat.branchLimit, 100)
+  assert.equal(f.view.weights.y, 1)
   assert.equal(f.view.stats.branches, 1)
 
   const brake = trackFlight(f.scene, .25, [190, 0, 0])
@@ -200,7 +200,54 @@ test('speed caps branch production even during zoom and brakes warm slots withou
   assert.equal(f.view.stats.branches, 1)
   assert.equal(f.view.stats.records, 4100)
   trackFlight(f.scene, .5, [0, 0, 0])
-  for (let i = 0; i < 5; i++) f.advance(32)
+  for (let i = 1; i <= 12; i++) {
+    f.advance(32 + i, 1, 1)
+    if (i === 6) assert.equal(f.view.weights.y, .5)
+  }
+  assert.equal(f.view.weights.y, 0)
   assert.equal(f.view.stats.branches, 4)
   assert.equal(f.sort.jobs.length, 0, 'the braking forecast already warmed every slot')
+})
+
+test('resident forests share one dissolve and recover interrupted speed changes without a jump', () => {
+  let frame = 0
+  const scene = {getFrameId: () => frame, getEngine: () => ({getDeltaTime: () => 50})}
+  const f = branchFade(scene)
+  assert.equal(f.advance(0), 980)
+  for (const tier of [1,2,1,0]) {
+    const start = f.weights.clone()
+    for (let i = 1; i <= 12; i++) {
+      frame++
+      const reach = f.advance(tier)
+      const current = f.weights.clone()
+      assert.equal(branchFade(scene).advance(tier), reach)
+      assert.ok(current.equals(f.weights), 'another survey shares the same frame')
+      if (i === 6) {
+        assert.equal(current.x, (start.x + +(tier === 1)) / 2)
+        assert.equal(current.y, (start.y + +(tier === 2)) / 2)
+      }
+    }
+    assert.equal(f.advance(tier), [980,200,100][tier])
+  }
+  for (let i = 0; i < 6; i++) { frame++; f.advance(2) }
+  assert.equal(f.weights.y,.5)
+  frame++
+  assert.equal(f.advance(1),980)
+  assert.ok(f.weights.y > .48 && f.weights.y < .5 && f.weights.x > 0)
+})
+
+test('live limb coverage returns under a close tree as the camera accelerates', t => {
+  const f = fixture(t)(new Float32Array(root(16)))
+  f.scene.getEngine().getDeltaTime = () => 50
+  trackFlight(f.scene, 0, [0, 0, 0])
+  f.advance(32)
+  f.finish()
+  f.view.close([0])
+  f.advance(33, 1, 1)
+  assert.equal(f.view.stats.branches, 0)
+  trackFlight(f.scene, .25, [300, 0, 0])
+  f.advance(34, 1, 1)
+  assert.ok(f.view.weights.y > 0 && f.view.weights.y < .05)
+  assert.equal(f.view.stats.branches, 1)
+  assert.deepEqual(f.requests(), [])
 })

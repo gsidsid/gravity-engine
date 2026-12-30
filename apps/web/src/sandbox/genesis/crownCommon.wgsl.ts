@@ -1,5 +1,5 @@
 import { overtopping } from '../land/crownLight.ts'
-import { handover, last, pixels } from './branchSurvey.ts'
+import { branchLimits, handover, last, pixels } from './branchSurvey.ts'
 
 export const neighbourLight = /* wgsl */ `
 // Sun transmitted by neighbouring crowns at a point along a stem.
@@ -15,6 +15,10 @@ fn overtopped(xz: vec2f, above: f32, tall: f32) -> f32 {
 
 // Pigments shared with the grown organs and the species table.
 export const crownColor = /* wgsl */ `
+uniform branchWeights: vec2f;
+fn individual(d: f32) -> f32 {
+  return (1. - smoothstep(${handover.near[0]}.,${handover.near[1]}.,d))*(1. - uniforms.branchWeights.y);
+}
 fn foliage(i: i32, seed: f32, stage: f32, turn: f32, tree: bool, age: f32) -> vec3f {
   let shape = PlantKinds.kindForm[i];
   let weights = vec3f(.25,.6,.15);
@@ -39,11 +43,16 @@ ${neighbourLight}
 `
 
 export const branchHandover = /* wgsl */ `
-uniform branchLimit: f32;
-fn branchEnd(height: f32, open: bool) -> f32 {
+// Both representations use the same share at the root. Interpolating the
+// cutoffs instead would race through the transition of any one tree.
+fn branchShare(height: f32, open: bool, d: f32) -> f32 {
   let normal = clamp(height/max(.000001,${pixels}.*uniforms.detailGrain),${handover.far[1]}.,${last}.);
   let full = select(normal,${handover.open[1]}.,open);
-  return select(full,min(full,uniforms.branchLimit),uniforms.branchLimit > 0.);
+  let ratio = select(${handover.far[0]}./${handover.far[1]}.,${handover.open[0]}./${handover.open[1]}.,open);
+  let end = min(vec3f(full),vec3f(${branchLimits.join('.,')}.));
+  let w = uniforms.branchWeights;
+  let share = vec3f(1.) - smoothstep(end*ratio,end,vec3f(d));
+  return dot(share,vec3f(1. - (w.x + w.y),w));
 }
 
 // Both representations share a six-frame transition after the worker upload.
