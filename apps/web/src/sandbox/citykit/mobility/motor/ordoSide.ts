@@ -1,7 +1,7 @@
 import type { Frame, Rib } from './monocoque'
 import type { V } from '../../../vessel/geometry'
 import { type Car, down, seal, iron } from '../../../urban/fleet/schedule'
-import { sheet, rubber, panel } from './die'
+import { sheet, rubber, panel, lining, black } from './die'
 import { press } from './pressingDie'
 import { bonnetRail } from './ordoPress'
 
@@ -182,26 +182,56 @@ export function ordoSide(b:Car,f:Frame,s:number,section:(f:Frame,z:number)=>Rib)
       const outer=(dir<0?a:c)[j]
       const [z,h]=section(f,outer[2])
       const cap=foot?at(s*outer[0]-.006,h,z):outer
-      const radiusAt=(size:number,k:number,liner=false)=>{
-        const alpha=j*Math.PI*.5/n
-        const radius=f.arch+f.welt*k
-        return at(liner?wall:Math.min(b.half-.003,s*cap[0]+size),
-          foot?h:r+radius*Math.sin(alpha),axle+dir*radius*Math.cos(alpha))
+      const alpha=j*Math.PI*.5/n
+      const toe=(x:number,offset:number)=>{
+        const radius=f.arch+offset
+        return at(x,foot?h:r+radius*Math.sin(alpha),axle+dir*radius*Math.cos(alpha))
       }
-      const fold=[radiusAt(0,0,true),radiusAt(-.013,0)]
-      if(fine)fold.push(radiusAt(.002,0),radiusAt(.01,.083))
-      if(mid)fold.push(radiusAt(.012,.245),radiusAt(.01,.581))
-      fold.push(cap)
-      lip.push(fold)
+      if(axle===fore){
+        // A drawn-in lip at both ends of the front opening. Its first
+        // crease sits over the sidewall rather than proud of the wing.
+        // The detachable felt barrel keeps its 375 mm radius concentric
+        // at full lock. The back of the barrel lands on the old tub.
+        const rim=s*cap[0]-.032-.021*Math.sin(alpha)
+        const fold=[toe(wall,0)]
+        if(mid)fold.push(toe(.581,-.013))
+        fold.push(toe(.738,-.016))
+        if(fine)fold.push(toe(.764,-.016),toe(.772,-.013))
+        fold.push(toe(rim-.023,-.011),toe(rim,0))
+        if(mid)fold.push(toe(rim+.006,.006))
+        if(fine)fold.push(toe(rim+.008,.009))
+        fold.push(cap)
+        lip.push(fold)
+      }else{
+        const raised=(d:number)=>Math.min(b.half-.003,s*cap[0]+d)
+        const fold=[toe(wall,0),toe(raised(-.013),0)]
+        if(fine)fold.push(toe(raised(.002),0),toe(raised(.01),f.welt*.083))
+        if(mid)fold.push(toe(raised(.012),f.welt*.245),toe(raised(.01),f.welt*.581))
+        fold.push(cap)
+        lip.push(fold)
+      }
     }
-    press(b,seal,lip,-s,0,1)
-    if(fine)press(b,iron,lip,-s,1,3)
-    press(b,panel,lip,-s,fine?3:1)
+    if(axle===fore){
+      // A recessed bead retains the liner. The colour return brings
+      // light down to it, stopping at the replaceable abrasion strip.
+      const seat=fine?3:mid?2:1,land=fine?5:mid?3:2
+      press(b,lining,lip,-s,0,seat)
+      press(b,black,lip,-s,seat,land)
+      press(b,rubber,lip,-s,land,land+1)
+      if(mid)press(b,panel,lip,-s,land+1,land+2)
+      if(fine)press(b,iron,lip,-s,land+2,land+3)
+      press(b,b.ink,lip,-s,lip[0].length-2)
+    }else{
+      press(b,seal,lip,-s,0,1)
+      if(fine)press(b,iron,lip,-s,1,3)
+      press(b,panel,lip,-s,fine?3:1)
+    }
     for(const edge of [lip[0],lip.at(-1)!]){
       const p=at(wall,edge[0][1],edge.at(-1)![2])
       for(let j=1;j<edge.length;j++)t.face([p,edge[j-1],edge[j]],iron,down)
     }
   }
+  splitter(b,s,fore)
   // Each edge of the painted leaf and groove has its own backing edge.
   // Keep even the folded corner of the seal on the same lower station.
   const foot=([x,,z]:V)=>{
@@ -224,5 +254,28 @@ export function ordoSide(b:Car,f:Frame,s:number,section:(f:Frame,z:number)=>Rib)
       const a=profile[j-1],c=profile[j]
       t.face([a,c,[0,c[1],c[2]],[0,a[1],a[2]]],front?b.ink:seal,[0,0,front?1:-1])
     }
+  }
+}
+
+// Pre-wheel air dam. Fold the heel towards the tyre to shed spray.
+// Both end closures land in the underside of the liner and wing. The
+// sliding edge stays higher than the sill with the suspension loaded.
+function splitter(b:Car,s:number,axle:number){
+  const die=[
+    [.564,.218,.394],[.592,.188,.396],[.652,.179,.397],
+    [.754,.179,.394],[.801,.188,.392],[.823,.203,.392],
+  ]
+  const rows=die.filter((_,i)=>b.mid||i!==1&&i!==3).map(([x,heel,d])=>{
+    const p=(y:number,z:number):V=>[s*x,y,axle+d+z]
+    const lip=[p(.281,-.006),p(heel+.006,-.013),p(heel,.001),
+      p(heel+.006,.007),p(.248,.017),p(.281,.013)]
+    return b.mid?lip:[lip[0],lip[1],lip[3],lip[5]]
+  })
+  press(b,rubber,rows,s,0,b.mid?4:3)
+  if(b.mid)press(b,black,rows,s,4,5)
+  for(const end of [0,rows.length-1]){
+    const p=rows[end]
+    const outward:V=[s*(end?1:-1),0,0]
+    for(let j=1;j+1<p.length;j++)b.t.face([p[0],p[j],p[j+1]],rubber,outward)
   }
 }

@@ -102,15 +102,17 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
           b.face([pt(end,h,12.69),pt(end,h+.182,12.69),pt(end,h+.328,12.977),pt(end,h+.146,12.977)],yellow,normal)
         }
       }
-      // Directional paint straddles the host road and the inside lane
-      // of the ring. The interrupted seam remains visible in between.
-      const arrow=(x:number,z:number,sign:number)=>{
-        const v=(u:number,w:number)=>pt(x+u-.226*sign*w,.026,z+.226*sign*u+w)
-        b.face([v(0,-.194),v(5.8,-.194),v(5.8,.194),v(0,.194)],stripe,Y)
-        b.face([v(5.8,-.814),v(8.64,0),v(5.8,.814)],stripe,Y)
+      // Register the two directional arrows on the clear strips either
+      // side of the 12.4 m deck joint. A loaded tyre runs on asphalt,
+      // never on a raised stripe. Leave 70 mm to the dashed seam, and
+      // stay below the 8.4 mm contact receiver even under a crossing.
+      const arrow=(x:number,z:number,slope:number,wing:number)=>{
+        const v=(u:number,w:number)=>pt(x+u-slope*w,.0032,z+slope*u+w)
+        b.face([v(0,-.179),v(5.8,-.179),v(5.8,.179),v(0,.179)],stripe,Y)
+        b.face([v(5.8,-wing),v(8.64,0),v(5.8,wing)],stripe,Y)
       }
-      arrow(13,9.94,1)
-      arrow(a.length-35,15.04,-1)
+      arrow(13,11.22,.103,.524)
+      arrow(a.length-35,13.748,-.068,.390)
     }
     const paint=(ink:Coating,rect:V[],y:number)=>{
       if(road.flat){b.face(rect,ink,Y);return}
@@ -188,7 +190,7 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
           shoulder(0,1)
         }else{
           // No wall, rail, sign or kerb between the two travel lanes.
-          for(let i=0;i<11;i++)mark(stripe,i*10+1,.018,-6.07,3,.159)
+          for(let i=0;i<11;i++)mark(stripe,i*10+1,.0032,-6.07,3,.159)
         }
         markers(g,theme,lod,a,sign,work)
       }
