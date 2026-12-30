@@ -1,0 +1,247 @@
+diff --git a/apps/web/src/sandbox/illumination/tiles.ts b/apps/web/src/sandbox/illumination/tiles.ts
+index a20f89c..af3c7e0 100644
+--- a/apps/web/src/sandbox/illumination/tiles.ts
++++ b/apps/web/src/sandbox/illumination/tiles.ts
+@@ -12,6 +12,7 @@ import { compact, sectionBits } from '../visibility/shallows.ts'
+ import { submerged } from '../visibility/seabed.ts'
+ import { GroundBounds } from '../land/bounds.ts'
+ import { GridTile, type TileStream } from '../land/tileStream.ts'
++import type { Drawn } from '../land/footings.ts'
+ import { fall } from '../land/curve.ts'
+ import { cameraStride, probeGrid, reflectedStride, type Relief, type Stride } from './probeGrid.ts'
+ import { translated } from './bounds.ts'
+@@ -91,15 +92,24 @@ function slot(engine: AbstractEngine, mesh: Mesh, indices: DataBuffer) {
+   return draw
+ }
+ 
+-// A morph, an edge restitch or the forty-metre contact depression can
+-// change the grid underneath a bound computed on the original survey.
+-function stableRelief(mesh: Mesh, box: GroundBounds['boundingBox']): Relief | undefined {
+-  const loss = mesh.metadata?.relief
+-  if (!loss || loss.drawn.spring || loss.drawn.heights !== loss.heights) return
++type Survey = Relief & {
++  heights: Float32Array
++  drawn: Drawn
++  changed?(output: Float32Array): Relief | undefined
++}
++const flat: Relief = { two: 0, four: 0, eight: 0 }
++
++// The contact depression is applied after the spring, so no bound on
++// survey heights alone is sufficient inside that opening.
++function exposed(mesh: Mesh, box: GroundBounds['boundingBox']): Survey | undefined {
+   const opening = mesh.material?.metadata?.aperture
+   if (opening && (opening.x >= opening.z || box.minimum.x >= opening.z ||
+       box.maximum.x <= opening.x || box.minimum.z >= opening.w || box.maximum.z <= opening.y))
+-    return loss
++    return mesh.metadata?.relief
++}
++
++function original(s: Survey) {
++  return !s.drawn.spring && s.drawn.heights === s.heights
+ }
+ 
+ export function tiles(scene: Scene, camera: Camera) {
+@@ -268,14 +278,20 @@ export function tiles(scene: Scene, camera: Camera) {
+       let stride: Stride = 1
+       const bounds = mesh.getBoundingInfo()
+       if (!corner.hidden && bounds instanceof GroundBounds) {
+-        const box = bounds.boundingBox, loss = stableRelief(mesh, box)
++        const box = bounds.boundingBox, loss = exposed(mesh, box)
+         if (loss) {
+           const a = box.minimumWorld, b = box.maximumWorld
+           const depth = m[15] + m[3] * (m[3] < 0 ? b.x : a.x) +
+             m[7] * (m[7] < 0 ? b.y : bounds.terrainFloor) + m[11] * (m[11] < 0 ? b.z : a.z)
+           if (depth > 0) {
+-            stride = cameraStride((b.x - a.x) / quads, focal / depth, rise / depth, loss,
+-              fall(1), density.get(loss) ?? 1)
++            const step = (b.x - a.x) / quads, previous = density.get(loss) ?? 1
++            const scale = focal / depth, vertical = rise / depth, bend = fall(1)
++            // Don't scan a new endpoint if even a flat grid requires every knot.
++            let measured: Relief | undefined
++            if (original(loss)) measured = loss
++            else if (cameraStride(step, scale, vertical, flat, bend, previous) > 1)
++              measured = loss.changed?.(loss.drawn.spring?.output ?? loss.drawn.heights)
++            if (measured) stride = cameraStride(step, scale, vertical, measured, bend, previous)
+           }
+           density.set(loss, stride)
+         }
+@@ -308,7 +324,8 @@ export function tiles(scene: Scene, camera: Camera) {
+         const floor=info.terrainFloor
+         const nearest=Math.max(a.x-origin.x, origin.x-b.x, a.z-origin.z, origin.z-b.z,
+           floor-origin.y, origin.y-b.y)
+-        const stable = stableRelief(mesh, info.boundingBox)
++        const survey = exposed(mesh, info.boundingBox)
++        const stable = survey && original(survey) ? survey : undefined
+         const stride=reflectedStride(pixels,width,nearest,b.y-floor,stable,fall(1))
+         if (stride!==1) {
+           grid ??= diagonals(engine)
+diff --git a/apps/web/src/sandbox/land/morph.test.mjs b/apps/web/src/sandbox/land/morph.test.mjs
+index df16d6f..44b8cbc 100644
+--- a/apps/web/src/sandbox/land/morph.test.mjs
++++ b/apps/web/src/sandbox/land/morph.test.mjs
+@@ -1,8 +1,8 @@
+ import { test } from 'node:test'
+ import assert from 'node:assert/strict'
+ import { fall } from './curve.ts'
+-import { cell, quads, decode, surveyLevel } from './tile.ts'
+-import { patchHeight, project, transitions, writeHeights } from './morph.ts'
++import { cell, quads, decode, midpointLoss, surveyLevel } from './tile.ts'
++import { patchHeight, project, transitionLoss, transitions, writeHeights } from './morph.ts'
+ 
+ const side = quads + 1
+ const tile = (
+@@ -52,6 +52,39 @@ test('on-demand contact samples match every CPU knot across skipped reads, rever
+   assert.ok(moving && reversed && !live.moving)
+ })
+ 
++test('the camera error encloses moving, reversed and restitched terrain without evaluating GPU mirrors', () => {
++  const root = tile(1, 0, 0), kids = split(root)
++  const neighbour = tile(1, 1, 0, (x,z) => 181 + 0.03 * x - 0.06 * z)
++  const reference = transitions(), live = transitions(undefined, () => true)
++  let reversed = 0, stitched = 0, dense = 0
++  for (const track of [reference, live]) track.choose([root, neighbour])
++  for (let frame = 0; frame < 85; frame++) {
++    const target = frame < 4 || frame >= 10 ? [...kids, neighbour] : [root, neighbour]
++    for (const track of [reference, live]) {
++      track.advance(1 / 60)
++      track.choose(target)
++    }
++    for (const [t, p] of live.shown) {
++      const expected = reference.shown.get(t).heights
++      if (p.velocity) reversed++
++      if (!p.start && p.end !== t.heights) stitched++
++      const read = p.spring?.read
++      if (p.spring) {
++        dense++
++        p.spring.read = () => assert.fail('drawing may not materialize the spring')
++      }
++      const measured = transitionLoss(p)
++      assert.equal(transitionLoss(p), measured)
++      const two = midpointLoss(expected), four = two + midpointLoss(expected, 2)
++      assert.ok(measured.two >= two)
++      assert.ok(measured.four >= four)
++      assert.ok(measured.eight >= four + midpointLoss(expected, 4))
++      if (p.spring) p.spring.read = read
++    }
++  }
++  assert.ok(reversed && stitched && dense)
++})
++
+ test('projected vertices follow the exact previously rasterized diagonal, including curvature', () => {
+   const source = tile(
+     5,
+diff --git a/apps/web/src/sandbox/land/morph.ts b/apps/web/src/sandbox/land/morph.ts
+index 9d8af22..c8ba716 100644
+--- a/apps/web/src/sandbox/land/morph.ts
++++ b/apps/web/src/sandbox/land/morph.ts
+@@ -1,6 +1,6 @@
+ import { fitPreview, type Focus } from './preview.ts'
+ import { fall } from './curve.ts'
+-import { cell, corners, coverage, finest, fraction, quads, spacing, skirt, top, type Lookup, type TileKey } from './tile.ts'
++import { cell, corners, coverage, finest, fraction, midpointLoss, quads, spacing, skirt, top, type Lookup, type TileKey } from './tile.ts'
+ 
+ const side = quads + 1,
+   count = side * side
+@@ -39,6 +39,44 @@ type Patch<T extends Block> = Range & {
+   age: number
+ }
+ 
++type Loss = { two: number; four: number; eight: number }
++const endpoints = new WeakMap<Float32Array, Loss & { peak: number }>()
++const motions = new WeakMap<Float32Array, Loss>()
++
++// The worker's measured error describes the original grid. Restitching,
++// retreating and replacing a chart can all put other heights on screen.
++// Measure each different immutable endpoint only when visible from afar.
++function endpoint(h: Float32Array) {
++  let measured = endpoints.get(h)
++  if (!measured) {
++    const two = midpointLoss(h), four = two + midpointLoss(h, 2)
++    let peak = 0
++    for (let k = 0; k < count; k++) peak = Math.max(peak, Math.abs(h[k]))
++    measured = { two, four, eight: four + midpointLoss(h, 4), peak }
++    endpoints.set(h, measured)
++  }
++  return measured
++}
++
++/** A moving patch owns a fresh output array for the life of one spring,
++ * including sparse CPU steps. Never force its pending GPU mirror to expand. */
++export function transitionLoss(p: Pick<Patch<Block>, 'start' | 'end' | 'velocity' | 'heights'>): Loss {
++  if (!p.start) return endpoint(p.end)
++  const previous = motions.get(p.heights)
++  if (previous) return previous
++  const a = endpoint(p.start), b = endpoint(p.end), v = p.velocity && endpoint(p.velocity)
++  // Each midpoint residual is linear. The sum of their absolute maxima
++  // is convex, so a blend cannot exceed the larger endpoint error.
++  // Inherited velocity multiplies t exp(-frequency t), largest at 1/frequency.
++  const impulse = 1 / (Math.E * frequency)
++  // Allow for f32 weights, arithmetic and storage across three residuals.
++  const pad = 2 ** -16 * Math.max(1, a.peak, b.peak, (v?.peak ?? 0) * impulse)
++  const bound = (k: keyof Loss) => Math.max(a[k], b[k]) + (v?.[k] ?? 0) * impulse + pad
++  const loss = { two: bound('two'), four: bound('four'), eight: bound('eight') }
++  motions.set(p.heights, loss)
++  return loss
++}
++
+ /** Dense moving grids share immutable endpoints with the GPU. Contacts,
+  * interrupted springs and chart changes can still read the exact previous
+  * JS result without waiting for a device copy. */
+diff --git a/apps/web/src/sandbox/land/tiles.ts b/apps/web/src/sandbox/land/tiles.ts
+index a13c784..51df41f 100644
+--- a/apps/web/src/sandbox/land/tiles.ts
++++ b/apps/web/src/sandbox/land/tiles.ts
+@@ -18,7 +18,7 @@ import { splitReach, surveyCone } from './surveyCone.ts'
+ import { flightArc } from './route'
+ import { delayedFamily, flightPressure, queueDelay } from './pressure.ts'
+ import { nextPreview } from './sweep'
+-import { project, transitions, writeHeights } from './morph'
++import { project, transitionLoss, transitions, writeHeights } from './morph'
+ import { excavate, type Cut } from '../berths/foundations'
+ import type { Drawn, Footings } from './footings'
+ import type { Sounding } from '../visibility/coast.ts'
+@@ -466,6 +466,10 @@ export function createTiles(
+       const four = d.loss?.four ?? two + midpointLoss(heights, 2)
+       mesh.metadata = { ...mesh.metadata, relief: {
+         heights, drawn: n.drawn, two, four, eight: d.loss?.eight ?? four + midpointLoss(heights, 4),
++        changed(output: Float32Array) {
++          const p = morph.shown.get(n)
++          if (p?.heights === output) return transitionLoss(p)
++        },
+       } }
+     }
+   }
+diff --git a/apps/web/tests/probe-tiles.test.mjs b/apps/web/tests/probe-tiles.test.mjs
+index 7f66a60..5123e30 100644
+--- a/apps/web/tests/probe-tiles.test.mjs
++++ b/apps/web/tests/probe-tiles.test.mjs
+@@ -187,7 +187,28 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
+     aperture.z = aperture.w = 0
+     loss.drawn.heights = heights.slice()
+     assert.deepEqual(distant(), source)
+-    loss.drawn.heights = heights
++    const output = loss.drawn.heights
++    let measured = 0, relief = { two: .01, four: .02, eight: .04 }
++    loss.changed = current => {
++      measured++
++      return current === output ? relief : undefined
++    }
++    assert.deepEqual(distant(), probeGrid(8))
++    assert.equal(measured, 1)
++    assert.deepEqual(cameraDraw(-256, -720, undefined, true), near)
++    assert.equal(measured, 1, 'near grids need no endpoint measurements')
++    loss.drawn = { spring: { output }, get heights() { assert.fail('GPU mirror would be expanded') } }
++    assert.deepEqual(distant(), probeGrid(8))
++    relief = { two: 200, four: 200, eight: 200 }
++    assert.deepEqual(distant(), source)
++    relief = { two: 0, four: 0, eight: 0 }
++    loss.drawn.spring.output = heights.slice()
++    assert.deepEqual(distant(), source, 'a stale transition cannot authorize a reduced draw')
++    loss.drawn.spring.output = output
++    aperture.z = aperture.w = 16
++    assert.deepEqual(distant(), source, 'the landing opening always keeps its grid')
++    aperture.z = aperture.w = 0
++    loss.drawn = { heights }
+     assert.deepEqual(distant(), probeGrid(8))
+     mesh.metadata = null
+     assert.equal(uploads, 1)
