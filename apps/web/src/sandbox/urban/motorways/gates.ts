@@ -231,7 +231,7 @@ export function gate(g: Works, theme: PortTheme, lod: number, lifting = false) {
   }
   // A continuous detector sill spans the fixed floor in front of the
   // doors. All six removable covers and their lane inlays seat on it.
-  if (lod > 1) b.box(t.rib, [12.678, -.0065, 0], [.692, .037, 23.224])
+  if (lod > 1) b.box(t.rib, [12.678, -.0122, 0], [.692, .026, 23.224])
   b.box(t.frame, [14.374, 7.989, 0], [1.255, 1.14, 25.603])
   b.box(t.frame, [10.951, 11.992, 0], [1.348, 2.297, 13.578], 0.244)
   // Air intakes remain in shadow behind the folded lips. Polar return
@@ -265,9 +265,11 @@ export function gate(g: Works, theme: PortTheme, lod: number, lifting = false) {
       if (lod > 1) {
         b.box(black, [door + 0.86, 4.534, z], [0.093, 0.503, 3.272])
         serial(g, theme, (a > 0 ? 'A' : 'B') + (i + 1), [door + .943, 4.55, z], .313, 0xffdf93, 1, door + .897)
-        b.box(black, [door + 1.338, .011, z], [.642, .061, 2.683])
+        // Recess the ground loop into the running course. Only the 1.8 mm
+        // gasket and its shallow steel serrations stand above the asphalt.
+        b.box(black, [door + 1.338, -.0042, z], [.642, .012, 2.683])
         for (let j = -7; j <= 7; j++)
-          b.box(steel, [door + 1.342, 0.045, z + j * 0.169], [0.498, 0.011, 0.082])
+          b.box(steel, [door + 1.342, .0025, z + j * 0.169], [.498, .0022, .082])
         for (const q of [-1, 1]) {
           const start = lifting && i === 2 ? 10.87 : 6.3545
           b.box(laneMark, [(start + 16.1355) * .5, .0085, z + q * 1.463], [16.1355 - start, .032, .073])

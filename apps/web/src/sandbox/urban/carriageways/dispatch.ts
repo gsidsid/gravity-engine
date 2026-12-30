@@ -8,7 +8,7 @@ import { corridors, carriageway, type Corridor, type Halt } from './plan'
 import { drive, timetable, type Driver, type State } from './timetable'
 
 type Street = { line: Corridor; distance: number; seen: number; drivers?: Driver[] }
-export type Passing = { p: State; id: number; number: number; range: number; local?: true }
+export type Passing = { p: State; id: number; number: number; range: number; local?: true; deflection?: number }
 
 // A parked camera still sees traffic. Cache the local timetables, not
 // the positions, and always reconstruct a car from the simulation clock.

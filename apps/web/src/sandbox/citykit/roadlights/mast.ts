@@ -4,6 +4,7 @@ import { yoke } from './yoke'
 import { crosshead } from './mastArm'
 import { tower } from './mastTower'
 import { zincChart } from './zincChart'
+import { headChart } from './headChart'
 import { works } from './mastShop'
 
 // The six optical faces are always complete downward quads. The
@@ -14,6 +15,9 @@ export function spanLight(g: Works, theme: PortTheme, lod: number, underpass: bo
   const first=g.g.pos.length/3,flat=g.g.flats.length
   tower(a)
   if(lod)zincChart(g,theme,true,first,flat)
+  const arms=g.g.flats.length
   crosshead(a)
+  const lamps=g.g.flats.length
   for(const s of [-1,1])for(let i=0;i<3;i++)yoke(a,s,i)
+  headChart(g,theme,lod,arms,lamps)
 }

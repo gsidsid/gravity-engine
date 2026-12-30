@@ -317,8 +317,13 @@ function terminalSheet(mesh: AbstractMesh, site?: string) {
   // its city street batches opt in, never other site-less traffic.
   if (site === undefined ? !meta?.streetInstances :
       site !== 'FROST' && site !== 'RANGE' && site !== 'COPPER') return false
-  if (!meta?.gravityMobile || (!meta.streetInstances && meta.movingRoof === undefined) ||
-      meta.cityShapes || !mesh.hasThinInstances) return false
+  if (meta?.cityShapes || !mesh.hasThinInstances) return false
+  // Fixed abutments with a pair of placements bypass the moving roof
+  // and street uploaders. The long bearing tracks on them have exactly
+  // the same grazing angles as the bridges resting on those tracks.
+  const fixed = (site === 'FROST' || site === 'COPPER') && !meta?.gravityMobile &&
+    !meta?.city && !meta?.streetInstances && meta?.movingRoof === undefined
+  if (!fixed && !(meta?.gravityMobile && (meta.streetInstances || meta.movingRoof !== undefined))) return false
   const box = mesh.geometry?.extend
   return !!box && Math.max(box.maximum.x - box.minimum.x, box.maximum.z - box.minimum.z) >= 1000
 }
@@ -331,7 +336,7 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, PORT_SHEET: false, MOTOR_TRACTION: false, INTERCITY_TRACK: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, PORT_SHEET: false, MOTOR_TRACTION: false, MOTOR_LOAD: false, INTERCITY_TRACK: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
@@ -358,6 +363,7 @@ export class PortFinish extends MaterialPluginBase {
     if (mesh.isVerticesDataPresent('portFace')) attributes.push('portFace')
     if (mesh.metadata?.cityShapes) attributes.push('cityDrawing')
     if (mesh.isVerticesDataPresent('motorPhase')) attributes.push('motorPhase', 'motorDemand')
+    if (mesh.isVerticesDataPresent('motorLoad')) attributes.push('motorLoad')
   }
   // The light stage wants normals although no light is evaluated here.
   override prepareDefinesBeforeAttributes(defines: MaterialDefines) {
@@ -389,6 +395,7 @@ export class PortFinish extends MaterialPluginBase {
       PORT_STYLE: this.style,
       PORT_SHEET: !!this.surfaces && this.name === 'PortMetal' && terminalSheet(mesh, this.field.site?.name),
       MOTOR_TRACTION: mesh.isVerticesDataPresent('motorPhase'),
+      MOTOR_LOAD: mesh.isVerticesDataPresent('motorLoad'),
       // Hero and distant carriages are separate meshes with a common
       // chart parent. Only Scene UBO programs supply the projection row.
       INTERCITY_TRACK: mesh.parent?.metadata?.intercityTrack === true &&
@@ -537,6 +544,9 @@ export class PortFinish extends MaterialPluginBase {
           #endif
           #ifdef MOTOR_TRACTION
             attribute vec4 motorPhase, motorDemand;
+            #ifdef MOTOR_LOAD
+              attribute float motorLoad;
+            #endif
             varying vec2 motorLights;
           #endif
         `,

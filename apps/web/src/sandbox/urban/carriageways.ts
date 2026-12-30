@@ -75,12 +75,17 @@ function* batch(
   if (web && shadow)
     mesh.onDisposeObservable.addOnce(web.follow(mesh, shadow, () => casts, portPaint(mesh)))
   const gauge = chassis(id)
+  // Only compact road batches carry this attribute and shader variant.
+  // A parked car can reuse a row that held an express journey last frame.
+  const motorLoad = gauge===0 || gauge===4 ? new Float32Array(size) : undefined
+  if (motorLoad) mesh.thinInstanceSetBuffer('motorLoad', motorLoad, 1, false)
   const [radius, track] = rolling[gauge]
   const lot = roadLot(theme,gauge)
-  function submit({ p, number, range }: Passing) {
+  function submit({ p, number, range, deflection = 0 }: Passing) {
     const index = count++
     seat(matrix,16*index,p)
-    contact.place(matrix, 16 * index, gauge, p.bend, range, id)
+    if (motorLoad) motorLoad[index] = deflection
+    contact.place(matrix, 16 * index, gauge, p.bend, range, id, deflection)
     const i = 4 * index
     phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
     phase[i + 1] = ((p.wheel - track * p.yaw) / radius) % tau
@@ -97,6 +102,7 @@ function* batch(
   function park(car:Standing,patch:ReturnType<typeof rollingContact>){
     const {x,y,z,c,s,number,range}=car
     const k=count++
+    if (motorLoad) motorLoad[k] = 0
     place(matrix,k*16,x,y,z,c,s)
     patch.place(matrix,k*16,gauge,0,range,id)
     const i=k*4
@@ -122,6 +128,7 @@ function* batch(
       mesh.thinInstanceBufferUpdated('matrix')
       mesh.thinInstanceBufferUpdated('motorPhase')
       mesh.thinInstanceBufferUpdated('motorDemand')
+      if (motorLoad) mesh.thinInstanceBufferUpdated('motorLoad')
     }
   }
   return {
