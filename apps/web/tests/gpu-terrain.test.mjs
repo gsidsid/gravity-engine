@@ -27,6 +27,11 @@ if (process.argv.includes('--gpu')) test('both terrain grids shade local climate
   const dry = rows['tile.soil']
   for (const stage of ['tile','contact']) {
     const soil = rows[stage + '.soil'], damp = rows[stage + '.damp']
+    const grass = rows[stage + '.grass']
+    assert.ok(rows[stage + '.dimGrass'].meta[1] < grass.meta[1],stage + ' lost direct sun')
+    assert.notDeepEqual(rows[stage + '.sideGrass'].slope,grass.slope,stage + ' flattened turf')
+    assert.deepEqual(rows[stage + '.valley'],soil,stage + ' moved snow below the snow line')
+    assert.ok(rows[stage + '.dusting'].base[0] > soil.base[0],stage + ' lost the seasonal pack')
     assert.deepEqual(rows[stage + '.covered'],soil)
     assert.deepEqual(rows[stage + '.wash'],soil)
     assert.ok(damp.base.every((v,i) => v < soil.base[i]),stage + ' lost wet darkening or gloss')

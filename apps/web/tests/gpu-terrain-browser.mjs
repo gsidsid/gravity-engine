@@ -41,7 +41,10 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
       fires:{burnt:[1,0,0,0],mist:true}, clearFires:{burnt:[1,0,0,0]},
       snowLine:{mist:true,limit:3}, spray:{mist:true,tide:20},
     } : {
-      soil:{}, grass:{pasture:[1,0,0,0]}, sand:{arid:[0,1,0,0]},
+      soil:{}, grass:{pasture:[1,0,0,0]},
+      sideGrass:{pasture:[1,0,0,0],normal:[.4,.9165,0]},
+      dimGrass:{pasture:[1,0,0,0],dim:true},
+      dusting:{line:[.045,-9,-1]}, valley:{line:[.045,3429,4222]}, sand:{arid:[0,1,0,0]},
       ash:{burnt:[1,0,0,0]}, ice:{state:[0,1,0,0]},
       snow:{cold:true,arid:[0,0,1,0]}, cliff:{normal:[.8,.6,0]},
       forest:{woods:1,range:3000}, pond:{depth:.65,range:3000},
@@ -86,7 +89,8 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
           effect.setMatrix('worldViewProjection',vp)
           effect.setFloat3('cameraPosition',0,range,0)
         }
-        effect.setFloat3('climateAir',0,0,0)
+        effect.setFloat3('climateAir',settings.dim ? .8 : 0,0,0)
+        effect.setFloat3('snowLine',...(settings.line ?? [0,0,1]))
         effect.setFloat4('moisture',...(settings.rain ? [1,1,1,1] : [0,0,0,0]))
         effect.setFloat4('shelterAt',0,0,settings.roof ?? 0,0)
         effect.setFloat4('waterLimits',settings.tide ?? -180,1200,5e-7,3e-6)
