@@ -9,17 +9,17 @@ const drain = metal.elastic(0x252a2b)
 const stone = metal.grit(0x797467)
 const cedar = metal.grit(0x715241)
 const frost = metal.glass(0x394c55)
-type Door = { g: Works; v: number; h: number; ice: boolean; dry: boolean; variant: number }
+type Door = { g: Works; v: number; h: number; ice: boolean; dry: boolean; variant: number; alternate: boolean }
 
 // Secondary entrance fittings fit between the installed door returns and
 // the measured canopy lip. The jambs remain clear all the way to the street.
 export function dooryard(p: Door, family: number, door: number) {
   const {g: {g:t}, v, h, dry, ice, variant} = p
-  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', family, variant)
+  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', family, variant, p.alternate)
   const edge = v - (dry ? .17 : ice ? .89 : .48)
   const first = door + .842, stop = edge - .192
   const depth = stop - first, centre = (first + stop) * .5
-  const hand = variant === 1 ? -1 : 1
+  const hand = (variant === 1) !== p.alternate ? -1 : 1
   const box = (mat: Coating, x: number, y: number, z: number, width: number, high: number, deep: number) =>
     t.box(mat, [x, y, z], [width, high, deep])
   // Hook the rolled drip onto the existing lintel. The zinc edge covers
@@ -83,6 +83,45 @@ export function dooryard(p: Door, family: number, door: number) {
     box(m.fill, x - hand * .172, .782, centre - .122, .097, .301, depth - .046)
     box(cedar, x - hand * .172, .583, first + .264, .092, .58, .124)
   }
+  // Reach the delivery or house service fitting from the covered return.
+  // Nothing projects past the back of the shared entrance steps.
+  if (ice) {
+    // A ventilated boot seat for changing out of salted shoes. The warm
+    // return sits over a scrape tray, with room for a broom underneath.
+    const x = hand * 1.808
+    const span = depth - .498
+    box(m.roof, x, .139, centre, .423, .065, span)
+    box(m.dark, x + hand*.087, .347, centre, .295, .224, span+.037)
+    for (const y of [.303,.384]) box(liner, x-hand*.063, y, centre, .042, .044, span-.094)
+    for (const s of [-1,1]) {
+      box(s < 0 ? cedar : m.fill, x+hand*s*.116, .482, centre, .21, .078, span+.11)
+      box(flashing, x+hand*.036, .311, centre+s*span*.478, .338, .373, .063)
+    }
+    box(m.roof, -hand*2.113, 1.284, stop+.201, .309, .469, .183)
+    box(m.field, -hand*2.111, 1.321, stop+.291, .234, .269, .037)
+    box(liner, -hand*2.108, 1.207, stop+.309, .187, .069, .043)
+  } else if (variant === 2 || (family === 1 && !dry)) {
+    // Recessed utility panel with a weather hood and a separate heel
+    // plate. Mount it on the side without a bench.
+    const s = dry ? -hand : hand
+    const x = s * (dry ? 2.239 : 2.283)
+    box(liner, x, .898, stop+.049, .364, .854, .246)
+    box(m.zinc, x, .904, stop+.182, .323, .794, .068)
+    box(m.roof, x, 1.323, stop+.139, .411, .071, .262)
+    box(m.dark, x+s*.012, 1.081, stop+.219, .218, .136, .053)
+    box(flashing, x-s*.103, .836, stop+.234, .037, .088, .088)
+    box(m.return, x, .594, stop+.216, .347, .109, .054)
+  } else {
+    // The letter box is folded over the inner side of the porch post.
+    // A watertight upper lip covers the slot and the collection door.
+    const x = hand * (dry ? 2.121 : 2.138)
+    box(liner, x, 1.122, stop+.027, .562, .512, .373)
+    box(dry ? m.fill : cedar, x, 1.091, stop+.203, .527, .392, .086)
+    box(m.roof, x, 1.397, stop+.027, .609, .067, .537)
+    box(liner, x, 1.239, stop+.245, .399, .052, .032)
+    box(m.zinc, x, 1.284, stop+.286, .437, .046, .119)
+    box(drain, x-hand*.162, .997, stop+.251, .051, .048, .031)
+  }
   if (family !== 0) return
 
   // Opening over the cottage stair. Each climate uses the same landings
@@ -134,9 +173,9 @@ export function dooryard(p: Door, family: number, door: number) {
 // cupboard. The clear passage stays between these walls and the piers.
 export function courtyardLobby(p: Door & { u: number; detail: boolean }, door: number, height: number) {
   const {g, variant, dry, ice, detail} = p, t = g.g
-  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', 2, variant)
+  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', 2, variant, p.alternate)
   const front: V = [0, 0, 1], down: V = [0, -1, 0]
-  const post = variant === 1 ? -1 : 1
+  const post = (variant === 1) !== p.alternate ? -1 : 1
   const span = p.u - 2.78
   for (const s of [-1, 1]) {
     const mail = s === post

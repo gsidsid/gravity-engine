@@ -2,6 +2,7 @@ import { tile, type Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { Y, type V, type Coating } from '../../vessel/geometry'
 import type { PortTheme } from '../../berths/reserve'
+import { insulatedEnd, soffit, sunnyEnd } from './balcony'
 
 // A lease carries the same finishes at the far roof, the street and the
 // door. White is the plaster or faced concrete, dark the protected plinth,
@@ -31,8 +32,28 @@ const ranges = {
     batch(0xb8b7a6, 0x374751, metal.enamel(0x556d7b), 0x52646e, 0x838c89, 0x475562, 0x879095, 0x875c41),
   ],
 }
-export const dwelling = (theme: PortTheme, family: number, k: number) =>
-  ranges[theme][(k + family * 2) % 3]
+
+// The second contract uses materials supplied together in each climate.
+// Cladding, cap and returns stay matched from the ridge to the entry.
+const second = {
+  alpine: [
+    batch(0xd0c3a3, 0x53443d, metal.grit(0x465e57), 0x465658, 0xb79a7c, 0x6d5646, 0x7b9087, 0x886543),
+    batch(0xaba595, 0x383d40, metal.grit(0x604437), 0x4c5c61, 0x89705a, 0x494d48, 0x83928f, 0x6c4e3b),
+    batch(0xb5b6aa, 0x35413d, metal.grit(0x677a64), 0x5b6860, 0x647063, 0x38433d, 0x8c9c8e, 0x96724e),
+  ],
+  badlands: [
+    batch(0xd3c7aa, 0x50463e, metal.grit(0x486863), 0x485451, 0xb49472, 0x705444, 0x8d8371, 0x7f563d),
+    batch(0xb5835e, 0x473b35, metal.grit(0x655950), 0x605449, 0x93543e, 0x5d3c32, 0x95735b, 0xb78555),
+    batch(0xd1bd98, 0x5a4943, metal.grit(0x98794d), 0x716248, 0x958470, 0x63493c, 0x9b8264, 0x885840),
+  ],
+  ice: [
+    batch(0xc2c4be, 0x374147, metal.enamel(0x806332), 0x586369, 0x948e7f, 0x4a5355, 0x8a918e, 0x966346),
+    batch(0x9d9fa4, 0x343844, metal.enamel(0x31495c), 0x3f505c, 0x626977, 0x424755, 0x818c98, 0x885749),
+    batch(0xc4b9a7, 0x483f3b, metal.enamel(0x525b52), 0x505652, 0x977966, 0x574a42, 0x8f928b, 0x745140),
+  ],
+}
+export const dwelling = (theme: PortTheme, family: number, k: number, alternate = false) =>
+  alternate ? second[theme][(k + family) % 3] : ranges[theme][(k + family * 2) % 3]
 export type Finish = ReturnType<typeof dwelling>
 const revealShadow = metal.carbon(0x343331)
 const down: V = [0, -1, 0]
@@ -75,8 +96,8 @@ function windows(family: number, k: number, hand: number, length: number,
 // Work directly in the signed rectangular wall. The jambs, cills and
 // glazing partition it once, with no continuous glass behind a solid wall.
 // Keep the secondary runs inexpensive by sharing their vertical returns.
-export function homeWalls(g: Works, theme: PortTheme, family: number, k: number, hand: number) {
-  const skin = dwelling(theme, family, k), view: Works = Object.create(g)
+export function homeWalls(g: Works, theme: PortTheme, family: number, k: number, hand: number, alternate = false) {
+  const skin = dwelling(theme, family, k, alternate), view: Works = Object.create(g)
   const dry = theme === 'badlands', ice = theme === 'ice'
   view.sheet = (id, tint, p, n, row) => {
     if (row !== undefined || id !== tile.windows) return g.sheet(id, tint, p, n, row)
@@ -142,11 +163,12 @@ type Terrace = {
   dry: boolean
   detail: boolean
   variant: number
+  alternate: boolean
 }
 export function gallery(p: Terrace, family: number, x: number, sign: number,
   width: number, b: number, edge: number, seat: number, ceiling: number, j: number) {
   const {g, ice, dry, detail, variant} = p, t = g.g
-  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', family, variant)
+  const m = dwelling(ice ? 'ice' : dry ? 'badlands' : 'alpine', family, variant, p.alternate)
   const l = -width * .5 + .128, r = width * .5 - .128
   const at = (u: number, y: number, z: number): V => [x + u * sign, y + seat, z]
   const box = (mat: Coating, u: number, y: number, z: number, w: number, h: number, d: number) =>
@@ -154,7 +176,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
   const terrace = family === 2, narrow = family === 1 || width < 8
   const cover = edge - b
   const top = ceiling - seat
-  const wave = (variant + j + Number(sign < 0)) % 3
+  const wave = (variant + j + Number(sign < 0) + Number(p.alternate)) % 3
   const shield = terrace ? 3.71 : narrow ? 1.06 : wave === 1 ? 2.019 : 1.527
   const height = ice ? .946 : dry ? .881 : .723
   const parapet = ice ? m.field : dry ? (wave === 2 ? m.white : m.accent) : m.dark
@@ -197,13 +219,13 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
   if (!terrace) box(shadow, 0, -.157, edge + .067, width - .182, .094, .189)
   if (!terrace) box(m.zinc, 0, -.097, edge + .145, width - .258, .049, .078)
 
+  // Vary the occupied ends by landing and hand. The leases of the
+  // stair and terrace, rail datum and the entire lower storey stay fixed.
+  const use = (3 * variant + Number(p.alternate) * 2 + 2 * family + (sign < 0 ? 2 : 0) + (family === 1 ? Math.ceil(j / 2) : j)) % 5
+  const porch = { m, t, at, box, family, l, r, b, edge, shield, top, use, narrow }
+  soffit(porch)
   if (ice) {
-    // Access panel and folded cap of the insulated end bay. A cover
-    // joint on the soffit drains into the service chase at its outer edge.
-    const cx = l + shield * .522
-    box(m.roof, cx, top * .527, edge - .023, shield * .782, top * .704, .062)
-    box(m.accent, cx, top * .531, edge + .005, shield * .71, top * .665, .052)
-    box(m.zinc, l + shield - .046, top * .502, edge - .014, .081, top - .038, .143)
+    insulatedEnd(porch)
     box(m.roof, 0, top - .147, edge - .228, r - l + .183, .321, .379)
     if (narrow) {
       // The end above the landing is supported between the side rail
@@ -215,7 +237,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
       box(m.zinc, 0, top - .052, edge - 1.843, r - l + .273, .175, 3.719)
       for (let i = 0; i < bays; i += 2) {
         const a = r - (r - l) * i / bays
-        box(m.roof, a, top * .5, edge - .217, .209, top - .062, .191)
+        box(m.roof, a, top * .5, edge - .1685, .209, top - .062, .191)
       }
     }
     box(m.zinc, 0, top - .287, edge - .038, r - l + .144, .073, .087)
@@ -225,17 +247,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
     return
   }
   if (dry) {
-    // A fired-clay wind baffle. Clear holes between the fins allow a
-    // cross breeze without an exposed balustrade facing the harsh sky.
-    const u = r - (terrace ? 1.991 : narrow ? 1.197 : 2.095)
-    const w = terrace ? 3.579 : narrow ? 1.96 : 3.338
-    const count = narrow ? 4 : 7
-    box(m.dark, u, .935, edge - .447, w + .156, .187, .744)
-    box(m.fill, u, 1.783, edge - .415, w + .093, .137, .472)
-    for (let i = 0; i < count; i++) {
-      const a = u + (i - (count - 1) / 2) * w / count
-      box(i % 4 ? m.fill : m.field, a, 1.368, edge - .413, .188, .773, .383)
-    }
+    sunnyEnd(porch, true)
     box(m.zinc, l + shield * .5, 1.751, edge - .111, shield + .086, .071, .319)
     if (!narrow) box(m.field, l + .032, 2.174, b + cover * .502, .278, .112, cover + .116)
     return
@@ -255,16 +267,7 @@ export function gallery(p: Terrace, family: number, x: number, sign: number,
       box(i === wave ? warm : m.accent, xx, 1.237, edge + .035, shield * .232, .983, .059)
     }
   }
-  // A short cedar planting trough is set behind the rail, supported by
-  // two brackets. The centre remains a recess rather than a solid lid.
-  const u = r - 1.811, z = edge - .469
-  for (const side of [-1, 1]) {
-    box(m.roof, u + side * .664, .834, edge - .337, .063, .541, .584)
-    box(m.fill, u + side * .933, 1.163, z, .078, .324, .513)
-  }
-  box(shadow, u, 1.156, z, 1.858, .178, .438)
-  box(m.fill, u, 1.161, z + .237, 1.847, .323, .068)
-  box(warm, u, 1.162, z - .233, 1.841, .33, .061)
+  sunnyEnd(porch, false)
 }
 
 // Close the gap around an exposed sheet with a folded return to the wall

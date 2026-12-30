@@ -1,239 +1,260 @@
-import { type Car, seal, iron, sides } from '../../../urban/fleet/schedule'
+import { type Car, seal, iron } from '../../../urban/fleet/schedule'
 import type { V } from '../../../vessel/geometry'
 import { rib, type Frame } from '../motor/monocoque'
 import { press } from '../motor/pressingDie'
-import { flank } from '../heavy/form'
+import { namiMirror } from './namiMirror'
 import { metal } from '../../../port/metalwork'
-import { cast } from './marqueShell'
-import { coal, edge, scrub, nickel } from './shop'
+import { cast, flint } from './marqueShell'
+import { coal, nickel } from './shop'
 import { namiRails } from './namiPlan'
+import { shoulder } from './namiWell'
 
-// Pressing stations in vehicle coordinates. The hinge centres, both
-// hand pockets and the detachable stone shield share the same datums.
-// Keep the handles level below the rising line of the rear shoulder.
-const posts=namiRails.slice(2,5).map(r=>r[0])
-const pulls=[-.704,.044]
-const wear=metal.satin(0x858780)
-const cap=metal.satin(0x98938a)
-const shut=.008
-const handHeight=.683
-const shoulder=(z:number)=>.895-.040*(z+1.09)/2.16
+const posts=namiRails.slice(2).map(r=>r[0])
+const pulls=[-.708,.038]
+const reveal=.0024,handHeight=.73
+const steel=metal.satin(0x898f90)
+const clamp=(x:number)=>Math.max(0,Math.min(1,x))
+const fade=(x:number)=>clamp(x)**2*(3-2*clamp(x))
+// Meet the rib 8 mm forward of the glazing foot, at the arch toe.
+const heel=(z:number)=>.857+(.854-.007*.008/.428-.857)*(z+1.09)/2.16
+const bends=(z:number)=>.073*fade((1.09+z)/.103)*fade((-.54-z)/.423)
+  -.088*fade((z-.62)/.422)*fade((1.07-z)/.004)
+const shadow=(z:number)=>fade((1.09+z)/.247)*fade((1.07-z)/.286)
+const rearHeel=posts[0]+bends(posts[0]),frontHeel=posts[2]+bends(posts[2])
 
-// The traction tray has two jack shoes at ±.662 m. Wrap their exposed
-// outside corners with the lower blade. A rolled stainless witness runs
-// between the shoes, below the dark recess of the painted door counter.
+// The dark rocker rises out of a 36 mm stone guard at each arch toe.
+// The painted return wraps over the ends and continues up into the
+// lower door fold. Both skins meet on the heel of the moving door.
 function plinth(b:Car,s:number){
-  // Carry the blade over both 250 mm arch toes. The edge returns
-  // in plan, not upwards, at each end. The jack face stays straight.
-  const stations=[
-    [-1.107,.909,.029],[-1.087,.92,.012],[-1.048,.93,.003],[-.961,.94,0],
-    [-.853,.943,0],[.831,.943,0],[.939,.94,0],[1.027,.929,.003],
-    [1.068,.915,.012],[1.087,.904,.029],
-  ].filter((_,i)=>b.fine||i===0||i===4||i===5||i===9||b.mid&&(i===2||i===7))
-  const rows=stations.map(([z,x,h])=>{
-    const p=(d:number,y:number):V=>[s*(x-d),y+h*(.349-y)/.159,z]
-    if(!b.mid)return [p(.128,.21),p(.017,.19),p(0,.243),p(.012,.272),p(.004,.318),p(.009,.344),p(.081,.349)]
-    if(!b.fine)return [p(.129,.207),p(.021,.19),p(.006,.211),p(0,.239),p(.012,.264),
-      p(.014,.285),p(.004,.319),p(.009,.342),p(.073,.349)]
-    return [p(.13,.213),p(.049,.19),p(.023,.19),p(.013,.196),p(.006,.206),p(0,.229),
-      p(0,.238),p(.002,.241),p(.011,.244),p(.013,.249),p(.013,.265),
-      p(.009,.269),p(.003,.285),p(.001,.315),p(.003,.338),p(.009,.343),p(.079,.349)]
+  const {fine,mid}=b
+  const wall=b.track-b.halfTyre-.53*b.r
+  const steps=fine?[-1.09,-1.063,-1.019,-.958,rearHeel,-.851,-.812,-.621,-.194,.352,.665,.784,.835,.89,.933,frontHeel,1.018,1.054,1.07]:
+    mid?[-1.09,-1.031,rearHeel,-.787,.723,.911,frontHeel,1.07]:[-1.09,-.834,.783,1.07]
+  const rows=steps.map(z=>{
+    const k=shadow(z),w=heel(z),h=.205-.012*k
+    const p=(x:number,y:number):V=>[s*(w+(x-w)*k),y,z]
+    const runner:V=[s*wall,h,z]
+    const base=p(.832,h),edge=p(.923,h+.022+.009*k)
+    const seam=h+.036+k*(.077-.024*z)
+    const rim=p(.906,seam),lip=p(.879,seam+.008)
+    const end=p(w,b.r)
+    if(!mid)return [runner,base,edge,rim,end]
+    const hem=p(w-.001,b.r-.0038)
+    if(!fine)return [runner,base,p(.91,h+.012),edge,p(.925,edge[1]+.006),rim,lip,hem,end]
+    return [runner,base,p(.889,h+.004),p(.905,h+.008),p(.917,h+.016),edge,
+      p(.926,edge[1]+.003),p(.923,edge[1]+.006),p(.914,edge[1]+.008),rim,lip,
+      p(.865,.5*(hem[1]+lip[1])),hem,end]
   })
-  if(!b.mid){
-    press(b,iron,rows,-s,0,2)
-    press(b,coal,rows,-s,2,3)
-    press(b,b.ink,rows,-s,3,5)
-    press(b,seal,rows,-s,5)
-  }else if(!b.fine){
-    press(b,iron,rows,-s,0,2)
-    press(b,wear,rows,-s,2,3)
-    press(b,coal,rows,-s,3,4)
-    press(b,b.ink,rows,-s,4,7)
-    press(b,seal,rows,-s,7)
-  }else{
-    press(b,iron,rows,-s,0,4)
-    press(b,cast,rows,-s,4,5)
-    press(b,wear,rows,-s,5,7)
-    press(b,coal,rows,-s,7,10)
-    press(b,b.ink,rows,-s,10,14)
-    press(b,seal,rows,-s,14)
-  }
-  for(const j of [0,rows.length-1]){
-    // The star point follows the sloping rocker end. It stays inside
-    // the sight-cone of the short reverse fold below the sill.
-    const r=rows[j],a:V=[s*(stations[j][1]-.071),.246+stations[j][2]*.103/.159,r[0][2]]
-    for(let i=1;i<r.length;i++)b.t.face([a,r[i-1],r[i]],iron,[0,0,j?1:-1])
-  }
-  if(!b.fine)return
-  for(const q of sides){
-    const at:V=[s*.946,.214,q*.662]
-    edge(b,at,flank(s),iron,.163,.033,.025,.005)
-    scrub(b,at,flank(s),.131,.014,27*q+17*s)
-  }
+  press(b,iron,rows,-s,0,1)
+  const ridge=fine?5:mid?3:2,edge=fine?7:mid?4:3,land=fine?9:mid?5:3
+  press(b,cast,rows,-s,1,ridge)
+  press(b,mid?steel:flint,rows,-s,ridge,edge)
+  if(mid)press(b,coal,rows,-s,edge,land)
+  if(!mid)return press(b,b.ink,rows,-s,land)
+  // Fold the hem into a continuous lower shut between the two feet.
+  // Only the moving leaves have a seal here. The fixed wing wraps
+  // around each wheel opening uninterrupted.
+  const fold=rows[0].length-2
+  const rear=steps.indexOf(rearHeel),front=steps.indexOf(frontHeel)
+  press(b,b.ink,rows,-s,land,fold)
+  press(b,b.ink,rows.slice(0,rear+1),-s,fold)
+  press(b,seal,rows.slice(rear,front+1),-s,fold)
+  press(b,b.ink,rows.slice(front),-s,fold)
 }
 
-// A wide shallow draw carries the tyre-side stone shield up into the
-// handle level. Blend the full depth of the pressing over the last
-// 220 mm of each door. At the spring line the reference section is the
-// actual quarter panel, eliminating the square end step of an applique.
-function skin(s:number,z:number,inset=0,draw=0){
-  const forward=z>0
-  const travel=forward?1.07-z:1.09+z
-  const a=Math.max(0,Math.min(1,travel/.22))
-  const t=a*a*(3-2*a),toe=forward?.889:.894
-  const crest=shoulder(z)
-  const p=(x:number,h:number,k=0):V=>{
-    // Stretch just the painted draw above the pull pocket. Its final
-    // 23 mm fold and both spring stations follow the pressed wings.
-    const y=h+(crest-.812)*Math.max(0,Math.min(1,(h-.719)/.093))
-    const base=y<crest
-      ? toe+(.919-toe)*Math.max(0,y-.343)/(crest-.343)
-      : h<.825?.919-(h-.812)*.0042/.013
-      : h<.835?.9148-(h-.825)*1.38
-      : .901+(.838-.901)*(h-.835)/(forward?.068:.082)
-    const metal=x-.008*z*z-inset*k
-    return [s*(base+t*(metal-base)-draw),y,z]
-  }
-  return [
-    p(.852,.334),p(.909,.342),p(.926,.348),p(.934,.358),
-    p(.942,.389),p(.941,.398),p(.934,.407),p(.905,.427),
-    p(.903,.441),p(.915,.509),p(.93,.603),
-    p(.935,.636),p(.936,.645,.48),p(.937,.653,1),
-    p(.938,.701,1),p(.939,.711,.5),p(.94,.719),
-    p(.943,.742),p(.95,.763),p(.953,.775),p(.952,.783),
-    p(.945,.794),p(.92,.812),p(.909,.825),p(.903,.835),p(.892,.854),
-  ]
-}
-
-function leaf(b:Car,s:number){
-  const {mid,fine}=b
-  // The channel is a straight draw outside the handle. Keep the
-  // actual depth breaks and release redundant shoulder stations.
-  const reduce=(v:V[])=>fine
-    ?[v[0],v[2],v[4],v[5],v[7],v[8],v[10],v[11],v[13],v[14],v[16],v[17],v[19],v[20],v[21],v[22],v[24],v[25]]
-    :mid?[v[0],v[2],v[4],v[8],v[11],v[13],v[14],v[16],v[19],v[22],v[25]]
-    :[v[0],v[4],v[7],v[16],v[19],v[25]]
-  const draw=(rows:V[][])=>{
-    const a=rows.map(reduce)
-    if(!mid){
-      press(b,b.ink,a,-s,0,1)
-      press(b,b.ink,a,-s,1,2)
-      press(b,b.ink,a,-s,2,4)
-      press(b,b.ink,a,-s,4)
-    }else{
-      const end=fine?3:2,crimp=fine?5:3,crest=fine?12:8
-      press(b,seal,a,-s,0,1)
-      press(b,b.ink,a,-s,1,end)
-      press(b,b.ink,a,-s,end,crimp)
-      press(b,b.ink,a,-s,crimp,crest)
-      press(b,b.ink,a,-s,crest)
+// The face below the shoulder is one convex draw, interrupted by the
+// shallow handle pocket and a long descending break above the rocker.
+// The lower part of each shut sweeps clear of the wheel. Give the fold
+// itself the exact same stations as the fixed wings.
+function cut(b:Car,s:number,f:Frame,z:number,pocket?:number,notch=0){
+  const row=rib(f,z),[,,,ledge,crest]=row
+  const sweep=bends(z)
+  const hinge=.599-.058*fade((z-.616)/.326)
+  // Both edges of a vertical shut turn into the sill. The corners of
+  // the two moving leaves split around the centre post.
+  const j=posts.findIndex(a=>Math.abs(a-z)<reveal+.00001)
+  const edge=j<0?0:(z-posts[j])/reveal
+  const curl=!b.fine||j<0?0:j===0?.004*(edge+1):j===2?.004*(edge-1):.006*edge
+  const p=(x:number,y:number):V=>{
+    const round=1-Math.sqrt(1-clamp(1-(y-b.r)/.01)**2)
+    const u=z+sweep*fade((crest-y)/(crest-hinge))+curl*round
+    const base=heel(u),k=shadow(u)
+    const flat=base+(ledge-base)*(y-b.r)/(crest-b.r)
+    // The middle-distance skin has one simplified finger recess.
+    // The near pressing receives a separate die with rolled ends.
+    let depth=0
+    if(pocket!==undefined){
+      const dz=u-pocket+.005
+      const across=Math.max(0,Math.abs(dz)-.062)/.068
+      const high=(y-.723+.022*dz)/.043
+      depth=.018*fade((1-across*across-high*high)/.82)
     }
+    return [s*(flat+k*(x-flat)-depth),y,u]
+  }
+  const side=ledge-.014
+  const low=b.r+.042-.018*z,fold=.497-.041*z
+  // Hold the shut vertical through both hinge pads on every drawing.
+  // Its softer upper turn starts well above the last hinge.
+  const foot=z+sweep+curl
+  const a:V=[s*heel(foot),b.r,foot]
+  const wall=[
+    a,p(.862,low),p(.871,low+.012),p(.908,fold-.039),
+    p(.922,fold-.012),p(.925,fold),p(.925,fold+.012),
+    p(side+.003,hinge),p(side+.0004,.667),p(side,.683),p(side,.705),
+    p(side,.744),p(side+.002,.764),p(side+.005,.783),
+    p(ledge-.002,crest-.024),
+  ]
+  const toe=(v:number)=>p(heel(foot)+(.862-heel(foot))*v/(low-b.r),b.r+v)
+  const profile=b.fine?[a,toe(.0021),toe(.0072),...wall.slice(1,10),
+    p(side,.692),wall[10],p(side,.725),wall[11],p(side+.001,.756),...wall.slice(12)]:
+    b.mid?[a,wall[1],wall[4],wall[5],wall[7],wall[9],
+    wall[10],wall[11],wall[12],wall[14]]:[a,wall[1],wall[5],wall[7],wall[8]]
+  const outline=profile.concat(shoulder(b,s,row))
+  if(!notch)return outline
+  // At the rolled shoulder the recess goes down into the panel. On
+  // the vertical door face it goes inboard. Both lips meet the seal.
+  return outline.map((v,i):V=>{
+    if(i===0||i===outline.length-1)return v
+    const a=outline[i-1],c=outline[i+1],dx=c[0]-a[0],dy=c[1]-a[1]
+    const d=notch*s/Math.hypot(dx,dy)
+    return [v[0]-dy*d,v[1]+dx*d,v[2]]
+  })
+}
+
+// The long runs and semicircular ends share one continuous bead. The
+// outer ring is the actual opening left in the press, including its
+// sweep towards the back wheel. Fit the tool to the paddle in world
+// coordinates so it stays centred even on the shorter rear leaf.
+function fingerCup(b:Car,s:number,f:Frame,opening:V[][],handle:number){
+  const low=10,high=18
+  const end=opening.at(-1)!
+  const border=[
+    ...opening.map(r=>r[low]),...end.slice(low+1,high),
+    ...opening.map(r=>r[high]).reverse(),...opening[0].slice(low+1,high).reverse(),
+  ]
+  const z0=handle-.005,y0=.725
+  const section=(y:number,z:number,d:number):V=>{
+    const crown=.005*clamp((y-.738)/.045)**2+.0004*clamp((.684-y)/.017)**2
+    return [s*(rib(f,z)[3]-.014+crown-d),y,z]
+  }
+  const tool=border.map(([,y,z])=>{
+    const a=z0+Math.max(-.077,Math.min(.077,z-z0))
+    const r=Math.hypot(y-y0,z-a)
+    return (v:number,d:number)=>section(y0+v*(y-y0)/r,a+v*(z-a)/r,d)
+  })
+  const rows=[border]
+  for(const [r,d] of [[.048,0],[.043,.0006],[.039,.0028],
+    [.031,.013],[.026,.018],[.021,.0208],[.015,.0215]])
+    rows.push(tool.map(point=>point(r,d)))
+  for(const row of rows)row.push(row[0])
+  press(b,b.ink,rows,s)
+  const base=section(y0,z0,.0215),bed=rows.at(-1)!
+  for(let j=1;j<bed.length;j++)b.t.face([base,bed[j-1],bed[j]],b.ink,[s,0,0])
+}
+
+function leaf(b:Car,s:number,f:Frame){
+  const {mid,fine}=b
+  const draw=(rows:V[][],handle?:number,last=0)=>{
+    const crest=fine?20:mid?10:5
+    const fold=crest+(fine?3:mid?2:1)
+    if(handle===undefined)press(b,b.ink,rows,-s,0,crest)
+    else{
+      press(b,b.ink,rows,-s,0,10)
+      press(b,b.ink,rows,-s,18,crest)
+      press(b,b.ink,rows.slice(0,2),-s,10,18)
+      press(b,b.ink,rows.slice(last),-s,10,18)
+      fingerCup(b,s,f,rows.slice(1,last+1),handle)
+    }
+    press(b,b.ink,rows,-s,crest,fold)
+    press(b,b.ink,rows,-s,fold)
   }
   for(const [i,z] of pulls.entries()){
-    const a=posts[i]+shut*.5,c=posts[i+1]-shut*.5
-    const handles=fine?[
-      [-.144,0],[-.116,.011],[-.087,.02],
-      [.082,.02],[.114,.009],[.142,0],
-    ]:mid?[[-.14,0],[-.098,.016],[.098,.016],[.14,0]]:[]
-    const rows=[skin(s,a),...handles.map(([u,k])=>skin(s,z+u,k))]
-    if(fine||!mid)rows.push(skin(s,(z+c)*.5))
-    if(fine&&i===1)rows.push(skin(s,.828))
-    rows.push(skin(s,c))
-    draw(rows)
-    if(mid)pull(b,s,z)
+    const a=posts[i]+reveal,c=posts[i+1]-reveal
+    const pocket=fine?[-.184,-.16,-.137,-.113,-.092,-.062,.041,.068,.089,.112,.137,.155]:
+      mid?[-.136,-.094,.088,.129]:[]
+    const rows=[cut(b,s,f,a),...pocket.map(u=>cut(b,s,f,z+u,fine?undefined:z))]
+    if(fine||!mid)rows.push(cut(b,s,f,(z+c)*.5))
+    if(i===1){
+      if(fine)rows.push(cut(b,s,f,.708),cut(b,s,f,.799))
+      if(mid)rows.push(cut(b,s,f,.858))
+      rows.push(cut(b,s,f,.962))
+    }
+    rows.push(cut(b,s,f,c))
+    draw(rows,fine?z:undefined,pocket.length)
+    if(mid)pull(b,s,f,z)
   }
   for(const [i,z] of posts.entries()){
-    const notch=(q:number,d:number)=>skin(s,z+q,0,d)
-    const g=[notch(-.004,0),notch(0,.0034),notch(.004,0)]
-    press(b,seal,(fine?g:[g[0],g[2]]).map(reduce),-s)
-    if(i===1)continue
-    const end=i?1.07:-1.09,a=i?z+.004:z-.004
-    const wrap=(fine?[0,.38,.737,1]:[0,.56,1]).map(t=>skin(s,a+(end-a)*t))
-    draw(i?wrap:wrap.reverse())
+    const gap=(u:number,d:number)=>cut(b,s,f,z+u,undefined,d)
+    const a=gap(-reveal,0),c=gap(reveal,0)
+    press(b,seal,fine?[a,gap(-.00126,.0025),gap(.00126,.0025),c]:[a,c],-s)
+    if(i===0){
+      const stations=fine?[-1.09,-1.071,-1.044,-1.02,-.998]:mid?[-1.09,-1.041]:[-1.09]
+      draw([...stations.map(u=>cut(b,s,f,u)),a])
+    }
+    if(i===2){
+      const stations=fine?[1.0668,1.068,1.0693,1.07]:[1.07]
+      draw([c,...stations.map(u=>cut(b,s,f,u))])
+    }
   }
 }
 
-// Shut flush across the pocket with the hinge hidden under a thin
-// leading cap. No separate plinth under the handle or dangling handle
-// ends. The same 683 mm centre line extends to the tail guide.
-function pull(b:Car,s:number,z:number){
-  const stations=[
-    [-.112,.51],[-.107,.87],[-.098,1],[-.071,1],[.062,1],[.097,1],[.108,.869],[.112,.53],
-  ].filter((_,i)=>b.fine||i===0||i===2||i===5||i===7)
-  const rows=stations.map(([u,k])=>{
-    const q=z+u
-    const p=(x:number,h:number):V=>[s*(x-.008*q*q),handHeight+h*k,q]
-    return [p(.906,-.026),p(.923,-.026),p(.928,-.023),p(.929,-.013),p(.946,-.01),
-      p(.951,-.005),p(.952,.005),p(.948,.011),p(.932,.014),p(.907,.014)]
+// An inset paddle returns into the front pivot. The dark crescent below
+// it admits a fingertip. The satin edge is only on the moving casting.
+function pull(b:Car,s:number,f:Frame,z:number){
+  const {fine}=b
+  const span=fine?[[-.109,.47],[-.104,.78],[-.093,1],[-.059,1],[.049,1],[.084,.985],[.096,.733],[.1,.435]]:
+    [[-.108,.52],[-.09,1],[.085,1],[.099,.51]]
+  const x=(u:number)=>rib(f,u)[3]-.014
+  const rows=span.map(([a,k])=>{
+    const u=z+a
+    const p=(d:number,v:number):V=>[s*(x(u)+d),handHeight+v*k,u]
+    const start=p(-.025,-.024)
+    if(!fine)return [start,p(-.008,-.023),p(.003,-.008),p(.004,.011),p(-.021,.017)]
+    return [start,p(-.013,-.026),p(-.008,-.023),p(-.009,-.014),
+      p(.002,-.011),p(.005,-.007),p(.005,.009),p(.001,.013),p(-.003,.016),p(-.025,.018)]
   })
-  press(b,coal,rows,-s,0,4)
-  press(b,nickel,rows,-s,4,7)
-  press(b,b.ink,rows,-s,7)
-  for(const i of [0,rows.length-1]){
-    const row=rows[i],out:V=[0,0,i?1:-1]
-    const d:V=[row[0][0],handHeight-.003,row[0][2]]
-    for(let j=1;j<row.length;j++)b.t.face([d,row[j-1],row[j]],cast,out)
+  const low=fine?4:2,high=fine?7:3
+  press(b,coal,rows,-s,0,low)
+  press(b,b.ink,rows,-s,low,high)
+  if(fine)press(b,nickel,rows,-s,high,high+1)
+  press(b,seal,rows,-s,fine?high+1:high)
+  for(const j of [0,rows.length-1]){
+    const r=rows[j],a:V=[r[0][0],handHeight,r[0][2]]
+    for(let k=1;k<r.length;k++)b.t.face([a,r[k-1],r[k]],cast,[0,0,j?1:-1])
   }
-  if(!b.fine)return
-  const x=.951-.008*z*z
-  b.t.box(coal,[s*(x-.001),handHeight,z+.064],[.006,.014,.004])
-  if(z>0){
-    b.t.box(iron,[s*(x-.002),handHeight,z-.081],[.008,.009,.021],.002)
-  }
+  if(!fine)return
+  const at=z+.063
+  b.t.box(seal,[s*(x(at)+.004),handHeight+.001,at],[.004,.016,.004])
+  if(z>0)b.t.box(iron,[s*(x(z-.067)+.004),handHeight+.001,z-.067],[.004,.008,.023],.001)
 }
 
-// A narrow satin undercut follows the shoulder before the scraper
-// returns to the actual window slot. Stop at the new mirror shoe.
+// Narrow folded scraper at the glazing bed. Use the door jambs as real
+// interruption points so the lower seal cannot span a moving leaf.
 function belt(b:Car,s:number,f:Frame){
-  const spans=!b.mid?[
-    [-2.058,-1.972,-1.712,-1.09,-.184,.944,1.358,f.front-.02],
-  ]:[
-    [-2.058,-2.017,-1.972,-1.819,-1.712,-1.51,-1.09,-.944],
-    [-.936,-.63,-.188],[-.18,.108,.94],[.948,1.07,1.358,f.front-.02],
-  ]
+  const {mid,fine}=b
+  const spans=mid?[
+    [namiRails[1][0],-1.51,-1.09,posts[0]-reveal],
+    [posts[0]+reveal,-.63,posts[1]-reveal],
+    [posts[1]+reveal,.317,.812,posts[2]-reveal],
+  ]:[[namiRails[1][0],posts[0],posts[1],posts[2]]]
   for(const span of spans){
     const rows=span.map(z=>{
-      const [,,,ledge,crest,rail,h]=rib(f,z)
-      const aft=Math.min(1,Math.max(0,(-z-1.71)/.332))
-      const forward=Math.max(0,(z-1.28)/.19)
-      const root=Math.min(h-.032,(z< -1.09||z>1.07?crest:shoulder(z))+.052)
-      // Swage the moulding into the cheek before the rear light.
-      // At this end the outer skin comes up from the wheelhouse,
-      // so a normal square cut would break through the painted corner.
-      const turn=Math.max(0,(-z-1.972)/.086)
-      const x=Math.max(ledge+.006,.919-.024*aft-.026*forward)-.047*turn*turn
-      const p=(w:number,y:number):V=>[s*w,y,z]
-      if(!b.fine)return [p(x-.051,root-.028),p(x,root-.014),p(x-.003,root-.005),
-        p(x-.013,root+.007),p(rail+.018,h+.004),p(rail-.011,h-.021)]
-      return [p(x-.051,root-.028),p(x-.01,root-.025),p(x-.002,root-.02),p(x,root-.014),
-        p(x,root-.008),p(x-.003,root-.005),p(x-.009,root-.004),p(x-.012,root+.001),
-        p(x-.013,root+.007),p(x-.024,root+.014),p(rail+.024,h-.011),
-        p(rail+.013,h+.004),p(rail-.007,h+.004),p(rail-.011,h-.021)]
+      const [,,,,,x,y]=rib(f,z)
+      const p=(d:number,h:number):V=>[s*(x+d),y+h,z]
+      if(!fine)return [p(.037,-.014),p(.026,.004),p(.012,.009),p(-.023,.005),p(-.029,-.022)]
+      return [p(.037,-.014),p(.033,-.002),p(.027,.004),p(.019,.006),
+        p(.013,.011),p(.008,.012),p(.001,.006),p(-.021,.004),p(-.029,-.022)]
     })
-    if(!b.fine){
-      press(b,b.ink,rows,-s,0,1)
-      press(b,b.mid?cap:wear,rows,-s,1,2)
-      press(b,seal,rows,-s,2)
-    }else{
-      press(b,b.ink,rows,-s,0,3)
-      press(b,cap,rows,-s,3,6)
-      press(b,seal,rows,-s,6,9)
-      press(b,coal,rows,-s,9,11)
-      press(b,seal,rows,-s,11)
-    }
-    // Terminate the visible lip at the folded return. Leave the
-    // buried edge at the back of the scraper open so the inward
-    // section cannot fold back across the outside face.
-    for(const i of [0,rows.length-1]){
-      const face=rows[i].slice(0,-1)
-      const center:V=[s*(Math.abs(face[0][0])-.117),face[0][1],face[0][2]]
-      for(let j=1;j<face.length;j++)b.t.face([center,face[j-1],face[j]],iron,[0,0,i?1:-1])
-    }
+    const lip=fine?2:1
+    press(b,coal,rows,-s,0,lip)
+    press(b,fine?flint:cast,rows,-s,lip,lip+1)
+    press(b,seal,rows,-s,lip+1)
   }
 }
 
 export function namiDoors(b:Car,s:number,f:Frame){
   plinth(b,s)
-  leaf(b,s)
+  leaf(b,s,f)
   belt(b,s,f)
+  namiMirror(b,s)
 }

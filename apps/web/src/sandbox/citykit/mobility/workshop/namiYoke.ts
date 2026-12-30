@@ -6,40 +6,48 @@ import { mix, sheet } from '../motor/die'
 import { type Body, cast, flint, orbit } from './marqueShell'
 import { coal } from './shop'
 
-// The upper pressure shell is stamped once, from hinge to screen.
-// Its folded edge follows the window chords. Only the crown passes
-// continuously over the hinges. Do not force a straight gap between
-// a separately moulded glass cap and the upper corners of the screen.
+// Hold the central roof nearly level, with a short bevel above the
+// hatch and a longer, shallower turn over the windscreen. The drain
+// and the folded cant rail follow the actual heads of the four bays.
 // [station, crown, height over glazing, inward draw at shoulder, detail]
 const loft=[
-  [-1.326,1.473,.034,.034,0],
-  [-1.202,1.499,.036,.032,0],
-  [-1.003,1.536,.043,.026,2],
-  [-.805,1.565,.037,.031,0],
-  [-.534,1.591,.043,.025,1],
-  [-.221,1.601,.039,.031,0],
-  [.144,1.587,.036,.025,1],
-  [.367,1.559,.031,.036,0],
-  [.529,1.522,.033,.026,2],
-  [.671,1.477,.029,.037,0],
+  [-1.479,1.377,.029,.041,0],
+  [-1.407,1.397,.033,.043,2],
+  [-1.345,1.410,.037,.046,0],
+  [-1.141,1.432,.040,.045,1],
+  [-.823,1.445,.036,.041,0],
+  [-.529,1.450,.037,.038,2],
+  [-.258,1.451,.036,.037,0],
+  [.014,1.445,.037,.037,1],
+  [.151,1.435,.034,.041,2],
+  [.242,1.421,.031,.044,2],
+  [.291,1.407,.029,.045,0],
 ]
 
 // The last cheek is a continuation of the painted wing. The upper
 // hem runs into the roof and its lower end splays over the wheel.
 // A short black return closes the inside of the fixed quarter.
-export function namiSail(b:Car,s:number,[a,c,d,e]:[V,V,V,V]){
-  const us=b.fine?[0,.113,.347,.688,.889,.957,1]:b.mid?[0,.23,.787,.941,1]:[0,.554,1]
+export function namiSail(b:Car,s:number,[a,c,d,e]:[V,V,V,V],body:Body){
+  const spring=(b.axles[0]-body.frame.arch-body.frame.welt-e[2])/(d[2]-e[2])
+  const us=b.fine?[0,.098,spring,.512,.756,.893,.951,.978,1]:
+    b.mid?[0,spring,.736,.928,1]:[0,spring,.784,1]
   const rows=us.map(u=>{
-    const top=mix(a,c,u),foot=mix(e,d,u)
+    const top=mix(a,c,u),z=e[2]+(d[2]-e[2])*u
+    const [,,,,,x,h]=rib(body.frame,z)
+    const foot:V=[s*x,h-.011,z]
     const load=4*u*(1-u)
     const at=(v:number,w:number):V=>{
       const [x,y,z]=mix(top,foot,v)
       return [x+s*load*w,y,z]
     }
-    return b.fine?[top,at(.063,.009),at(.438,.024),at(.865,.031),at(.966,.016),foot]:
-      [top,at(.73,.026),foot]
+    return b.fine?[top,at(.058,.003),at(.338,.012),at(.618,.017),at(.823,.013),
+      at(.937,.005),at(.972,.002),foot]:[top,at(.66,.016),foot]
   })
-  press(b,b.ink,rows,s)
+  // A pressed highlight beside the aperture stops at the frit. The
+  // edge touching the rear wing is uninterrupted body colour.
+  const cut=b.fine?6:3
+  press(b,b.ink,rows.slice(0,cut+1),s)
+  if(b.mid)press(b,coal,rows.slice(cut),s)
   const rear=([x,y,z]:V):V=>[x-s*.021,y,z]
   sheet(b,coal,rear(a),rear(c),rear(d),rear(e),[-s,0,0])
   sheet(b,seal,c,d,rear(d),rear(c),[0,0,1])
@@ -47,6 +55,36 @@ export function namiSail(b:Car,s:number,[a,c,d,e]:[V,V,V,V]){
   if(b.mid){
     sheet(b,coal,a,c,rear(c),rear(a),[0,1,0])
     sheet(b,coal,d,e,rear(e),rear(d),[0,-1,0])
+  }
+}
+
+// The two black pillar caps tuck under the cant rail, then flare
+// over the belt scraper. A folded centre joint picks up the door gap.
+export function namiPost(b:Car,s:number,head:V,foot:V){
+  const {fine}=b
+  const courses=fine?[[0,.027,.001],[.031,.028,.009],[.091,.029,.012],
+    [.763,.03,.014],[.901,.031,.016],[.952,.032,.018],[.974,.032,.014]]:
+    [[0,.027,.001],[.075,.03,.009],[.966,.032,.015]]
+  const rows=courses.map(([u,w,d])=>{
+    const [x,y,z]=mix(head,foot,u)
+    const p=(h:number,t:number):V=>[x+s*h,y,z+w*t]
+    const inner=p(-.014,-1)
+    if(!fine)return [inner,p(d-.003,-1),p(d,-.79),p(d,.79),p(d-.003,1),p(-.014,1),inner]
+    return [inner,p(d-.004,-1),p(d-.001,-.949),p(d,-.88),
+      p(d,-.104),p(d-.002,-.062),p(d-.002,.062),p(d,.104),
+      p(d,.88),p(d-.001,.949),p(d-.004,1),p(-.014,1),inner]
+  })
+  if(!fine)press(b,coal,rows,-s)
+  else{
+    press(b,coal,rows,-s,0,2)
+    press(b,orbit,rows,-s,2,4)
+    press(b,seal,rows,-s,4,7)
+    press(b,orbit,rows,-s,7,9)
+    press(b,coal,rows,-s,9)
+  }
+  for(const j of [0,rows.length-1]){
+    const row=rows[j],a=row[0],root:V=[a[0]+s*.005,a[1],.5*(a[2]+row.at(-2)![2])]
+    for(let k=1;k<row.length;k++)b.t.face([root,row[k-1],row[k]],coal,[0,j?-1:1,0])
   }
 }
 
@@ -68,15 +106,15 @@ export function namiYoke(b:Car,s:number,body:Body){
     if(!mid)rows.push([foot,p(w+.002,y+.016),p(crown,y+lip),panel,p(w*.58,h-.007),p(0,h)])
     else if(!fine)rows.push([foot,p(w+.002,y+.013),p(w-.004,y+.02),p(crown,y+lip),
       p(crown-.038,y+lip+.014),p(crown-.052,y+lip+.014),p(w*.58,h-.006),p(0,h)])
-    else rows.push([foot,p(w+.003,y+.014),p(w-.002,y+.019),
-      p(w-.009,y+.021),p(crown,y+lip),p(crown-.014,y+lip+.007),p(crown-.036,y+lip+.013),
-      p(crown-.044,y+lip+.009),p(crown-.05,y+lip+.009),
-      p(crown-.063,y+lip+.016),p(w*.784,h-(h-y-lip-.016)*.39),
-      p(w*.516,h-(h-y-lip-.016)*.113),p(w*.255,h-.001),p(0,h)])
+    else rows.push([foot,p(w+.002,y+.009),p(w-.002,y+.014),
+      p(w-.008,y+.017),p(w-.015,y+.019),p(crown,y+lip),p(crown-.049,y+lip+.012),
+      p(crown-.055,y+lip+.009),p(crown-.063,y+lip+.009),
+      p(crown-.069,y+lip+.014),p(w*.717,h-(h-y-lip-.014)*.54),
+      p(w*.476,h-(h-y-lip-.014)*.189),p(w*.223,h-.001),p(0,h)])
   }
-  const reveal=mid?2:1,shoulder=fine?4:mid?3:2,joint=fine?6:mid?4:3
+  const reveal=mid?2:1,shoulder=fine?4:mid?2:1,joint=fine?6:mid?4:3
   press(b,seal,rows,-s,0,reveal)
-  press(b,mid?flint:cast,rows,-s,reveal,shoulder)
+  if(fine)press(b,flint,rows,-s,reveal,shoulder)
   press(b,b.ink,rows,-s,shoulder,joint)
   if(mid)press(b,coal,rows,-s,joint,fine?9:5)
   press(b,orbit,rows,-s,fine?9:mid?5:3)
@@ -86,7 +124,7 @@ export function namiYoke(b:Car,s:number,body:Body){
     const row=rows[j],normal:V=[0,0,j?1:-1]
     // Close the cant rail directly under the drain. A fan aimed
     // across the whole roof would double back inside the groove.
-    const root:V=[row[0][0]-.078*s,datum[j][1],row[0][2]]
+    const root:V=[row[0][0]-.093*s,datum[j][1],row[0][2]]
     for(let i=1;i<row.length;i++)t.face([root,row[i-1],row[i]],iron,normal)
     t.face([root,row[row.length-1],datum[j]],iron,normal)
     jamb(b,s,j?1:-1,body)
@@ -101,8 +139,10 @@ function jamb(b:Car,s:number,q:number,body:Body){
   const [toe,head,high,top]=body.posts[q>0?body.posts.length-1:0]
   const [,,,,,low,land]=rib(body.frame,toe)
   const a=Math.abs(head-toe),d=top-land+.011,l=Math.hypot(a,d)
-  const span=fine?[[0,.73],[.067,1],[.223,.928],[.94,.876],[.986,.775],[1.017,.493]]:
-    mid?[[0,.77],[.059,1],[.933,.884],[1.016,.5]]:[[0,.9],[.956,.866],[1.014,.51]]
+  const span=fine?[[-.012,.558],[.031,.876],[.091,.969],[.223,.921],
+    [.855,.826],[.941,.773],[.981,.652],[1,.487],[1.013,.298]]:
+    mid?[[-.01,.621],[.075,.959],[.93,.814],[1.013,.32]]:
+    [[0,.9],[.956,.866],[1.014,.51]]
   const rows=span.map(([u,k])=>{
     const x=low+(high-low)*u,y=land-.011+d*u,z=toe+(head-toe)*u
     const p=(v:number,h:number):V=>[s*(x+k*v),y+k*h*a/l,z+q*k*h*d/l]

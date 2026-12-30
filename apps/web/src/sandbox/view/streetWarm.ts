@@ -36,7 +36,7 @@ export function* wallPlans(theme: PortTheme): Generator<Drawing> {
 function key(d: Drawing) {
   if ('section' in d) return d.theme + '/' + d.section
   if ('basin' in d) return [d.theme, 'basin', d.basin, d.layer].join('/')
-  return [d.theme, d.family, d.variant, d.level, d.roof?.slot, d.roof?.width, d.roof?.depth, d.roof?.height].join('/')
+  return [d.theme, d.family, d.variant, d.level, d.alternate || 0, d.roof?.slot, d.roof?.width, d.roof?.depth, d.roof?.height].join('/')
 }
 
 // Use time already spent receiving the port. Only finished arrays cross
