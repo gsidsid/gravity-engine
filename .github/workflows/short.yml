@@ -1,4 +1,4 @@
-name: WebGPU terrain scheduling
+name: WebGPU terrain lanes
 on:
   workflow_dispatch:
 permissions:
@@ -63,7 +63,7 @@ jobs:
           git apply tools/speed.patch
           cd apps/web
           node scripts/renderer-fixture.mjs --out "$RUNNER_TEMP/B"
-      - name: Alternate normal window with one active survey slot
+      - name: Alternate normal window with dedicated terrain and contact lanes
         working-directory: apps/web
         shell: bash
         run: |
@@ -101,7 +101,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: Slots-${{ matrix.group }}
+          name: Lanes-${{ matrix.group }}
           path: apps/web/capture/
           if-no-files-found: warn
           retention-days: 7

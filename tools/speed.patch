@@ -1,27 +1,58 @@
 --- a/apps/web/src/sandbox/view/crew.ts
 +++ b/apps/web/src/sandbox/view/crew.ts
-@@ -90,10 +90,15 @@
+@@ -43,7 +43,8 @@
+  let world=first,newest=0
+  let traffic:Region['flights']|undefined,trafficAt:WorldKey|undefined
+  let paintWithSoil:Groundwork['paint']|undefined,paintWithoutSoil:Groundwork['paint']|undefined
+- const size=land?Math.max(3,Math.min(7,(navigator.hardwareConcurrency||4)-2)):1
++ const processors=navigator.hardwareConcurrency||4
++ const size=land?Math.max(3,Math.min(7,processors-2)):1
+  const bands=land?2*size:1
+  const queue:SurveyRequest[]=[]
+  const hands:{worker:Worker,busy:number,tiles:number,short:number,paints?:boolean,seating?:boolean}[]=[]
+@@ -72,7 +73,7 @@
+  const footprint=384,advance=128,paths=2*4*(surveyLevel(first.port)+1)
+  let opening=contact&&land?footprint:0
+  let passing=false,departing=false
+- let stones=0,flightUntil=0,contactUntil=0
++ let deferred=0,stones=0,flightUntil=0,contactUntil=0
+  // Two late 80 ms render frames. A stop or a trip above the contact
+  // surface releases both preferences even if travel stops being called.
+  const recent=160
+@@ -90,9 +91,15 @@
     // the contact worker leapfrog a still-queued coarse sibling. Only
     // prepare() seeds packets without a pending subscriber set.
     const parents=launching&&now<contactUntil&&queue.some(q=>q.kind==='tile'&&q.tile.level>0&&!pending.has(q))
-+   // Diagnostic only. During replacement surveys leave one execution slot
-+   // for new terrain jobs. Never cancel work or skip a contact patch.
-+   const limit=moved&&covered&&!blind&&!departing?1:Infinity
-+   let free=limit-hands.filter(h=>h.busy).length
++   // A passing landscape competes with the foreground and graphics process
++   // on small machines. Once the opening is complete leave a worker for
++   // short tiles/contact and one for the moving survey, including planting.
++   // The idle worker stays resident for departure or a new world.
++   const paired=processors<=4&&moved&&covered&&!blind&&!departing
     const depth=blind?ahead:departing||launching||flying?2:1
     for(let deep=0;deep<depth;deep++)hands.forEach((h,i)=>{
       // Nothing waits behind the pictures, which take seconds.
++     if(paired&&(i>1||i===1&&h.busy))return
       if(h.busy>deep||h.busy&&h.paints)return
-+     if(limit!==Infinity&&h.busy)return
       if(!blind&&h.busy!==h.tiles)return
       if(!blind&&!departing&&h.busy){
-        // Keep a single unassigned request easy to redirect. A short
-@@ -152,6 +157,8 @@
-        if(best<0||rank(q)<rank(queue[best]))best=k
-      })
-      if(best<0)return
-+     if(free<=0&&queue[best].kind!=='detail')return
-+     free--
-      // Respect the same ordering as an idle hand. If the next task is
-      // a survey strip or stones, let the tile finish before dispatching
-      // it. Continually filling the reserve would otherwise starve it.
+@@ -119,7 +126,11 @@
+          const extra=!passing||opening<=footprint+advance-paths
+          if(i===1||covered&&(!opening||extra&&(i===3||i===4)))return 1.5
+        }
+-       if(covered&&i===2&&stones<3&&(q.kind==='rocks'||q.kind==='rubble'||q.kind==='gravel'))return 1.75
++       if(covered&&(q.kind==='rocks'||q.kind==='rubble'||q.kind==='gravel')){
++         if(i===2&&stones<3)return 1.75
++         // Share the second lane. Keep the initial terrain ahead of both.
++         if(paired&&i===1&&deferred>=3)return 1.4
++       }
+        if(q.kind==='tile'){
+          // During a move keep one worker on visible ground. A rapid
+          // flight can use the two extra hands as well. The others still
+@@ -165,6 +176,7 @@
+        }
+      }
+      const [job]=queue.splice(best,1)
++     if(paired&&i===1)deferred=job.kind==='rubble'||job.kind==='rocks'||job.kind==='gravel'?0:deferred+1
+      if(i===2)stones=job.kind==='rubble'||job.kind==='rocks'||job.kind==='gravel'?stones+1:0
+      if(job.kind==='seat')h.seating=true
+      if(job.kind==='tile'){
