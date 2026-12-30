@@ -42,7 +42,9 @@ export function horn(b:Car){
       t.beam(hydraulic,p(x+.083,y-.041,.271),p(x+.087,.862,.109),.048,.071,.011)
       t.beam(steel,p(x-.087,y-.039,.271),p(x-.088,.862,.108),.049,.067,.01)
       t.pipe(seal,p(x,.953,.229),p(x,.953,.081),.069,12)
-      t.pipe(steel,p(x,.953,.119),p(x,.953,.043),.04,10)
+      // The pressed recovery pocket closes at z=3.161. Keep the end
+      // of each buffer sleeve 7 mm behind it, in the back of the jaw.
+      t.pipe(steel,p(x,.953,.119),p(x,.953,.066),.04,10)
     }else{
       // The refrigerator's divided air curtain follows the front tyre,
       // then bends inward over the headlight at the radiator opening.
