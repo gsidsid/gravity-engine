@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { climate, deepest, fittedCoat, depthStep, falls, heldSlope, mantle, uncovered } from './climate.ts'
+import { climate, coatingDepth, deepest, fittedCoat, depthStep, falls, heldSlope, mantle, uncovered } from './climate.ts'
 import { deposits } from './matter.ts'
 
 const show = (...a) => { const w = {}; climate(w, 10, ...a); return w }
@@ -100,4 +100,13 @@ test('seasonal snow on high ridges neither pops at 2 km nor traces an empty hull
   }
   assert.equal(fittedCoat(.01, .5), false)
   assert.equal(fittedCoat(.0101, .5), true)
+})
+
+test('a seasonal dusting shades the mountain without waking the city or coating the ship', () => {
+  const uplands = { snowDepth: 0, shipSnow: 0, pack: [.045, 3429, 4222] }
+  assert.equal(deepest(uplands), .045)
+  assert.equal(coatingDepth(uplands), 0)
+  assert.equal(coatingDepth({ ...uplands, snowDepth: .005 }), .045)
+  assert.equal(coatingDepth({ ...uplands, shipSnow: .002 }), .045)
+  assert.equal(coatingDepth({ ...uplands, pack: [.09, 500, 800] }), .09)
 })

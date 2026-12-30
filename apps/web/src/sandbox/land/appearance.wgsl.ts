@@ -12,6 +12,7 @@ uniform detailGrain: f32;
 uniform extent: vec3f;
 uniform lay: vec2f;
 uniform season: vec2f;
+uniform snowLine: vec3f;
 uniform moisture: vec4f;
 uniform waterLimits: vec4f;
 uniform shelterAt: vec4f;
@@ -65,8 +66,15 @@ fn ground(p: vec3f, n: vec3f, footprint: f32, big: vec4f, mid: vec4f, fine: vec4
   let grass = smoothstep(.04,.85,soilCover + .42 * (mid.w - .5)) * (1. - rock);
   let sand = smoothstep(.08,.58,dry.y + .07 * grain) * (1. - grass) * (1. - rock);
   let ice = smoothstep(.08,.72,deposit.y) * (1. - rock);
-  let snow = smoothstep(.11,.7,dry.z + grain * .25) * (1. - smoothstep(.13,.48,tilt)) *
-    (1. - smoothstep(276.,281.,climate.z));
+  let ledge = 1. - smoothstep(.13,.48,tilt);
+  var snow = smoothstep(.11,.7,dry.z + grain * .25) * ledge * (1. - smoothstep(276.,281.,climate.z));
+  // Fixed to the unbent survey, so turning, changing the lens and
+  // travelling over a dry valley all leave the snow line in place.
+  let line = uniforms.snowLine;
+  if (line.x > 0. && p.y > line.y) {
+    let dust = line.x * smoothstep(line.y,line.z,p.y);
+    snow = max(snow, ledge * smoothstep(.001,.041,dust * (1. + .55 * grain)));
+  }
   let iron = pow(saturate(soil.x),.6);
   let pale = soil.y;
   let soilTint = mix(vec3f(1.07,1.,.84),vec3f(1.46,.88,.46),iron);

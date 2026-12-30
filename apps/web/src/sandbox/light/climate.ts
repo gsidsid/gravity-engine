@@ -2,6 +2,7 @@
 // memory: the same moment always looks the same, however it was reached.
 import type { Weather } from './rain'
 import { deposits } from './matter.ts'
+import { sinks } from './rings.ts'
 
 /** Air at the craft. The optional values come with the storm model. */
 export type Air = {
@@ -36,6 +37,15 @@ const stepped = (m: number) => Math.round(m / depthStep) * depthStep
 // distant ridge can rise thousands of metres above the current lens.
 export const deepest = ({ snowDepth, pack }: Pick<Weather, 'snowDepth' | 'pack'>) =>
   Math.max(snowDepth, pack[0])
+
+/** A dusting confined to mountain slopes belongs to their material.
+ * Local accumulation, deep drifts and fitted hull snow use the full
+ * weather pass. The camera never changes which system owns the pack. */
+export function coatingDepth(weather: Pick<Weather, 'snowDepth' | 'pack' | 'shipSnow'>) {
+  const [depth, from, full] = weather.pack
+  return weather.snowDepth === 0 && weather.shipSnow === 0 && depth <= sinks && from < full
+    ? 0 : deepest(weather)
+}
 
 /** The hull receives a fitted bed only if its own accumulation reaches
  * the shader's two percent coverage threshold. Ice reads just the grain. */

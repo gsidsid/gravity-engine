@@ -53,7 +53,7 @@ import {
   shadeShader,
   shrinkShader,
 } from './passes'
-import { deepest, fittedCoat, mantle, uncovered } from './climate'
+import { coatingDepth, fittedCoat, mantle, uncovered } from './climate'
 import { calmWeather, copyWeather, rainPoints, soakShader, weatherVertex, type Weather } from './rain'
 import { frostShader, grainShader, settleShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
@@ -201,8 +201,11 @@ export class Pipeline {
   }
   private buried = uncovered
   /** Only this draw's weather can retire the terrain underneath it. */
-  get mantle() {
-    return this.drawing ? this.buried : uncovered
+  bindGroundSnow(effect: Effect) {
+    effect.setFloat4('mantle', ...(this.drawing ? this.buried : uncovered))
+    const { weather } = this.frame
+    const [depth, from, full] = weather.pack
+    effect.setFloat3('snowLine', coatingDepth(weather) ? 0 : depth, from, full)
   }
   private snow?: SnowSheets
   private drifts?: Drifts
@@ -432,7 +435,7 @@ export class Pipeline {
       const status = engine.getRenderingCanvas()?.dataset
       const launching = status?.launch === 'preparing'
       const { ship, weather, site } = this.frame
-      const snow = deepest(weather)
+      const snow = coatingDepth(weather)
       // The mountain pack may start kilometres above a dry port. Only
       // nearby receivers need arbitrary snow rays. Include the 260 m
       // parked-vehicle search and leave the hull to its own thermometer.
@@ -446,7 +449,7 @@ export class Pipeline {
       if (launching && this.web.complete && this.web.hasStatic && this.solidRevision !== this.web.revision) {
         // The first full tree resets temporal history. Maps report actual
         // readiness separately, including night departures without sun.
-        this.departureAt = this.projected + (deepest(this.frame.weather) > 0 ? 10 : 8)
+        this.departureAt = this.projected + (snow > 0 ? 10 : 8)
       }
       this.prepare(camera())
       this.haze.prepare(this.frame.site, camera().globalPosition)
@@ -688,7 +691,7 @@ export class Pipeline {
     const { wet, rain, snowDepth, pack, time, tide } = this.frame.weather
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
-    const most = deepest(this.frame.weather),
+    const most = coatingDepth(this.frame.weather),
       [high, from, full] = pack
     effect.setFloat4('fall', wet, rain, most, time % 3600)
     effect.setFloat4('pile', most ? snowDepth / most : 0, most ? Math.min(1, high / most) : 0, from, full)
@@ -715,7 +718,7 @@ export class Pipeline {
   private rain() {
     const { engine, web } = this
     const { wet, tide } = this.frame.weather,
-      snowDepth = deepest(this.frame.weather)
+      snowDepth = coatingDepth(this.frame.weather)
     this.soaked = this.snowPending = false
     this.canopy()
     const { ice } = this.frame
@@ -910,7 +913,7 @@ export class Pipeline {
     if (!web.usable) return true
     const basis = site ? this.toSite : Matrix.Invert(incoming!.computeWorldMatrix(true))
     const sun = Vector3.TransformNormal(frame.sunward, basis).normalize()
-    const snow = deepest(weather) > 0 && this.snowMargin <= 128 || weather.shipSnow > 0
+    const snow = coatingDepth(weather) > 0 && this.snowMargin <= 128 || weather.shipSnow > 0
     maps.update(web.surveySource(), sun, plan, surveyBudget, surveyBudget.limit * (snow ? .625 : 1))
     if (!site) return false
     this.roof = maps.roof

@@ -245,6 +245,7 @@ export function createLand(
       'focus',
       'detailGrain',
       'mantle',
+      'snowLine',
       'shoreLevel',
       ...(openCountry ? airUniforms : []),
       'waterLimits',
@@ -329,7 +330,7 @@ export function createLand(
     if (pipeline) slopes.onBindObservable.add(() => {
       const effect = slopes.getEffect()
       if (!effect) return
-      effect.setFloat4('mantle', ...pipeline.mantle)
+      pipeline.bindGroundSnow(effect)
       if (openCountry) pipeline.bindTerrainAir(effect)
       pipeline.bindGroundRain(effect, true)
     })
