@@ -1,3 +1,4 @@
+import { fall } from '../src/sandbox/land/curve.ts'
 import { plantKinds } from '../src/sandbox/genesis/species.ts'
 import { limbs as shader } from '../src/sandbox/genesis/limbs.wgsl.ts'
 import { grownBit, limbMesh, quadsFrom } from '../src/sandbox/genesis/farview.ts'
@@ -51,6 +52,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
         engine.bindUniformBufferBase(plantKinds(scene).getBuffer(),0,'PlantKinds')
         for (const [name,map] of Object.entries(textures)) effect.setTexture(name,map)
         effect.setMatrix('world',Matrix.Identity())
+        effect.setFloat('curvature',fall(1))
         effect.setMatrix('worldViewProjection',projection)
         effect.setFloat3('cameraPosition',0,d*s,d*c)
         effect.setFloat3('climateAir',0,mode === 'wet' ? .7 : 0,1)

@@ -1,3 +1,4 @@
+import { fall } from '../src/sandbox/land/curve.ts'
 import { crossed as shader } from '../src/sandbox/land/foliage.wgsl.ts'
 
 // Test each plane separately. Drawing all three at once can hide a broken
@@ -42,6 +43,7 @@ export async function crossed({ scene, engine, fragment, Matrix, VertexBuffer, R
           engine.bindBuffers(buffers,index,effect)
           for (const [name,map] of Object.entries(textures)) effect.setTexture(name,map)
           effect.setMatrix('world',Matrix.Identity())
+          effect.setFloat('curvature',fall(1))
           effect.setMatrix('worldViewProjection',projection)
           effect.setFloat3('cameraPosition',0,d*s,d*c)
           effect.setFloat3('climateAir',0,mode === 'wet' ? .7 : 0,1)

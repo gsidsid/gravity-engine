@@ -1,3 +1,5 @@
+import { fall } from '../src/sandbox/land/curve.ts'
+import { globe, older } from '../src/sandbox/simulation/body.ts'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import { vertexSource } from '../src/sandbox/land/surface.wgsl.ts'
 import { fragmentSource } from '../src/sandbox/land/appearance.wgsl.ts'
@@ -41,7 +43,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
       fires:{burnt:[1,0,0,0],mist:true}, clearFires:{burnt:[1,0,0,0]},
       snowLine:{mist:true,limit:3}, spray:{mist:true,tide:20},
     } : {
-      soil:{}, grass:{pasture:[1,0,0,0]},
+      soil:{}, globe:{radius:globe.radius_m}, older:{radius:older.radius_m}, grass:{pasture:[1,0,0,0]},
       sideGrass:{pasture:[1,0,0,0],normal:[.4,.9165,0]},
       dimGrass:{pasture:[1,0,0,0],dim:true},
       dusting:{line:[.045,-9,-1]}, valley:{line:[.045,3429,4222]}, sand:{arid:[0,1,0,0]},
@@ -74,7 +76,11 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
       program.draw(effect => {
         engine.bindBuffers(buffers,index,effect)
         for (const [name,map] of Object.entries(textures)) effect.setTexture(name,map)
-        effect.setMatrix('world',Matrix.Identity())
+        // Reuse a single compiled material at 2 km on successive bodies.
+        // If the vertex uses the prior radius, the wrong height clips it.
+        const x = settings.radius ? 2000 : 0
+        effect.setMatrix('world',Matrix.Translation(x,0,0))
+        effect.setFloat('curvature',fall(1,settings.radius))
         if (air) {
           // A patch at a fixed 5 km camera depth. Use real perspective W
           // and exercise the actual four attachment writes at this range.
@@ -86,8 +92,10 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
           effect.setFloat4('airColumn',19.5,0,.0481,1)
           effect.setFloat4('airLimits',settings.limit ?? 1000,.5/6371000,settings.tide ?? -1200,.001)
         } else {
-          effect.setMatrix('worldViewProjection',vp)
-          effect.setFloat3('cameraPosition',0,range,0)
+          const projection = vp.clone()
+          projection.setTranslationFromFloats(0,0,fall(x,settings.radius))
+          effect.setMatrix('worldViewProjection',projection)
+          effect.setFloat3('cameraPosition',x,range,0)
         }
         effect.setFloat3('climateAir',settings.dim ? .8 : 0,0,0)
         effect.setFloat3('snowLine',...(settings.line ?? [0,0,1]))

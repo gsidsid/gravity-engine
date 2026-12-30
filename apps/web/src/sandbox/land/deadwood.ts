@@ -310,7 +310,7 @@ export function* createDeadwood(
   })
   surfaceMaterial(material, 'cutout')
   material.backFaceCulling = false
-  material.setTexture('grit', grit).setFloat('curvature', fall(1))
+  material.setTexture('grit', grit)
   const build = (mesh: Mesh) => {
     mesh.parent = root
     mesh.isPickable = false

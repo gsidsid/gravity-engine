@@ -1,5 +1,6 @@
 import { blend, fading } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
+import { curveWGSL } from './curve.ts'
 import { natural } from './foliage.wgsl.ts'
 import { leafSurface, skylight } from './planting.wgsl.ts'
 
@@ -21,7 +22,7 @@ ${shared}
 ${skylight}
 uniform worldViewProjection: mat4x4f;
 uniform cameraPosition: vec3f;
-uniform curvature: f32;
+${curveWGSL}
 uniform detailGrain: f32;
 uniform woodFrame: f32;
 uniform woodPixel: f32;
@@ -87,7 +88,7 @@ fn place() {
   vertexOutputs.ground = p;
   vertexOutputs.pigment = vec3f(skylight(site.yz),site.w);
   let plane = (world*vec4f(p,1.)).xz;
-  p.y -= dot(plane,plane)*uniforms.curvature;
+  p.y -= fall(plane);
   vertexOutputs.eye = uniforms.cameraPosition - (world*vec4f(p,1.)).xyz;
   vertexOutputs.position = uniforms.worldViewProjection*vec4f(p,1.);
 }

@@ -2,6 +2,7 @@ import { prepareLanding } from '../renderer/landing'
 import { airUniforms } from '../renderer/terrainAir'
 import { cloudCoverOf } from '../sky/cloudscape'
 import type { Felled } from '../simulation/schema'
+import { bodyOf } from '../simulation/body'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { routeMapName } from '../districts/streets'
 import { routes, bins } from '../districts/routes'
@@ -29,7 +30,7 @@ import type { LensPath } from './lensPath'
 import { follow, grain } from '../view/detail'
 import { patchHeight, rimWidth } from './morph'
 import { createDeadwood } from './deadwood'
-import { bend } from './curve'
+import { bend, fall } from './curve'
 import { createBoulders } from './boulders'
 import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
 import type { RubbleData, RubbleKey } from './rubble'
@@ -146,6 +147,7 @@ export function createLand(
     uniforms: [
       'world',
       'worldViewProjection',
+      'curvature',
       'cameraPosition',
       'sun',
       'mist',
@@ -506,8 +508,10 @@ export function createLand(
     wind = new Vector4(),
     direction = new Vector2()
   const materials: ShaderMaterial[] = []
+  const curvature = fall(1, bodyOf(data).radius_m)
   function light(material: ShaderMaterial) {
     materials.push(material)
+    if (material.options.shaderLanguage === ShaderLanguage.WGSL) material.setFloat('curvature', curvature)
     material.setTexture('exposure', exp).setVector3('mist', sky)
     if (cover)
       material

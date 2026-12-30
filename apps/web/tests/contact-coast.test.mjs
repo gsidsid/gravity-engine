@@ -8,7 +8,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { initSync, landscape } from '../src/pkg/gravity.js'
 import { grid } from '../src/sandbox/land/field.ts'
 import { groundOf } from '../src/sandbox/land/groundwork.ts'
-import { goTo } from '../src/sandbox/simulation/body.ts'
+import { globe, goTo } from '../src/sandbox/simulation/body.ts'
 import { unpack } from '../src/sandbox/simulation/survey.ts'
 
 // Exercise the real handoff and ShaderMaterial uniforms without a canvas.
@@ -49,6 +49,12 @@ test('the coast follows the displayed contact width through a late survey, loss 
   const ocean = createOcean(scene)
   t.after(() => { ocean.dispose(); land.dispose(); scene.dispose(); engine.dispose() })
   const ground = scene.getMaterialByName('Contact ecology')
+  // Both shader modules loaded before switching the flight to this globe.
+  // A root 2 km away must drop two metres on this survey.
+  for (const m of [ground, scene.getMaterialByName('Mountain ecology')]) {
+    assert.equal(m._floats.curvature, .5 / globe.radius_m)
+    assert.equal(m._floats.curvature * 2000 ** 2, 2)
+  }
   const water = scene.getMaterialByName('Swell and whitecaps')
   const bind = () => ocean.setGround(land.heights, land.above, land.seabed)
   bind()

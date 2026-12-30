@@ -10,6 +10,11 @@ if (process.argv.includes('--gpu')) test('blades and litter share terrain height
     const {pixels, green, tag, hashes} = rows[kind+'.dry']
     assert.ok(pixels > 10 && green > 30 * pixels)
     assert.equal(tag, 0)
+    for (const planet of ['globe','older']) {
+      const placed = rows[kind+'.'+planet]
+      const y = rows[kind+'.dry'].y / pixels
+      assert.ok(Math.abs(placed.y/placed.pixels - y) < 1, kind + ' lost contact on ' + planet)
+    }
     const wet = rows[kind+'.wet']
     assert.equal(wet.pixels, pixels)
     assert.equal(wet.tag, 127 * pixels)

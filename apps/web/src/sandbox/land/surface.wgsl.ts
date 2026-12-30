@@ -1,4 +1,4 @@
-import { RADIUS } from '../simulation/schema.ts'
+import { curveWGSL } from './curve.ts'
 import { header } from '../renderer/contactWater.ts'
 import { across, axisColumn, axisWidth, below, insetColumn, insetStride } from './footing.ts'
 import { cell, finest, quads, spacing } from './tile.ts'
@@ -88,6 +88,7 @@ varying illumination: vec2f;
 
 export const vertexSource = /* wgsl */ `
 ${terrainInputs}
+${curveWGSL}
 uniform worldViewProjection: mat4x4f;
 attribute position: vec3f;
 attribute climate: vec4f;
@@ -190,7 +191,7 @@ fn main(input: VertexInputs) -> FragmentInputs {
 
   var sunk = vertex;
   let world = (uniforms.world * vec4f(vertex, 1.)).xz;
-  sunk.y -= dot(world, world) * ${0.5 / RADIUS} + inset;
+  sunk.y -= fall(world) + inset;
   let sight = (uniforms.world * vec4f(sunk, 1.)).xyz - uniforms.cameraPosition;
   // Push submerged ground away along the same ray to preserve the
   // distant ocean where the depth buffer cannot separate the surfaces.

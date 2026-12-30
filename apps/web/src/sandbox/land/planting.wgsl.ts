@@ -1,4 +1,4 @@
-import { RADIUS } from '../simulation/schema.ts'
+import { curveWGSL } from './curve.ts'
 import { scarLimit } from '../light/wash.ts'
 import { encodeNormal } from '../light/normal.wgsl.ts'
 import { crownSpan } from './crownLight.ts'
@@ -24,6 +24,7 @@ fn skylight(grid: vec2f) -> vec2f {
 // lattice, then the tile atlas. Only curvature depends on the world origin.
 export const plantGround = /* wgsl */ `
 ${terrainHeight}
+${curveWGSL}
 uniform bounds: vec4f;
 uniform nested: f32;
 uniform sun: vec3f;
@@ -43,7 +44,7 @@ fn cellOffset(p: vec2f) -> vec2f {
 
 fn rooted(p: vec2f, world: vec2f, fallback: f32) -> f32 {
   let bounds = uniforms.bounds;
-  let drop = dot(world,world) * ${.5 / RADIUS};
+  let drop = fall(world);
   if (all(p > bounds.xy) && all(p < bounds.zw)) {
     let size = vec2i(textureDimensions(heightfield));
     var uv = (p - bounds.xy) / (bounds.zw - bounds.xy) * vec2f(size - 1);

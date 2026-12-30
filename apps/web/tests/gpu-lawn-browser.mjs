@@ -1,3 +1,5 @@
+import { fall } from '../src/sandbox/land/curve.ts'
+import { globe, older } from '../src/sandbox/simulation/body.ts'
 import { plantKinds } from '../src/sandbox/genesis/species.ts'
 import { blades, tufts, debris } from '../src/sandbox/genesis/lawn.wgsl.ts'
 import { jetLimit, wakeLimit } from '../src/sandbox/particles/airflow.ts'
@@ -44,7 +46,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       width:size, height:size, attributeNames:Object.keys(buffers), samplers:Object.keys(textures),
       defines:['#define WOODLAND'], outputs:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
     })
-    const modes = ['dry','wet','snow','high','slope','opposite','nested','shade']
+    const modes = ['dry','wet','snow','high','slope','opposite','nested','shade','globe','older']
     if (!litter) modes.push('wind','gust','wake','jet')
     for (const mode of modes) {
       program.draw(effect => {
@@ -52,9 +54,15 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
         engine.bindBuffers(buffers,index,effect)
         if (litter) engine.bindUniformBufferBase(plantKinds(scene).getBuffer(),0,'PlantKinds')
         for (const [name,map] of Object.entries(textures)) effect.setTexture(name,map)
-        effect.setMatrix('world',Matrix.Identity())
-        effect.setMatrix('worldViewProjection',vp)
-        effect.setFloat3('cameraPosition',0,.25,mode === 'high' ? 500 : far ? 52 : 2)
+        const radius = ({globe,older})[mode]?.radius_m
+        const x = radius ? 2000 : 0, drop = fall(x,radius)
+        const projection = vp.clone()
+        projection.setTranslationFromFloats(0,1.5*drop - .8,.5)
+        effect.setMatrix('world',Matrix.Translation(x,0,0))
+        effect.setFloat3('site',x,0,0)
+        effect.setFloat('curvature',fall(1,radius))
+        effect.setMatrix('worldViewProjection',projection)
+        effect.setFloat3('cameraPosition',x,.25-drop,mode === 'high' ? 500 : far ? 52 : 2)
         effect.setFloat3('climateAir',0,mode === 'wet' ? .7 : 0,1)
         effect.setFloat4('moisture',mode === 'wet' ? 1 : 0,1,1,0)
         effect.setFloat3('sun',.6,.8,0)
