@@ -93,8 +93,14 @@ function fairlead(b:Car){
   t.pipe(brass,[.123,1.371,-2.943],[.123,1.371,-3.063],.078,mid?16:8)
   t.pipe(seal,[.123,1.371,-3.052],[.123,1.371,-3.092],.068,12)
   if(!mid)return
-  edge(b,[-.254,1.129,z-.166],f,coal,.517,.106,.058,.023)
-  type(b,[-.254,1.129,z-.166],f,'KEEP CLEAR',.423,.06)
+  // Seat the warning on the fairlead's upper flange. The low corner
+  // clears the closer, 1.098 m high tow beam even from bumper height.
+  // Keep both roller journals and the test socket fully accessible.
+  // Return the heel past the forward edge of the cable socket so the
+  // outboard driver can still read the R across the full length of it.
+  const caution:V=[-.247,1.169,z-.188]
+  edge(b,caution,f,coal,.430,.087,.080,.015)
+  type(b,caution,f,'KEEP CLEAR',.365,.051)
   scrub(b,[.229,1.113,z-.1295],f,.392,.044,471)
 }
 

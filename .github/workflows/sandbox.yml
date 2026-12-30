@@ -1,4 +1,4 @@
-name: Capital kerbcuff1549 study
+name: Capital kerbretain1604 study
 on:
   workflow_dispatch:
 permissions:
@@ -43,34 +43,34 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: rivaBody2
+      - name: backstopFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=$([ "$MISSION" = snowport ] && echo 1 || printf 0) THEMES=$name node tools/capital/dispatch/rivaBody2.mjs 2>&1 | tee rivaBody2.txt
-      - name: rivaFold
+          SHEET=1 THEMES=$name node tools/capital/dispatch/backstopFit.mjs 2>&1 | tee backstopFit.txt
+      - name: coachwork
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rivaFold.mjs 2>&1 | tee rivaFold.txt
-      - name: rivaWell
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachwork.mjs 7 2>&1 | tee coachwork.txt
+      - name: fleetcheck
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rivaWell.mjs 2>&1 | tee rivaWell.txt
-      - name: rivaDrawFit2
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 2 5 2>&1 | tee fleetcheck.txt
+      - name: bondplateSight
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=$([ "$MISSION" = snowport ] && echo 1 || printf 0) THEMES=$name node tools/capital/dispatch/rivaDrawFit2.mjs 2>&1 | tee rivaDrawFit2.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/bondplateSight.mjs 2>&1 | tee bondplateSight.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcuff1549-${{ matrix.mission }}
+          name: kerbretain1604-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
