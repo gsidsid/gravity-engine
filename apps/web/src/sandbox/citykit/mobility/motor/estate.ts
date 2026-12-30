@@ -1,5 +1,5 @@
 import { frontLid } from './ordoPress'
-import { ordoSide } from './ordoSide'
+import { ordoSide, ordoLatch } from './ordoSide'
 import { type Car, sides, iron, steel, seal } from '../../../urban/fleet/schedule'
 import { type V, Z, X, Y } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
@@ -190,24 +190,27 @@ function leaves(b:Car,s:number){
   }
 }
 
-// The pivot and the thumb return use a single pressing. Its two
-// end stations disappear into the same cheek that carries the jamb.
-// The finger recess sits below a painted paddle and its milled edge.
-// Neither handle has an extra, flat octagonal backing plate.
+// The release pivots against a fixed cap. Its two end stations turn
+// into the door, and the centre rolls under to give the fingers a
+// return on the back of the lever, above the recessed weather boot.
 function latch(b:Car,s:number,front:boolean){
-  const z=front?.073:-.698
+  const z=front?ordoLatch.front:ordoLatch.rear
+  const {height}=ordoLatch
   const line=[
-    [-.132,-.013,.004],[-.117,-.002,.009],[-.107,.006,.018],
-    [-.086,.011,.024],[-.057,.016,.026],[.051,.016,.025],
-    [.084,.012,.021],[.102,.008,.014],[.114,.002,.008],[.124,-.01,.004],
+    [-.132,-.013,.004],[-.117,-.002,.011],[-.107,.006,.019],
+    [-.086,.013,.026],[-.057,.016,.029],[.044,.016,.029],
+    [.049,.0135,.028],[.052,.0135,.028],[.057,.016,.029],
+    [.09,.012,.024],[.112,.004,.012],[.124,-.01,.004],
   ]
-  const rows=line.filter((_,j)=>b.fine||!(b.mid?[1,4,7]:[1,2,4,5,7]).includes(j)).map(([u,d,h])=>{
-    const [,,,x,y]=rib(estateFrame,z+u)
-    const p=(a:number,k:number):V=>[(x+d+a)*s,y-.035+h*k,z+u]
-    return [p(-.029,-1.09),p(.001,-1.17),p(.004,-.983),
-      p(.003,-.77),p(.001,-.43),p(.003,-.18),p(.009,-.12),
-      p(.014,-.24),p(.016,-.14),p(.016,.014),p(.014,.13),
-      p(.012,.52),p(.009,.74),p(.006,.92),p(.002,1.02),p(-.035,1.11)]
+  const rows=line.filter((_,j)=>b.fine||(b.mid?[0,2,3,5,9,10,11]:[0,3,9,10,11]).includes(j)).map(([u,d,h])=>{
+    // The utility paddle is long enough for a gloved hand. Give
+    // both leaves a straight pivot, independent of the rolling wing.
+    const x=front?.916:.931
+    const p=(a:number,k:number):V=>[(x+d+a)*s,height+h*k,z+.815*u]
+    return [p(-.029,-1.29),p(-.014,-1.16),p(-.009,-.93),
+      p(-.011,-.72),p(-.013,-.42),p(-.011,-.19),p(.001,.008),
+      p(.011,-.21),p(.016,-.13),p(.017,.004),p(.016,.159),
+      p(.014,.52),p(.009,.78),p(.006,.92),p(.002,1.02),p(-.035,1.11)]
   })
   if(!b.fine){
     const short=rows.map(r=>b.mid?[r[0],r[2],r[5],r[7],r[9],r[12],r[14],r[15]]:
@@ -219,15 +222,20 @@ function latch(b:Car,s:number,front:boolean){
   }
   press(b,b.ink,rows,-s,0,2)
   press(b,black,rows,-s,2,4)
-  press(b,obsidian,rows,-s,4,7)
-  press(b,iron,rows,-s,7,8)
-  press(b,nickel,rows,-s,8,9)
-  press(b,b.ink,rows,-s,9,13)
+  press(b,seal,rows,-s,4,7)
+  // Press the moving and fixed parts separately. A single 2.45 mm
+  // shadow line continues through the lower reveal and the paint.
+  const lever=rows.slice(0,7),cap=rows.slice(7)
+  press(b,black,rows.slice(6,8),-s,7,13)
+  for(const part of [lever,cap]){
+    press(b,iron,part,-s,7,8)
+    press(b,part===lever?nickel:satin,part,-s,8,9)
+    press(b,b.ink,part,-s,9,13)
+  }
   press(b,black,rows,-s,13,14)
   press(b,b.ink,rows,-s,14,15)
   if(front){
-    const [,,,x,y]=rib(estateFrame,z+.063)
-    const pt=(k:number):V=>[s*(x+k),y-.025,z+.063]
+    const pt=(k:number):V=>[s*(.916+k),height+.01,z+.061]
     b.t.pipe(iron,pt(.017),pt(.031),.0052,10)
     b.t.pipe(steel,pt(.028),pt(.0318),.0027,8)
   }
