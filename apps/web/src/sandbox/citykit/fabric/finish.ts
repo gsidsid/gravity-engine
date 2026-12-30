@@ -1,3 +1,4 @@
+import { courtFinish } from '../garages/thresholdFinish'
 import { arcadeChart, arcadePatina } from '../fitout/arcadePatina'
 
 // PortMetal uses one shared program for structures, marked pavement,
@@ -350,5 +351,6 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
   }
 }
 ${arcadePatina}
+${courtFinish}
 #endif
 `
