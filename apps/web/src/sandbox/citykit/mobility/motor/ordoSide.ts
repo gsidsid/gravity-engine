@@ -204,7 +204,16 @@ export function ordoSide(b:Car,f:Frame,s:number,section:(f:Frame,z:number)=>Rib)
         lip.push(fold)
       }else{
         const raised=(d:number)=>Math.min(b.half-.003,s*cap[0]+d)
-        const fold=[toe(wall,0),toe(raised(-.013),0)]
+        // The rear tub is wider than the steering tub. Give the inner
+        // shell its own concentric sprung-felt sleeve so the 48 mm
+        // service opening does not read as an empty tunnel to the axle.
+        const fold=[toe(wall,0)]
+        if(fine)fold.push(toe(.612,-.012),toe(.691,-.018),
+          toe(.702,-.018+.004*Math.sin(alpha)),toe(.713,-.018))
+        fold.push(toe(.741,-.021))
+        if(fine)fold.push(toe(.769,-.021),toe(.788,-.015))
+        if(mid)fold.push(toe(.803,-.012))
+        fold.push(toe(raised(-.013),0))
         // Bring the doubled edge back into the stone guard at the
         // spring line. Retain full width over the wheel's crown.
         const draw=fine?.01*Math.cos(alpha)**2:0
@@ -225,9 +234,12 @@ export function ordoSide(b:Car,f:Frame,s:number,section:(f:Frame,z:number)=>Rib)
       if(fine)press(b,iron,lip,-s,land+2,land+3)
       press(b,b.ink,lip,-s,lip[0].length-2)
     }else{
-      press(b,seal,lip,-s,0,1)
-      if(fine)press(b,iron,lip,-s,1,3)
-      press(b,panel,lip,-s,fine?3:1)
+      const felt=fine?6:1,edge=fine?9:mid?3:2
+      press(b,lining,lip,-s,0,felt)
+      if(fine)press(b,black,lip,-s,felt,felt+1)
+      press(b,seal,lip,-s,fine?felt+1:felt,edge)
+      if(fine)press(b,iron,lip,-s,edge,edge+2)
+      press(b,panel,lip,-s,fine?edge+2:edge)
     }
     for(const edge of [lip[0],lip.at(-1)!]){
       const p=at(wall,edge[0][1],edge.at(-1)![2])

@@ -6,11 +6,12 @@ import { sheet } from '../motor/die'
 import { coal } from './shop'
 import { vesperEnds } from './vesperEnds'
 import { vesperDoors } from './vesperDoors'
+import { vesperWing } from './vesperWell'
 
 export const vesper:Body={
   ink:oxblood,accent:silver,blind:1,paintwork,
   frame:{
-    rear:-1.942,front:1.158,arch:.379,welt:.029,
+    rear:-1.942,front:1.158,arch:.379,welt:.029,wing:vesperWing,
     ribs:[
       [-2.211,.227,.876,.875,.790,.738,.853,0],
       [-2.079,.219,.887,.904,.848,.783,.909,.002],
