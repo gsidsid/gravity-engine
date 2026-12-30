@@ -74,6 +74,11 @@ export function spill(root: TransformNode) {
         // Hold axial intensity near .78 of the calibrated power. The
         // wet-surface beam below still receives the full measured value.
         const haloPower = end ? .794 * power : power
+        // A long stop guide is a resolved luminous panel, not a bare
+        // runway marker. Match its horizontal second moment to the
+        // soft core in Haze: sigma² = span²/12 = radius²/2. A resolved
+        // guide supplies its own core, retaining the scatter and pool.
+        const radius = !end ? .182 : guide ? (slot === 17 ? .43 : .37) / Math.sqrt(6) : .113
         for (let hand = -1; hand <= 1; hand += 2) {
           let j = EMBER * haze.count++
           halo(data, j, world, x + hand * pair[3], y + hand * pair[4], z + hand * pair[5])
@@ -82,7 +87,7 @@ export function spill(root: TransformNode) {
           data[j++] = color[0]
           data[j++] = color[1]
           data[j++] = color[2]
-          data[j++] = end ? 0.113 : 0.182
+          data[j++] = radius
           data[j++] = along * p.dx
           data[j++] = down
           data[j++] = along * p.dz
