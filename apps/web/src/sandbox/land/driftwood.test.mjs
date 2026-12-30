@@ -11,6 +11,7 @@ import { beds, harvest, row, wetSurvey } from './driftwood.ts'
 import { emptySeat, grain } from '../simulation/survey.ts'
 import { adopt, look, seen, sharpen } from '../view/detail.ts'
 import { finish } from '../view/slices.ts'
+import { trackFlight } from '../renderer/motionDetail.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -38,8 +39,9 @@ function marsh(seed, side = 3, step = 4) {
   }
 }
 
-function fixture(t, data) {
+function fixture(t, data, speed = 0) {
   const engine = new NullEngine(), scene = new Scene(engine)
+  trackFlight(scene, 0, [speed, 0, 0])
   const root = new TransformNode('Ground', scene)
   const tex = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
   const growing = createDeadwood(root, data, [], tex, [])
@@ -165,6 +167,27 @@ test('a fast high pass suspends hidden beds and a sudden stop restores the full 
   assert.deepEqual(counts(scene), counts(full.scene))
 })
 
+test('a fast crossing avoids bulk harvest, then a stop restores the same beds without a camera move', t => {
+  const { wood, scene, far } = fixture(t, marsh(55, 49, 16), 300)
+  const idle = fixture(t, marsh(55, 49, 16))
+  const eye = { x: 64, y: 4, z: 64 }
+  let time = 0
+  t.mock.method(performance, 'now', () => time += .5)
+  wood.update(eye)
+  assert.ok(far.isEnabled())
+  const first = far.forcedInstanceCount
+  for (let i = 0; i < 60; i++) {
+    wood.update(eye)
+    idle.wood.update(eye)
+  }
+  assert.equal(far.forcedInstanceCount, first, 'no background refill while passing')
+  assert.ok(first < idle.far.forcedInstanceCount)
+  trackFlight(scene, .25, [0, 0, 0])
+  for (let i = 0; i < 60; i++) wood.update(eye)
+  const counts = s => s.meshes.map(m => m.isEnabled() ? m.forcedInstanceCount : 0)
+  assert.deepEqual(counts(scene), counts(idle.scene))
+})
+
 test('a failed worker yields to bounded local work and its late packets cannot replace contact', (t) => {
   const prior = globalThis.Worker, navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   let lane, stops = 0
@@ -202,6 +225,18 @@ test('a failed worker yields to bounded local work and its late packets cannot r
   wood.dispose()
   stale()
   assert.equal(stops, 1)
+  const blocked = fixture(t, marsh(6, 49, 16), 300)
+  const previous = lane
+  blocked.wood.update(eye)
+  assert.equal(lane, previous, 'fast launch should not start a bulk worker')
+  const crossing = fixture(t, marsh(6, 49, 16))
+  crossing.wood.update(eye)
+  assert.notEqual(lane, previous)
+  trackFlight(crossing.scene, .5, [300, 0, 0])
+  crossing.wood.update(eye)
+  assert.equal(stops, 2, 'acceleration cancels the active worker')
+  lane.onmessage({ data: [{ i: -1, plants: new Float32Array(row) }] })
+  assert.ok(crossing.far.isEnabled(), 'keep the trees already on screen')
 })
 
 test('wet beds keep roots and age at a survey handoff, including the trailing edge but not a chain of old charts', (t) => {

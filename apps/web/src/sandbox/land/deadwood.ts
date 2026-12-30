@@ -14,6 +14,7 @@ import { random, type LandData } from './field.ts'
 import { beds, harvest, row, variants, wetSurvey, type Bed, type Harvest } from './driftwood.ts'
 import { fading, grain, reach, seen } from '../view/detail.ts'
 import { passingGround } from './motionDetail.ts'
+import { flightDetail } from '../renderer/motionDetail.ts'
 import { forms } from '../view/forms.ts'
 import { emptySeat, grain as channels, type Seat } from '../simulation/survey.ts'
 import { sameChart } from '../simulation/stations.ts'
@@ -285,7 +286,8 @@ export function* createDeadwood(
   coordinate: readonly [(v: number) => number, (v: number) => number],
   terrain?: { owner: TransformNode },
 ) {
-  const threaded = typeof Worker !== 'undefined' && (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
+  const scene = root.getScene()
+  const threaded = !flightDetail(scene).preparing && typeof Worker !== 'undefined' && (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
   let transfer: Seat | undefined
   const areas = yield* beds(data, threaded ? (start, stop) => {
     // The original survey stays under the craft. Copy only wet strips
@@ -299,7 +301,6 @@ export function* createDeadwood(
   let prior = rolling && terrain.owner !== root ? standing.get(terrain.owner) : undefined
   if (prior && !sameBeds(data, prior.data)) prior = undefined
   if (!areas.length && !prior) return
-  const scene = root.getScene()
   const material = new ShaderMaterial('Dead wood', scene, deadwoodSurface, {
     shaderLanguage: ShaderLanguage.WGSL,
     defines: flags.filter(flag => flag === '#define WOODLAND'),
@@ -453,6 +454,9 @@ export function* createDeadwood(
     const packet = transfer
     transfer = undefined
     for (let i = 0; i < areas.length; i++) if (!drawn[i]) work.push(i)
+    // On a fly-through, keep the sparse bed list. A full survey sort or
+    // a bulk background harvest is useful only when the ship stays here.
+    if (flightDetail(scene).preparing) return
     if (!packet || !data.seat || work.length < 16) return nearestFirst(x, z)
     try {
       const lane = new Worker(new URL('./driftwood.worker.ts', import.meta.url), { type: 'module' })
@@ -484,7 +488,7 @@ export function* createDeadwood(
       lane.postMessage({ data: habitat, beds, x, z }, [beds.buffer, packet.cover.buffer, packet.heights.buffer])
     } catch { stop() }
   }
-  let passing = false
+  let passing = false, previous = 0
   function update(eye: { x: number; y?: number; z: number }, velocity?: { x: number; y: number; z: number }) {
     if (closed) return
     const { x, z, y = 0 } = eye, frame = scene.getFrameId()
@@ -492,11 +496,15 @@ export function* createDeadwood(
     material.setFloat('detailGrain', grain()).setFloat('woodPixel', pixel).setFloat('woodFrame', frame)
     carry()
     if (!Number.isFinite(atX)) start(x, z)
-    const travelling = Math.hypot(x - atX, y - atY, z - atZ) >= margin || grain() !== lens
+    const { preparing } = flightDetail(scene)
+    if (preparing && worker) stop()
     const now = cameraEdges(scene.activeCamera, planes)
+    const travelling = preparing !== previous || Math.hypot(x - atX, y - atY, z - atZ) >= margin ||
+      grain() !== lens || preparing > 0 && !inFrame({ edges }, { edges: now }, swing)
+    previous = preparing
     passage.course(velocity)
     const forecast = !worker && cursor < work.length && passage.move(x, y, z, now)
-    let next = -1
+    let next = -1, second = -1
     if (cursor < work.length && travelling) {
       // A fast craft never waits for the survey worker under its feet.
       // Above the beds, leave them to that worker until they're in reach.
@@ -504,7 +512,10 @@ export function* createDeadwood(
         height: tallest, pixel, fadeFrom: reach(tallest, fading.from), fadeEnd: reach(tallest),
         rampMs: 12 * Math.min(50, scene.getEngine().getDeltaTime()), measured: { low: 0, high: 0 },
       }
-      let nearest = detail.fadeEnd ** 2
+      // The innermost 48 m never fade in. Even the fastest band keeps
+      // that disc plus a full movement margin until the list is rebuilt.
+      const contact = 96 - (margin / 2) * preparing
+      let nearest = detail.fadeEnd ** 2, spare = nearest
       for (let i = 0; i < areas.length; i++) {
         const bed = areas[i]
         if (drawn[i]) continue
@@ -512,25 +523,39 @@ export function* createDeadwood(
         const dx = Math.max(0, Math.abs(bed.x - x) - bed.half)
         const dz = Math.max(0, Math.abs(bed.z - z) - bed.half)
         const distance = dx * dx + dy * dy + dz * dz
-        if (distance <= 96 * 96) {
+        if (distance <= contact * contact) {
           receive(i, grow(bed), -12)
-        } else if (forecast && distance < nearest) {
+        } else if ((forecast || preparing) && distance < (preparing ? spare : nearest)) {
           const side = 2 * bed.half
           detail.measured.low = bed.bottom
           detail.measured.high = bed.top
-          const rank = passage.priority(bed.x / side - .5, bed.z / side - .5, side, tallest, tallest, detail.fadeEnd, detail)
-          // A plot entering the view takes precedence over visible work
-          // twice as far away. Never replace a completed bed.
+          // Prefer beds whose centres enter the lens, including during
+          // a camera cut. The swept estimate can also nominate edge beds.
+          const central = preparing && (!now || !misses(now, bed.x - x, (bed.top + bed.bottom) / 2 - y,
+            bed.z - z, tallest + (bed.top - bed.bottom) / 2))
+          const rank = central ? 2 : forecast
+            ? passage.priority(bed.x / side - .5, bed.z / side - .5, side, tallest, tallest, detail.fadeEnd, detail)
+            : 0
+          if (!rank) continue
           const score = rank === 2 ? distance : 4 * distance
-          if (rank && score < nearest) { nearest = score; next = i }
+          if (score < nearest) {
+            spare = nearest
+            second = next
+            nearest = score
+            next = i
+          } else if (score < spare) {
+            spare = score
+            second = i
+          }
         }
       }
     }
     if (!worker && cursor < work.length) {
-      if (forecast) {
-        // One new bed per change of the instance list. The contact rim
-        // above remains unconditional through a pass or a sudden stop.
+      if (forecast || preparing) {
+        // No worker or background catch-up at speed. The extra bed
+        // replaces those bulk jobs, keeping turns covered.
         if (next >= 0) receive(next, grow(areas[next]), frame)
+        if (preparing && second >= 0) receive(second, grow(areas[second]), frame)
       } else {
         // Resume around the camera after a crossing, skipping all the
         // contact beds since launch. Worker replies still use the old
@@ -542,7 +567,7 @@ export function* createDeadwood(
           if (!drawn[i]) receive(i, grow(areas[i]), frame)
         }
       }
-      passing = !!forecast
+      passing = !!(forecast || preparing)
     }
     const moved = travelling || !inFrame({ edges }, { edges: now }, swing) ||
       Math.hypot(root.position.x - siteX, root.position.z - siteZ) > margin
