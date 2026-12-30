@@ -14,6 +14,8 @@ const brow=metal.satin(0x3c474c),faceplate=metal.satin(0x263034)
 const sink=metal.carbon(0x101618), matrix=metal.satin(0x404645)
 const foil=metal.turned(0x707064),ash=metal.carbon(0x22272a)
 const manganese=metal.satin(0x343534),aero=metal.carbon(0x181b1c)
+const inner=metal.carbon(0x0b1013),blackened=metal.satin(0x343632)
+const nickel=metal.turned(0x776e61)
 
 // Central charge-air opening. The pressing dies back onto an inset
 // core. The die line on each side of the mouth transfers straight to
@@ -200,16 +202,18 @@ function curtain(b:Car,q:number){
   rim.push(rim[0])
   if(mid){
     press(b,b.ink,rim,q,0,3)
-    press(b,aero,rim,q,3,5)
-    press(b,iron,rim,q,5,7)
-    press(b,seal,rim,q,7,8)
+    press(b,aero,rim,q,3,4)
+    press(b,blackened,rim,q,4,5)
+    press(b,iron,rim,q,5,6)
+    press(b,sink,rim,q,6,7)
+    press(b,inner,rim,q,7,8)
   }else{
     const stock=rim.map(v=>[v[0],v[4],v[8]])
     press(b,b.ink,stock,q,0,1)
     press(b,seal,stock,q,1,2)
   }
-  const well=at(.711,.334,-.046)
-  for(let i=1;i<rim.length;i++)t.face([rim[i-1][8],rim[i][8],well],seal,[q*.46,0,1])
+  const well=mid?at(.704,.333,-.061):at(.711,.334,-.046)
+  for(let i=1;i<rim.length;i++)t.face([rim[i-1][8],rim[i][8],well],inner,[q*.46,0,1])
   // Keep a tall, unobstructed bypass outboard of the primary vane.
   // The second blade turns the flow inboard. Three short inlets tap
   // that high-pressure side on the same pitch as the centre shutters.
@@ -220,15 +224,16 @@ function curtain(b:Car,q:number){
       const y=.214+.256*u
       const tip=fine?.02*ease((u-.788)/.141)+.01*ease((.174-u)/.174):0
       const p=(r:number,k:number)=>at(x+r,y,k+shift-tip)
-      return [p(-.022,-.086),p(-.012,-.027),p(-.004,-.012),p(.001,-.011),
-        p(.006,-.016),p(.014,-.052),p(.017,-.084)]
+      return [p(-.022,-.102),p(-.012,-.031),p(-.004,-.012),p(.001,-.011),
+        p(.006,-.016),p(.013,-.053),p(.016,-.097)]
     }
-    const rows=(fine?[0,.152,.469,.776,.934]:[0,.934]).map(row)
+    const rows=(fine?[0,.079,.152,.469,.776,.864,.934]:[0,.934]).map(row)
     if(fine){
-      press(b,sink,rows,-q,0,2)
-      press(b,ratio?brow:manganese,rows,-q,2,3)
-      press(b,ratio?ash:faceplate,rows,-q,3,5)
-      press(b,sink,rows,-q,5)
+      press(b,inner,rows,-q,0,1)
+      press(b,ratio?sink:brow,rows,-q,1,2)
+      press(b,ratio?blackened:nickel,rows,-q,2,3)
+      press(b,ratio?ash:faceplate,rows,-q,3,4)
+      press(b,sink,rows,-q,4)
       for(const j of [0,rows.length-1])t.face(rows[j],seal,[0,j?1:-1,0])
     }else{
       const ribbon=rows.map(v=>[v[0],v[2],v[3],v[6]])
@@ -239,22 +244,43 @@ function curtain(b:Car,q:number){
     }
   }
   blade(0)
-  if(mid)blade(1)
-  if(!fine)return
+  if(!mid)return
+  blade(1)
   for(const [i,h] of [.264,.32,.376].entries()){
     // Each return starts behind the inner reveal, crosses the root
     // of the second blade and ends inside the primary turning vane.
     const sweep=(h-.214)/.256
     const root=.515+.105*sweep,stop=.697+.074*sweep
-    const rows=[0,.41,.733,1].map(t=>{
+    const rows=(fine?[0,.41,.733,1]:[0,1]).map(t=>{
       const x=root+(stop-root)*t
-      const z=-.016-.014*t*t
-      return [at(x,h-.009,-.061),at(x,h-.005,z-.003),
-        at(x,h-.003,z),at(x,h-.001,z-.002),at(x,h+.002,-.055)]
+      const z=-.016-.014*t*t+(i===1?.004:0)
+      return [at(x,h-.012,-.079),at(x,h-.0065,z-.004),
+        at(x,h-.004,z),at(x,h-.001,z-.001),at(x,h+.004,-.074)]
     })
-    press(b,sink,rows,q,0,1)
-    press(b,i===1?manganese:ash,rows,q,1,2)
-    press(b,aero,rows,q,2,4)
+    if(fine){
+      press(b,sink,rows,q,0,1)
+      press(b,ash,rows,q,1,2)
+      press(b,i===1?foil:matrix,rows,q,2,3)
+      press(b,aero,rows,q,3,4)
+    }else press(b,ash,rows.map(v=>[v[0],v[2],v[4]]),q)
+  }
+  if(!fine)return
+  // The small oil cooler follows the inboard wall of each brake scoop.
+  // Its pressed webs rake across the front face. Keep the other side
+  // of the guide entirely open for the jet along the wheelhouse.
+  for(let i=0;i<8;i++){
+    const post=i===2||i===7
+    const rib=(y:number)=>{
+      const u=(y-.214)/.256
+      const x=.554+.0141*i+.096*u
+      const h=post?-.035:-.041
+      const p=(dx:number,k:number)=>at(x+dx,y,k)
+      return [p(-.006,-.079),p(-.003,h-.002),p(post?.004:.0005,h),p(.007,-.078)]
+    }
+    const wall=[rib(.232),rib(.329),rib(.438)]
+    press(b,inner,wall,-q,0,1)
+    press(b,post?brow:blackened,wall,-q,1,2)
+    press(b,ash,wall,-q,2,3)
   }
 }
 
