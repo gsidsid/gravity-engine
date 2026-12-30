@@ -64,7 +64,22 @@ void trackedSnow(inout Snow o,inout float heat,vec4 walk,float height,
   float wash=smoothstep(.586,.826,run+.15*(grit-.5));
   float thaw=.48*draft+.34*clods.z+.18*grit;
   float bleed=.069+.43*smoothstep(.18,.87,thaw)+.156*(grit-.5)+.37*wash;
-  float margin=smoothstep(bleed,bleed+.145+px*1.78,gap);
+  // The heated cross-connection clears a full cart width. Heat
+  // carried out of the passage is strongest in the worn diagonal
+  // between the door and the curb walk. The compacted banks on
+  // either side melt back different distances. Do not put snow on
+  // the raised sill or the heated mesh to soften the boundary.
+  float melt=0.;
+  if(walk.w<2.94){
+    float offset=walk.y-(walk.z-2.93);
+    float diagonal=value(vec2((walk.x-.46*offset)*.643,offset*.448)+siteAt*.174);
+    float diagonalWear=1.-smoothstep(.116,.748,abs(offset+.241-.371*walk.w+.43*(draft-.5)));
+    float marginIn=.027+.14*(clods.z-.5)+.085*(grit-.5);
+    float tail=.51+1.06*diagonal+.935*diagonalWear;
+    melt=(1.-smoothstep(marginIn,tail,walk.w))*(.75+.25*diagonalWear);
+    bleed+=min(.41,.45*melt);
+  }
+  float margin=smoothstep(bleed,bleed+.132+px*1.78,gap);
   // Broad streaks eroded by passing feet. Avoid an uninterrupted row
   // of prints: the wandering track comes and goes under fresh powder.
   float trail=sill-2.42+(flow-.5)*.92;
@@ -76,7 +91,8 @@ void trackedSnow(inout Snow o,inout float heat,vec4 walk,float height,
   float scatter=smoothstep(.56,.86,thaw+.13*rub);
   float slush=min(1.,.84*cut+.67*wash);
   float pressed=clamp(.82*track+.47*rub+.38*scatter+.31*slush,0.,1.);
-  float hold=margin*(1.-.76*scatter)*(1.-.78*track)*(1.-.26*rub)*(1.-slush);
+  pressed=max(pressed,.73*melt);
+  float hold=margin*(1.-.76*scatter)*(1.-.78*track)*(1.-.26*rub)*(1.-slush)*(1.-.75*melt);
   float loss=(1.-hold)*fade;
   heat=max(heat,loss);
   o.cover*=1.-loss;
