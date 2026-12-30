@@ -1,4 +1,5 @@
 import { layers as L, metresPerTile, slopeRange } from '../../light/substance.ts'
+import { inverseResponse } from '../../light/response.wgsl.ts'
 import { heatedFloorKind } from '../../light/glsl.ts'
 import { lettering } from './ink.wgsl.ts'
 import { windows } from './glass.wgsl.ts'
@@ -19,12 +20,7 @@ var finishMapSampler: sampler;
 ${lettering}
 ${windows}
 
-fn adopted(c: vec3f) -> vec3f {
-  let y = pow(clamp(c,vec3f(0.),vec3f(.97)),vec3f(2.2));
-  let a = 2.51-2.43*y;
-  let b = .03-.59*y;
-  return (-b+sqrt(max(vec3f(0.),b*b+.56*a*y)))/max(.001*vec3f(1.),2.*a)+3.4*max(vec3f(0.),c-.97);
-}
+${inverseResponse}
 
 fn vehicle(paint: vec3f, n: vec3f, uv: vec2f, width: vec2f) -> Finish {
   let bandId = -uv.y-4.;
