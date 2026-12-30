@@ -1,5 +1,5 @@
 import { type Coating, type V, Y } from '../../vessel/geometry'
-import { metal } from '../../port/metalwork'
+import { roadWear, turningWear, climbRail } from './rampWear'
 import { bayFloor, rampHalf, rampX, step } from './plan'
 import { bendRun, landing } from './parcel'
 import { indexingFloor } from './capstan'
@@ -18,11 +18,13 @@ function pavement(b:Yard){
     [rampX-.047,iron],[rampX+.047,paper],[rampX+.144,asphalt],
     [h-.402,ochre],[h-.29,shade],[h,shade],
   ]:[[a,asphalt],[h,asphalt]]
+  if(mid)roadWear(b,stations)
   for(let i=1;i<stations.length;i++){
     const front=stations[i-1],back=stations[i],f=profile(front),r=profile(back)
     const pt=(x:number,y:number,z:number):V=>[x,y,z]
     for(let j=1;j<bands.length;j++){
       const [l,m]=bands[j-1],q=bands[j][0]
+      if(mid&&m===asphalt)continue
       t.face([pt(l,f,front),pt(q,f,front),pt(q,r,back),pt(l,r,back)],m,Y)
     }
     for(const side of sides){
@@ -68,14 +70,9 @@ function pavement(b:Yard){
     t.face([p(-.105,-1.615),p(.105,-1.615),p(.105,.518),p(-.105,.518)],paper,Y)
     t.face([p(-.673,.518),p(.673,.518),p(0,1.704)],paper,Y)
   }
-  if(!fine)return
-  for(const s of sides)for(const d of sides){
-    const x=rampX+1.656*s+.779*d,colour=metal.grit(b.dry?0x504139:0x3b4240)
-    const a=end+bendRun,z=start-bendRun
-    t.face([[x-.159,run(a)+.004,a],[x+.121,run(a)+.004,a],
-      [x+.145,run(z)+.004,z],[x-.147,run(z)+.004,z]],colour,Y)
-  }
+  turningWear(b)
 }
+
 
 export function roads(b:Yard){
   const {g,v,u,end,box,slab,strip,mid,fine,tables}=b
@@ -96,6 +93,7 @@ export function roads(b:Yard){
     for(let j=0;j<n;j++)box(steel,x-w*.5+(j+.5)*w/n,y+.009,z,.041,.014,.218)
   }
   if(!mid)return
+  climbRail(b)
   grate(rampX,bayFloor,v-1.656,rampHalf*2-.53)
   const crossing=()=>grate(-6.87,bayFloor,v-1.439,5.73)
   if(b.ice)g.heatedFloor(crossing)

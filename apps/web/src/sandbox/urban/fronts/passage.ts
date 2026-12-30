@@ -16,6 +16,8 @@ import {
 } from './site'
 import { shop, service } from './shop'
 import { arcade } from '../../citykit/fitout/supports.ts'
+import { porticoFloor } from '../../citykit/fitout/porticoFloor.ts'
+import { porticoShoe } from '../../citykit/fitout/porticoShoe.ts'
 import { passageBeam, sideReturn } from '../../citykit/fitout/soffitPassage.ts'
 import { traverse } from '../../citykit/fitout/traverse.ts'
 import { porch } from '../../citykit/fitout/traversePorch.ts'
@@ -86,8 +88,11 @@ export function passage(b: Site) {
     turn(b, s * side, midZ, 0, -s, () => shop(b, length, s, inner, true))
     if (lined) arcadeWall(b, lining)
     turn(b, s * edge, midZ, 0, s, () => service(b, length, s, true))
-    arcade(b, s, true)
-    arcade(b, s, false)
+    for (const corner of [true, false]) {
+      const first = t.flats.length
+      const bearing = arcade(b, s, corner)
+      if (b.id === 4) porticoShoe(bearing, first)
+    }
     passageBeam(b, s)
     sideReturn(b, s)
     if (!fine) continue
@@ -97,6 +102,7 @@ export function passage(b: Site) {
     box(p.frame, s * midX, h, r + 0.044, width + 0.437, 0.231, 0.249)
   }
   hall(b, front, back)
+  if (b.id === 4) porticoFloor(b)
   if (lined) {
     const paving = t.flats.length
     if (b.id === 9) slipStreet(b)
