@@ -1,4 +1,4 @@
-name: WebGPU terrain repeat
+name: WebGPU foreground check
 on:
   workflow_dispatch:
 permissions:
@@ -11,10 +11,6 @@ jobs:
         include:
           - group: forest
             routes: low-forest,forest-3
-          - group: ports
-            routes: low-dustport,copper-terminal-3
-          - group: range
-            routes: low-dune,range-04-3
     runs-on: macos-15
     timeout-minutes: 58
     env:
@@ -25,6 +21,14 @@ jobs:
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: never
     steps:
+      - name: Isolate the benchmark from Spotlight on this disposable macOS runner
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted'
+        run: |
+          sw_vers
+          sysctl hw.model hw.ncpu hw.memsize machdep.cpu.brand_string
+          sudo /usr/bin/mdutil -i off / || /usr/bin/mdutil -s / || true
+          mkdir -p "$RUNNER_TEMP/flight.noindex"
+          echo "TMPDIR=$RUNNER_TEMP/flight.noindex/" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -88,7 +92,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: Further-${{ matrix.group }}
+          name: Foreground-${{ matrix.group }}
           path: apps/web/capture/
           if-no-files-found: warn
           retention-days: 7
