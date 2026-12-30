@@ -9,9 +9,10 @@ import { webOf } from '../light/web'
 import { writeDrive, powered } from '../motorpool/traction'
 import { finish, inAdvance, patient } from '../view/slices'
 import { shellBaked } from '../vessel/upload'
-import { rigidFootprint } from '../visibility/charts'
+import { chartBounds, rigidFootprint } from '../visibility/charts'
 import { prepareWorks } from './prepared'
 import { earthContact } from './contact'
+import { Shell } from './exterior/series'
 import { pitch, type Yard } from './fabrication'
 import { Fronts } from './fronts'
 import { instanceBounds } from './instanceBounds'
@@ -475,7 +476,10 @@ function standIn(mesh: Mesh, cell: number, most: number, loose: boolean) {
       uv ? Math.round(uv[i * 2] * 8) * 4096 + Math.round(uv[i * 2 + 1] * 8) : 0,
     )
   if (!index.length || index.length > most) return
-  const far = new Mesh(mesh.name + ' • far', mesh.getScene())
+  // Carry the source's eligibility through simplification. A lump has its
+  // own local bounds, measured before the first placement expands them.
+  const rigid = mesh instanceof Shell && chartBounds.has(mesh)
+  const far = new (rigid ? Shell : Mesh)(mesh.name + ' • far', mesh.getScene())
   for (const [kind, size] of [
     ['position', 3],
     ['normal', 3],
@@ -492,6 +496,9 @@ function standIn(mesh: Mesh, cell: number, most: number, loose: boolean) {
   far.isPickable = false
   far.alwaysSelectAsActiveMesh = true
   far.metadata = { gravityMobile: true }
-  far.onBeforeBindObservable.add(() => (far.receiveShadows = mesh.receiveShadows))
+  // Flight shells receive light in the deferred pass. A per-bind callback
+  // would unnecessarily split every run of matching terminal surfaces.
+  if (rigid) rigidFootprint(far)
+  else far.onBeforeBindObservable.add(() => (far.receiveShadows = mesh.receiveShadows))
   return far
 }

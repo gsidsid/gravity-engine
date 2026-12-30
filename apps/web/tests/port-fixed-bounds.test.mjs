@@ -40,6 +40,8 @@ const { installWorks, uploadWorks } = await import('../src/sandbox/port/upload.t
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
 const { finish } = await import('../src/sandbox/view/slices.ts')
 const { installVisibility } = await import('../src/sandbox/visibility/index.ts')
+const { chartBounds } = await import('../src/sandbox/visibility/charts.ts')
+const { Shell } = await import('../src/sandbox/port/exterior/series.ts')
 const { fall } = await import('../src/sandbox/land/curve.ts')
 const { openWeb } = await import('../src/sandbox/light/web.ts')
 const { fixedPlacements } = await import('../src/sandbox/optics/placements.ts')
@@ -267,6 +269,63 @@ test('turning and rebasing a port transforms just the two visible placement clus
   }
   assert.deepEqual(walks.map(read => read()), [0, 0])
   release()
+})
+
+test('only rigid flight stand-ins inherit the pilot crop, with local bounds and independent captures', t => {
+  const { root, camera, scene } = setup(t)
+  const yard = new Yard(new Works())
+  const poses = Array.from({ length: 8 }, (_, i) => [i * 16, 0, 940])
+  const columns = g => {
+    for (let i = 0; i < 32; i++) g.box(0x777777, [i / 2, 4, 0], [.5, 8, 6])
+  }
+  yard.order('hall', columns, ...poses)
+  yard.order('crew', g => g.articulated(-2.5, () => columns(g), .4), ...poses)
+  yard.motion('crane', columns, ...poses.map(p => () => p))
+  yard.order('Deck plates', columns, ...poses)
+  const material = Object.assign(new StandardMaterial('flight', scene), { terminalSurface: true, series: {} })
+  const apron = new StandardMaterial('inspection', scene)
+  openWeb(scene).hide(root)
+  const site = raiseFlight(yard, root, { ...plain, material, apron })
+  site.update(0, true)
+  const visible = name => root.getChildMeshes().find(m =>
+    m.name.startsWith(name) && m.name.endsWith(' • far') && m.isVisible && m.thinInstanceCount)
+  const hall = visible('hall')
+  assert.ok(hall instanceof Shell)
+  assert.equal(hall.onBeforeBindObservable.hasObservers(), false)
+  const local = chartBounds.get(hall)
+  assert.equal(local.geometry, hall.geometry)
+  assert.ok(local.u < 12 && Math.abs(local.z) < 5)
+  assert.equal(hall.thinInstanceCount, poses.length)
+  for (const name of ['crew', 'crane', 'Deck plates']) {
+    const other = visible(name)
+    assert.ok(other && !(other instanceof Shell), name)
+    assert.ok(!chartBounds.has(other))
+    const base = root.getChildMeshes().find(m => m.name.startsWith(name) && !m.name.endsWith(' • far'))
+    base.receiveShadows = true
+    other.onBeforeBindObservable.notifyObservers(other)
+    assert.equal(other.receiveShadows, true)
+  }
+  const air = { haze: [1, .9, .15, 0], overview: 0 }
+  const renderer = installVisibility(scene, camera, { air })
+  t.after(() => renderer.dispose())
+  const evaluate = () => {
+    scene.incrementRenderId()
+    scene.setTransformMatrix(camera.getViewMatrix(true), camera.getProjectionMatrix(true))
+    scene.getEngine().currentRenderPassId = camera.renderPassId
+    scene._evaluateActiveMeshes()
+    return scene.getActiveMeshes().contains(hall)
+  }
+  assert.equal(evaluate(), false)
+  assert.ok(scene.getActiveMeshCandidates().data.includes(hall))
+  scene.metadata = { portCapture: true }
+  assert.equal(evaluate(), true)
+  scene.metadata = {}
+  air.overview = 1
+  assert.equal(evaluate(), true)
+  air.overview = 0
+  root.position.z = -720
+  assert.equal(evaluate(), true)
+  assert.equal(hall.thinInstanceCount, poses.length)
 })
 
 test('the terminal crops only rigid views and accounts for planet drop and banked corners', t => {

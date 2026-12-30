@@ -3,8 +3,11 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { surfaceOrder, surfaceTarget } from '../src/gpu/surfaces.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
 import { inkTextures } from '../src/sandbox/light/marks.ts'
+import { openWeb } from '../src/sandbox/light/web.ts'
 import { surfaceFixture, layers } from '../src/sandbox/light/substance.ts'
 import { TerminalMaterial } from '../src/sandbox/port/exterior/material.ts'
+import { Yard } from '../src/sandbox/port/fabrication.ts'
+import { raiseAtOnce } from '../src/sandbox/port/raise.ts'
 import { Works, tile } from '../src/sandbox/port/kit.ts'
 import { sheets } from '../src/sandbox/port/sheets.ts'
 import { uploadWorks } from '../src/sandbox/port/upload.ts'
@@ -247,6 +250,29 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
   right.position.y = 1
   await pair(false)
   if (!engineState.observed || direct !== 1) throw Error('Missed an observer or change of coordinate system')
+  // A simplified prototype must keep its lighting and pass attachments.
+  // Force an ordinary submission for the reference with a real bind observer.
+  const yard = new Yard(new Works())
+  yard.order('Columns', g => {
+    for (let i = 0; i < 32; i++) g.box(0x777777, [i / 32, 0, 0], [1 / 32, 1, .5])
+  }, [0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0])
+  openWeb(scene).hide(root)
+  raiseAtOnce(yard, root, { material })
+  const far = root.getChildMeshes().find(m => m.name.startsWith('Columns') && m.name.endsWith(' • far'))
+  far.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Translation(.5, 0, 0).m), 16, true)
+  far.computeWorldMatrix(true)
+  material.isReadyForSubMesh(far, far.subMeshes[0], true)
+  await far.subMeshes[0].effect.whenCompiledAsync()
+  const streamed = await shot(left, 6, { next: far })
+  let callbacks = 0
+  far.onBeforeBindObservable.add(() => callbacks++)
+  const individual = await shot(left, 6, { next: far })
+  if (callbacks !== 1) throw Error('Missed a far bind callback')
+  if (!individual.meta.some((v, i) => i % 4 === 3 && (i >> 2) % size > .6 * size && v))
+    throw Error('Missing simplified geometry')
+  for (const name of Object.keys(individual))
+    if (!streamed[name].every((value, i) => value === individual[name][i]))
+      throw Error('Far stream changed ' + name)
   material.series.draw = original
   selection.dispose()
   engine.currentRenderPassId = oldPass
