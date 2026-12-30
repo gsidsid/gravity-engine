@@ -105,12 +105,13 @@ From a prepared `apps/web` directory, build separate diagnostic bundles. Run the
 
 ```sh
 export GRAVITY_BROWSER=chromium GRAVITY_PACKAGE_ROADS=1
+export WIDTH=1280 DPR=1
 trial="$(mktemp -d)"
-for method in temporal fxaa ssaa
+for method in temporal fxaa linear ssaa
 do
   node scripts/renderer-fixture.mjs --root . --sample "$method" --out "$trial/test-$method"
 done
-ARMS=temporal,fxaa,ssaa node scripts/flight-aliasing.mjs "$trial" "$trial/pictures" \
+ARMS=temporal,fxaa,linear,ssaa node scripts/flight-aliasing.mjs "$trial" "$trial/pictures" \
   meadow pilot wind sea reeds copper snow forest ridge
 ARMS=temporal,fxaa COST=1 node scripts/flight-aliasing.mjs "$trial" "$trial/costA" meadow pilot wind sea copper
 ARMS=fxaa,temporal COST=1 node scripts/flight-aliasing.mjs "$trial" "$trial/costB" copper sea wind pilot meadow
@@ -120,7 +121,11 @@ node scripts/renderer-motion.mjs --bank --dist "$trial/bank" --out "$trial/fast"
   --profile sweep --steps 240 --camera chase '?start=air&at=-16.905920,154.863015,3643&day=70'
 ```
 
-For the slower cloud run use `--speed 535`, change the starting altitude to `4165` and use a separate output folder. Inspect `frames.json` for clouds or `controls.json` for antialiasing, together with both neighbours of flagged frames. The [AA recorder](../apps/web/scripts/flight-aliasing.mjs) rejects missing coverage and unmatched controls, apart from near-zero horizontal view translation below 10⁻¹² m. The animated routes advance time every frame. Every non-spatial run uses all 32 sample positions. Readbacks affect timing. Keep the timing and picture runs separate, on an otherwise idle GPU.
+RaySynapse sampling fixtures hold the camera at the display resolution and start a fresh shot on a fixed 60 Hz renderer clock. `temporal` uses the native jittered history. The three spatial controls use the SDK's single-frame view with jitter off. `linear` samples the pixel centre, `fxaa` uses Babylon's WGSL filter and `ssaa` averages a 2 × 2 block of material colours in linear light. Only the SSAA material targets double in each dimension. Forward lamps, the weather maps, film and HUD keep their own resolutions. The SSAA pictures provide a spatial reference for the scene, with no claim to supersample every overlay or predict adaptive gameplay performance.
+
+On RaySynapse, `COST=1` times the native camera pass through the end of the resolve because the spatial filter runs inside that camera pass. This interval includes native forward objects. It excludes the earlier material rendering, including the extra cost of drawing the larger SSAA targets. Older checkouts time only the separate resolve dispatch. Check the `scope` in `times.json` before comparing results. Readbacks affect timing. Keep timing and picture runs separate on an otherwise idle GPU.
+
+For the slower cloud run use `--speed 535`, change the starting altitude to `4165` and use a separate output folder. Inspect `frames.json` for clouds or `controls.json` for antialiasing, together with both neighbours of flagged frames. The [AA recorder](../apps/web/scripts/flight-aliasing.mjs) rejects missing coverage and unmatched controls, apart from near-zero horizontal view translation below 10⁻¹² m. The animated routes advance time every frame. The recorder checks all 32 sample positions on temporal runs and verifies that spatial views never accumulate native history.
 
 ## Earlier measured flight delivery
 

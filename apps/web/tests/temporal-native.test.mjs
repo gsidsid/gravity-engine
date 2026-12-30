@@ -1,9 +1,14 @@
 // node tests/temporal-native.test.mjs --gpu
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
+import { watchResolve } from '../scripts/alias-cost.mjs'
 import { aliasSampling, spatialShader } from '../scripts/alias-sampling.mjs'
 import { coverMaterial } from '../scripts/flight-cover.mjs'
+import { flightSource } from '../scripts/raysynapse.ts'
+import { bodyStart, flightSurface } from '../src/raysynapse/surface.wgsl.ts'
 import { bodyLimit } from '../src/sandbox/light/motion.ts'
 import { bodyOffset, temporalBindings, temporalShader } from '../src/sandbox/light/temporal.wgsl.ts'
 import { withGPU } from './gpu-fixture.mjs'
@@ -11,7 +16,7 @@ import { withGPU } from './gpu-fixture.mjs'
 const spatial = ['linear', 'ssaa', 'fxaa']
 const source = file => readFileSync(new URL('../src/sandbox/' + file, import.meta.url), 'utf8')
 
-test('each visual fixture selects its requested WGSL kernel and retains timing on its own dispatch', () => {
+test('earlier checkouts still select the requested WGSL kernel and time its own dispatch', () => {
   const name = 'light/temporal.wgsl.ts', original = source(name)
   assert.throws(() => aliasSampling('missing'))
   for (const method of ['temporal', ...spatial]) {
@@ -26,12 +31,178 @@ test('each visual fixture selects its requested WGSL kernel and retains timing o
     assert.ok(timed.includes('__aliasTimestamp?.(engine._device,' + JSON.stringify(method)))
     const grid = transform('light/pathGrid.ts', source('light/pathGrid.ts'))
     assert.equal(grid.includes('jx: 0, jy: 0'), method !== 'temporal')
-    const pipeline = transform('light/pipeline.ts', source('light/pipeline.ts'))
+    const pipeline = transform('light/pipeline.ts', 'this.budget.update(width, height, engine.getDeltaTime(), true, stable)')
     assert.equal(pipeline.includes('this.budget.update(width * 2, height * 2,'), method === 'ssaa')
     assert.throws(() => transform(name, original.replace('fn temporal(', 'fn wrong(')))
     assert.throws(() => transform('light/temporal.ts', 'no temporal dispatch'))
   }
 })
+
+test('the RaySynapse fixture controls actual camera sampling and doubles only the SSAA material grid', () => {
+  const sdk = createRequire(import.meta.url).resolve('raysynapse/dist/raysynapse.js')
+  const bridge = flightSource('raysynapse.js', readFileSync(sdk, 'utf8'))
+  for (const method of ['temporal', ...spatial]) {
+    const transform = aliasSampling(method)
+    const camera = transform('raysynapse/index.ts', source('../raysynapse/index.ts'))
+    const shader = transform('raysynapse/surface.wgsl.ts', flightSurface)
+    const pipeline = transform('light/pipeline.ts', source('light/pipeline.ts'))
+    assert.ok(
+      camera.includes(`renderer.view.sampling = '${method === 'temporal' ? 'temporal' : 'single'}'`),
+    )
+    assert.ok(camera.includes('renderer.view.jitter = ' + (method === 'temporal')))
+    assert.ok(
+      pipeline.includes('this.budget.update(width, height, engine.getDeltaTime(), false, false)'),
+    )
+    assert.equal(pipeline.includes('width: 2 * width, height: 2 * height'), method === 'ssaa')
+    assert.ok(
+      transform('raysynapse.js', bridge).includes(
+        '__aliasNativePass?.(Module.gravity,b,"' + method + '")',
+      ),
+    )
+    if (method === 'temporal') assert.equal(shader, flightSurface)
+    else assert.ok(shader.includes('let sample = spatial_' + method + '('))
+    assert.throws(() => transform('raysynapse/surface.wgsl.ts', 'no active flight camera'))
+    assert.throws(() => transform('raysynapse.js', 'no native pass'))
+  }
+})
+
+test('native camera timing spans two passes and rejects missing or repeated boundaries', () => {
+  const window = { __flightPhase: 57 }
+  runInNewContext('(' + watchResolve + ')()', { window })
+  const device = {
+    features: new Set(['timestamp-query']),
+    lost: new Promise(() => {}),
+    createQuerySet: ({ count }) => ({ count }),
+  }
+  const camera = { device, lens: { width: 17, height: 11 } }
+  const pass = (label) => {
+    const desc = { label }
+    window.__aliasNativePass(camera, desc, 'fxaa')
+    return desc.timestampWrites
+  }
+  assert.throws(() => pass('Temporal resolve'), /Unpaired/)
+  const start = pass('Opaque')
+  assert.equal(start.beginningOfPassWriteIndex, 0)
+  assert.equal(start.endOfPassWriteIndex, undefined)
+  assert.equal(pass('Bloom pyramid'), undefined)
+  assert.throws(() => pass('Opaque'), /Missing native resolve/)
+  const end = pass('Temporal resolve')
+  assert.equal(end.querySet, start.querySet)
+  assert.equal(end.querySet.count, 208)
+  assert.equal(end.endOfPassWriteIndex, 1)
+  assert.equal(end.beginningOfPassWriteIndex, undefined)
+  assert.throws(() => pass('Temporal resolve'), /Unpaired/)
+  assert.throws(() => pass('Opaque'), /Missing or repeated resolve/)
+  window.__flightPhase++
+  assert.equal(pass('Opaque and transparent').beginningOfPassWriteIndex, 2)
+  assert.equal(pass('Temporal resolve').endOfPassWriteIndex, 3)
+  assert.equal(window.aaCost.scope, 'camera through resolve')
+})
+// Draw the actual material fragment into the native HDR and motion slots.
+// A dark strip on row zero detects the lower-left texture convention.
+async function nativeProbe({ shaders, floats }) {
+  const { device, read } = window.fixture
+  const width = 17,
+    height = 11,
+    images = {}
+  for (const [label, code] of Object.entries(shaders)) {
+    const module = device.createShaderModule({ label, code })
+    const pipeline = await device.createRenderPipelineAsync({
+      label,
+      layout: 'auto',
+      vertex: { module, entryPoint: 'vertex' },
+      fragment: {
+        module,
+        entryPoint: 'surface',
+        targets: [{ format: 'rgba16float' }, { format: 'rgba16float' }],
+      },
+      depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'always' },
+    })
+    const owned = []
+    const scale = label === 'ssaa' ? 2 : 1,
+      w = width * scale,
+      h = height * scale
+    const camera = new Float32Array(floats)
+    for (const k of [0, 5, 10, 15, 64, 65, 81, 87, 88]) camera[k] = 1
+    camera.set([0.1, 52000, w, h, width, height], 72)
+    const uniform = device.createBuffer({
+      size: camera.byteLength,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    })
+    device.queue.writeBuffer(uniform, 0, camera)
+    owned.push(uniform)
+    function texture(format, size, usage) {
+      const t = device.createTexture({ format, size, usage })
+      owned.push(t)
+      return t
+    }
+    const input = () =>
+      texture('rgba8unorm', [w, h], GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST)
+    const lit = input(),
+      dark = input()
+    const pixels = new Uint8Array(w * h * 4)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const on =
+          x < 5 * scale ? y > 0 && (scale === 1 || !(x % 2 || y % 2)) : x + 0.6 * y > 15 * scale
+        pixels.set([on ? 255 : 0, 0, 0, 255], 4 * (y * w + x))
+      }
+    device.queue.writeTexture({ texture: lit }, pixels, { bytesPerRow: w * 4 }, [w, h])
+    const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
+    const inputs = [{ buffer: uniform }, sampler, lit.createView(), ...Array(5).fill(dark.createView())]
+    const group = device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: inputs.map((resource, binding) => ({ binding, resource })),
+    })
+    const target = (format = 'rgba16float') =>
+      texture(format, [width, height], GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC)
+    const hdr = target(),
+      commands = device.createCommandEncoder()
+    const pass = commands.beginRenderPass({
+      colorAttachments: [hdr, target()].map((t) => ({
+        view: t.createView(),
+        loadOp: 'clear',
+        storeOp: 'store',
+      })),
+      depthStencilAttachment: {
+        view: target('depth32float').createView(),
+        depthClearValue: 1,
+        depthLoadOp: 'clear',
+        depthStoreOp: 'store',
+      },
+    })
+    pass.setPipeline(pipeline)
+    pass.setBindGroup(0, group)
+    pass.draw(3)
+    pass.end()
+    device.queue.submit([commands.finish()])
+    images[label] = [...(await read(hdr))]
+    for (const t of owned) t.destroy()
+  }
+  return images
+}
+
+if (process.argv.includes('--gpu'))
+  test('the native camera preserves orientation, averages SSAA in linear light and filters FXAA edges', async () => {
+    const shaders = Object.fromEntries(
+      ['temporal', ...spatial].map((method) => [
+        method,
+        aliasSampling(method)('raysynapse/surface.wgsl.ts', flightSurface),
+      ]),
+    )
+    const { temporal, linear, ssaa, fxaa } = await withGPU(
+      nativeProbe,
+      { shaders, floats: bodyStart + bodyLimit * 16 },
+      { flight: false },
+    )
+    for (const image of [temporal, linear, ssaa, fxaa]) assert(image.every(Number.isFinite))
+    assert.equal(linear[0], 1)
+    assert.equal(linear[4 * 17 * 10], 0)
+    assert(temporal.every((v, i) => Math.abs(v - linear[i]) < 0.001))
+    assert(Math.abs(ssaa[0] - 0.25) < 0.001)
+    assert.equal(ssaa[4 * 17 * 10], 0)
+    assert(fxaa.some((v, i) => i % 4 === 0 && Math.abs(v - linear[i]) > 0.01))
+  })
 
 // Run on an odd canvas with partial workgroups. The first half contains
 // one white input in each 2x2 block, the second an inclined black edge.

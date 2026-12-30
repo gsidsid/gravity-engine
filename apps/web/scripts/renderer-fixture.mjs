@@ -82,16 +82,22 @@ const synapse = existsSync(resolve(root, 'src/raysynapse/raster.ts'))
 const fixture = {
   name:'flight-evidence', enforce:'pre',
   transform(code,file){
-    if (synapse && values.passes && file.endsWith('/raysynapse/dist/raysynapse.js')) {
+    if (synapse && (values.passes || sampling) && file.endsWith('/raysynapse/dist/raysynapse.js')) {
       seen.add('raysynapse.js')
-      return markNativeSections(code)
+      if (values.passes) code = markNativeSections(code)
+      return sampling ? sampling('raysynapse.js', code) : code
+    }
+    if (synapse && sampling && /\/src\/raysynapse\/(index|surface\.wgsl)\.ts$/.test(file)) {
+      const name = file.split('/src/').at(-1)
+      seen.add(name)
+      return sampling(name,code)
     }
     if (synapse && file.endsWith('/src/raysynapse/raster.ts')) {
       seen.add('raysynapse/raster.ts')
       return replace(code, 'visibility = GPUShaderStage.FRAGMENT', 'visibility = GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE')
     }
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
-    if(sampling && ['light/temporal.ts', 'light/pathGrid.ts', 'light/temporal.wgsl.ts', 'light/pipeline.ts'].includes(name)){
+    if(sampling && (name==='light/pipeline.ts' || !synapse && ['light/temporal.ts', 'light/pathGrid.ts', 'light/temporal.wgsl.ts'].includes(name))){
       code=sampling(name,code)
       if(name!=='light/pipeline.ts'){seen.add(name);return code}
     }
@@ -364,8 +370,14 @@ if(ice){
 }
 if(relief)assert(seen.has('illumination/tiles.ts'),'Missing primary terrain stride observation')
 if(synapse)assert(seen.has('raysynapse/raster.ts'))
-if(synapse && values.passes)assert(seen.has('raysynapse.js'))
-if((values.cover && !synapse) || sampling){
+if(synapse && (values.passes || sampling))assert(seen.has('raysynapse.js'))
+if(synapse && sampling) {
+  for(const name of ['raysynapse/index.ts','raysynapse/surface.wgsl.ts'])assert(seen.has(name),name)
+  const emitted=marker=>[built].flat().some(bundle=>bundle.output.some(chunk=>chunk.code?.includes(marker)))
+  assert(emitted('__aliasNativePass') && emitted('aliasSample'), 'Missing RaySynapse sampling or timing control')
+  const spatial=['linear','ssaa','fxaa'].filter(method=>emitted('fn spatial_'+method+'('))
+  assert.deepEqual(spatial, values.sample==='temporal' ? [] : [values.sample], 'Incorrect flight sampling kernel')
+} else if((values.cover && !synapse) || sampling){
   if(values.cover)assert(seen.has('light/images.ts'))
   for(const name of ['light/temporal.wgsl.ts','light/temporal.ts'])assert(seen.has(name),name)
   // Seeing a source file is insufficient if its instrumented export was
@@ -376,5 +388,5 @@ if((values.cover && !synapse) || sampling){
     'Built fixture lacks the requested resolve kernel '+marker)
 }
 if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts','land/index.ts'])assert(seen.has(name),name)
-if(sampling)assert(seen.has('light/pathGrid.ts'))
+if(sampling && !synapse)assert(seen.has('light/pathGrid.ts'))
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)

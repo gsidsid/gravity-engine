@@ -6,7 +6,7 @@ import { fxaaVertexShaderWGSL } from '@babylonjs/core/ShadersWGSL/fxaa.vertex.js
 import assert from 'node:assert/strict'
 
 const replace = (code, from, to) => {
-  assert(code.includes(from),'Unrecognised fixture source '+from.slice(0,65))
+  assert(code.includes(from) && code.indexOf(from)===code.lastIndexOf(from),'Missing or repeated sampling hook '+from.slice(0,65))
   return code.replace(from,()=>to)
 }
 
@@ -32,11 +32,11 @@ function fxaa() {
   return kernel
 }
 
-export function spatialShader(method) {
+function spatialKernel(method) {
   assert(['fxaa','linear','ssaa'].includes(method))
   // A two-by-two area sample in linear light. Only the rendering
   // attachments are larger. The view, detail rule and HUD are unchanged.
-  const kernel = method === 'fxaa' ? fxaa() : method === 'linear' ?
+  return method === 'fxaa' ? fxaa() : method === 'linear' ?
     'fn spatial_linear(uv: vec2f) -> vec4f { return textureSampleLevel(lit, linearClamp, uv, 0.); }' : `
 fn spatial_ssaa(id: vec2i) -> vec4f {
   var sum = vec3f(0.);
@@ -46,8 +46,12 @@ fn spatial_ssaa(id: vec2i) -> vec4f {
   }
   return vec4f(pow(sum * .25, vec3f(1. / 2.2)), 1.);
 }`
+}
+
+// Pre-RaySynapse checkouts used a separate compute pass.
+export function spatialShader(method) {
   const point = method === 'ssaa' ? 'vec2i(id.xy)' : '(vec2f(id.xy) + .5) / camera.display'
-  return kernel + `
+  return spatialKernel(method) + `
 @compute @workgroup_size(16, 8)
 fn temporal(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= vec2u(camera.display))) { return; }
@@ -55,14 +59,58 @@ fn temporal(@builtin(global_invocation_id) id: vec3u) {
 }`
 }
 
+// Flight materials occupy the first draw of the native camera. Keep its
+// depth, velocity, HDR conversion and the entire downstream film pipeline.
+// The UV is already flipped to the lower-left material texture convention.
+function sampleSurface(method, code) {
+  const entry = '@fragment fn surface('
+  const original = '  var sample = textureLoad(lit, p, 0);'
+  const fallback = `  if (any(camera.display != camera.full)) {
+    sample = textureSampleLevel(lit, linearClamp, uv, 0.);
+  }`
+  assert(code.includes(entry) && code.includes(original) && code.includes(fallback))
+  if (method === 'temporal') return code
+  const point = method === 'ssaa' ? 'vec2i(uv * camera.display)' : 'uv'
+  code = replace(code, fallback, '')
+  code = replace(code, original, '  let sample = spatial_' + method + '(' + point + ');')
+  return replace(code, entry, spatialKernel(method) + '\n' + entry)
+}
+
 export function aliasSampling(method, native) {
   assert(['temporal','fxaa','linear','ssaa'].includes(method),'Unknown AA experiment')
   return (name,code) => {
+    if(name==='raysynapse/surface.wgsl.ts')return sampleSurface(method,code)
+    if(name==='raysynapse/index.ts') {
+      // Disable history and jitter at their source for the spatial arms.
+      // Start the paired sequence on a fresh camera at a common clock.
+      const temporal = method === 'temporal'
+      code=replace(code,'    await renderer.ready',`    await renderer.ready
+    renderer.view.sampling = '${temporal ? 'temporal' : 'single'}'
+    renderer.view.jitter = ${temporal}
+    this.canvas.dataset.aliasSample = '${method}'`)
+      const lens = 'readLens(this.lens, bytes, offset, size)'
+      code=replace(code,lens,lens+'\n    this.aliasWeight = new Float32Array(bytes.buffer, bytes.byteOffset + offset, 101)[100]')
+      code=replace(code,'if (cut) r.camera.cut()', 'if (cut || globalThis.__flightPhase === 34) r.camera.cut()')
+      return replace(code,'r.render(seconds)', 'r.render(globalThis.__flightPhase === undefined ? seconds : 1/60)')
+    }
+    if(name==='raysynapse.js') {
+      const pass = 'b=Module.gravity && (b.label==='
+      return replace(code,pass,'globalThis.__aliasNativePass?.(Module.gravity,b,'+JSON.stringify(method)+');'+pass)
+    }
     if(name==='light/temporal.ts'){
       const label="label: 'Light • temporal resolve'"
       return replace(code,label,label+', timestampWrites: globalThis.__aliasTimestamp?.(engine._device,'+JSON.stringify(method)+',width,height,times)')
     }
     if(name==='light/pipeline.ts'){
+      if(code.includes('this.ray.publish({')) {
+        // Force one native input grid for every arm. Supersample only
+        // the material targets. The RS view and display stay at 1:1.
+        code=replace(code,'this.budget.update(width, height, engine.getDeltaTime(), true, stable)',
+          'this.budget.update(width, height, engine.getDeltaTime(), false, false)')
+        if(method==='ssaa')code=replace(code,'this.images.resize(width, height, this.ray.lens)',
+          'this.images.resize(width, height, { width: 2 * width, height: 2 * height })')
+        return code
+      }
       // Never let timings or image readbacks change render dimensions
       // within a comparison. Native and SSAA have explicit source sizes.
       const useBudget = !native && method!=='ssaa'

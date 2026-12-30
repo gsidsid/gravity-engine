@@ -3,8 +3,8 @@
 //   node scripts/renderer-fixture.mjs --root . --sample $m --out /tmp/test-$m
 // done
 // GRAVITY_BROWSER=chromium node scripts/flight-aliasing.mjs /tmp /tmp/aa meadow
-// Optional ARMS=temporal,fxaa and DPR=2. Image readback changes timing.
-// COST=1 runs the identical route with GPU pass timestamps instead of readback.
+// Optional ARMS=temporal,fxaa and DPR=1 WIDTH=1280. Image readback changes timing.
+// COST=1 times camera through resolve on RaySynapse, resolve only on older builds.
 // Use a separate output directory. Compare AB and BA orders.
 // Compare display pixels to four-sample supersampling and its *changes*.
 // A sharp image can still flicker. Blur can hide flicker and lose structure.
@@ -95,6 +95,8 @@ function capture({site,frames,size,film,cost},read) {
       const device=f.scene.getEngine()._device
       const {vendor,architecture,description,isFallbackAdapter}=device.adapterInfo
       info.gpu={vendor,architecture,description,software:isFallbackAdapter}
+      info.renderer=f.canvas.dataset.renderer
+      info.method=f.canvas.dataset.aliasSample
       void device.lost.then(()=>{info.losses++})
       return
     }
@@ -104,7 +106,7 @@ function capture({site,frames,size,film,cost},read) {
     if(region[0]+size[0]>output[0]||region[1]+size[1]>output[1])throw Error('Crop outside the image')
     const control={i,canopy:window.__canopyPhase,position,eye,camera,projection,output,sun,radiance,ship,region,fov:f.camera.fov,grain:f.detailGrain,
       seat:f.lens.seat,animated:f.animated,rain:weather.rain,snow:weather.snowDepth,air}
-    info.frames.push({control,jitter,render,whole,coverage:ground?.covered,sky,webReady,ms:performance.now()})
+    info.frames.push({control,jitter,render,weight:f.lumen.ray?.aliasWeight,whole,coverage:ground?.covered,sky,webReady,ms:performance.now()})
     const engine=f.scene.getEngine()
     if(!cost&&film.includes(i))keep('full-'+i,engine)
     if(!cost&&i>=23)keep(i,engine,{x:region[0],y:region[1],width:size[0],height:size[1]})
@@ -120,9 +122,17 @@ function validate(run,ref,arm) {
   assert(!run.error,run.error)
   assert.equal(run.frames.length,frames)
   const frame0=run.frames[0], [W,H]=frame0.control.output
-  if(arm==='ssaa')assert.deepEqual(frame0.render,[W*2,H*2])
-  if(arm==='native')assert.deepEqual(frame0.render,[W+(W&1),H+(H&1)])
-  if(['linear','ssaa','fxaa'].includes(arm))assert(run.frames.every(f=>f.jitter.every(k=>!k)),'Jitter on a spatial method')
+  const spatial=['linear','ssaa','fxaa'].includes(arm)
+  if(run.renderer==='raysynapse'){
+    assert.equal(run.method,spatial?arm:'temporal','Unexpected RaySynapse fixture')
+    assert.deepEqual(frame0.render,arm==='ssaa'?[2*W,2*H]:[W,H])
+    if(spatial)assert(run.frames.every(f=>f.weight===0),'Native history active on a spatial method')
+    else assert(run.frames.some(f=>f.weight>0),'Temporal history never accumulated')
+  }else{
+    if(arm==='ssaa')assert.deepEqual(frame0.render,[W*2,H*2])
+    if(arm==='native')assert.deepEqual(frame0.render,[W+(W&1),H+(H&1)])
+  }
+  if(spatial)assert(run.frames.every(f=>f.jitter.every(k=>!k)),'Jitter on a spatial method')
   else assert.equal(new Set(run.frames.map(f=>f.jitter.join(','))).size,32)
   for(const [i,row] of run.frames.entries()){
     assert.equal(row.control.i,i)
@@ -136,7 +146,7 @@ function validate(run,ref,arm) {
         ...rest,camera:camera.map((x,j)=>j===12&&Math.abs(x)<1e-12?0:x),
       })
       assert.deepEqual(controls(row.control),controls(ref.frames[i].control),arm+' pose or light at '+i)
-      if(!['ssaa','native'].includes(arm))assert.deepEqual(row.render,ref.frames[i].render)
+      if(![arm,ref.arm].some(a=>a==='ssaa'||a==='native'))assert.deepEqual(row.render,ref.frames[i].render)
     }
     if(row.whole===false||row.coverage===false)throw Error('Incomplete ground at '+i)
   }
@@ -272,6 +282,7 @@ async function record(arm,name){
       const {timer}=report
       const expected=['linear','ssaa','fxaa'].includes(arm)?arm:'temporal'
       assert.equal(timer.method,expected)
+      assert.equal(timer.scope,report.renderer==='raysynapse'?'camera through resolve':'resolve')
       if(!timer.available){
         console.log(name,arm,run.gpu,timer.reason)
         return
@@ -283,7 +294,7 @@ async function record(arm,name){
       // Keep small and zero readings. Selecting only the positive ones
       // biases a short shader upward on coarse guest clocks.
       const median=(times[51]+times[52])*.5
-      console.log(name,arm,run.gpu,median,times.filter(t=>t<.001).length+' below 1 us')
+      console.log(name,arm,run.gpu,timer.scope,median,times.filter(t=>t<.001).length+' below 1 us')
       return
     }
     const n=await page.evaluate(()=>window.aaFilm.length)
@@ -314,7 +325,8 @@ async function score(name){
         median:(values[51]+values[52])*.5,belowMicrosecond:values.filter(v=>v<.001).length,
         mean:values.reduce((a,b)=>a+b)/values.length,interval}
     }
-    writeFileSync(join(base,'times.json'),JSON.stringify({name,viewport,dpr,summary},null,2))
+    for(const arm of arms)assert.equal(report(arm).timer.scope,ref.timer.scope,'Different GPU intervals')
+    writeFileSync(join(base,'times.json'),JSON.stringify({name,viewport,dpr,scope:ref.timer.scope,summary},null,2))
     return
   }
   const oracle=arms.includes('ssaa')?join(base,'ssaa'):undefined
