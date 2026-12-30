@@ -1,3 +1,4 @@
+import { millCourse } from '../../citykit/mobility/ordinary/millCourse.ts'
 import { rainRoad, type Outlet } from '../../citykit/kerbs/rainRun'
 import { runningTrack, queueGuide } from '../../citykit/kerbs/approachWear'
 import { median, reflectors } from '../../citykit/kerbs/median'
@@ -133,6 +134,7 @@ export function roads(
   street: number,
   banks?: readonly Outlet[],
 ) {
+  const first = g.g.pos.length / 3
   g.heatedFloor(() => {
     crossing(g, p)
     for (const dir of hands) {
@@ -192,4 +194,5 @@ export function roads(
       lay(g, walk, dir, dir, undefined, 0, 0, p)
     }
   })
+  millCourse(g, first)
 }
