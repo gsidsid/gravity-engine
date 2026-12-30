@@ -513,6 +513,7 @@ export function lawn(
     waiting: 0,
     whole: false,
   }
+  const overlap = { visible: false, ready: false, offer: fields.offer, inherit: fields.inherit }
   let turn = 1,
     gone = false
   function hand() {
@@ -831,7 +832,7 @@ export function lawn(
     lens?.getDirectionToRef(forward, gaze)
     const aspect = lens ? engine.getAspectRatio(lens) : 1
     const cone = lens ? sight(lens.fov, aspect) : undefined
-    const line = lens ? flight(root.position, x, z, above, gaze, lens.fov, aspect, engine.getDeltaTime()) : undefined
+    const line = lens ? flight(root.position, x, z, above, gaze, lens.fov, aspect, engine.getDeltaTime(), !!priority) : undefined
     wanted = []
     let waitingForReserve = false
     const lowEye = orbit(x, y, z, lens?.globalPosition, engine.getDeltaTime(), level)
@@ -1031,6 +1032,10 @@ export function lawn(
     stats.triangles += fields.stats.blades
     stats.dormantBytes = dormant.bytes + debris.bytes + fields.stats.dormantBytes
     stats.bytes += fields.stats.bytes + stats.dormantBytes
+    // The terrain shader carries the broad turf. Wait only for the first
+    // visible field to finish its fade before swapping the near stand.
+    overlap.visible = fields.stats.blades > 0
+    overlap.ready = fields.stats.settled
     wanted.sort((a, b) => a.rank - b.rank)
     // Never submit optional jobs while even one current plot
     // is queued. Keep half the flight slots free for a change of mind.
@@ -1053,6 +1058,7 @@ export function lawn(
   return {
     materials,
     field: fields.materials[0],
+    overlap,
     drawn,
     stats,
     update,

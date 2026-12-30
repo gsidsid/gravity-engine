@@ -104,6 +104,14 @@ export function lawned(climate: Float32Array) {
   for (let k = 2; k < climate.length; k += 4) if (frost(climate[k]) < .9) return true
   return false
 }
+
+// Check both channels of eight contact texels at a time. Dense ground
+// returns as soon as any stamp is present.
+function unmarked(words: Uint32Array) {
+  for (let i = 0; i < words.length; i += 4)
+    if (words[i] | words[i + 1] | words[i + 2] | words[i + 3]) return false
+  return true
+}
 export function* stands(
   root: TransformNode,
   data: LandData,
@@ -117,7 +125,8 @@ export function* stands(
 ) {
   const scene = root.getScene()
   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
-  const lively = !!pipelineOf(scene) && forest
+  const pipeline = pipelineOf(scene)
+  const lively = !!pipeline && forest
   let ready: Ahead | undefined
   const forecast = lively && data.globe && !data.town && !data.port &&
     (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
@@ -168,6 +177,8 @@ export function* stands(
   cover.wrapU = cover.wrapV = Texture.CLAMP_ADDRESSMODE
   yield
   const traces = new Uint8Array(maskSize * maskSize * 2)
+  const words = new Uint32Array(traces.buffer)
+  let blank = true
   const shadows = new RawTexture(
     traces,
     maskSize,
@@ -210,8 +221,8 @@ export function* stands(
   atlas.name = 'Basin • foliage'
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
   const shadowFrame = new Vector4()
-  const receiver = trees && floored(data) && crownPixels
-    ? new Field(scene, pipelineOf(scene)!.fields, crownKernel, crownSize, true)
+  const receiver = pipeline && trees && floored(data) && crownPixels
+    ? new Field(scene, pipeline.fields, crownKernel, crownSize, true)
     : undefined
   const cascade = receiver && crownField(receiver, data, patches,
     projected ??= opacity({ pixels: crownPixels!, size: atlasSize }), held)
@@ -267,7 +278,7 @@ export function* stands(
     mesh.alwaysSelectAsActiveMesh = true
     mesh.isVisible = false
     mesh.metadata = { skipRadiance: true }
-    const shaded = !!pipelineOf(scene)
+    const shaded = !!pipeline
     const airy = index >= 9 || !!traits
     const snowed = index > 0 && shaded
     let mat: ShaderMaterial
@@ -776,7 +787,10 @@ export function* stands(
       for (const { key, draw } of brush) draw([floor[key]])
     }
     focus.set(a, b, maskExtent, 1)
-    shadows.update(traces)
+    // A blank receiver stays blank when only its origin moves.
+    const empty = unmarked(words)
+    if (!blank || !empty) shadows.update(traces)
+    blank = empty
     // Choose the curvature resolution by actual viewer distance. Snap the
     // selection more loosely than the shape to keep silhouettes continuous.
     const long: number[] = [],
@@ -811,6 +825,9 @@ export function* stands(
       reeds?.([visible(plants.reeds, 60)])
     }
   }
+  // Babylon may have restored the shared bytes partway through a stamp.
+  const restored = scene.getEngine().onContextRestoredObservable.add(() => { blank = false })
+  const cancelled = root.onDisposeObservable.addOnce(() => restored.remove())
   return {
     materials,
     patches,
@@ -950,6 +967,8 @@ export function* stands(
       low()
     },
     dispose() {
+      root.onDisposeObservable.remove(cancelled)
+      restored.remove()
       if (stop) root.onDisposeObservable.remove(stop)
       ready?.dispose()
       for (const buffer of streams) buffer.dispose()

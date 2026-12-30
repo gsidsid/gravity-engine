@@ -50,6 +50,7 @@ import {reveal,type Part} from './reveal'
 import {fall} from '../land/curve'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {Built} from './slices'
+import {overlapGrass} from '../renderer/grassFlight'
 import {clamp,local} from '../simulation/frames'
 import {airColours,transport} from '../simulation/weather'
 import type {Environment} from '../simulation/worlds'
@@ -409,6 +410,15 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    // Recentring the survey doesn't change the physical tile lattice. A
    // different planetary chart, however, has different axes and origins.
    const shared=!!fresh.terrain&&fresh.terrain===land?.terrain
+   // Both stands must use the same chart coordinates and live tile ledger.
+   // A changing bearing, a stop or a zoom does not invalidate a plot.
+   // Leave room for the next terrain before the old survey reaches its rim.
+   const previousGrass=()=>{
+     if(!shared||next.world!==chart||!chart.globe||chart.port||chart.town||!land?.root.isEnabled())return
+     const {x,z}=land.root.position
+     if(Math.max(Math.abs(x+middle[0]),Math.abs(z+middle[1]))>=seating.half*seating.step-1024)return
+     return land.grass
+   }
    const previous=()=>!shared&&next.world===chart&&land?.root.isEnabled()?land.handoff:undefined
    const settled=()=>{
      if(!canReplace(fresh.tiles,land?.tiles))return false
@@ -423,6 +433,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    // boundary may publish the new land or touch the flight camera.
    next.stop=reveal(scene,settled,()=>false,[{idle:shared,*work(){
        yield* fresh.plant({step:seating.step,heights,cover},next.world===chart?land?.plants:undefined)
+       const lawn=fresh.grass
+       if(lawn)yield* overlapGrass(()=>scene.getFrameId(),()=>!lawn.ready&&!!previousGrass()?.visible)
        if(atmosphere&&next.world===chart)transfer=atmosphere.prepare(next.data!)
      },
      meshes:()=>fresh.root.getChildMeshes(),
@@ -431,6 +443,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const data=next.data!
      const source=previous()
      if(source)fresh.handoff?.inherit(source)
+     const grass=previousGrass()
+     if(grass)fresh.grass?.inherit(grass.offer)
      if(shared)fresh.takeTerrain()
      else tileRoute=next.id
      land=fresh;change(next,data)
