@@ -15,7 +15,9 @@ const kinds = [
 
 // Matrix and stamp consume two streams. A facade has five ordinary vertex
 // fields, leaving one binding for wall coordinates on an eight-slot device.
-export function wallStreams(mesh: Mesh, data: Float32Array) {
+// Equipment and rails have no facade. Zeroes keep their exact same layout
+// instead of linking another pipeline for Babylon's missing attributes.
+export function wallStreams(mesh: Mesh, data: Float32Array = new Float32Array(mesh.getTotalVertices() * 5)) {
   const engine = mesh.getScene().getEngine()
   const buffer = new Buffer(engine, data, false, 5)
   for (const [kind, offset, size] of [['wallSpan', 0, 3], ['wallAt', 3, 2]] as const) {

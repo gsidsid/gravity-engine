@@ -40,13 +40,18 @@ test('facade spans and centers remain paired in a single binding across district
     assert.deepEqual([...near.getVerticesData('wallSpan')], [...span])
     assert.deepEqual([...near.getVerticesData('wallAt')], [...at])
     const far = finish(distant(near, [1, 1, 1], 0.25))
-    for (const mesh of [near, far]) {
+    const rail = new Mesh('rail', scene)
+    rail.setVerticesData('position', [0, 0, 0, 1, 0, 0, 1, 1, 0])
+    wallStreams(rail)
+    assert.deepEqual(rail.getVertexBuffer('wallSpan').getData(), new Float32Array(15))
+    for (const mesh of [near, far, rail]) {
       const a = mesh.getVertexBuffer('wallSpan'), b = mesh.getVertexBuffer('wallAt')
       assert.equal(a.getBuffer(), b.getBuffer())
       assert.equal(a.byteStride, 20)
       assert.equal(b.byteStride, 20)
       assert.equal(a.byteOffset, 0)
       assert.equal(b.byteOffset, 12)
+      if (mesh === rail) continue
       const spans = mesh.getVerticesData('wallSpan'), centers = mesh.getVerticesData('wallAt')
       assert.ok(centers.length >= 6)
       for (let i = 0; i < centers.length / 2; i++) {

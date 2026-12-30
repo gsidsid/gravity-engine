@@ -1,6 +1,7 @@
 import { reach } from '../../view/detail'
 import { forms } from '../../view/forms'
 import { coverage, stampCoverage } from '../coverage'
+import { wallStreams } from '../distant'
 // Static pier and receiver shells stay in the building catalogue. Articulated
 // equipment uses metre-scale thin instances so a long-span crane never gains
 // oversized wheels, crews or stencils. The district owns all mesh lifetimes.
@@ -118,6 +119,7 @@ export function railworks(
       root.getScene(),
       material,
     )
+    if (material?.options.attributes.includes('wallSpan')) wallStreams(mesh)
     if (fine) markReturns(mesh)
     mesh.alwaysSelectAsActiveMesh = true
     mesh.isPickable = false
