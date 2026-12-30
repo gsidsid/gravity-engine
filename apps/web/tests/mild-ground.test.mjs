@@ -33,7 +33,7 @@ function material(climate, shore = true) {
 const warm = ['WARM_TILE', 'WARM_NO_LAVA', 'WARM_NO_LAVA_OR_CLAY']
 
 test('only warm materials omit the heath, frost stones and tundra in the linked ground pass', () => {
-  for (const mode of [...warm, 'NO_DESERT_TILE', undefined]) {
+  for (const mode of [...warm, 'NO_DESERT_TILE', 'TEMPERATE_TILE', undefined]) {
     const cold = !warm.includes(mode)
     for (const shore of [true, false]) {
       const shader = material(mode, shore)
@@ -41,6 +41,14 @@ test('only warm materials omit the heath, frost stones and tundra in the linked 
         assert.equal(shader.includes(call), cold, `${mode} ${call}`)
       assert.equal(shader.includes('sandy=smoothstep('), shore)
       assert.ok(shader.includes('gTone=natural(open)'))
+      if (mode === 'TEMPERATE_TILE') {
+        assert.match(shader, /200\.\+127\.5\*lasting\.w/)
+        assert.ok(shader.includes('form.mound=mounded('))
+        assert.ok(shader.includes('pond=smoothstep(-soft,soft,shore)'))
+        assert.ok(shader.includes('wood=forestRoof('))
+        assert.ok(shader.includes('mere=waterAt('))
+        assert.doesNotMatch(shader, /marshy=lowland\(|form\.crack=wedgeAt\(|supply=dry\.z/)
+      }
       if (!cold) {
         assert.match(shader, /float yearly\(\)\s*\{\s*return 277\.5;/)
         assert.ok(shader.includes('pavedAt(home.p,floor_'))

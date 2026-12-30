@@ -190,6 +190,9 @@ float snowPlant(vec3 world,vec3 normal,float share,float hold,float shelter,inou
   float hoar=laden.y*(1.-cover)*(1.-.7*shelter)*(.10+.32*share*crumb);
   tone=mix(tone,vec3(.70,.755,.79),hoar);
   rough=mix(rough,.7,hoar);
+#ifdef PLANT_SURFACE
+  exposedLeaf*=1.-smoothstep(0.,.16,max(cover,hoar));
+#endif
   return cover;
 }
 `

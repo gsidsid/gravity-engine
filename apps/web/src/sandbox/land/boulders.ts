@@ -30,6 +30,7 @@ import {
 import type { LandData } from './field'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import { prepareRockFace } from '../renderer/landing.ts'
+import { approachingLand, nearRockFaces } from '../renderer/shore.ts'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
 import { rubbleShader, shadeShader } from './rubble.glsl'
@@ -121,6 +122,7 @@ export function createBoulders(
   shade.zOffsetUnits = -4
   shade.disableDepthWrite = true
   const materials = [follow(rock), follow(shade)]
+  let shadowPending = engine.getRenderingCanvas()?.dataset.launch === 'preparing'
   let faces: Faces | undefined
   const seen: Seen[] = []
   let drawn = 0,
@@ -317,6 +319,12 @@ export function createBoulders(
       mesh.metadata = { skipRadiance: true, rows: n.rows, origin: Vector3.FromArray(d.origin), node: n }
       shape.applyToMesh(mesh)
       if (material === shade) {
+        // Even a tile too small to cast has the correct shadow layout.
+        // Ask once, with the actual flight fog define and no visible draw.
+        if (shadowPending && scene.fogMode) {
+          shadowPending = false
+          if (data && approachingLand(root, data)) shade.isReady(mesh, false)
+        }
         mesh.releaseSubMeshes()
         if (d.casting)
           new SubMesh(0, 0, d.vertices.length / stride, 0, d.casting, mesh, undefined, false)
@@ -694,10 +702,10 @@ export function createBoulders(
       if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost())
         return
       faces = createFaces(scene, rocks, seed)
-      if (data?.theme === 'badlands' && engine.getRenderingCanvas()?.dataset.launch === 'preparing') {
-        const sandstone = rocks.names.indexOf('sandstone')
+      if (rocks.names.length && data && nearRockFaces(root, data)) {
+        // All minerals use the same program, including the first natural one.
         const active = faces
-        if (sandstone >= 0) prepareRockFace(root, () => disposed || active.rehearse(sandstone))
+        prepareRockFace(root, () => disposed || active.rehearse(0))
       }
       for (const n of nodes.values()) face(n)
     },

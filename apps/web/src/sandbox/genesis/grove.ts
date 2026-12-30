@@ -1,5 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -16,6 +16,7 @@ import { airflowOf } from '../particles/airflow'
 import { canopyOf } from '../light/canopy'
 import { bareness, falls } from './fall'
 import { stride, type Grown, type Order } from './pack'
+import { groveStream } from '../renderer/groveLaunch.ts'
 
 // The trees around the camera, each with a body of its own. All of them share
 // one vertex buffer cut into slots, so a whole grove is one draw. Another
@@ -33,17 +34,7 @@ export type Foliage = { mesh: Mesh; material: ShaderMaterial; room: number; most
 const least = 0.011
 
 export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots: number, room: number, fine: boolean, world: number, hire: Gardener, dry: Dryness = () => 0, foliage?: Foliage) {
-  const engine = scene.getEngine()
-  const buffer = new Buffer(engine, new Float32Array((slots * room * 4 * stride) / 4), true, stride / 4)
-  // Every position is zero until the first grove arrives. Use one of them
-  // for the initial bounds, rather than unpack the entire interleaved buffer.
-  // setIndices below sets the full vertex count for dynamic draws.
-  const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
-    mesh.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, true, false, stride, false, offset, count, type, normal, true), false, 1)
-  part('position', 0, 3, VertexBuffer.FLOAT, false)
-  part('trait', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
-  part('treeNormal', 16, 3, VertexBuffer.BYTE, true)
-  part('own', 20, 4, VertexBuffer.UNSIGNED_SHORT, true)
+  const buffer = groveStream(mesh, new Float32Array(slots * room * stride))
   // Only quads of trees that are shown, nearest tree first, so what is behind
   // is hidden before its needles are worked out.
   const indices = new Uint32Array(slots * room * 6),

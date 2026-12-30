@@ -12,6 +12,8 @@ import { canopyOf } from '../light/canopy'
 import { airflowOf } from '../particles/airflow'
 import { grain, reach as projects, seen } from '../view/detail'
 import { forms } from '../view/forms'
+import { plotCache } from '../renderer/plotCache'
+import type { GrassFlight } from '../renderer/grassFlight'
 import {
   bladeBytes,
   channels,
@@ -60,6 +62,7 @@ type Field = {
   i: number
   j: number
   near: number
+  rank: number
   low: number
   high: number
   asked: boolean
@@ -69,6 +72,10 @@ type Field = {
   each: number
   mesh?: Mesh
   buffer?: Buffer
+  /** Borrowed bounds and count for drawing only. The current survey can
+   * already be sampling p.low and p.high. Its count stays unset until its
+   * own answer, even if that answer will be an empty field. */
+  previous?: { low: number; high: number; count: number }
   count?: number
   sight?: Plot['sight']
 }
@@ -120,12 +127,36 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   const next = rings.map(({ from }, k) => new Vector2(rings[k + 1]?.from ?? 2 * from, ringEnd(k)))
   const reaches = rings.map(({ side, from, full }) => new Vector4(side, from, full, 1))
   const fields = new Map<string, Field>()
-  const stats = { plots: 0, blades: 0, draws: 0, bytes: 0, whole: false }
+  const stats = { plots: 0, blades: 0, draws: 0, bytes: 0, dormantBytes: 0, whole: false }
   const clear = (p: Field) => {
     p.mesh?.dispose()
     p.buffer?.dispose()
-    p.mesh = p.buffer = undefined
+    p.mesh = p.buffer = p.previous = undefined
   }
+  // Move an already visible buffer exactly once. The incoming field keeps
+  // its queue identity, samples and reply. Reparent before disposing the old
+  // root and use the NEW survey's light, table, wind and drawn terrain.
+  function offer(seed: number, parent: TransformNode, target: Map<string, Field>, light: ShaderMaterial[]) {
+    if (seed !== world || parent.getScene() !== scene || parent === root) return
+    for (const [key, old] of fields) {
+      if (!old.count || !old.mesh?.isEnabled() || !old.sight || !old.arrived) continue
+      const p = target.get(key)
+      if (!p || p.count === 0 || p.previous) continue
+      p.arrived = Math.max(p.arrived, old.arrived)
+      if (p.count !== undefined) continue
+      p.previous = { low: old.low, high: old.high, count: old.count }
+      p.sight = old.sight
+      p.tallest = old.tallest
+      p.each = old.each
+      p.buffer = old.buffer
+      p.mesh = old.mesh
+      p.mesh.setEnabled(false)
+      p.mesh.parent = parent
+      p.mesh.material = light[p.ring]
+      fields.delete(key)
+    }
+  }
+  const dormant = plotCache<Field>(160, 8 * 1024 * 1024, clear)
   function receive(p: Field, plot: Plot) {
     clear(p)
     p.count = plot.count
@@ -246,7 +277,10 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     gaze: Vector3,
     cone: ReturnType<typeof sight> | undefined,
     send: Send,
+    resting = false,
+    flight?: GrassFlight,
   ) {
+    if (!resting && dormant.size) dormant.trim(8)
     const camera = scene.activeCamera
     // Heights use the same lens as other forms. Minimum blade width uses
     // real output pixels, independent of intermediate render targets.
@@ -275,46 +309,77 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
       air.bind(m)
       const margin = 0.5 + (ring < dense ? side / 128 : 0)
       const wide = Math.sqrt(Math.max(0, reach * reach - above * above)) + margin
-      for (let j = Math.floor((z - wide) / side); j <= Math.floor((z + wide) / side); j++)
-        for (let i = Math.floor((x - wide) / side); i <= Math.floor((x + wide) / side); i++) {
+      // Only the two middle rings travel ahead. The inner one turns over
+      // too fast and the outer rings already span the whole forecast.
+      const lead = flight && (ring === 1 || ring === 2) ? flight : undefined
+      const lookX = x + (lead?.leadX ?? 0), lookZ = z + (lead?.leadZ ?? 0)
+      const left = Math.floor((x - wide) / side), right = Math.floor((x + wide) / side)
+      const top = Math.floor((z - wide) / side), bottom = Math.floor((z + wide) / side)
+      const x0 = lookX < x ? Math.floor((lookX - wide) / side) : left
+      const x1 = lookX > x ? Math.floor((lookX + wide) / side) : right
+      const z0 = lookZ < z ? Math.floor((lookZ - wide) / side) : top
+      const z1 = lookZ > z ? Math.floor((lookZ + wide) / side) : bottom
+      for (let j = z0; j <= z1; j++)
+        for (let i = x0; i <= x1; i++) {
           const dx = Math.max(i * side - x - margin, x - (i + 1) * side - margin, 0),
             dz = Math.max(j * side - z - margin, z - (j + 1) * side - margin, 0)
-          if (Math.hypot(dx, dz) > wide) continue
-          // All of it can lie inside the ring.
+          const outside = i < left || i > right || j < top || j > bottom || Math.hypot(dx, dz) > wide
+          if (outside && !lead) continue
+          // A complete plot may lie inside the ring's inner radius.
+          // Keep such a plot hidden if only the next view will need it.
           const out = Math.hypot(
             Math.max(Math.abs(i * side - x), Math.abs((i + 1) * side - x)) + margin,
             Math.max(Math.abs(j * side - z), Math.abs((j + 1) * side - z)) + margin,
           )
-          if (Math.hypot(out, above) < from) continue
+          const aheadOnly = outside || Math.hypot(out, above) < from
+          if (aheadOnly) {
+            if (!lead) continue
+            const du = Math.max(i * side - lookX - margin, lookX - (i + 1) * side - margin, 0),
+              dv = Math.max(j * side - lookZ - margin, lookZ - (j + 1) * side - margin, 0)
+            if (Math.hypot(du, dv) > wide) continue
+          }
           const key = ring + ' ' + i + ' ' + j
           kept.add(key)
           let p = fields.get(key)
+          if (!p && dormant.size) {
+            p = dormant.take(key)
+            if (p) fields.set(key, p)
+          }
           if (!p) {
             // Allow the whole plot, room for a slope and a turn. Once sown,
             // keep it behind the camera until we fly out of the ring.
             const u = (i + 0.5) * side - x,
               v = (j + 0.5) * side - z
             const ahead = u * gaze.x + v * gaze.z - above * gaze.y
-            if (!inSight(cone, ahead, u * u + v * v + above * above, side + 2)) continue
-            p = { ring, i, j, near: 0, low: 0, high: 0, asked: false, arrived: 0, tallest: longest, each: 1 }
+            if (!inSight(cone, ahead, u * u + v * v + above * above, side + 2)) {
+              if (!lead) continue
+              const a = u - lead.leadX, b = v - lead.leadZ
+              if (!inSight(cone, a * gaze.x + b * gaze.z - above * gaze.y, a * a + b * b + above * above, side + 2)) continue
+            }
+            p = { ring, i, j, near: 0, rank: 0, low: 0, high: 0, asked: false, arrived: 0, tallest: longest, each: 1 }
             fields.set(key, p)
           }
           // The drawn terrain can differ from the survey. Use the same
           // vertical allowance as the mesh bounds before clipping its blades.
           const spare = 2 * longest + 0.15 * side
+          const bounds = p.previous ?? p
           p.near = p.sight
-            ? Math.hypot(dx, dz, Math.max(y - p.high - spare, p.low - spare - y, 0))
+            ? Math.hypot(dx, dz, Math.max(y - bounds.high - spare, bounds.low - spare - y, 0))
             : Math.hypot(dx, dz)
+          if (p.count === undefined) p.rank = flight
+            ? flight.field((i + .5) * side - x - flight.leadX, (j + .5) * side - z - flight.leadZ, side, reach)
+            : p.near / rings[ring].from
           if (!p.asked) missing.push(p)
-          if (!p.mesh || !p.sight || !p.count) continue
+          const total = p.count ?? p.previous?.count
+          if (!p.mesh || !p.sight || !total) continue
           // Introduce scattered stalks over several frames, longest sight first.
           const t = (p.arrived = Math.min(1, p.arrived + advance))
           if (t < 1) arriving = true
           const part = t * t * (3 - 2 * t)
-          const count = p.near > Math.min(reach, (far * p.tallest) / longest) ? 0
+          const count = aheadOnly || p.near > Math.min(reach, (far * p.tallest) / longest) ? 0
             : Math.ceil(part * fieldCount(p.sight, ring, p.near, minimum))
           p.mesh.setEnabled(count > 0)
-          stats.bytes += p.count * bladeBytes
+          stats.bytes += total * bladeBytes
           if (!count) continue
           p.mesh.forcedInstanceCount = count
           if (camera?.isInFrustum(p.mesh)) {
@@ -325,17 +390,34 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     })
     for (const [key, p] of fields)
       if (!kept.has(key)) {
-        clear(p)
         fields.delete(key)
+        const side = rings[p.ring].side
+        const dx = (p.i + 0.5) * side + root.position.x, dz = (p.j + 0.5) * side + root.position.z
+        // Keep only complete fields within a short orbit of the ship. They
+        // sample the live ground in the vertex shader, including on return.
+        if (resting && p.mesh && p.count && p.sight &&
+          dx * dx + dz * dz <= (ringEnd(p.ring) + side + 24) ** 2) {
+          p.mesh.setEnabled(false)
+          dormant.keep(key, p, p.count * bladeBytes + p.sight.counts.byteLength)
+        } else clear(p)
       }
-    // Nearest first, as a share of what the ring reaches.
-    missing.sort((a, b) => a.near / rings[a.ring].from - b.near / rings[b.ring].from || a.ring - b.ring)
+    stats.dormantBytes = dormant.bytes
+    // Nearest first as a share of ring reach, or by useful arrival in flight.
+    missing.sort((a, b) => a.rank - b.rank || a.ring - b.ring)
     const now = performance.now()
     const until = now + Math.min(most, patience * (now - last))
     last = now
     const held = (p: Field) => fields.get(p.ring + ' ' + p.i + ' ' + p.j) === p
-    if (reading && !held(reading.p)) reading = undefined
-    ready = ready.filter(({ p }) => held(p))
+    // Do not let the eight sampled but unsent jobs fill with plots we
+    // have already passed. In-flight replies still use the identity check.
+    const useful = (p: Field) => {
+      if (!held(p)) return false
+      if (p.rank !== Infinity || !Number.isFinite(missing[0]?.rank)) return true
+      p.asked = false
+      return false
+    }
+    if (reading && !useful(reading.p)) reading = undefined
+    ready = ready.filter(({ p }) => useful(p))
     while (performance.now() < until && ready.length < 8) {
       if (!reading) {
         const p = missing.shift()
@@ -351,8 +433,25 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     }
     stats.plots = fields.size
     stats.whole = !missing.length && !reading && !ready.length && !arriving
+    // Batches of colour squares can occupy the entire queue for several
+    // consecutive frames. Allow one imminent field through after broad
+    // coverage, before finer squares. Never promote an out-of-view field.
+    let first: Field | undefined
+    if (flight)
+      for (const { p } of ready) if (p.rank < (first?.rank ?? Infinity)) first = p
+    // The two middle rings travel together. When the first occupies
+    // the only free slot for several frames, the other can fall behind.
+    // Let one central plot from it through before finer colour squares.
+    let second: Field | undefined
+    if (flight && first && (first.ring === 1 || first.ring === 2))
+      for (const { p } of ready) {
+        if (p.ring !== (first.ring === 1 ? 2 : 1) || !(p.rank < (second?.rank ?? Infinity))) continue
+        const side = rings[p.ring].side
+        if (flight.centred((p.i + .5) * side - x, (p.j + .5) * side - z, side)) second = p
+      }
     return ready.map((one) => ({
-      rank: 5 + one.p.near / 4 + one.p.ring * 3,
+      rank: flight ? (one.p === first ? -.5 : one.p === second ? -.375 : one.p.rank)
+        : 5 + one.p.near / 4 + one.p.ring * 3,
       go() {
         ready = ready.filter((r) => r !== one)
         send(one.task, (plot) => held(one.p) && receive(one.p, plot))
@@ -361,11 +460,14 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   }
   return {
     materials,
+    offer,
+    inherit: (source: typeof offer) => source(world, root, fields, materials),
     stats,
     update,
     dispose() {
       for (const p of fields.values()) clear(p)
       fields.clear()
+      dormant.trim()
       table.dispose()
       for (const m of materials) m.dispose()
     },

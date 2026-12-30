@@ -331,6 +331,25 @@ vec2 overhead(vec3 p,float range,float grade){
   float shade=inside*(1.-smoothstep(2370.,5390.,range))*sat(c.g*.718+c.r)*(1.-.6*smoothstep(.04,.31,grade));
   return vec2(shade,under.a*inside);
 }
+// A distant procedural crown can hide the whole pool until its relief
+// recedes on approach. Follow the roots in scatter.ts. Only one in five
+// adapted trees survives above -.30 m and none beyond .12 m. Soften the
+// banks, and let real crowns reach out over the water from drier ground.
+float poolCanopy(vec2 p,float water,vec2 reach,float footing){
+  float bank=smoothstep(-.41,-.26,water);
+  float sparse=(1.-.8*bank)*(1.-smoothstep(.03,.18,water));
+  if(extent.z<=0.||textureSize(cover,0).x<64)return sparse;
+  vec2 q=(p-extent.xy)/extent.z,other=q+reach/extent.z;
+  vec2 edge=max(abs(q),abs(other));
+  float chart=1.-smoothstep(.412,.491,max(edge.x,edge.y));
+  if(chart<=0.)return sparse;
+  // The green footprint includes reeds (at most .047 at 9100 m / 2048).
+  // Alpha marks trunks. Check the bank and the projected crown intercept.
+  float lod=log2(1.+min(6.,.16*footing));
+  vec2 marks=max(textureLod(cover,q+.5,lod).ga,textureLod(cover,other+.5,lod).ga);
+  float live=max(smoothstep(.049,.27,marks.x),smoothstep(.001,.024,marks.y));
+  return mix(sparse,mix(sparse,1.,live),chart);
+}
 float sunshine(float shaded,float mingled,float flecked,float roots,float soilLight){
   return illumination.r*shaded*(1.-mix(.91,.66,mingled)*flecked)*(1.-.92*roots)*soilLight;
 }
@@ -401,12 +420,16 @@ void main(){
   float marshy=0.,knolls=yearly()<277.?(1.-packedSnow)*(1.-smoothstep(.03,.12,1.-n.y)):0.;
   bool found=form.cracked>0.||knolls>0.&&mounded(biome.x,0.)>0.,placed=found||dry.y>.05||oldIce>.01||yearly()<277.&&max(fired.x,lasting.x)>0.;
   if(placed)home=homeAt(spot);
+#ifndef TEMPERATE_TILE
   if(form.cracked>.01)form.crack=wedgeAt(home);
   if(found&&yearly()<272.)marshy=lowland(spot,biome.x,1.-side.y/length(side.xyz));
   if(form.cracked>0.){
     form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
     form.cracked*=1.-smoothstep(-.8,.8,lake(home.p,marshy));
   }
+#endif
+  // The 272.5 K floor rules out ice wedges. Keep the original annual
+  // temperature for the heath and the last few degrees of frost heave.
   form.home=home;
   if(knolls>0.)form.mound=mounded(biome.x,marshy)*knolls;
   float shaded=1.;
@@ -621,10 +644,12 @@ void main(){
   living*=mix(1.,smoothstep(-.25,.35,living-.35+1.5*(mid.w-.5)+.45*fleck.x),max(smoothstep(.08,.35,dry.y),.9*smoothstep(.1,.6,sere_)*(1.-smoothstep(.3,.62,depth_))));
   // A trough between fields of frozen ground, by its share of a pixel.
   float trough=0.;
+#ifndef TEMPERATE_TILE
   if(form.cracked>.01){
     form.crack.off=abs(form.crack.off+dot(p.xz-form.at,form.crack.inward));
     trough=form.cracked*exp(-pow(max(0.,form.crack.off-.3*footing)/(form.crack.wide+.5*footing),2.))*min(1.,1.6*form.crack.wide/max(.01,footing));
   }
+#endif
   // The climate says how much snow falls, the land where it stays. It fills
   // hollows and the chutes that run down a face, lies on ledges, on the lee
   // and on the side that sees little sun. Crests are blown bare and steep
@@ -690,7 +715,9 @@ void main(){
   // Grown ground that is cold, and thawing snow, may hold a pond after all.
   if(!found&&yearly()<277.&&living>0.&&!(hidden&&(walled||snowed&&biome.z<271.))){
     if(!placed)home=homeAt(spot);
+#ifndef TEMPERATE_TILE
     if(yearly()<272.)marshy=lowland(spot,biome.x,1.-side.y/length(side.xyz));
+#endif
   }
   hidden=hidden&&(walled||snowed&&(marshy<=.5||biome.z<271.&&trough<.01));
   // What lies on the soil: how much of each, and what it does to the light.
@@ -783,7 +810,9 @@ void main(){
 #ifndef NO_CLAY
   pan=lasting.x>.02?smoothstep(.25,.6,lasting.x+ragged_*4.*lasting.x*(1.-lasting.x)):0.;
 #endif
-  float blown=smoothstep(.2,.6,lasting.z+.5*(broad.w-.5)+ragged_+3.*lasting.z*smoothstep(.004,.02,grade))*smoothstep(0.,.12,lasting.z);
+  // Even a thin sand deposit can lie on a slope. Let the rock show
+  // through until the same sand share buries it in planet/stones.rs.
+  float blown=smoothstep(.2,.6,lasting.z+.5*(broad.w-.5)+ragged_+3.*lasting.z*smoothstep(.004,.02,grade))*smoothstep(0.,.35,lasting.z);
 #else
   float blown;pan=panned(parting,grade,crest,broad.z);blown=drifted(parting,pan,broad.w);
 #endif
@@ -805,8 +834,9 @@ void main(){
   living*=1.-raw;
   floor_=smoothstep(.1,.6,parting)*(1.-raw)*(1.-pan)*(1.-blown)*(1.-smoothstep(.03,.12,grade));
 #ifdef GLOBE
-  // Where the wind heaps up sand, a slope is a dune and buries every stone.
-  floor_*=smoothstep(.1,.6,gritty)*(1.-heaped)*(1.-smoothstep(.02,.2,lasting.z)*smoothstep(.004,.02,grade));
+  // Wait for a heap before stripping the remaining pavement from a
+  // slope. Otherwise a thin deposit hides the same stones twice.
+  floor_*=smoothstep(.1,.6,gritty)*(1.-heaped)*(1.-smoothstep(.12,.35,lasting.z)*smoothstep(.004,.02,grade));
 #endif
   if(floor_>.02){
     vec2 left_;
@@ -926,6 +956,7 @@ void main(){
   sown=chart_;
 #endif
   // Fields with cracks of ice between them, and what grows on them.
+#ifndef TEMPERATE_TILE
   if(form.cracked>.01){
     Wedge w=form.crack;
     float e=max(.12,footing);
@@ -934,6 +965,7 @@ void main(){
     ground*=1.-.45*trough-.2*middle;
     grad.xz-=heave*1.6;
   }
+#endif
   float sunk=0.;
   if(form.mound>.01&&footing<1.5){
     vec2 d=p.xz-form.at,at=home.p+vec2(dot(d,home.turn),dot(d,vec2(-home.turn.y,home.turn.x)));
@@ -950,11 +982,13 @@ void main(){
   float cold=1.-smoothstep(270.,277.,yearly());
   if(cold*living>.01){
     float shore=-9.,most=1.-smoothstep(268.,271.5,yearly());
+#ifndef TEMPERATE_TILE
     if(marshy>.5&&most>0.){
       shore=lake(home.p,marshy);
       if(form.cracked>.01)shore=max(shore,pool(home.p,form.crack,form.crack.off,marshy)-9.*(1.-sat(form.cracked*1.5)));
       shore-=12.*(1.-most);
     }
+#endif
     float soft=.05+.5*footing;
     pond=smoothstep(-soft,soft,shore);shoal=smoothstep(.0,2.6,shore);
     vec3 low_=tundra(p.xz,biome.x+.5*sunk+.5*trough+.4*smoothstep(-2.5,-.1,shore),form.dry,footing);
@@ -1186,15 +1220,30 @@ void main(){
   grad=mix(grad,vec3(iceLean.x,0.,iceLean.y),blue);
   grad=mix(grad,vec3(0.),rift.share)+vec3(rift.lean.x,0.,rift.lean.y)+split_;strength=mix(strength,1.,rift.share);
 
+  // Wide triangles interpolate the depth across both banks. Find the
+  // actual open water (including the peat and sedge) before hiding any
+  // part of the distant canopy. Reuse it below for the material itself.
+  Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
+  if(pooled>-.45)mere=waterAt(p,pooled,footing,range,salinity(p.y));
+
   // Beyond the plants near the eye the woods close to a roof of crowns. They
   // come one by one, in the order in which each stands in thinner woods.
   float woods=biome.w*smoothstep(320.,1150.,range);
-  Roof wood=Roof(0.,vec3(0.),vec3(0.),1.,0.);
+  Roof wood=Roof(0.,vec3(0.),vec3(0.),1.,0.,vec2(0.));
   if(woods>.015){
     // As mild() in genesis/settle.ts, which chose the single trees.
     float mild_=biome.z-.5*max(0.,biome.z-max(200.+127.5*lasting.w,lasting.w<.004?biome.z:0.)-8.);
     vec3 even=normalize(side.xyz);
     wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),vec2(biome.x,mild_),lasting.w<.004?0.:coldSeason(biome.z,200.+127.5*lasting.w,season.y));
+    if(pooled>-.41){
+      // As the individual crowns in overhead() recede, wet soil alone
+      // stops ruling out trees. Keep open water visible at every scale.
+      float roots=1.-smoothstep(2370.,5390.,range);
+      float water=smoothstep(.03,.92,mere.water);
+      float live=mix(1.,poolCanopy(p.xz,pooled,wood.reach,footing),mix(water,1.,roots));
+      wood.cover*=live;
+      wood.shade*=live;
+    }
     // Woods of dry country are open and pale.
     vec3 crowns=wood.hue*(1.+.8*sere_)*(.3+.85*smoothstep(.08,.85,wood.depth));
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
@@ -1224,10 +1273,8 @@ void main(){
 #endif
 
   float woodShade=0.;
-  Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
   if(pooled>-.45){
     float still=1.-wood.cover,salt=salinity(p.y);
-    mere=waterAt(p,pooled,footing,range,salt);
     mere.water*=still;mere.mud*=still*(1.-snow)*(1.-salt);mere.mound*=still;
     // Peat, black where water stands in it.
     ground=mix(ground,vec3(.17,.135,.095)*(.8+.4*mid.z+.4*fleck.x),.9*mere.mud);

@@ -367,6 +367,13 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     t=max(t,start+survey*span*max(0.,1.-1.2*max(.05,peak)));
   }
   float stride=(1.+.6*smoothstep(3.,8.,deep))*mix(1.,.86,overhead);
+  // In a deep storm looking down, a seemingly empty stride can jump
+  // across an entire bank at the lens. Spend more of the same budget
+  // nearby. The logarithmic search below still targets the far boundary.
+  #ifndef ORBITAL_BANK
+  float closeStorm=smoothstep(.8,2.,deep)*smoothstep(12.,40.,cloudStyle.w)
+    *smoothstep(.12,.36,-e);
+  #endif
   for(int i=0;i<most;i++){
     if(t>=finish||trans<.02)break;
     if(separated>0.&&t>=layer.y){
@@ -380,7 +387,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       if(t>=finish)break;
     }
     // A storm is so deep that a ray needs longer strides to leave it.
-    float stepSize=(.036+.0135*(t-airAbove))*stride,walk=stepSize;
+    float stepSize=(.036+.0135*(t-airAbove))*stride;
+    #ifndef ORBITAL_BANK
+    stepSize*=mix(1.,.43,closeStorm*(1.-smoothstep(.35,.75,t)));
+    #endif
+    float walk=stepSize;
     if(slow>0)walk*=mix(1.,.5,smoothstep(.25,.8,trans));
     // Cross the base in roughly 10 m of height at a time. Sample
     // each interval at its midpoint and clip the last one. Restore
@@ -556,6 +567,11 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
   // concentrate all the water into a few metres. Its underside receives
   // diffuse light from the surrounding cloud even where the sun is hidden.
   float deck=smoothstep(.55,.94,cloudMiddle.z)*(1.-smoothstep(.22,.8,heapy));
+  // Inside a continuous layer the nearby droplets share scattered
+  // light. A single sun probe otherwise modulates almost every pixel
+  // as we cross the bright and dark sides of the same small billow.
+  // Leave the exterior profile, density and shadow column unchanged.
+  float surround=.82*deck*smoothstep(0.,.075,min(y-bottom,top-y));
   float crownDepth=mix(.05,.25,deck),footDepth=mix(.05,.24,deck),falloff=mix(.7,.5,deck);
   float forward=min(2.4,.6*lobeOf(cosine,.72)+.4*lobeOf(cosine,-.2));
   // What changes slowly is looked up now and then, and evenly between.
@@ -628,8 +644,11 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
     float wet=1.5*thick*(.5*over*w+.35*side*column*deep);
     float ambient=.55+.6*clamp(h,0.,1.)+1.02*deck*(1.-smoothstep(.12,.72,h));
     vec3 light=cloudLook.z*sunC*(.62*forward*exp(-wet*.9)+mix(1.25,.55,wide)*exp(-wet*.24)+mix(.5,.16,wide)/(1.+.4*wet))+mix(1.25,.95,wide)*skyC*ambient+.35*floorC*(1.3-clamp(h,0.,1.));
-    // Folds between the heads lie in shade.
-    light=settled(light,skyC)*mix(1.,.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);
+    // Fade only the two fine light variations toward their midpoint
+    // over the first 255 metres. Keep the gradient through the layer.
+    float scatter=surround*(1.-smoothstep(.035,.255,t));
+    float foldLight=mix(.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.75,scatter);
+    light=settled(light,skyC)*mix(1.,foldLight,.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);
     // Each head has a bright side and a dark one, or a near heap would be one smooth blot.
     if(near>0.){
       // Use the same displacement for both ends of the sunlight probe.
@@ -637,7 +656,8 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
       vec3 fold_=head*scale_;
       float lod_=clamp(log2(max(walk*16.,t*.4)),0.,5.);
       vec2 a_=textureLod(cloudBase,fold_,lod_).rg-textureLod(cloudBase,fold_+toSun*(.11*scale_),lod_).rg;
-      light*=mix(1.,.5+.65*smoothstep(-.16,.16,dot(a_,vec2(.6,.4))),near*mix(.4,1.,heapy));
+      float sideLight=mix(.5+.65*smoothstep(-.16,.16,dot(a_,vec2(.6,.4))),.825,scatter);
+      light*=mix(1.,sideLight,near*mix(.4,1.,heapy));
     }
     float share=trans*(1.-exp(-rho*thick*walk));
     sum+=share*exp(-t*fade)*light;
@@ -955,7 +975,7 @@ void main(){
   // dropping through its base. Only a cloud within one close sample of
   // the lens may span exposures. A camera cut still clears immediately.
   float path=length(went);
-  if(known<1.||path<=.025||path>=.33||beside.g>.001||beside.b>.06*body)return;
+  if(known<1.||path<=.006||path>=.33||beside.g>.001)return;
   vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
   vec3 d=normalize(p.xyz/p.w);
   vec4 prior=before*vec4(turned*d,0.);
@@ -968,14 +988,25 @@ void main(){
   if(there.g>.001||change<=.03)return;
   vec4 old=textureLod(oldLight,vUV,0.);
   float was=max(.001,1.-old.a-there.g);
-  float front=max(beside.b/max(.001,body),there.b/was);
-  float drop=smoothstep(.025,.07,abs(went.y))*smoothstep(.4,.6,abs(d.y));
+  // If the displayed opacity already agrees, resolve the new range
+  // immediately. The stored raw opacity may still differ after a crossing.
+  change=min(change,abs(body-was));
+  // Only the denser side can be the bank crossing the eye. A distant
+  // wisp visible through a gap must not punch a hole in this exposure.
+  float front=body>there.a?beside.b/max(.001,body):there.b/was;
   float exposure=.5*smoothstep(.03,.16,change)*(1.-smoothstep(.015,.06,front))
-    *max(drop,smoothstep(.035,.085,path))*(1.-smoothstep(.25,.33,path))
+    *smoothstep(.006,.017,path)*(1.-smoothstep(.25,.33,path))
     *(1.-smoothstep(.008,.025,swing));
   float scale=there.a/was;
   light=mix(light,vec4(scale*old.rgb,1.-there.a),exposure);
   beside.rgb=mix(beside.rgb,scale*there.rgb,exposure);
+  // The first visible point is not a mean. A thin bank can enter and
+  // leave within two frames. Keep its front for the reverse crossing,
+  // only while it contributes enough to occlude something.
+  float covered=max(0.,1.-light.a-beside.g);
+  float weight=body>there.a?1.-exposure:exposure;
+  float visible=smoothstep(.005,.03,weight*max(body,there.a));
+  beside.b=mix(beside.b,min(beside.b,front*covered),visible);
 }`
 
 /** Draws the clouds of one view, for the sky to look up. `second`

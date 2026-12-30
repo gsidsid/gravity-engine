@@ -58,15 +58,16 @@ test('the depth draw accepts only the fully opaque interior of the live wave', (
 
 // Keep the real camera group, material, observer and cleanup paths. A device
 // stand-in lets us interrupt a submission exactly after the index cut.
-function flight(t) {
+function flight(t, dataset) {
   const engine = new NullEngine(), scene = new Scene(engine)
+  if (dataset) t.mock.method(engine, 'getRenderingCanvas', () => ({ dataset }))
   const light = { opaquePixels: 960 * 540 }
   const camera = {
     globalPosition: { x: 0, y: 128, z: 0 }, mode: 0, layerMask: 1,
     renderPassId: engine.currentRenderPassId, getViewMatrix: () => Matrix.Identity(),
     getProjectionMatrix: () => down,
   }
-  const state = { seen: true, interior: 0, lost: false, ready: true, linked: true, drawn: 0, binding: [], error: false }
+  const state = { seen: true, interior: 0, lost: false, ready: true, linked: true, drawn: 0, binding: [], indices: [], error: false }
   Object.defineProperty(engine, 'version', { value: 2 })
   engine._gl = { LEQUAL: 515, isContextLost: () => state.lost }
   engine.getDepthFunction = () => 515
@@ -86,6 +87,8 @@ function flight(t) {
     getWorldMatrix: () => Matrix.Identity(),
   }
   part.render = alpha => {
+    state.indices.push([part.indexCount, water.disableDepthWrite])
+    engine.setDepthWrite(!water.disableDepthWrite)
     part.indexCount = 12
     engine.setColorWrite(!water.disableColorWrite)
     engine.setZOffsetUnits(water.zOffsetUnits)
@@ -100,8 +103,11 @@ function flight(t) {
   trial.survey(grid(36), 4)
   function draw() {
     const before = state.drawn, bias = water.zOffsetUnits, disabled = water.disableColorWrite
+    const depthDisabled = water.disableDepthWrite
     scene.onBeforeRenderingGroupObservable.notifyObservers({ renderingManager: scene.renderingManager, camera }, 1)
     assert.equal(engine.getColorWrite(), true)
+    assert.equal(engine.getDepthWrite(), true)
+    assert.equal(water.disableDepthWrite, depthDisabled)
     assert.equal(engine.getZOffsetUnits(), 0)
     assert.equal(water.zOffsetUnits, bias)
     assert.equal(water.disableColorWrite, disabled)
@@ -117,6 +123,46 @@ function flight(t) {
   })
   return { state, trial, scene, engine, mesh, tile, light, camera, water, queue, draw }
 }
+
+test('a low coastal departure exercises the masked layout once without writing depth or colour', t => {
+  const flags = { launch: 'preparing' }
+  const { state, camera, tile, trial, draw } = flight(t, flags)
+  camera.globalPosition.y = 58
+  tile.indexCount = 3
+  state.seen = false
+  assert.equal(draw(), false)
+  state.seen = true
+  assert.equal(draw(), true)
+  assert.equal(draw(), false)
+  delete flags.launch
+  assert.equal(draw(), false)
+  camera.globalPosition.y = 135
+  tile.indexCount = 36
+  assert.equal(draw(), true)
+  assert.deepEqual(state.indices, [[3, true], [36, false]])
+  assert.deepEqual(state.binding, [[false, 1, false, 8], [false, 1, false, 8]])
+  trial.dispose()
+})
+
+test('a failed or cancelled masked rehearsal cannot affect a subsequent normal sheet', t => {
+  for (const cancelled of [true, false]) {
+    const flags = { launch: 'preparing' }
+    const { state, camera, trial, draw, engine } = flight(t, flags)
+    camera.globalPosition.y = 58
+    if (cancelled) delete flags.launch
+    state.error = true
+    assert.equal(draw(), false)
+    assert.equal(state.indices.length, cancelled ? 0 : 1)
+    delete flags.launch
+    state.error = false
+    engine.onContextRestoredObservable.notifyObservers(engine)
+    assert.equal(draw(), false)
+    camera.globalPosition.y = 135
+    assert.equal(draw(), true)
+    assert.deepEqual(state.indices.at(-1), [36, false])
+    trial.dispose()
+  }
+})
 
 test('a hidden, clipped, culled, unready or off-camera sheet cannot hide the ground', t => {
   const { state, trial, scene, engine, mesh, tile, light, camera, water, queue, draw } = flight(t)

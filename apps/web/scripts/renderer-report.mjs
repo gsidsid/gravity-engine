@@ -61,7 +61,9 @@ export function reviewIndex(frames, faults, realtime, budget) {
 export function replayIndex(dir,caption='Synthetic flight using the production renderer.'){
   const flights=[]
   for(const x of readdirSync(dir,{withFileTypes:true})){
-    if(!x.isDirectory()||!/^[a-zA-Z0-9_-]+$/.test(x.name))continue
+    // World launches keep signs, decimal points and coordinate separators
+    // in the directory key. Keep each replay a single non-hidden component.
+    if(!x.isDirectory()||!/^[a-zA-Z0-9_-][a-zA-Z0-9_.,-]*$/.test(x.name))continue
     const folder=x.name
     const src=join(dir,folder,'frames.json')
     if(!existsSync(src))continue

@@ -5,7 +5,35 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { landingPending, prepareRockFace } from '../src/sandbox/renderer/landing.ts'
 import { rockCache } from '../src/sandbox/genesis/rockcache.ts'
-import { known } from '../src/sandbox/genesis/skin.ts'
+import { known, sub, weather } from '../src/sandbox/genesis/skin.ts'
+import { skinValues } from '../src/sandbox/genesis/skin.glsl.ts'
+import { nearRockFaces } from '../src/sandbox/renderer/shore.ts'
+
+test('rock trials cover inland launch and nearby coasts without running in open sea or after launch', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  t.after(() => { scene.dispose(); engine.dispose() })
+  const dataset = { launch: 'preparing' }
+  t.mock.method(engine, 'getRenderingCanvas', () => ({ dataset }))
+  const root = new TransformNode('Basin', scene)
+  const axis = [-4400, -500, 0, 500, 4400], south = [-80, 0, 80]
+  const vertices = new Float32Array(4 * axis.length * south.length)
+  const data = { globe: true, axis, south, vertices, theme: 'meadow' }
+  vertices[7 * 4] = 40
+  root.position.y = -167
+  assert.ok(nearRockFaces(root, data))
+  assert.ok(!nearRockFaces(root, { ...data, port: true }))
+  assert.ok(!nearRockFaces(root, { ...data, town: {} }))
+  root.position.y = -168
+  assert.ok(!nearRockFaces(root, data))
+  data.sea = 100
+  assert.ok(!nearRockFaces(root, data))
+  vertices[2 * 4] = 120
+  assert.ok(nearRockFaces(root, data))
+  assert.ok(nearRockFaces(root, { ...data, theme: 'badlands', port: true }))
+  delete dataset.launch
+  assert.ok(!nearRockFaces(root, data))
+  assert.ok(!nearRockFaces(root, { ...data, theme: 'badlands' }))
+})
 
 test('a launch bake waits for scenery, shadows, a separate submission and compilation, then retires', t => {
   const engine = new NullEngine(), scene = new Scene(engine)
@@ -65,7 +93,7 @@ test('the actual sandstone programs draw zero coverage between two strips of a l
   const cache = rockCache(gl, { rocks: [known.limestone, known.sandstone].map(make => ({ make, air })), seed: 2026, texels: 1 })
   const args = name => calls.filter(c => c.key === name).map(c => c.args)
   const program = calls.filter(c => c.key === 'createProgram').map(c => c.value)
-  assert.ok(args('shaderSource').some(([, source]) => source.includes('2018584550u')))
+  assert.equal(program.length, 3, 'one material pipeline plus depth and slope')
   assert.ok(!cache.rehearse(1))
   assert.equal(args('drawElements').length, 0)
   ready = true
@@ -73,6 +101,9 @@ test('the actual sandstone programs draw zero coverage between two strips of a l
   const layout = args('vertexAttribPointer').concat(args('vertexAttribIPointer'))
   const visible = [{ tile: 5, stone: 0, pixels: 90, eye: [4, 3, 1] }]
   assert.ok(cache.frame(visible) > 0)
+  assert.equal(args('uniform1ui')[0][1], sub(2026, 0))
+  const first = args('uniform4fv')[0][1]
+  assert.deepEqual(first, skinValues(known.limestone, weather(air, known.limestone)))
   const before = structuredClone(cache.plan.held)
   calls.length = 0
   assert.ok(cache.rehearse(1))
@@ -82,7 +113,9 @@ test('the actual sandstone programs draw zero coverage between two strips of a l
   assert.deepEqual(args('vertexAttribPointer').concat(args('vertexAttribIPointer')), layout)
   assert.deepEqual(args('bufferData')[1][1], new Uint32Array(84))
   assert.deepEqual(args('drawElements'), Array(2).fill(['TRIANGLES', 84, 'UNSIGNED_INT', 0]))
-  assert.equal(args('useProgram')[1][0], program[1])
+  assert.equal(args('useProgram')[1][0], program[0])
+  assert.equal(args('uniform1ui')[0][1], 2018584550)
+  assert.deepEqual(args('uniform4fv')[0][1], skinValues(known.sandstone, weather(air, known.sandstone)))
   assert.deepEqual(args('drawArrays'), [['TRIANGLES', 0, 3]])
   assert.deepEqual(args('scissor').at(-2), [0, 0, 0, 0])
   assert.deepEqual(args('scissor').at(-1), [1, 2, 3, 4])
@@ -93,6 +126,11 @@ test('the actual sandstone programs draw zero coverage between two strips of a l
   calls.length = 0
   assert.ok(cache.frame(visible) > 0)
   assert.equal(args('scissor')[0][1], 1, 'resume the original scratch side on its exact next line')
+  assert.equal(args('uniform1ui')[0][1], sub(2026, 0))
+  assert.equal(args('uniform4fv')[0][1], first)
   assert.equal(args('clear').length, 0)
+  calls.length = 0
+  assert.ok(cache.frame(visible) > 0)
+  assert.equal(args('uniform4fv').length, 0, 'unchanged strips reuse the previous upload')
   cache.dispose()
 })

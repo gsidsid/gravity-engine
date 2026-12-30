@@ -73,7 +73,7 @@ function run(near) {
   const far = 52000
   const { m } = Matrix.PerspectiveFovRH(1.08, 16 / 9, near, far)
   const f = Math.fround
-  let rejected = 0, worst = 0, sky = 0
+  let rejected = 0, worst = 0, oldSky = 0
   for (const range of [5000, 10000, 16000, 20000, 24000, 30000]) {
     let prior = 0
     for (let i = 0; i < 240; i++) {
@@ -86,7 +86,8 @@ function run(near) {
       const depth = f(.5 + .5 * f(clip / z))
       const d = f(near / f(1 - depth + depth * f(near / far)))
       worst = Math.max(worst, Math.abs(d / z - 1))
-      if (depth >= f(.9999995)) sky++
+      // Historical eight-ULP sky cutoff, kept to compare the two lenses.
+      if (depth >= f(.9999995)) oldSky++
       const previous = d + step
       if (i && Math.abs(prior - previous) >= 2 * (.025 + .018 * previous)) rejected++
       // The resolve target stores signed metres in a half-float channel.
@@ -94,13 +95,13 @@ function run(near) {
       prior = Math.round(d / unit) * unit
     }
   }
-  return { worst, rejected, sky }
+  return { worst, rejected, oldSky }
 }
 
 test('A 535 m/s pilot approach retains stationary 5–30 km ridges as terrain history', () => {
   const close = run(.035), flight = run(pilotDepth(1, 0))
-  assert.ok(close.rejected > 0 && close.sky > 0)
+  assert.ok(close.rejected > 0 && close.oldSky > 0)
   assert.equal(flight.rejected, 0)
-  assert.equal(flight.sky, 0)
+  assert.equal(flight.oldSky, 0)
   assert.ok(flight.worst < .018)
 })

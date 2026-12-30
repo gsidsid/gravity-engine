@@ -5,6 +5,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
 
 const loader = registerHooks({
   resolve(name, context, next) {
@@ -56,7 +57,7 @@ function trace(web, scene) {
     setVector3: noop, setColor3: noop, setMatrix: noop, _bindTexture: noop,
   }
   const pipeline = Object.assign(Object.create(Pipeline.prototype), {
-    drawing: true, lit: false, count: 0, web, scene,
+    drawing: true, lit: false, count: 0, grid: pathGrid(0), web, scene,
     evening: new Evening(), portShare: 1, frame: { sunward: { x: 0, y: 1, z: 0 }, air: {} },
     targets: { past: [{}, { textures: [] }] }, engine: { getRenderingCanvas: noop },
     rain: noop, charts: noop, see: noop, surfaces: noop, towardSun: noop,

@@ -1,4 +1,5 @@
 import { prepareLanding } from '../renderer/landing'
+import { airUniforms } from '../renderer/terrainAir'
 import { cloudCoverOf } from '../sky/cloudscape'
 import type { Felled } from '../simulation/schema'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -153,6 +154,7 @@ export function createLand(
       'prevailing',
       'tick',
       'climateAir',
+      'moisture',
       'viewDistance',
       ...(cover ? ['cloudBody', 'cloudStyle', 'cloudKind'] : []),
       'glimpse',
@@ -243,6 +245,7 @@ export function createLand(
   const numbers = Array.from({ length: 8 }, (_, i) => around[i]?.[4] ?? 0)
   /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
   function geology(name: string, tiled = false, cut = false, extra: string[] = []) {
+    const openCountry = tiled && data.globe && !cut && data.theme !== 'ice' && !site && !guide
     const uniforms = [
       ...common.uniforms,
       'extent',
@@ -250,6 +253,9 @@ export function createLand(
       'focus',
       'detailGrain',
       'mantle',
+      ...(openCountry ? airUniforms : []),
+      'waterLimits',
+      'shelterAt',
       'lay',
       'season',
       'homes',
@@ -333,7 +339,13 @@ export function createLand(
       .setFloat('smallest', 0.015)
     // No cover is charted until the plants are there.
     if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
-    if (pipeline) slopes.onBindObservable.add(() => slopes.getEffect()?.setFloat4('mantle', ...pipeline.mantle))
+    if (pipeline) slopes.onBindObservable.add(() => {
+      const effect = slopes.getEffect()
+      if (!effect) return
+      effect.setFloat4('mantle', ...pipeline.mantle)
+      if (openCountry) pipeline.bindTerrainAir(effect)
+      pipeline.bindGroundRain(effect, true)
+    })
     // A cube texel spans many display pixels. The relief search must
     // follow the lens drawing this surface without moving any live LOD.
     // Each grid program owns its full set of attributes and defines.
@@ -366,8 +378,10 @@ export function createLand(
   // Excavation can introduce new vertices after the proof, so exclude it.
   const eligible = rays && ledger && data.globe && data.soils && !site && !dug?.length
   const signature = JSON.stringify([defines, charted, !!duff, !!guide])
-  if (eligible && variant && !reuse)
-    variant.contact = contactProgram(variant.climate === 'NO_DESERT_TILE' ? 'temperate' : 'warm', signature)
+  if (eligible && variant && !reuse) {
+    const cool = variant.climate === 'NO_DESERT_TILE' || variant.climate === 'TEMPERATE_TILE'
+    variant.contact = contactProgram(cool ? 'temperate' : 'warm', signature)
+  }
   const recipe = eligible && variant?.contact?.signature === signature ? variant.contact : undefined
   const local = recipe && geology('Contact ecology', false, false, recipe.defines)
   const contacts = local ? [complete, local] : [complete]
@@ -658,7 +672,10 @@ export function createLand(
     growth = grown
     if (growth.turf) growth.turf.drawn.height = displayedHeight
     tiles?.settled(grown.settle)
-    growth.materials.forEach(light)
+    for (const plant of growth.materials) {
+      light(plant)
+      if (pipeline) plant.onBindObservable.add(() => pipeline.bindGroundRain(plant.getEffect(), false))
+    }
     if (sunken) light(sunken.material)
     growth.place(fine)
     if (fine && inset) growth.footprint.set(limits[0], limits[1], limits[2], limits[3])
@@ -804,6 +821,9 @@ export function createLand(
     /** Records of the plants that stand here, once they are planted. */
     get plants() {
       return growth?.patches ?? []
+    },
+    get grass() {
+      return growth?.turf?.overlap
     },
     receiveGravel,
     get rubbleDone() {

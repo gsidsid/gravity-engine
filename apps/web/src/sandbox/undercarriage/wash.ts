@@ -137,8 +137,18 @@ export function deckWash(scene: Scene, root: TransformNode, profile = wheels) {
     .setVector3('fore', Vector3.FromArray(landingGeometry.feet[0]))
     .setVector3('aft', Vector3.FromArray(landingGeometry.feet[2]))
   const deflection=Vector2.Zero()
+  // The deck may first enter range a second or two after throttling
+  // up. Request its actual program during low launch, without exposing
+  // the plane or adding a condition to flight readiness.
+  const flags = scene.getEngine().getRenderingCanvas()?.dataset
+  let pending = flags?.launch === 'preparing'
   return {
     update(gear: number, lights: boolean, lift: number, ground: number, vanes: [number,number] = [0,0]) {
+      // Wait until scene.ts has installed the persistent FOG define.
+      if (pending && scene.fogMode && Number.isFinite(ground)) {
+        pending = false
+        if (ground < 800 && flags?.launch === 'preparing') deck.isReady(true)
+      }
       const active =
         ground > 0 &&
         ground < 58 &&

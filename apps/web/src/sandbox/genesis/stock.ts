@@ -53,7 +53,10 @@ function instances(mesh: Mesh, list: Float32Array) {
 export function seedHeadTriangle(mesh: Mesh) {
   mesh.setVerticesData('position', new Float32Array(9))
   mesh.setIndices(new Uint16Array([0, 0, 0]))
-  const stream = instances(mesh, Float32Array.of(0, 0, 0, 1, 0.5, 0.5, 0, 0, 0, 0, 64, 0))
+  // A single-row buffer leaves the real, larger stream cold on Metal.
+  const data = new Float32Array(step * 192)
+  data.set([0, 0, 0, 1, 0.5, 0.5, 0, 0, 0, 0, 64, 0])
+  const stream = instances(mesh, data)
   mesh.forcedInstanceCount = 1
   mesh.onDisposeObservable.addOnce(() => stream.dispose())
 }

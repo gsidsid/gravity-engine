@@ -8,6 +8,12 @@ declare const __GRAVITY_REVISION__: string
 const source = typeof __GRAVITY_REVISION__ === 'string' ? __GRAVITY_REVISION__ : 'Unversioned'
 const build = import.meta.env?.DEV ? 'Dev' : 'Build'
 const ms = (v: number) => v.toFixed(1) + ' ms'
+const share = (duration: number, span: number) => {
+  const percent = 100 * duration / span
+  if (duration > 0 && percent < .1) return '<0.1%'
+  if (duration < span && percent > 99.9) return '>99.9%'
+  return percent.toFixed(1) + '%'
+}
 
 export function CameraReport() {
   // Only sort and format samples on request. Pausing to read this dialog
@@ -31,6 +37,8 @@ export function CameraReport() {
       {report ? <>
         <p>{report.intervals} frame intervals over {(report.span / 1000).toFixed(1)} seconds of flight</p>
         <dl>
+          <dt>Time on budget</dt><dd>{share(report.timelyMs, report.span)}</dd>
+          <dt>On budget and ready</dt><dd>{share(report.readyMs, report.span)}</dd>
           <dt>Draw rate</dt><dd>{report.rate.toFixed(1)} fps</dd>
           <dt>Median frame interval</dt><dd>{ms(report.median)}</dd>
           <dt>95th percentile</dt><dd>{ms(report.p95)}</dd>
@@ -46,7 +54,8 @@ export function CameraReport() {
           </>}
         </dl>
         <p>{report.renderer}</p>
-        <small>Intervals measure flight frames sent to the GPU. A display can show fewer. Terrain counts apply while tile data is active. Resolution is from the last draw.</small>
+        <small>Budget shares measure flight time with submissions within 33.3 ms. Ready also requires no scenery wait and, where active, terrain coverage and near detail.</small>
+        <small>GPU submissions can outnumber displayed frames. These checks cannot detect visual artifacts. Resolution is from the last draw.</small>
       </> : <p>During flight, open World with F2 to see recent frame times, resolution and terrain coverage.</p>}
     </section>
   </details>

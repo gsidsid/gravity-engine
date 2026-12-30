@@ -4,6 +4,10 @@ import { Evening, eveningNames } from '../citykit/roadlights/afterDark'
 import { cityWeatherUniforms } from '../citykit/glazing/rainShadow'
 import { activeColumn } from '../citykit/glazing/air'
 import { RADIUS } from '../simulation/body'
+import { snowClearance } from '../renderer/snowReach'
+import { GroundRain } from '../renderer/rainGround'
+import { TerrainAir } from '../renderer/terrainAir'
+import { bankReach } from './rings'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.multiRender'
 import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
@@ -31,11 +35,14 @@ import { pathGrid } from './pathGrid'
 import { portOpening } from './portOpening'
 import {
   cloudsOverShader,
+  colourShader,
   filmShader,
   gatherShader,
+  glareSizes,
   smoothShader,
   growShader,
   meterShader,
+  preparedResolveShader,
   resolveShader,
   shadeShader,
   streetReturnShader,
@@ -112,6 +119,9 @@ export type LightFrame = {
 }
 /** West and north edge, width and depth of the area with roof heights, metres. */
 const plan = [-1600, -1500, 3300, 3000] as const
+// Include the slanted-face offset of rained() and the roof filter. This
+// bound also works while the port is seen from a different, rotated chart.
+const roofReach = Math.hypot(Math.max(-plan[0], plan[0] + plan[2]), Math.max(-plan[1], plan[1] + plan[3])) + 32
 const HALF = Constants.TEXTURETYPE_HALF_FLOAT,
   BYTE = Constants.TEXTURETYPE_UNSIGNED_BYTE
 const pipelines = new WeakMap<Scene, Pipeline>()
@@ -154,7 +164,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'returnLight' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'returnLight' | 'shade' | 'colour' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper
   >
   private targets?: ReturnType<Pipeline['allocate']>
@@ -167,6 +177,16 @@ export class Pipeline {
   private sunPlane?: SunPlane
   private sunTile = 0
   private soaked = false
+  private readonly groundRain = new GroundRain()
+  private readonly terrainAir = new TerrainAir()
+  bindTerrainAir(effect: Effect) {
+    const { metadata, activeCamera } = this.scene
+    this.terrainAir.bind(effect, this.opaquePixels && !metadata?.portCapture && !metadata?.reflectionGrain ? activeCamera : null)
+  }
+  /** Captures and launch warmups have no subsequent weather pass. */
+  bindGroundRain(effect: Effect, terrain: boolean) {
+    this.groundRain.bind(effect, !!this.opaquePixels && !this.scene.metadata?.portCapture, terrain)
+  }
   private tiledTarget?: WebGLFramebuffer
   private tiledDisabled = false
   private buried = uncovered
@@ -258,7 +278,7 @@ export class Pipeline {
       shroud: stage(
         'hot air',
         shroudShader,
-        [...eye, 'low', 'extent', 'ahead', 'sunLight', 'skyLight', 'toShip', 'air', 'frame'],
+        [...eye, 'low', 'extent', 'ahead', 'sunLight', 'skyLight', 'toShip', 'air', 'heat', 'frame'],
         ['depthMap', 'hull'],
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
@@ -312,17 +332,18 @@ export class Pipeline {
       ),
       resolve: stage(
         'supersampling',
-        resolveShader,
+        preparedResolveShader,
         [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
-        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'],
+        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway', 'emission'],
       ),
+      colour: stage('temporal colour', colourShader, [], ['lit']),
       shrink: stage('glare down', shrinkShader, ['pitch', 'first', 'streetScatter'], ['source', 'lamps']),
       grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
-      meter: stage('exposure', meterShader, ['open'], ['glare']),
+      meter: stage('exposure', meterShader, ['open', 'glareScale'], ['glare']),
       film: stage(
         'film',
         filmShader,
-        ['pitch', 'bloom', 'frame', 'exposure', 'raw'],
+        ['pitch', 'glareScale', 'bloom', 'frame', 'exposure', 'raw'],
         ['source', 'glow', 'meter'],
       ),
     }
@@ -592,14 +613,10 @@ export class Pipeline {
     // physical output pixels, independent of this frame's inner size.
     const glow: RenderTargetWrapper[] = output?.glow ?? [],
       wide: RenderTargetWrapper[] = output?.wide ?? []
-    let gw = width,
-      gh = height
-    if (!output) for (let i = 0; i < 6; i++) {
-      gw = Math.max(2, gw >> 1)
-      gh = Math.max(2, gh >> 1)
-      glow.push(single('glare', { width: gw, height: gh }))
-      if (i < 5) wide.push(single('glare spread', { width: gw, height: gh }))
-    }
+    if (!output) glareSizes(width, height).forEach((extent, i, chain) => {
+      glow.push(single('glare', extent))
+      if (i + 1 < chain.length) wide.push(single('glare spread', extent))
+    })
     return {
       width,
       height,
@@ -621,6 +638,8 @@ export class Pipeline {
       image: output?.image ?? [0, 1].map(() => single('supersampled', { width, height })),
       glow,
       wide,
+      glareX: width / (4 * glow[0].width),
+      glareY: height / (4 * glow[0].height),
     }
   }
   private free(width = 0, height = 0) {
@@ -665,6 +684,9 @@ export class Pipeline {
     // Motion since the last frame, for the ground and for the ship.
     const fixed = [frame.site, frame.ground].find((node) => node?.isEnabled())
     const site = fixed?.computeWorldMatrix(true) ?? Matrix.IdentityReadOnly
+    const roof = frame.site ? site : frame.raySite?.getWorldMatrix()
+    this.groundRain.prepare(frame.weather, frame.haze[1], camera.minZ, RADIUS,
+      roof?.m[12] ?? 0, roof?.m[14] ?? 0, roof ? roofReach : 0)
     const ship = frame.ship.computeWorldMatrix(true)
     const screen = view.multiply(straight)
     const back = Matrix.Invert(site as Matrix)
@@ -699,6 +721,7 @@ export class Pipeline {
     this.lens[2] = this.drawn.m[8]
     this.lens[3] = this.drawn.m[9]
     scene.setTransformMatrix(view, this.drawn)
+    this.terrainAir.prepare(camera, this.drawn, this.lens, w, h, frame, this.view, RADIUS)
   }
 
   /** Blended meshes test against the depth that the shading pass reads. A
@@ -715,7 +738,7 @@ export class Pipeline {
       0,
     )
   }
-  private drawn_ = { name: '', target: null as RenderTargetWrapper | null }
+  private drawn_ = { name: '', target: null as RenderTargetWrapper | null, effect: null as Effect | null }
   private submit(points: number) {
     if (points) this.engine.drawArraysType(Constants.MATERIAL_PointListDrawMode, 0, points)
     else this.quad.draw()
@@ -723,23 +746,27 @@ export class Pipeline {
   private draw(points = 0) {
     this.submit(points)
     const { stage, times } = this.extra
-    if (stage !== this.drawn_.name || !this.drawn_.target) return
+    if (stage !== this.drawn_.name || !this.drawn_.target || !this.drawn_.effect) return
     // Tiled hardware skips a draw that the next one covers, so each copy
     // gets a render pass of its own.
     const gl = this.engine._gl as WebGL2RenderingContext
-    const other = this.targets!.glow[5]
+    // Neither clear a live glare input nor repeat into the target just cleared.
+    const other = stage === 'meter' ? this.targets!.glow[0] : this.targets!.meter
     for (let i = 0; i < times; i++) {
       this.engine.bindFramebuffer(other)
       gl.clear(gl.COLOR_BUFFER_BIT)
       this.engine.bindFramebuffer(this.drawn_.target)
       this.quad.setViewport()
-      this.quad.bindBuffers(this.stages[stage as keyof Pipeline['stages']].effect)
+      this.quad.bindBuffers(this.drawn_.effect)
       this.submit(points)
     }
   }
   private bind(name: keyof Pipeline['stages'], target: RenderTargetWrapper | null) {
     const { engine, quad } = this,
       wrapper = this.stages[name]
+    // Measure both grids together, retaining the actual program for repeated draws.
+    this.drawn_.effect = wrapper.effect
+    if (name === 'colour') name = 'resolve'
     this.drawn_.name = name
     this.drawn_.target = target
     if (target) engine.bindFramebuffer(target)
@@ -878,7 +905,7 @@ export class Pipeline {
     const { hoar, shipSnow, shipWet, deposit, liquid, yard } = weather
     const t = this.targets!
     const coating = snowDepth > 0 || hoar > 0 || shipSnow > 0
-    const weathered = coating || wet > 0.01 || ice > 0 || shipWet > 0.01 || tide[1] > 0
+    const weathered = coating || wet > 0.01 || ice > 0 || shipWet > 0.01 || tide[1] > 0 || this.groundRain.needsSoak
     // On a dry departure the first patch of cold air can be seconds
     // away. Exercise the actual driver variant under the launch cover
     // without replacing even one pixel of the dry g-buffer.
@@ -920,6 +947,10 @@ export class Pipeline {
         traced && fittedCoat(shipSnow, snowDepth) ? this.shipCoat() : undefined,
         parked,
         weather.blow,
+        traced && !preparing
+          ? snowClearance(weather, ice, this.scene.activeCamera!.getWorldMatrix().m, this.toSite.m,
+              RADIUS, Math.max(bankReach('near'), bankReach('wide')))
+          : -Infinity,
       )
     }
     const effect = this.bind('soak', t.soak)
@@ -1369,6 +1400,7 @@ export class Pipeline {
       effect.setFloat3('skyLight', 0.3, 0.33, 0.37)
       effect.setMatrix('toShip', this.toShip)
       effect.setFloat4('air', flow.mach, flow.shock, flow.vapour, flow.time % 600)
+      effect.setFloat('heat', flow.heat)
       effect.setFloat('frame', this.count)
       this.draw()
       effect = this.bind('mingle', t.hazy)
@@ -1394,10 +1426,21 @@ export class Pipeline {
     }
     if (this.haze.active && !this.view) lit = this.airlight(lit)
     const now = this.count & 1
+    // The last air pass may have written either buffer. Its opposite is
+    // free, at exactly the inner resolution, with no depth attached. A
+    // spatial reconstruction that reads raw colour has no temporal taps.
+    let colour = lit
+    if (preparedResolveShader !== resolveShader) {
+      colour = lit === t.lit ? t.hazy : t.lit
+      effect = this.bind('colour', colour)
+      effect._bindTexture('lit', lit.texture!)
+      this.draw()
+    }
     effect = this.bind('resolve', t.image[now])
     this.see(effect)
-    effect._bindTexture('lit', lit.texture!)
+    effect._bindTexture('lit', colour.texture!)
     effect._bindTexture('past', t.image[1 - now].texture!)
+    effect._bindTexture('emission', t.main.textures![0])
     effect._bindTexture('surfaceMeta', t.main.textures![3])
     effect._bindTexture('depthMap', t.depth)
     effect.setMatrix('siteBefore', this.siteBefore)
@@ -1443,7 +1486,9 @@ export class Pipeline {
       effect._bindTexture('source', t.glow[i].texture!)
       effect._bindTexture('below', source.texture!)
       effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
-      effect.setFloat('spread', 0.62)
+      // The quarter-size band replaces the two finest levels. The
+      // original fraction of light from all coarser bands was 0.62².
+      effect.setFloat('spread', i === 0 ? 0.62 * 0.62 : 0.62)
       this.draw()
       source = t.wide[i]
     }
@@ -1453,12 +1498,14 @@ export class Pipeline {
     const day = frame.haze[0] && !frame.cabin ? Math.min(1, Math.max(0, frame.sunward.y * 8 - 0.2)) : 0
     this.open = this.reset ? day : this.open + (day - this.open) * 0.06
     effect._bindTexture('glare', t.glow[t.glow.length - 1].texture!)
+    effect.setFloat2('glareScale', t.glareX, t.glareY)
     effect.setFloat('open', this.open)
     this.draw()
     effect = this.bind('film', null)
     effect._bindTexture('source', t.image[now].texture!)
     effect._bindTexture('glow', source.texture!)
     effect._bindTexture('meter', t.meter.texture!)
+    effect.setFloat2('glareScale', t.glareX, t.glareY)
     effect.setFloat2('pitch', 1 / t.width, 1 / t.height)
     effect.setFloat('bloom', frame.bloom)
     effect.setFloat('frame', this.count)

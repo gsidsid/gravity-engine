@@ -230,7 +230,11 @@ float glacial(){return smoothstep(.3,.8,lasting.y)*(1.-smoothstep(.3,.7,dry.w));
 #endif
 // Share of ground that stays frozen below, and is level and soft enough to crack.
 float frozen(float grade){
+#ifdef TEMPERATE_TILE
+  return 0.;
+#else
   return (1.-smoothstep(264.,271.,yearly()))*(1.-smoothstep(.012,.05,grade))*(1.-smoothstep(.25,.7,dry.w))*(1.-.9*sat(lasting.z));
+#endif
 }
 
 // Hummocks of peat and moss that frost pushes up: metres below their tops.
@@ -251,7 +255,9 @@ struct Hewn{float snow;float cracked;float dry;float full;vec2 at;Wedge crack;fl
 float reliefAt(vec2 p,Hewn r,float px){
   float h=0.;
   if(r.snow>0.)h+=r.snow*(sastrugi(p,px)-.62);
+#ifndef TEMPERATE_TILE
   if(r.cracked>0.)h+=r.cracked*(wedged(abs(r.crack.off+dot(p-r.at,r.crack.inward)),r.crack.wide,r.dry)-.24);
+#endif
   if(r.mound>0.&&px<1.5){
     vec2 d=p-r.at;
     h-=r.mound*(1.-smoothstep(.4,1.5,px))*hummocks(r.home.p+vec2(dot(d,r.home.turn),dot(d,vec2(-r.home.turn.y,r.home.turn.x))));

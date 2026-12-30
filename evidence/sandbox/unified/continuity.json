@@ -1,0 +1,703 @@
+{
+  "source": {
+    "revision": "1b2380111",
+    "browser": "Chromium 161 on Apple Silicon VM via ANGLE Metal",
+    "display": [
+      2311,
+      1444
+    ],
+    "source": [
+      1426,
+      892
+    ],
+    "crop": [
+      544,
+      244
+    ],
+    "supersample": [
+      4622,
+      2888
+    ],
+    "units": "Luma on 0–255, time in ms. The paired change is the second draw minus the first."
+  },
+  "comparison": {
+    "costRevision": "fb3e3566e",
+    "qualityRenderer": "fb3e3566e",
+    "qualityScripts": "08808ae60",
+    "spatial": "Babylon FXAA with centred projection",
+    "quality": {
+      "meadow": {
+        "temporal": {
+          "spikePct": 0.03353,
+          "meanGradientCorrelation": 0.41957,
+          "meanAlignedContrast": 0.17318,
+          "slowTurnDeltaMae": 27.23016,
+          "fastTurnDeltaMae": 31.76398,
+          "brakingDeltaMae": 5.97779,
+          "restSpikePct": 0.02733
+        },
+        "fxaa": {
+          "spikePct": 3.46565,
+          "meanGradientCorrelation": 0.20802,
+          "meanAlignedContrast": 0.09215,
+          "slowTurnDeltaMae": 29.29951,
+          "fastTurnDeltaMae": 32.08197,
+          "brakingDeltaMae": 12.67978,
+          "restSpikePct": 3.87365
+        },
+        "ssaa": {
+          "spikePct": 0.93333,
+          "meanGradientCorrelation": 1,
+          "meanAlignedContrast": 1,
+          "slowTurnDeltaMae": 0,
+          "fastTurnDeltaMae": 0,
+          "brakingDeltaMae": 0,
+          "restSpikePct": 0.97035
+        }
+      },
+      "wind": {
+        "temporal": {
+          "spikePct": 0.36556,
+          "meanGradientCorrelation": null,
+          "meanAlignedContrast": null,
+          "slowTurnDeltaMae": 15.11574,
+          "fastTurnDeltaMae": 19.44757,
+          "brakingDeltaMae": 6.66304,
+          "restSpikePct": 0.59448
+        },
+        "fxaa": {
+          "spikePct": 2.26103,
+          "meanGradientCorrelation": null,
+          "meanAlignedContrast": null,
+          "slowTurnDeltaMae": 16.59766,
+          "fastTurnDeltaMae": 19.28122,
+          "brakingDeltaMae": 11.57307,
+          "restSpikePct": 3.5799
+        },
+        "ssaa": {
+          "spikePct": 1.11098,
+          "meanGradientCorrelation": null,
+          "meanAlignedContrast": null,
+          "slowTurnDeltaMae": 0,
+          "fastTurnDeltaMae": 0,
+          "brakingDeltaMae": 0,
+          "restSpikePct": 1.5977
+        }
+      },
+      "pilot": {
+        "temporal": {
+          "spikePct": 0.03182,
+          "meanGradientCorrelation": 0.65547,
+          "meanAlignedContrast": 0.35389,
+          "slowTurnDeltaMae": 4.78697,
+          "fastTurnDeltaMae": 9.83195,
+          "brakingDeltaMae": 1.53157,
+          "restSpikePct": 0.03164
+        },
+        "fxaa": {
+          "spikePct": 0.5809,
+          "meanGradientCorrelation": 0.50229,
+          "meanAlignedContrast": 0.28982,
+          "slowTurnDeltaMae": 5.92366,
+          "fastTurnDeltaMae": 10.2957,
+          "brakingDeltaMae": 2.75634,
+          "restSpikePct": 0.62564
+        },
+        "ssaa": {
+          "spikePct": 0.21921,
+          "meanGradientCorrelation": 1,
+          "meanAlignedContrast": 1,
+          "slowTurnDeltaMae": 0,
+          "fastTurnDeltaMae": 0,
+          "brakingDeltaMae": 0,
+          "restSpikePct": 0.22951
+        }
+      },
+      "sea": {
+        "temporal": {
+          "spikePct": 0.56533,
+          "meanGradientCorrelation": null,
+          "meanAlignedContrast": null,
+          "slowTurnDeltaMae": 0.72522,
+          "fastTurnDeltaMae": 1.30089,
+          "brakingDeltaMae": 0.54523,
+          "restSpikePct": 0.68674
+        },
+        "fxaa": {
+          "spikePct": 0.56373,
+          "meanGradientCorrelation": null,
+          "meanAlignedContrast": null,
+          "slowTurnDeltaMae": 0.70484,
+          "fastTurnDeltaMae": 1.02998,
+          "brakingDeltaMae": 0.54069,
+          "restSpikePct": 0.68139
+        },
+        "ssaa": {
+          "spikePct": 0.5641,
+          "meanGradientCorrelation": null,
+          "meanAlignedContrast": null,
+          "slowTurnDeltaMae": 0,
+          "fastTurnDeltaMae": 0,
+          "brakingDeltaMae": 0,
+          "restSpikePct": 0.68215
+        }
+      }
+    },
+    "costMs": {
+      "all": {
+        "count": 1040,
+        "first": 3.804812,
+        "last": 0.234624,
+        "paired": -3.5754165,
+        "faster": 1036,
+        "shortA": 3,
+        "shortB": 53
+      },
+      "site": {
+        "meadow": {
+          "count": 208,
+          "first": 3.831687,
+          "last": 0.285062,
+          "paired": -3.549521,
+          "faster": 204,
+          "shortA": 3,
+          "shortB": 5
+        },
+        "pilot": {
+          "count": 208,
+          "first": 3.6556455,
+          "last": 0.1921455,
+          "paired": -3.4693125,
+          "faster": 208,
+          "shortA": 0,
+          "shortB": 10
+        },
+        "wind": {
+          "count": 208,
+          "first": 3.919041,
+          "last": 0.252541,
+          "paired": -3.6631665,
+          "faster": 208,
+          "shortA": 0,
+          "shortB": 18
+        },
+        "sea": {
+          "count": 208,
+          "first": 3.625583,
+          "last": 0.13552,
+          "paired": -3.503375,
+          "faster": 208,
+          "shortA": 0,
+          "shortB": 18
+        },
+        "copper": {
+          "count": 208,
+          "first": 3.9214995,
+          "last": 0.245458,
+          "paired": -3.68025,
+          "faster": 208,
+          "shortA": 0,
+          "shortB": 2
+        }
+      }
+    }
+  },
+  "production": {
+    "original": "fb3e3566e light/passes.ts substituted into 1b2380111",
+    "revised": "1b2380111",
+    "armLabels": {
+      "A": "original",
+      "C": "revised"
+    },
+    "attempts": {
+      "complete": 27,
+      "posesEach": 140,
+      "interruptedBeforePose0": [
+        "forest ssaa",
+        "reeds original"
+      ]
+    },
+    "metrics": {
+      "spike": "Percent one-frame spikes on frames 23–54",
+      "contrast": "Aligned gradient relative to reference over 32 frames, motion excluded",
+      "error": "MAE of 32-frame mean vs supersample, motion excluded",
+      "fast": "MAE of adjacent luma changes vs supersample during frames 87–118"
+    },
+    "views": {
+      "copper": "Dust C4 apron",
+      "snow": "Polar F1 roof",
+      "forest": "Wing and sky",
+      "pilot": "Cockpit through to mountains",
+      "ridge": "Cockpit window frame",
+      "sea": "Rain over sea",
+      "wind": "Storm grass",
+      "meadow": "Calm grass",
+      "reeds": "Waterline reeds"
+    },
+    "quality": {
+      "meadow": {
+        "A": {
+          "spike": 0.03325,
+          "contrast": 0.15809,
+          "error": 16.81594,
+          "fast": 31.76508
+        },
+        "C": {
+          "spike": 0.03199,
+          "contrast": 0.19046,
+          "error": 16.85108,
+          "fast": 31.76487
+        }
+      },
+      "reeds": {
+        "A": {
+          "spike": 0.02233,
+          "contrast": 0.32946,
+          "error": 5.81082,
+          "fast": 8.36185
+        },
+        "C": {
+          "spike": 0.02235,
+          "contrast": 0.35914,
+          "error": 6.01256,
+          "fast": 8.35659
+        }
+      },
+      "pilot": {
+        "A": {
+          "spike": 0.03179,
+          "contrast": 0.35406,
+          "error": 7.25718,
+          "fast": 9.82998
+        },
+        "C": {
+          "spike": 0.03212,
+          "contrast": 0.41081,
+          "error": 7.18806,
+          "fast": 9.79497
+        }
+      },
+      "wind": {
+        "A": {
+          "spike": 0.36436,
+          "contrast": null,
+          "error": null,
+          "fast": 19.45533
+        },
+        "C": {
+          "spike": 0.36436,
+          "contrast": null,
+          "error": null,
+          "fast": 19.45465
+        }
+      },
+      "forest": {
+        "A": {
+          "spike": 0,
+          "contrast": 0.42467,
+          "error": 1.75812,
+          "fast": 1.05971
+        },
+        "C": {
+          "spike": 0,
+          "contrast": 0.4849,
+          "error": 1.255,
+          "fast": 1.04571
+        }
+      },
+      "snow": {
+        "A": {
+          "spike": 0.0007,
+          "contrast": 0.45095,
+          "error": 4.63601,
+          "fast": 5.68947
+        },
+        "C": {
+          "spike": 0.00073,
+          "contrast": 0.53317,
+          "error": 4.43488,
+          "fast": 5.61783
+        }
+      },
+      "copper": {
+        "A": {
+          "spike": 0.01788,
+          "contrast": 0.42239,
+          "error": 6.10385,
+          "fast": 9.36807
+        },
+        "C": {
+          "spike": 0.01785,
+          "contrast": 0.47768,
+          "error": 5.88186,
+          "fast": 9.31284
+        }
+      },
+      "ridge": {
+        "A": {
+          "spike": 0.0005,
+          "contrast": 0.53824,
+          "error": 1.3332,
+          "fast": 0.30699
+        },
+        "C": {
+          "spike": 0.0005,
+          "contrast": 0.67208,
+          "error": 1.09935,
+          "fast": 0.31003
+        }
+      },
+      "sea": {
+        "A": {
+          "spike": 0.56556,
+          "contrast": null,
+          "error": null,
+          "fast": 1.30124
+        },
+        "C": {
+          "spike": 0.56563,
+          "contrast": null,
+          "error": null,
+          "fast": 1.30057
+        }
+      }
+    }
+  },
+  "cloud": {
+    "original": "49f768a23",
+    "revised": "f589f3975",
+    "output": "256 by 144 mean luma before JPEG, 481 by 270 cloud attachment. No frame-rate inference.",
+    "each": 241,
+    "results": {
+      "535": {
+        "startMetres": 4165,
+        "original": {
+          "pairs": 240,
+          "above10": 2,
+          "maxStep": 11.2394,
+          "maxAt": 38,
+          "mean": 183.3962,
+          "rms": 3.6639,
+          "meanRawChange": 0.017549,
+          "errors": [],
+          "signatureDifference": 0
+        },
+        "revised": {
+          "pairs": 240,
+          "above10": 0,
+          "maxStep": 2.7629,
+          "maxAt": 38,
+          "mean": 182.3664,
+          "rms": 0.848,
+          "meanRawChange": 0.00452,
+          "errors": [],
+          "signatureDifference": 0
+        },
+        "differingTransmission": 0,
+        "matchingSurveySteps": 221,
+        "matchingSurveyPeak": [
+          9.7821,
+          1.8761
+        ]
+      },
+      "2140": {
+        "startMetres": 3643,
+        "original": {
+          "pairs": 240,
+          "above10": 15,
+          "maxStep": 17.1182,
+          "maxAt": 207,
+          "mean": 189.0276,
+          "rms": 4.4941,
+          "meanRawChange": 0.022632,
+          "errors": [],
+          "signatureDifference": 0
+        },
+        "revised": {
+          "pairs": 240,
+          "above10": 0,
+          "maxStep": 7.7639,
+          "maxAt": 70,
+          "mean": 188.558,
+          "rms": 1.9541,
+          "meanRawChange": 0.014663,
+          "errors": [],
+          "signatureDifference": 0
+        },
+        "differingTransmission": 0,
+        "matchingSurveySteps": 211,
+        "matchingSurveyPeak": [
+          17.1182,
+          7.7639
+        ],
+        "geometryWarnings": [
+          85,
+          85
+        ],
+        "unexplainedChanges": [
+          9,
+          0
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "control": "fb3e3566e",
+    "change": "124afd040 bounded bank forecast",
+    "metrics": "A control, B revised. shortSamples counts visible grid probes below requested density. Worker arrivals affect the population. Does not measure pixel difference.",
+    "runs": {
+      "M21401": {
+        "poseFingerprint": "046790883fcaced7",
+        "route": "?start=air&at=52.0689,-17.6629,205&heading=120&time=12:45&weather=82",
+        "frames": 242,
+        "speed": 2140,
+        "projection": [
+          2436,
+          1370
+        ],
+        "B": {
+          "shortSamples": 2157,
+          "tested": 79849,
+          "underEye": 6,
+          "opening40": {
+            "shortSamples": 1225,
+            "tested": 10787,
+            "underEye": 5
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        },
+        "A": {
+          "shortSamples": 5693,
+          "tested": 79640,
+          "underEye": 14,
+          "opening40": {
+            "shortSamples": 858,
+            "tested": 10773,
+            "underEye": 5
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        }
+      },
+      "W21402": {
+        "poseFingerprint": "8265966e86d88a95",
+        "route": "?start=air&at=-0.8,1.88,133&heading=278&time=12:45&weather=92",
+        "frames": 242,
+        "speed": 2140,
+        "projection": [
+          2436,
+          1370
+        ],
+        "A": {
+          "shortSamples": 691,
+          "tested": 9711,
+          "underEye": 38,
+          "opening40": {
+            "shortSamples": 18,
+            "tested": 907,
+            "underEye": 12
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        },
+        "B": {
+          "shortSamples": 118,
+          "tested": 9741,
+          "underEye": 13,
+          "opening40": {
+            "shortSamples": 12,
+            "tested": 909,
+            "underEye": 12
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        }
+      },
+      "H21401": {
+        "poseFingerprint": "ab81327771d638c2",
+        "route": "?start=air&at=26.332318,-156.750506,1211&day=63",
+        "frames": 242,
+        "speed": 2140,
+        "projection": [
+          2436,
+          1370
+        ],
+        "B": {
+          "shortSamples": 7,
+          "tested": 55315,
+          "underEye": 0,
+          "opening40": {
+            "shortSamples": 1,
+            "tested": 9935,
+            "underEye": 0
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        },
+        "A": {
+          "shortSamples": 253,
+          "tested": 55386,
+          "underEye": 0,
+          "opening40": {
+            "shortSamples": 249,
+            "tested": 10037,
+            "underEye": 0
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        }
+      },
+      "M21403": {
+        "poseFingerprint": "046790883fcaced7",
+        "route": "?start=air&at=52.0689,-17.6629,205&heading=120&time=12:45&weather=82",
+        "frames": 242,
+        "speed": 2140,
+        "projection": [
+          2436,
+          1370
+        ],
+        "A": {
+          "shortSamples": 5858,
+          "tested": 79231,
+          "underEye": 13,
+          "opening40": {
+            "shortSamples": 1157,
+            "tested": 10847,
+            "underEye": 4
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        },
+        "B": {
+          "shortSamples": 1979,
+          "tested": 80257,
+          "underEye": 8,
+          "opening40": {
+            "shortSamples": 1143,
+            "tested": 10802,
+            "underEye": 7
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        }
+      },
+      "W21401": {
+        "poseFingerprint": "8265966e86d88a95",
+        "route": "?start=air&at=-0.8,1.88,133&heading=278&time=12:45&weather=92",
+        "frames": 242,
+        "speed": 2140,
+        "projection": [
+          2436,
+          1370
+        ],
+        "B": {
+          "shortSamples": 117,
+          "tested": 9903,
+          "underEye": 13,
+          "opening40": {
+            "shortSamples": 10,
+            "tested": 916,
+            "underEye": 12
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        },
+        "A": {
+          "shortSamples": 710,
+          "tested": 10090,
+          "underEye": 40,
+          "opening40": {
+            "shortSamples": 14,
+            "tested": 907,
+            "underEye": 12
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        }
+      },
+      "M5351": {
+        "poseFingerprint": "de8bb3887f1220b1",
+        "route": "?start=air&at=52.0689,-17.6629,205&heading=120&time=12:45&weather=82",
+        "frames": 242,
+        "speed": 535,
+        "projection": [
+          2436,
+          1370
+        ],
+        "B": {
+          "shortSamples": 88,
+          "tested": 60703,
+          "underEye": 0,
+          "opening40": {
+            "shortSamples": 88,
+            "tested": 7864,
+            "underEye": 0
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        },
+        "A": {
+          "shortSamples": 197,
+          "tested": 60875,
+          "underEye": 0,
+          "opening40": {
+            "shortSamples": 197,
+            "tested": 7890,
+            "underEye": 0
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        }
+      },
+      "M21402": {
+        "poseFingerprint": "046790883fcaced7",
+        "route": "?start=air&at=52.0689,-17.6629,205&heading=120&time=12:45&weather=82",
+        "frames": 242,
+        "speed": 2140,
+        "projection": [
+          2436,
+          1370
+        ],
+        "A": {
+          "shortSamples": 5809,
+          "tested": 79829,
+          "underEye": 13,
+          "opening40": {
+            "shortSamples": 1156,
+            "tested": 10792,
+            "underEye": 4
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        },
+        "B": {
+          "shortSamples": 1975,
+          "tested": 79705,
+          "underEye": 6,
+          "opening40": {
+            "shortSamples": 1059,
+            "tested": 10787,
+            "underEye": 5
+          },
+          "holes": 0,
+          "blackBlocks": 0,
+          "graphicsLosses": 0
+        }
+      }
+    }
+  }
+}

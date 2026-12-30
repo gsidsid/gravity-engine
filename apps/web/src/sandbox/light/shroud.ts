@@ -14,11 +14,27 @@ export type Flow = {
   mach: number
   /** 0 to 1, brightness of the shock layer. */
   shock: number
+  /** Heating before visible attenuation. This sets the length of the wake. */
+  heat: number
   /** 0 to 1, water condensing in the expansion around the hull. */
   vapour: number
   time: number
 }
-export const stillAir = (): Flow => ({ ahead: [1, 0, 0], mach: 0, shock: 0, vapour: 0, time: 0 })
+export const stillAir = (): Flow => ({ ahead: [1, 0, 0], mach: 0, shock: 0, heat: 0, vapour: 0, time: 0 })
+
+/** The incident heat load is positive even while taxiing. Only hot enough
+ * air radiates visibly. Use the worker's recovery law for the current flow
+ * (environment/skin.rs, cp of air = 1005 J/kg/K). Skin reports can be 0.1 s
+ * old, so use them only when the current atmosphere is unavailable. */
+export function luminousShock(heat: number, speed: number, ambientK?: number, recordedK?: number) {
+  const live = ambientK !== undefined && ambientK > 0 && Number.isFinite(ambientK) && speed >= 0 && Number.isFinite(speed)
+  const k = live ? ambientK + 0.9 * speed * speed / 2010 : recordedK
+  if (k === undefined || !(k > 0 && k < 1350)) return heat
+  // Use the red (610 nm) response of embers below. Ease into the original
+  // full glow with zero slope at 1350 K. The integrator squares amplitude.
+  const red = Math.exp(23587 * (1 / 1350 - 1 / k))
+  return heat * Math.sqrt(red + red ** 4 * (1 - red))
+}
 
 export function shapeOf(scene: Scene, meshes: readonly Mesh[]) {
   const soups = meshes.flatMap((m) => {
@@ -59,6 +75,7 @@ uniform sampler3D hull;
 uniform vec3 low,extent,ahead,sunLight,skyLight;
 uniform mat4 toShip;
 uniform vec4 air;        // mach, shock, vapour, seconds
+uniform float heat;
 uniform float frame;
 float apart(vec3 p){
   vec3 q=(p-low)/extent,c=clamp(q,vec3(.004),vec3(.996));
@@ -72,7 +89,8 @@ float cloud(vec3 p){
     mix(mix(hash3(i+e.xxy),hash3(i+e.yxy),f.x),mix(hash3(i+e.xyy),hash3(i+e.yyy),f.x),f.y),f.z);
 }
 void main(){
-  float trail=mix(5.,34.,air.y);
+  // Keep the same ray interval and jittered samples for condensation.
+  float trail=mix(5.,34.,heat);
   float depth=metres(textureLod(depthMap,vUV,0.).r);
   vec3 o=(toShip*vec4(observer[3].xyz,1.)).xyz,d=mat3(toShip)*(mat3(observer)*viewRay(vUV));
   vec3 a=low+min(vec3(0.),-ahead*trail),b=low+extent+max(vec3(0.),-ahead*trail);

@@ -457,25 +457,36 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   lookUpBanks(d);
   float thick=c>0.?1.-bankHere.a:0.,at=bankSeat.x/max(1e-4,thick);
   bool closed=thick>.99;
-  // From far away the mountains are flatter than a pixel.
-  if(h<.55)t=toLand(d,b,c,pixel,sea,closed?at:1e9,met);
+  // Ease the ray from terrain to the reference sphere. Even in orbit a
+  // mountain can displace a coast by several pixels on an oblique ray.
+  float relief=1.-smoothstep(.55,.78,h);
+  if(relief>0.){
+    t=toLand(d,b,c,pixel,sea,closed?at:1e9,met);
+    if(sea>0.)t=mix(sea,t,relief);
+  }
   // A peak may stand in front of the clouds. The distance of those comes from a
   // coarser picture, and changes the faster the flatter the ray meets the ground.
   float loose=.0006+4.*pixel*t/max(.03,sqrt(max(0.,disc)));
-  float before=h<.55&&met?smoothstep(loose,3.*loose,at-t):0.;
-  if(thick<=.004||h>=.55&&!met||before>=1.){thick=0.;closed=false;}
+  float before=mix(sea>0.?0.:1.,met?smoothstep(loose,3.*loose,at-t):0.,relief);
+  if(thick<=.004||before>=1.){thick=0.;closed=false;}
   else if(before>0.){thick*=1.-before;closed=false;}
   ground=met;
   groundRange=t*planetKm;
   // Seen from far away the edges of land and cloud share their pixel with the sky.
   float past=sqrt(max(0.,1.+c-b*b)),blur=1./max(1e-7,b*pixel);
-  float cover=h<.55?1.:sat((1.-past)*blur);
+  float cover=mix(sat((1.-past)*blur),1.,relief);
   hazing=mix(.04,.075,smoothstep(7.,60.,h*planetKm));
   float far=b+sqrt(wideAir),near=c>k?(c-k)/far:0.;
   // The air at the edge is thickest where the ray comes closest to the ground.
   nearness=thick>.5?1./max(1e-5,at):met?1./max(1e-5,t):b>0.?b/(b*b+.001):0.;
   vec3 light=vec3(0.),passes;
   float end=closed?at:met?t:far;
+  // Beyond the sea horizon a fading peak reveals the entire air column.
+  // Keep the range for reprojection continuous as the silhouette vanishes.
+  if(met&&sea<=0.){
+    end=mix(far,end,relief);
+    nearness=mix(b/(b*b+.001),nearness,relief);
+  }
   if(met&&disc>.02)airSteps=6.;
   vec3 haze=airlight(d,near,end,b,thick>0.?at:-1.,passes);
   behind=met?passes*(1.-cover):passes;
@@ -495,7 +506,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
     if(c>kh&&b>0.&&dh>0.){
       vec3 n=normalize((c-kh)/(b+sqrt(dh))*d-center);
       float up=dot(n,sun),veil=bankSeat.y;
-      if(!met)veil*=.5;
+      if(sea<=0.)veil*=met?.5+.5*relief:.5;
       light=mix(light,(sunAt(9.5,up)*smoothstep(-.08,.06,up)*sat(up*.8+.2)*.75+vec3(.05,.07,.1)*smoothstep(-.2,.3,up))*.27,veil);
       behind*=1.-veil;
     }

@@ -14,7 +14,7 @@ import { provisionalTile, surveyPreview, type Survey, type SurveyGrid } from './
 import { approach, priority } from './prediction'
 import { nearby, supported } from './nearby'
 import { flightArc } from './route'
-import { flightPressure } from './pressure.ts'
+import { delayedFamily, flightPressure, queueDelay } from './pressure.ts'
 import { nextPreview } from './sweep'
 import { project, transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
@@ -548,10 +548,10 @@ export function createTiles(
       return
     }
     if (!runway) {
+      const stopped = !horizon && course.y === 0
       runway = survey.port
         ? departureFamilies(eye,gaze,clearance,fine)
-        : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
-      const stopped = !horizon && course.y === 0
+        : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0,stopped)
       if (!survey.port) skyline(runway, eye, gaze, clearance, fine, !horizon && course.y < 0, stopped, course)
       // The low lateral forecasts reach beyond the current 4 m disk.
       // Complete their parent chain under the same reserve so a worker
@@ -863,6 +863,13 @@ export function createTiles(
     // Crossing a bank can repeatedly reorder a busy queue between
     // siblings. Completing the last one unlocks the whole 4 m or 8 m
     // surface. The first corner is submitted first within each family.
+    if (fast && arc.sweep && !survey?.port && n.level === 1 && relative <= 1.15 && inView(n, .8, .33)) {
+      // The bank can turn away midway through a visible 8 m family.
+      // Once its second corner is on its way, finish alongside the
+      // first .32–.5 s of flightPressure instead of stranding it.
+      const second = lookup(0, 2 * n.x + 1, 2 * n.z)
+      if (second?.mesh || second?.asked) return -1.64 + .03 * relative
+    }
     if (lowPass && lensReady && n.level >= 0 && n.level <= 1 && relative <= 1.6 && inView(n, .62, 1)) {
       const first = nodes.get(nameOf(n.level - 1, 2 * n.x, 2 * n.z))
       if (first?.mesh || first?.asked) return (n.level ? -.29 : -.28) + .016 * relative
@@ -877,6 +884,12 @@ export function createTiles(
       }
       if (relative < .92 && inView(n, .8, .45)) return -.21 + .015 * relative
     }
+    // A visible ridge can block the finer grids already below it. At
+    // a high hover, finish these families before guessing a departure.
+    // Keep the 2/4 m departure reserves first on a low, fast takeoff.
+    if (!horizon && departure && lensReady && metres >= cell && !survey?.port &&
+        Math.abs(course.y) <= 1 && n.level >= 2 && inView(n, .74, .71))
+      return ringRank(.5 * relative)
     if (!resolution || horizon < 1 || relative > 1.5 ||
         (fast ? n.level < 2 || n.level > 4 : n.level > 3)) return Infinity
     // At rest the next bearing is unknown. Support turns on both sides
@@ -1146,6 +1159,7 @@ export function createTiles(
   let horizon = 0, closeHorizon=0, nearLens=false, sightX=0, sightZ=0, shoulder=2*cell*quads, stationary=false
   const arc = flightArc()
   let turning = false
+  let delay = 0
   function support(n: Node) {
     // The stitched shoulder can bridge three levels during a fast
     // launch. A level 4 split supports the 1,024 m family at the eye,
@@ -1236,7 +1250,8 @@ export function createTiles(
       return flush()
     const moved = covered && Vector3.DistanceSquared(eye, last) > 9
     const starting = Math.hypot(course.x, course.z) <= quads * cell
-    turning = arc.follow(course, velocity, Math.hypot(eye.x - last.x, eye.z - last.z))
+    const travel = Math.hypot(eye.x - last.x, eye.z - last.z)
+    turning = arc.follow(course, velocity, travel)
     resolution = grain
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
@@ -1247,6 +1262,7 @@ export function createTiles(
     frame++
     // Issued includes jobs carried over from the previous update.
     const completed = issued - waiting
+    delay = survey?.port ? 0 : queueDelay(delay, travel, speed, issued, waiting, flying)
     issued = waiting
     demand = active = 0
     priorityCount = wanted.length = approaching.length = plan.length = later.length = 0
@@ -1431,10 +1447,10 @@ export function createTiles(
     }
     prime(eye,gaze,clearance,reach?.four??0,preparing)
     if (reach && !preparing && covered && !opening && !survey?.port && !stationary && speed > 2 * cell * quads &&
-        (turning || clearance > reach.four || Math.abs(course.y) > .125 * speed)) {
-      flightPressure(eye, course, lastGaze, reach, turning ? arc.rate : 0, arc.drop, ground,
+        (arc.sweep || clearance > reach.four || Math.abs(course.y) > .125 * speed)) {
+      flightPressure(eye, course, lastGaze, reach, arc.sweep, arc.drop, ground,
         (level, x, z, rank) => requestFamily(node(level, x, z), rank),
-        Math.abs(arc.rate) < .01 ? lookup : undefined, ridgePixels)
+        Math.abs(arc.rate) < .01 ? lookup : undefined, ridgePixels, delayedFamily(delay, flying))
     }
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))

@@ -1,6 +1,7 @@
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
+import { warmingIgnition } from '../particles/ignition.ts'
 
 const finishes = new Set(['Industrial finishes', 'Port • lift craft', 'City • letter lights'])
 const single = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
@@ -21,12 +22,16 @@ export function portOpening(scene: Scene, engine: Engine) {
       if (!paint || !mesh.subMeshes?.length || mesh.isDisposed()) continue
       for (const part of mesh.subMeshes) {
         if (part.indexCount < 3) continue
+        // The first frame linked the disabled engines before this camera's
+        // render pass was active. Acquire its own submesh wrapper as well.
+        const ignition = warmingIgnition(mesh)
+        if (ignition && !part.effect) paint.isReadyForSubMesh(mesh, part, false)
         const effect = part.effect ?? paint.getEffect()
         const program = effect?.getPipelineContext()
         if (!effect || !program || opened.has(program)) continue
         // PortMetal, PortStreet and PortDeck use the same plugin. Each
         // landing field has its own material name.
-        if (!finishes.has(paint.name) && !effect.defines.includes('#define PORT_FINISH ')) continue
+        if (!finishes.has(paint.name) && !effect.defines.includes('#define PORT_FINISH ') && !ignition) continue
         if (!effect.isReady()) continue
         const copies = !!mesh._thinInstanceDataStorage?.matrixBuffer
         const street = mesh.metadata?.streetInstances

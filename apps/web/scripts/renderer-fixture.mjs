@@ -2,6 +2,7 @@
 // hooks never enter a player's bundle. A reference checkout can be older than
 // the test, including versions with no terrain or lighting telemetry.
 import { build } from 'vite'
+import { coverMaterial, coverPipeline } from './flight-cover.mjs'
 import { markSections } from './flight-passes.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -10,13 +11,15 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, sharpness: string, native: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
+  root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
 const outDir = resolve(values.out)
 const plans = ['simulation/sites.ts','urban/chart.ts'].every(file => existsSync(resolve(root, 'src/sandbox', file)))
 assert(![root, resolve(root,'dist')].includes(outDir))
+const sampling = values.sample && (await import('./alias-sampling.mjs')).aliasSampling(values.sample,values.native)
+assert(!values.cover || !(values.sample || values.passes), 'Use --cover for a separate visual run')
 const seen = new Set()
 const raw = String.raw
 const sceneHook = raw`
@@ -61,7 +64,26 @@ const fixture = {
   name:'flight-evidence', enforce:'pre',
   transform(code,file){
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
+    if(sampling && (name==='light/pathGrid.ts' || name==='light/passes.ts' || name==='light/pipeline.ts')){
+      code=sampling(name,code)
+      if(name!=='light/pipeline.ts'){seen.add(name);return code}
+    }
+    // Align stochastic sample positions in paired experiments. The real
+    // count still controls the ping-pong buffers and all readiness gates.
+    const paired=values.cloudSamples||sampling
     switch(name){
+      case 'view/planet.ts':
+        if(!paired)return
+        code=replace(code,"shader.setFloat('tick', (count = (count + 1) % 1024))",
+          "shader.setFloat('tick', (count = globalThis.__flightPhase ?? (count + 1) % 1024))")
+        break
+      case 'sky/cloudscape.ts':
+        if(!paired)return
+        code=replace(code,'const phase = count++','const phase = globalThis.__flightPhase ?? count++')
+        if(!values.cloudSamples)break
+        code=replace(code,'texture._texture = next.textures![0]',
+          'if(veiled)globalThis.__localCloud={part,phase,known,went}\n      texture._texture = next.textures![0]')
+        break
       case 'view/reveal.ts':
         if(!values.stages)return
         // Profile the actual production schedule without adding telemetry
@@ -105,8 +127,11 @@ const fixture = {
         code=replace(code,'        lensReady,','        lensReady, shortage,')
         break
       case 'land/index.ts':
-        if(!code.includes('    get contactShare()'))return
-        code=replace(code,'    get contactShare()', '    get auditContact(){return fine?aperture.asArray():undefined},\n    get contactShare()')
+        // Match the actual stochastic coverage pattern for paired vegetation
+        // tests. plantFrame and upload fences must keep their own real age.
+        if(paired)code=replace(code,".setFloat('tick', scene.getFrameId() % 64)",
+          ".setFloat('tick', globalThis.__canopyPhase = (globalThis.__flightPhase ?? scene.getFrameId()) % 64)")
+        if(code.includes('    get contactShare()'))code=replace(code,'    get contactShare()', '    get auditContact(){return fine?aperture.asArray():undefined},\n    get contactShare()')
         break
       case 'view/surface.ts':
         // Reproduce recorded asynchronous survey boundaries in a fixture.
@@ -132,7 +157,7 @@ const fixture = {
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
         if(plans)code="import * as auditSites from '../simulation/sites'\nimport * as auditCity from '../urban/chart'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
-          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
+          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,navigate:typeof route==="undefined"?undefined:route.go,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
           (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
           '})??sample\n  const {craft,air}=sample,')
         // Keep the production camera-update argument. Replaying without it
@@ -158,9 +183,20 @@ const fixture = {
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
+      case 'light/passes.ts':
+        if(!values.cover)return
+        code=coverMaterial(code)
+        break
       case 'light/pipeline.ts':
+        if(values.cover)code=coverPipeline(code)
+        if(paired){
+          code=replace(code,'this.grid = pathGrid(++this.count)',
+            '++this.count\n    this.grid = pathGrid(globalThis.__flightPhase ?? this.count)')
+          assert.equal(code.split("setFloat('frame', this.count)").length,4)
+          code=code.replaceAll("setFloat('frame', this.count)","setFloat('frame', globalThis.__flightPhase ?? this.count)")
+        }
         if (values.passes) code = markSections(code)
-        if(values.native && code.includes('this.budget.update('))
+        if(values.native && !sampling && code.includes('this.budget.update('))
           code=replace(code,'engine.getDeltaTime(), true, stable','engine.getDeltaTime(), false, stable')
         // Same world, material passes and path resolution. Trace every
         // scheduled bounce and use a ray for the direct sun, even when
@@ -175,4 +211,7 @@ const fixture = {
   }
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
+if(values.cover)assert(seen.has('light/passes.ts'))
+if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts','land/index.ts'])assert(seen.has(name),name)
+if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts'])assert(seen.has(name),name)
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)

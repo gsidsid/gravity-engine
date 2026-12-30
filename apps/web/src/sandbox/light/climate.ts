@@ -102,9 +102,12 @@ export function climate(
   into.wet = ground
     ? clamp(ground.wet * (0.75 + 0.25 * clamp(ground.water_mm / 2)))
     : 1 - Math.exp(-rain / 3)
-  into.snowDepth = stepped(Math.max(lasting, ground?.snow_m ?? 0))
+  into.waterMm = ground?.water_mm ?? 0
+  into.lying = Math.max(lasting, ground?.snow_m ?? 0)
+  into.snowDepth = stepped(into.lying)
   const pack = ground?.pack
-  into.pack = pack ? [stepped(pack.depth_m), pack.from_m + sea, pack.full_m + sea] : [0, 0, 1]
+  into.seasonal = pack?.depth_m ?? 0
+  into.pack = pack ? [stepped(into.seasonal), pack.from_m + sea, pack.full_m + sea] : [0, 0, 1]
   // Damp air below freezing leaves needles on open metal. Rain melts them.
   into.hoar = clamp((272 - temperature) / 18) * ease(0.35, 0.7, air?.humidity ?? 0.8) * (1 - clamp(rain))
   into.shipSnow = mean(upper.map((c) => c.snow_m))

@@ -157,7 +157,8 @@ export const cards = spliced(({ vertexSource, fragmentSource }) => {
 export const blades = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', 'varying vec3 bladeN;varying vec2 bladeL;\n'),
+      before('void main(){', 'uniform highp vec4 moisture;varying vec3 bladeN;varying vec2 bladeL;\n'),
+      ['(1.-.19*climateAir.y);', '(1.-.19*climateAir.y*(1.-moisture.x*(1.-bloom)));'],
       ['albedo=surface*(fill+beam)*trait.y*ao*(', 'albedo=surface*trait.y*(1.25*('],
       ['fract(seed*73.41));', 'fract(seed*73.41)));'],
       before(
@@ -171,7 +172,8 @@ export const blades = spliced(({ vertexSource, fragmentSource }) => {
       before('varying vec3 albedo;', surface + 'varying vec3 bladeN;varying vec2 bladeL;\n'),
       [
         'gl_FragColor=vec4(haze(albedo*(1.+.064*softness+gloss)),1.);',
-        `gN=normalize(bladeN);gTone=natural(albedo*(1.+gloss));gRough=.58;gKind=3.;
+        `exposedLeaf=1.-softness;
+  gN=normalize(bladeN);gTone=natural(albedo*(1.+gloss));gRough=.58;gKind=3.;
   gSun=bladeL.x;gAo=bladeL.y;grow();gl_FragColor=vec4(0.);`,
       ],
     ]),
@@ -184,6 +186,7 @@ export const undergrowth = spliced(({ vertexSource, fragmentSource }) => {
     vertexSource,
     fragmentSource: splice(fragmentSource, [
       before('varying vec3 tint,surfacePoint,normalAt,eye;', surface),
+      ['color*=1.-.17*wet;', 'color*=1.-.17*wet*(wood>.5?1.:1.-moisture.x);'],
       before(
         'float incidence=dot(n,sun);',
         `gN=wood>.5?n:normalize(n*sign(n.y+.001)+vec3(0.,.9,0.));

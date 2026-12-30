@@ -1,6 +1,6 @@
 import { patch_place_glsl, rock_patch_glsl } from './rockcache.glsl.ts'
 import { type Air, type Make, sub, weather } from './skin.ts'
-import { constants, skin_glsl } from './skin.glsl.ts'
+import { skin_glsl, skinUniforms, skinValues } from './skin.glsl.ts'
 import { type Cell, KEPT, LARGEST, plan, type Seen, type Tiles } from './patches.ts'
 
 // The surface of rock is too slow to work out for every pixel of every frame.
@@ -128,9 +128,12 @@ export function rockCache(
   }
   const head = '#version 300 es\n'
   const place = head + patch_place_glsl
-  const skins = o.rocks.map(({ make, air }, i) =>
-    build(place, head + skin_glsl + constants(make, weather(air, make)) + skin_side(sub(o.seed, i))),
-  )
+  const materials = o.rocks.map(({ make, air }, i) => ({
+    key: sub(o.seed, i),
+    values: skinValues(make, weather(air, make)),
+  }))
+  const skin = build(place, head + skin_glsl + skinUniforms + skin_side)
+  let current = -1
   const shape = build(place, head + 'precision mediump float;\nvoid main() {}')
   const finish = build(screen, head + finish_side)
   const empty = gl.createVertexArray()!
@@ -161,13 +164,21 @@ export function rockCache(
     gl.bindVertexArray(null)
     return vao
   }
-  const bake = (skin: ReturnType<typeof build>, t: Pick<Kept, 'stones' | 'vao' | 'table'>,
+  const bake = (program: ReturnType<typeof build>, t: Pick<Kept, 'stones' | 'vao' | 'table'>,
     c: { stone: { stone: number }; patch: { s: number }; side: number }) => {
     const s = t.stones[c.stone.stone]!
-    gl.useProgram(skin.p)
-    gl.uniform1i(skin.at('table'), 0)
-    gl.uniform1i(skin.at('side'), c.side)
-    gl.uniform1f(skin.at('cell'), c.patch.s)
+    gl.useProgram(program.p)
+    // The private program holds its uniforms even while the depth and
+    // slope programs run. A launch trial may interrupt a partially drawn side.
+    if (program === skin && current !== s.rock) {
+      const material = materials[s.rock]!
+      gl.uniform4fv(program.at('strata[0]'), material.values)
+      gl.uniform1ui(program.at('stoneKey'), material.key)
+      current = s.rock
+    }
+    gl.uniform1i(program.at('table'), 0)
+    gl.uniform1i(program.at('side'), c.side)
+    gl.uniform1f(program.at('cell'), c.patch.s)
     gl.bindVertexArray(t.vao)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, t.table)
@@ -203,13 +214,12 @@ export function rockCache(
       texels = n
     },
     /** True once every shader is compiled. */
-    ready: () => [shape, finish, ...skins].every((p) => p.ready()),
+    ready: () => shape.ready() && skin.ready() && finish.ready(),
     /** Exercise native pipelines once on their actual attachments. No
      * allocation in the patch plan, clear, publication or advance of a
      * partially drawn side. As for frame(), the caller resets engine state. */
     rehearse(rock: number) {
-      const skin = skins[rock]
-      if (rehearsed || !skin || gl.isContextLost()) return true
+      if (rehearsed || !materials[rock] || gl.isContextLost()) return true
       if (!shape.ready() || !skin.ready() || !finish.ready()) return false
       const back = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
       const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
@@ -311,7 +321,7 @@ export function rockCache(
     /** Draws a share of what is missing. Returns how many texels it drew. */
     frame(seen: readonly Seen[]) {
       work.look(seen)
-      if (!shape.ready() || !finish.ready()) return 0
+      if (!shape.ready() || !finish.ready() || !skin.ready()) return 0
       const back = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
       const view = gl.getParameter(gl.VIEWPORT) as Int32Array
       let spent = 0
@@ -322,7 +332,7 @@ export function rockCache(
       for (let sides = 0; spent < texels && sides < 32; sides++) {
         if (going && !work.alive(going.cell)) going = null
         if (!going) {
-          const cell = work.next((h) => skins[tiles.get(h.tile)!.stones[h.stone]!.rock]!.ready())
+          const cell = work.next()
           if (!cell) break
           going = { cell, line: 0 }
           // First the outermost layer, so that the skin runs once a texel.
@@ -351,7 +361,7 @@ export function rockCache(
         gl.depthMask(false)
         gl.enable(gl.DEPTH_TEST)
         gl.depthFunc(gl.EQUAL)
-        bake(skins[t.stones[cell.stone.stone]!.rock]!, t, cell)
+        bake(skin, t, cell)
         gl.disable(gl.SCISSOR_TEST)
         spent += lines * s
         going.line += lines
@@ -377,7 +387,7 @@ export function rockCache(
       for (const id of [...tiles.keys()]) this.drop(id)
       for (const t of [tone, form, raw_tone, raw_form]) gl.deleteTexture(t)
       for (const f of [atlas, scratch]) gl.deleteFramebuffer(f)
-      for (const p of [shape, finish, ...skins]) gl.deleteProgram(p.p)
+      for (const p of [shape, finish, skin]) gl.deleteProgram(p.p)
       gl.deleteRenderbuffer(depth)
       gl.deleteVertexArray(empty)
     },
@@ -385,7 +395,8 @@ export function rockCache(
 }
 
 /** The skin of one side of a stone, dry. Wet, snow and new dust come later. */
-const skin_side = (key: number) => `
+const skin_side = `
+uniform highp uint stoneKey;
 in vec3 v_at;
 in vec3 v_normal;
 flat in vec4 v_turn, v_name, v_ground, v_box;
@@ -407,8 +418,10 @@ void main() {
   float dust = 0.002 * (1. - rise(up, 0., 0.4));
   float coarse = clamp(0.16 * v_half, 0.01, 1.1);
   Place at = Place(o, p, p.y + float(o.y), world, open, 25., 0.2, bare(name, n), 0., dust, coarse, fine);
-  Form f = form(${key >>> 0}u, rock, weather, at);
-  tone = paint(${key >>> 0}u, rock, weather, at, f);
+  Make rock = stoneType();
+  Weather weather = stoneWeather();
+  Form f = form(stoneKey, rock, weather, at);
+  tone = paint(stoneKey, rock, weather, at, f);
   float h = clamp((f.h + 0.064) / 0.128, 0., 1.) * 65535.;
   form_ = vec4(floor(h / 256.), floor(mod(h, 256.)), f.pit * 255., 255.) / 255.;
 }`
