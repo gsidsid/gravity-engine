@@ -141,6 +141,10 @@ function sheet(root: TransformNode, size: Volume) {
       })
     }
     draw(engine,map,effect,view,items,layers)
+    if(layers){
+      const env=globalThis as typeof globalThis & {__tierOne?:unknown}
+      env.__tierOne={relief:map.renderTarget,view,items:items.map(({mesh,data,index})=>[mesh.name,Array.from(data.slice(index,index+16))])}
+    }
     active=view
   }
   return {
