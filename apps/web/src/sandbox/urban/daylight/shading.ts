@@ -295,6 +295,29 @@ float cityWell(vec2 offset,vec3 p,vec4 page,float row){
   angle*=inversesqrt(angle*angle+r*r);
   return angle.x-angle.y;
 }
+vec2 tallLevels(vec2 pos,vec4 page,float row) {
+  vec2 uv=(pos-page.xy)*page.z+.5;
+  if(max(abs(uv.x-.5),abs(uv.y-.5))>.498)return vec2(-512.);
+  // A single bilinear survey page. Adjacent rays stop at different
+  // buildings, so no implicit screen gradient exists inside the march.
+  ivec2 size=textureSize(citySurvey,0);
+  vec2 q=vec2(uv.x,.25*(uv.y+row))*vec2(size)-.5;
+  ivec2 index=ivec2(floor(q));
+  vec2 f=fract(q);
+  vec4 a=mix(texelFetch(citySurvey,index,0),texelFetch(citySurvey,index+ivec2(1,0),0),f.x);
+  vec4 b=mix(texelFetch(citySurvey,index+ivec2(0,1),0),texelFetch(citySurvey,index+ivec2(1),0),f.x);
+  vec4 h=mix(a,b,f.y);
+  return vec2(dot(h.rg,vec2(6528.,25.5)),dot(h.ba,vec2(6528.,25.5)))-512.;
+}
+float tallWell(vec2 offset,vec3 p,vec4 page,float row){
+  vec2 h=tallLevels(p.xz+offset,page,row);
+  float r=length(offset);
+  // A taller opposite wall subtends a larger solid angle. A colonnade
+  // overhead leaves the ground floor facing a much brighter opening.
+  vec2 angle=clamp(h-p.y,0.,1.e4);
+  angle*=inversesqrt(angle*angle+r*r);
+  return angle.x-angle.y;
+}
 float cityEdge(vec4 page,vec2 xz){
   vec2 uv=abs(xz-page.xy)*page.z;
   return page.z>0.?max(uv.x,uv.y):1.;
@@ -335,7 +358,9 @@ vec2 streetLight(vec3 point,vec3 normal) {
 }
 void cityLight(vec3 point,vec3 normal,vec3 look,inout vec3 encoded) {
   vec2 local=streetLight(point,normal);
-  lumenMeta.b*=1.-nearbyCover(point,normal);
+  float stockAO=lumenMeta.b;
+  float localCover=nearbyCover(point,normal);
+  lumenMeta.b*=1.-localCover;
   float shadow=local.x*local.y;
   vec4 page=canopyNear;
   float row=0., edge=cityEdge(page,point.xz);
@@ -372,6 +397,15 @@ void cityLight(vec3 point,vec3 normal,vec3 look,inout vec3 encoded) {
   float depth=clamp(well*.225+roof*.55,0.,1.);
   lumenMeta.g*=1.-max(shadow,weight*.94*shade);
   lumenMeta.b*=1.-weight*.59*depth;
+  float newWell=tallWell(axis,p,page,row)+tallWell(-axis,p,page,row)+
+             tallWell(side,p,page,row)+tallWell(-side,p,page,row);
+  vec2 high=tallLevels(p.xz,page,row);
+  float newRoof=smoothstep(p.y,p.y+6.,high.y)*smoothstep(p.y+5.,p.y+12.,high.x);
+  float loss=weight*.59*depth;
+  float neoLoss=weight*.59*clamp(newWell*.225+newRoof*.55,0.,1.);
+  lumenNormal=vec4(roof,newRoof,loss,neoLoss);
+  lumenBase=vec4(stockAO,localCover,well*.25,newWell*.25);
+  lumenMeta.rgb=vec3(local.x*local.y,shade,lumenMeta.b);
 }
 #endif
 `
