@@ -4,7 +4,7 @@ import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import { launchMaterial } from './launch-material.mjs'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { landingPending, prepareLanding, prepareSeedHeads } from '../src/sandbox/renderer/landing.ts'
@@ -31,7 +31,7 @@ function rig(t) {
   t.mock.method(engine, 'getRenderingCanvas', () => canvas)
   const shelf = stock(scene, mesh => {
     mesh.parent = root
-    return new ShaderMaterial('Meadow', scene, 'unused')
+    return launchMaterial('Meadow', scene)
   }, 4101, { ask() { assert.fail('a rehearsal must not request a real plant') } })
   const source = shelf.meshes[3]
   t.after(() => { shelf.dispose(); scene.dispose(); engine.dispose() })
@@ -45,7 +45,7 @@ function rig(t) {
 
 test('the real stock instance layout draws one degenerate triangle after terrain and landing', t => {
   const { root, scene, source, flags, prepare, end, trial } = rig(t)
-  prepareLanding(root, new ShaderMaterial('Landing', scene, 'unused'))
+  prepareLanding(root, launchMaterial('Landing', scene))
   const landing = scene.getMeshByName('Landing shader trial')
   prepare()
   prepare()
@@ -125,10 +125,7 @@ test('real seed heads, a cancelled launch and a retired root clean up without bl
 
 test('Babylon issues one primary indexed trial draw and none during flight', t => {
   const { root, scene, source, flags, prepare, end, trial } = rig(t)
-  source.material = new ShaderMaterial('Meadow', scene, {
-    vertexSource: 'precision highp float;attribute vec4 origin,detail,plot;void main(){gl_Position=vec4(origin.xyz+detail.xyz+plot.xyz,1.);}',
-    fragmentSource: 'precision highp float;void main(){gl_FragColor=vec4(1.);}',
-  }, { attributes: ['origin', 'detail', 'plot'] })
+  source.material = launchMaterial('Meadow', scene, { heads: true })
   Object.assign(flags, { scenery: 'whole', shadows: 'ready' })
   prepare()
   end()

@@ -7,7 +7,7 @@ import { stage } from './gpu-flight-overlay.mjs'
 
 export async function hull(fixture) {
   const { scene, ShaderLanguage, Vector3, RawTexture, Constants, Matrix } = fixture
-  const { shot, root, finish } = stage(fixture, { native:false })
+  const { shot, root, finish } = stage(fixture)
   const light = new HemisphericLight('Sky', new Vector3(0,1,1), scene)
   const material = new PBRMaterial('Fleet hull', scene)
   if (material.shaderLanguage !== ShaderLanguage.WGSL) throw Error('The fleet hull needs native WGSL')
@@ -48,4 +48,25 @@ export async function hull(fixture) {
   material.dispose()
   light.dispose()
   return Object.fromEntries(Object.entries(result).map(([key, { power, pixels }]) => [key,{ power, pixels }]))
+}
+
+export async function sky(fixture) {
+  const { fleetSky } = await import('./fleet/sky.ts')
+  const { scene } = fixture
+  const { shot, finish } = stage(fixture)
+  const dome = fleetSky(scene)
+  await shot('planet',dome,[0,0,0],[-.15,-1,-.35])
+  await shot('shifted',dome,[48,32,-16],[47.85,31,-16.35])
+  await shot('space',dome,[0,0,0],[0,1,.4])
+  const frames = finish()
+  return Object.fromEntries(Object.entries(frames).map(([name, row]) => {
+    const bytes = Uint8Array.from(atob(row.data),c => c.charCodeAt(0))
+    const pixels = new Float32Array(bytes.buffer)
+    let sum = 0, peak = 0
+    for (let i=0; i<pixels.length; i+=4) {
+      sum += pixels[i+1]
+      peak = Math.max(peak,pixels[i+1])
+    }
+    return [name, { sum, peak }]
+  }))
 }
