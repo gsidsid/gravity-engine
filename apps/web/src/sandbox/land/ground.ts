@@ -1220,6 +1220,12 @@ void main(){
   grad=mix(grad,vec3(iceLean.x,0.,iceLean.y),blue);
   grad=mix(grad,vec3(0.),rift.share)+vec3(rift.lean.x,0.,rift.lean.y)+split_;strength=mix(strength,1.,rift.share);
 
+  // Wide triangles interpolate the depth across both banks. Find the
+  // actual open water (including the peat and sedge) before hiding any
+  // part of the distant canopy. Reuse it below for the material itself.
+  Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
+  if(pooled>-.45)mere=waterAt(p,pooled,footing,range,salinity(p.y));
+
   // Beyond the plants near the eye the woods close to a roof of crowns. They
   // come one by one, in the order in which each stands in thinner woods.
   float woods=biome.w*smoothstep(320.,1150.,range);
@@ -1230,7 +1236,11 @@ void main(){
     vec3 even=normalize(side.xyz);
     wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),vec2(biome.x,mild_),lasting.w<.004?0.:coldSeason(biome.z,200.+127.5*lasting.w,season.y));
     if(pooled>-.41){
-      float live=poolCanopy(p.xz,pooled,wood.reach,footing);
+      // As the individual crowns in overhead() recede, wet soil alone
+      // stops ruling out trees. Keep open water visible at every scale.
+      float roots=1.-smoothstep(2370.,5390.,range);
+      float water=smoothstep(.03,.92,mere.water);
+      float live=mix(1.,poolCanopy(p.xz,pooled,wood.reach,footing),mix(water,1.,roots));
       wood.cover*=live;
       wood.shade*=live;
     }
@@ -1263,10 +1273,8 @@ void main(){
 #endif
 
   float woodShade=0.;
-  Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
   if(pooled>-.45){
     float still=1.-wood.cover,salt=salinity(p.y);
-    mere=waterAt(p,pooled,footing,range,salt);
     mere.water*=still;mere.mud*=still*(1.-snow)*(1.-salt);mere.mound*=still;
     // Peat, black where water stands in it.
     ground=mix(ground,vec3(.17,.135,.095)*(.8+.4*mid.z+.4*fleck.x),.9*mere.mud);
