@@ -2,17 +2,40 @@ import type { PortTheme } from '../../berths/reserve'
 import { type Works, tile } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type V, type Coating, Y, Z } from '../../vessel/geometry'
+import { localRoof } from '../../citykit/fitout/roofHomes'
 import { dwelling } from '../../citykit/fitout/homestead'
 import { limbs, skin } from '../../headhouses/section'
 import stock from '../stock.json' with { type: 'json' }
 import { cottage, cottageDeck, atrium, arcadeFloor, pitched } from './patterns'
 
-type Band = [center: number, width: number, rear: number, front: number]
+// Record just the new collector bed and its covers, including the unbroken
+// slab beneath. The root and its local stock views share one vertex buffer.
+const replacement = new WeakMap<Works['g']['pos'], [number, number]>()
+
+// The existing approach atlas stores the original solar collectors. Retain
+// its real weather and shelter, but use the plate's own pigmentation here.
+// Tier one occupies the same cell in the same texture and omits that decal.
+export function matchCover(g: Works) {
+  const range = replacement.get(g.g.pos)
+  if (!range || !g.chartStock) return
+  replacement.delete(g.g.pos)
+  const [first, end] = range, chart = g.chartStock
+  g.chartStock = (pos, stock) => {
+    chart(pos, stock)
+    for (let j = 4 * first; j < 4 * end; j += 4) {
+      const height = stock[j + 1]
+      if (height < -2 && height > -2.25 && stock[j + 2] >= 64)
+        stock[j + 1] = height - 1
+    }
+  }
+}
+
+type Band = [center: number, width: number, rear: number, front: number, solar?: boolean]
 
 // Approach stock uses a 60 by 50 metre sheet which addressModel fits
 // back to the lease. Work in metres here and undo that conversion once
 // per point. Otherwise the hip lines visibly jump as the LOD changes.
-export function outline(g: Works, theme: PortTheme, family: number, k: number) {
+export function outline(g: Works, theme: PortTheme, family: number, k: number, alternate = false) {
   const {
     half: [u, v],
     heights,
@@ -20,10 +43,14 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
   const h = heights[k],
     ice = theme === 'ice',
     dry = theme === 'badlands'
-  const home = family < 3 ? dwelling(theme, family, k) : undefined
+  const home = family < 3 ? dwelling(theme, family, k, alternate) : undefined
   const { dark, white, accent } = home ?? skin[theme]
   const grey = home?.field ?? metal.grit(ice ? 0x627384 : dry ? 0x785c44 : 0x647376)
   const glass = metal.glass(ice ? 0x324d61 : dry ? 0x293e3a : 0x27424f)
+  // A recessed day well exposes an open return to skylight. A solar
+  // collector has two darker banks with a gasket back to the support.
+  const wells = metal.glass(ice ? 0x546b76 : dry ? 0x495b55 : 0x3e5964)
+  const collector = metal.glass(ice ? 0x394b57 : dry ? 0x354848 : 0x314756)
   const point = (x: number, y: number, z: number): V => [(30 * x) / u, (32 * y) / h, (25 * z) / v]
   const t = g.g
   // The same balcony volumes read from street height and on approach.
@@ -60,8 +87,8 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
       t.face([cap[i], cap[j], base[j], base[i]], m, [base[i][2] - base[j][2], 0, base[j][0] - base[i][0]])
     }
   }
-  // Clipped roof inset is a partition, never a decal over a co-planar
-  // patch of the roof underneath.
+  // The lightwell partitions the roof. For a rack the same curb stands on
+  // the solid roof, with both corners matching the street solar sheets.
   function shed(
     x: number,
     w: number,
@@ -78,18 +105,38 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
   ) {
     const l = x - w / 2,
       r = x + w / 2
-    const at = (x: number, z: number) => point(x, rear + ((front - rear) * (z - a)) / (b - a), z)
+    const height = (z: number) => rear + ((front - rear) * (z - a)) / (b - a)
+    const at = (x: number, z: number) => point(x, height(z), z)
     const roof = (p: number, q: number, e: number, f: number, m: Coating) =>
       t.face([at(p, e), at(q, e), at(q, f), at(p, f)], m, Y)
     if (inset) {
-      const [cx, d, first, last] = inset,
+      const [cx, d, first, last, solar] = inset,
         p = cx - d * 0.5,
         q = cx + d * 0.5
-      roof(l, r, a, first, cap)
-      roof(l, r, last, b, cap)
-      roof(l, p, first, last, cap)
-      roof(q, r, first, last, cap)
-      roof(p, q, first, last, glass)
+      if (home && solar) {
+        roof(l, r, a, b, cap)
+        const n = Math.max(2, Math.round(d / 2.41))
+        const split = p + .131 + (d - .262) * Math.floor(n / 2) / n
+        const A = first + .129, B = last - .129
+        const rise = family === 2 ? .937 / (last - first) : 0
+        const face = (x: number, z: number) => point(x, height(z) + .249 + rise * (z - first), z)
+        const bank = (x: number, end: number, coat: Coating) =>
+          t.face([face(x, A), face(end, A), face(end, B), face(x, B)], coat, Y)
+        bank(p, split - .074, collector)
+        bank(split - .074, split + .074, home.zinc)
+        bank(split + .074, q, glass)
+        for (const s of limbs) {
+          const u = s < 0 ? p : q, v = s < 0 ? A : B
+          t.face([at(u, A), at(u, B), face(u, B), face(u, A)], home.roof, [s, 0, 0])
+          t.face([at(p, v), at(q, v), face(q, v), face(p, v)], s < 0 ? dark : home.zinc, [0, 0, s])
+        }
+      } else {
+        roof(l, r, a, first, cap)
+        roof(l, r, last, b, cap)
+        roof(l, p, first, last, cap)
+        roof(q, r, first, last, cap)
+        roof(p, q, first, last, home ? wells : glass)
+      }
     } else if (!(home && id === tile.windows)) roof(l, r, a, b, cap)
     for (const s of limbs) {
       const x = s < 0 ? l : r
@@ -140,6 +187,7 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
         gallery(seat.mid, seat.width, q.b, seat.edge, .9725 + i * (q.deck - 1.336) / levels,
           ice ? grey : dry ? accent : home!.fill)
       }
+      const first = t.pos.length / 3
       shed(
         q.x,
         q.w + 1.771,
@@ -151,9 +199,15 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
         dark,
         q.high ? white : accent,
         0,
-        [q.x, q.strip, q.first, q.last],
+        alternate && !q.high ? undefined : [q.x, q.strip, q.first, q.last, !q.high],
         true,
       )
+      if (alternate && !q.high) {
+        const pitch = (q.upper - q.tail) / (q.lip - q.back)
+        localRoof(g, 0, k, ice, dry, q.x, q.strip, q.first, q.last,
+          q.tail + pitch * (q.first - q.back), q.tail + pitch * (q.last - q.back), 0, point)
+        replacement.set(t.pos, [first, t.pos.length / 3])
+      }
     }
     return
   }
@@ -168,6 +222,7 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
       if (i < levels)
         gallery(q.x - s * 2.761, 5.917, q.b, q.b + (ice ? 1.573 : dry ? 2.146 : 1.826),
           .001 * q.r + .8285 + i * (q.r - 1.492) / levels, ice ? grey : dry ? accent : home!.fill)
+      const first = t.pos.length / 3
       shed(
         q.x,
         q.w + 1.979,
@@ -179,9 +234,16 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
         dark,
         q.full ? accent : white,
         0,
-        q.full ? [q.x, dry ? 5.459 : 8.339, 0.433, q.edge - 3.721] : [q.x, q.w * 0.639, -7.282, 3.971],
+        q.full ? [q.x, dry ? 5.459 : 8.339, 0.433, q.edge - 3.721]
+          : alternate ? undefined : [q.x, q.w * 0.639, -7.282, 3.971, true],
         true,
       )
+      if (alternate && !q.full) {
+        const pitch = ice ? -0.454 / (q.edge - q.a + 0.976) : 0
+        localRoof(g, 1, k, ice, dry, q.x, q.w * 0.639, -7.282, 3.971,
+          q.top + pitch * (-7.282 - q.a + 0.976), q.top + pitch * (3.971 - q.a + 0.976), 0, point)
+        replacement.set(t.pos, [first, t.pos.length / 3])
+      }
       if (q.full) shed(q.x, 7.007, -5.71, -2.68, q.top - 0.219, h - 0.036, h - 0.036, grey, dark)
     }
     return
@@ -197,6 +259,7 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
       gallery(q.x, q.w - (i === 0 ? 1.77 : 1.028), q.b, i === 0 ? v - 1.138 : q.lip + 2.236,
         i === 0 ? q.y + .076 : q.y, ice ? grey : dry ? accent : home!.fill)
       const last = i === k + 1
+      const first = t.pos.length / 3
       shed(
         q.x,
         q.w + 3.127,
@@ -208,10 +271,15 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
         last ? accent : dark,
         last ? accent : white,
         0,
-        last ? [q.x - q.s * q.w * 0.237, q.w * 0.327, q.a + 4.552, q.b - 0.944] : undefined,
+        last && !alternate ? [q.x - q.s * q.w * 0.237, q.w * 0.327, q.a + 4.552, q.b - 0.944, true] : undefined,
         true,
       )
       if (last) {
+        if (alternate) {
+          localRoof(g, 2, k, ice, dry, q.x - q.s * q.w * 0.237, q.w * 0.327, q.a + 4.552,
+            q.b - 0.944, q.next, q.next, 0, point)
+          replacement.set(t.pos, [first, t.pos.length / 3])
+        }
         const z = (q.a + q.b) * 0.5
         shed(
           q.x + q.s * q.w * 0.21,

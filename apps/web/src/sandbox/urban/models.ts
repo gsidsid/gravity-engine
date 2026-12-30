@@ -27,13 +27,14 @@ import { habitat } from './habitats'
 import { tower } from './towers'
 import { transfer } from './plaza'
 import { skyline } from './silhouettes'
+import { outline } from './roofline/outlines'
 import { highrise } from './skylines'
 import stock from './stock.json' with {type:'json'}
 import commissions from './commissions.json' with {type:'json'}
 
 /** One asset per signed plan. A neighbourhood can order another identical
  * house. It cannot make a new one by stretching glass, stairs or a door. */
-export function addressModel(works:Works,theme:PortTheme,f:number,k:number,lod:number){
+export function addressModel(works:Works,theme:PortTheme,f:number,k:number,lod:number,alternate=false){
   const g=buildingWorks(works,theme)
   if(salesFloor(f,k))return salesGarage(g,theme,f,lod,k)
   if(isGarage(f,k))return garage(g,theme,f,lod)
@@ -42,7 +43,7 @@ export function addressModel(works:Works,theme:PortTheme,f:number,k:number,lod:n
   if(isConstruction(f,k))return construction(g,theme,f,lod)
   const lease=tenants[f]
   if (!lease) {
-    issue(g,theme,f,k,lod)
+    issue(g,theme,f,k,lod,alternate)
     if (f === 5 || f === 6 || (f >= 9 && f <= 13) || f === 15 || (f >= 52 && f <= 75))
       cityRelay(g,theme,f,k,lod)
     return
@@ -53,7 +54,7 @@ export function addressModel(works:Works,theme:PortTheme,f:number,k:number,lod:n
   headquarters(g,theme,lease,lod)
 }
 
-function issue(g:Works,theme:PortTheme,f:number,k:number,lod:number){
+function issue(g:Works,theme:PortTheme,f:number,k:number,lod:number,alternate=false){
   if(f>=firstAddition)return estate(g,theme,estateIndex(f),lod)
   if(f>=114)return furnace(g,theme,f-114,lod)
   if(f>=102)return precinct(g,theme,f-102,lod)
@@ -78,7 +79,8 @@ function issue(g:Works,theme:PortTheme,f:number,k:number,lod:number){
     // The nine legacy aerial outlines are drawn on 60 x 50 m drafting
     // paper. Convert the drawing to the model's fixed dimensions once.
     const first=g.g.pos.length,wall=g.faces.length
-    skyline(g,f,k,theme)
+    if(f<3&&alternate)outline(g,theme,f,k,true)
+    else skyline(g,f,k,theme)
     const sx=u/30,sy=h/(f===5||f===6?142:32),sz=v/25
     const pos=g.g.pos,normal=g.g.norm
     for(let i=first;i<pos.length;i+=3){
@@ -98,7 +100,11 @@ function issue(g:Works,theme:PortTheme,f:number,k:number,lod:number){
     }
     return
   }
-  const build=f<5?habitat:tower
-  build(g,f,k,u,v,h,theme,false)
-  if(lod===2)build(g,f,k,u,v,h,theme,true)
+  if(f<5){
+    habitat(g,f,k,u,v,h,theme,false,f<3&&alternate)
+    if(lod===2)habitat(g,f,k,u,v,h,theme,true,f<3&&alternate)
+  }else{
+    tower(g,f,k,u,v,h,theme,false)
+    if(lod===2)tower(g,f,k,u,v,h,theme,true)
+  }
 }

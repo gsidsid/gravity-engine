@@ -46,7 +46,7 @@ import { Placements, residency } from './placements'
 import { facades } from './facades'
 import { reach } from '../view/detail'
 import { forms } from '../view/forms'
-import { drawStreet } from '../view/streetModels'
+import { drawStreet, secondHouse } from '../view/streetModels'
 import { bayCover } from '../view/citySight'
 import { docks } from './docks'
 import { farPodium,farFoundation,podium,foundation } from './podium'
@@ -97,6 +97,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const sectors=districts()
   const count=houses.length+(city.frontage?.length??0)
   const mass:Prototype[]=[]
+  const paired:Prototype[]=[]
   const horizon:(Placements|undefined)[]=[]
   const sizes:number[]=[]
   const slots=new Uint32Array(count)
@@ -105,10 +106,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const roofBook: (Study|undefined)[]=[]
   // Only dynamic elevations are reacquired by key. The survey slices and
   // preloaded middle distance walls below must keep their shared handles.
-  const asset=(f:number,k:number,lod:number,dynamic=false)=>{
-    const key=lod?'street wall '+f+'/'+k+'/'+lod:'profile '+f+'/'+k
+  const asset=(f:number,k:number,lod:number,dynamic=false,alternate=false)=>{
+    const key=(lod?'street wall '+f+'/'+k+'/'+lod:'profile '+f+'/'+k)+(alternate?' pair':'')
     const model=streets.part(key,g=>drawStreet(g,model.street!),dynamic)
-    model.street??={theme,family:f,variant:k,level:lod,roof:roofBook[f*4+k]}
+    model.street??={theme,family:f,variant:k,level:lod,roof:roofBook[f*4+k],alternate}
     return model
   }
   const book=addressBook(count)
@@ -149,6 +150,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         const study=sky&&!isGarage(f,k)&&!isBranch(f,k)?sky:undefined
         if(study&&!landmark)roofBook[type]=roofStudy(f,k,width,depth,h)
         mass[type]=asset(f,k,0)
+        if(f<3)paired[type]=asset(f,k,0,false,true)
         sizes[type]=Math.max(width*2,depth*2,h)
         if(!landmark){
           const model=streets.part('distant '+f+'/'+k,g=>silhouette(g,theme,f,k,width,depth,h,profiles[type]=[],study?.paper,
@@ -232,7 +234,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const near=(i:number,distance:number,w:Ward)=>{
     const [,,,,h,f]=address(city,i,frontageRow),k=templates[i]&3
     const use=(level:number)=>{
-      const mesh=asset(f,k,level,true)
+      const mesh=asset(f,k,level,true,f<3&&secondHouse(w,i))
       if(!streets.request(mesh,distance+(level===2?3:0)))return false
       stand(mesh,i)
       if(f===86&&k===3)post(i,book.matrix,distance,level,glazing)
@@ -375,7 +377,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
               if(dist<132)salesGlass(glazing,placed,0,type>>2)
             }
           }
-          stand(mass[type],j)
+          stand(type<12&&secondHouse(ward,j)?paired[type]:mass[type],j)
         }
       }
     }
