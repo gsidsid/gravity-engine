@@ -91,7 +91,10 @@ export function spill(root: TransformNode) {
           data[j++] = along * p.dx
           data[j++] = down
           data[j++] = along * p.dz
-          data[j] = 0
+          // The unused constant part of the beat interval identifies a
+          // thin moving stop guide to the core pass. Keep the point lamps
+          // and the separate street/stop roster on their original optics.
+          data[j] = end && guide && !cars[i].local ? .25 : 0
         }
         if (i > 1 || range > 74 ** 2) continue
         if (guide) lampPair(pair, p, gap, h, lens + sign*.085, pitch)
