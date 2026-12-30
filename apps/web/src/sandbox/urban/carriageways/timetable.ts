@@ -290,6 +290,102 @@ function separation(a: Schedule, b: Schedule) {
   return gap + 0.91 + (b.number % 19) * 0.032
 }
 
+
+// A fast lead vehicle sets a corridor's clock. Slower duties can miss it
+// by one red phase, leaving several empty cycles on an otherwise busy
+// deck. Offer those holes to through cars. Do not retime a booked duty,
+// change the number stream, shorten a claim, or lengthen the lap.
+type TurnSlot = { early: number; late: number }
+type Opening = { a: Driver; b: Driver; next: number; home: TurnSlot; far: TurnSlot }
+
+// The pad reservation extends over both approach and departure. At the
+// home end its left boundary is on the previous lap. A compact needs at
+// least 17 s of approach, stop, gear changes and turning, then about 4 s
+// to clear the outbound 14 m. These bounds only reject implausible slots.
+// The complete time/space reservation below is always authoritative.
+function turnSlot(a: Driver, b: Driver, next: number, j: number): TurnSlot {
+  const first = a.trip, last = b.trip
+  const k = first.track.claims[j + 1]
+  const wrap = k < first.track.claims[j] ? a.period : 0
+  const out = a.time + first.arrival[k] + first.dwell[k]
+  const back = next + last.arrival[last.track.claims[j]] - wrap
+  return { early: out + 18, late: back - 4.5 }
+}
+
+function* relief(
+  drivers: Driver[], count: number, roads: Waypoint[][], courses: Course[],
+  clocks: number[], seed: number,
+) {
+  if (!drivers.length || drivers.length >= count) return
+  const period = drivers[0].period
+  const farClaim = roads[0].length * 2
+  const homeClaim = drivers[0].trip.track.claims.length - 2
+  const rnd = random(seed ^ Math.imul(drivers[0].trip.number, 0x719ce47))
+  const free: Opening[] = []
+  const offer = (a: Driver, b: Driver, next: number) => {
+    const home = turnSlot(a, b, next, homeClaim)
+    if (home.late < home.early) return
+    const far = turnSlot(a, b, next, farClaim)
+    if (far.late >= far.early) free.push({ a, b, next, home, far })
+  }
+  for (let i = 0; i < drivers.length; i++) {
+    const b = drivers[i + 1]
+    offer(drivers[i], b ?? drivers[0], b ? b.time : drivers[0].time + period)
+  }
+  if (!free.length) return
+  const size = ({home,far}: Opening) => Math.min(home.late - home.early, far.late - far.early)
+  const slot = ({early,late}: TurnSlot, part: number) => early + (late - early) * part
+  yield
+  const track = (courses[0] ??= course(roads, 0, false))
+  // A fixed work cap makes this independent of frame length. Yield on
+  // every proposed run, including rechecks for long terminal recovery.
+  let budget = Math.min(18, 4 + Math.ceil(count * .7))
+  while (free.length && drivers.length < count && budget > 0) {
+    let best = 0
+    for (let i = 1; i < free.length; i++) if (size(free[i]) > size(free[best])) best = i
+    const {a, b, next, home, far} = free.splice(best, 1)[0]
+    let number = 1 + Math.floor(rnd() * 230)
+    while (drivers.some(d => d.trip.number === number)) number = 1 + (number % 230)
+    const id = rnd() < .54 ? 0 : 4
+    yield
+    const plan = profile(track, id, Math.floor(rnd() * 0xfffffff), number)
+    const off = (rnd() - .5) * .12
+    // Centre the first try in *both* terminal openings. A small move at
+    // either end can find a different crossing wave if this one overruns.
+    for (let attempt = 0; attempt < 3 && budget > 0; attempt++) {
+      const part = attempt === 0 ? .5 + off : attempt === 1 ? .17 : .81
+      const time = slot(home, part)
+      const farTime = slot(far, part)
+      const share = Math.min(.65, Math.max(.35, (farTime - time) / period))
+      yield
+      budget--
+      let run = schedule(plan, clocks, time, period, share)
+      if (run.duration > period && run.recovery > .01 && budget > 0) {
+        // Let the car turn on arrival when holding for the preferred
+        // return wave would miss the next departure.
+        yield
+        budget--
+        run = schedule(plan, clocks, time, period, 0)
+      }
+      if (run.duration > period) continue
+      if (run.longest > 17 && budget > 0) {
+        yield
+        budget--
+        const pace = Math.max(.28, 1 - (1.76 * (run.recovery - 7)) / period)
+        const easy = schedule(plan, clocks, time, period, share, pace)
+        if (easy.duration <= period && easy.longest < run.longest) run = easy
+      }
+      if (run.longest > 50 || time < a.time + separation(a.trip, run) ||
+          time + separation(run, b.trip) > next) continue
+      const driver = { time, trip: run, period }
+      drivers.splice(drivers.indexOf(a) + 1, 0, driver)
+      offer(a, driver, time)
+      offer(driver, b, next)
+      break
+    }
+  }
+}
+
 const mixes = [
   [0, 4, 0, 1, 4, 3, 4],
   [3, 5, 0, 4, 0, 3, 5],
@@ -360,6 +456,7 @@ export function* timetable(wards: Ward[], line: Corridor, roads: Waypoint[][]) {
       break
     }
   }
+  yield* relief(drivers, count, roads, courses, clocks, line.seed)
   return drivers
 }
 
