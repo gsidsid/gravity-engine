@@ -378,8 +378,10 @@ export function createLand(
   // Excavation can introduce new vertices after the proof, so exclude it.
   const eligible = rays && ledger && data.globe && data.soils && !site && !dug?.length
   const signature = JSON.stringify([defines, charted, !!duff, !!guide])
-  if (eligible && variant && !reuse)
-    variant.contact = contactProgram(variant.climate === 'NO_DESERT_TILE' ? 'temperate' : 'warm', signature)
+  if (eligible && variant && !reuse) {
+    const cool = variant.climate === 'NO_DESERT_TILE' || variant.climate === 'TEMPERATE_TILE'
+    variant.contact = contactProgram(cool ? 'temperate' : 'warm', signature)
+  }
   const recipe = eligible && variant?.contact?.signature === signature ? variant.contact : undefined
   const local = recipe && geology('Contact ecology', false, false, recipe.defines)
   const contacts = local ? [complete, local] : [complete]

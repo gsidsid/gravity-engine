@@ -401,12 +401,16 @@ void main(){
   float marshy=0.,knolls=yearly()<277.?(1.-packedSnow)*(1.-smoothstep(.03,.12,1.-n.y)):0.;
   bool found=form.cracked>0.||knolls>0.&&mounded(biome.x,0.)>0.,placed=found||dry.y>.05||oldIce>.01||yearly()<277.&&max(fired.x,lasting.x)>0.;
   if(placed)home=homeAt(spot);
+#ifndef TEMPERATE_TILE
   if(form.cracked>.01)form.crack=wedgeAt(home);
   if(found&&yearly()<272.)marshy=lowland(spot,biome.x,1.-side.y/length(side.xyz));
   if(form.cracked>0.){
     form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
     form.cracked*=1.-smoothstep(-.8,.8,lake(home.p,marshy));
   }
+#endif
+  // The 272.5 K floor rules out ice wedges. Keep the original annual
+  // temperature for the heath and the last few degrees of frost heave.
   form.home=home;
   if(knolls>0.)form.mound=mounded(biome.x,marshy)*knolls;
   float shaded=1.;
@@ -621,10 +625,12 @@ void main(){
   living*=mix(1.,smoothstep(-.25,.35,living-.35+1.5*(mid.w-.5)+.45*fleck.x),max(smoothstep(.08,.35,dry.y),.9*smoothstep(.1,.6,sere_)*(1.-smoothstep(.3,.62,depth_))));
   // A trough between fields of frozen ground, by its share of a pixel.
   float trough=0.;
+#ifndef TEMPERATE_TILE
   if(form.cracked>.01){
     form.crack.off=abs(form.crack.off+dot(p.xz-form.at,form.crack.inward));
     trough=form.cracked*exp(-pow(max(0.,form.crack.off-.3*footing)/(form.crack.wide+.5*footing),2.))*min(1.,1.6*form.crack.wide/max(.01,footing));
   }
+#endif
   // The climate says how much snow falls, the land where it stays. It fills
   // hollows and the chutes that run down a face, lies on ledges, on the lee
   // and on the side that sees little sun. Crests are blown bare and steep
@@ -690,7 +696,9 @@ void main(){
   // Grown ground that is cold, and thawing snow, may hold a pond after all.
   if(!found&&yearly()<277.&&living>0.&&!(hidden&&(walled||snowed&&biome.z<271.))){
     if(!placed)home=homeAt(spot);
+#ifndef TEMPERATE_TILE
     if(yearly()<272.)marshy=lowland(spot,biome.x,1.-side.y/length(side.xyz));
+#endif
   }
   hidden=hidden&&(walled||snowed&&(marshy<=.5||biome.z<271.&&trough<.01));
   // What lies on the soil: how much of each, and what it does to the light.
@@ -929,6 +937,7 @@ void main(){
   sown=chart_;
 #endif
   // Fields with cracks of ice between them, and what grows on them.
+#ifndef TEMPERATE_TILE
   if(form.cracked>.01){
     Wedge w=form.crack;
     float e=max(.12,footing);
@@ -937,6 +946,7 @@ void main(){
     ground*=1.-.45*trough-.2*middle;
     grad.xz-=heave*1.6;
   }
+#endif
   float sunk=0.;
   if(form.mound>.01&&footing<1.5){
     vec2 d=p.xz-form.at,at=home.p+vec2(dot(d,home.turn),dot(d,vec2(-home.turn.y,home.turn.x)));
@@ -953,11 +963,13 @@ void main(){
   float cold=1.-smoothstep(270.,277.,yearly());
   if(cold*living>.01){
     float shore=-9.,most=1.-smoothstep(268.,271.5,yearly());
+#ifndef TEMPERATE_TILE
     if(marshy>.5&&most>0.){
       shore=lake(home.p,marshy);
       if(form.cracked>.01)shore=max(shore,pool(home.p,form.crack,form.crack.off,marshy)-9.*(1.-sat(form.cracked*1.5)));
       shore-=12.*(1.-most);
     }
+#endif
     float soft=.05+.5*footing;
     pond=smoothstep(-soft,soft,shore);shoal=smoothstep(.0,2.6,shore);
     vec3 low_=tundra(p.xz,biome.x+.5*sunk+.5*trough+.4*smoothstep(-2.5,-.1,shore),form.dry,footing);
