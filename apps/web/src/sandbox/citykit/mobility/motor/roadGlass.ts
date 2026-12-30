@@ -473,6 +473,11 @@ const chairs = String.raw`
           leather*=.88+.17*fract(unit*.347);
           if(single)leather+=job==1?vec3(.067,.059,.031):
             job==2?vec3(.094,.056,.042):vec3(.029,.057,.086);
+          // Keep the hire cab's caulked rear bench and stowable
+          // passenger pad separate from the worn driver's surface.
+          vec3 cover=leather;
+          if(riva)cover=lotCode>=42.?vec3(.168,.098,.067):
+            lotCode>=21.?vec3(.087,.127,.169):vec3(.114,.143,.124);
           // All squabs in a cabin have the same datum. Fold the two
           // transverse seats and the two rows into one intersection,
           // including the taller seats above the shuttle wheel wells.
@@ -485,6 +490,8 @@ const chairs = String.raw`
               float mount=single?drive.x:coach?.351:abs(drive.x);
               vec2 p=vec2((single?hit.x:abs(hit.x))-mount,abs(hit.z-along)-rowGap);
               vec2 foot=abs(p)-(coach?vec2(.0955,.158):single?vec2(.209,.189):vec2(.157,.142));
+              if(riva)foot=hit.z<-.372?abs(hit.xz-vec2(0.,-.732))-vec2(.5755,.178):
+                abs(hit.xz-(hit.x<0.?vec2(-.337,.111):vec2(.372,.224)))-vec2(.142,.1385);
               float block=max(foot.x,foot.y);
               float trim=1.-smoothstep(.004,.011+aa,abs(block-.012));
               cabin*=.49+.51*smoothstep(-.03,.138+aa,block);
@@ -494,13 +501,20 @@ const chairs = String.raw`
               vec2 p=P.xz+D.xz*tBase;
               vec2 d=vec2(single?p.x-drive.x:abs(p.x)-abs(drive.x),abs(p.y-along)-rowGap);
               vec2 corner=abs(d)-(single?vec2(.257,.227):vec2(.227,.2195));
+              if(riva){
+                bool bench=p.y<-.372;
+                d=bench?p-vec2(0.,-.746):p-(p.x<0.?vec2(-.337,.111):vec2(.372,.224));
+                corner=abs(d)-(bench?vec2(.639,.2195):vec2(p.x<0.?.209:.186,.2135));
+                if(bench)d.x=abs(d.x)-.315;
+              }
               float border=max(max(corner.x,corner.y),.7071*(corner.x+corner.y+.047));
               if(border<aa){
                 float stitch=1.-smoothstep(.002,.006+aa,abs(abs(d.x)-.142));
                 float side=smoothstep(.115,.166,abs(d.x));
                 float roll=1.-smoothstep(-.038,.004,border);
                 float pleat=1.-smoothstep(.004,.013+aa,abs(fract(d.y*16.)-.5)*.0625);
-                vec3 cloth=leather*(.83+.17*roll+.19*side-.093*pleat*(1.-side))+.028*stitch;
+                vec3 fabric=riva&&(p.y<-.372||p.x>0.)?cover:leather;
+                vec3 cloth=fabric*(.83+.17*roll+.19*side-.093*pleat*(1.-side))+.028*stitch;
                 cabin=mix(cabin,cloth*fill,1.-smoothstep(-aa,aa,border));
                 if(border<=0.)closest=tBase;
               }
@@ -516,6 +530,12 @@ const chairs = String.raw`
             float z=second?(coach?(enclosed?-1.366:-drive.y):rescue?-.204:saloon?-1.027:job==4?-.844:-.736):drive.y;
             float x=(chair==0||chair==2)?drive.x:-drive.x;
             float lean=(compact||coach?.079:.069)*front/seatRise;
+            if(riva){
+              z=second?-.746:chair==0?.111:.224;
+              x=second?sign(x)*.315:chair==0?-.337:.372;
+              seatRise=second?.315:chair==0?.385:.317;
+              lean=(second?.089:chair==0?.086:.074)/seatRise;
+            }
             float heel=z-front*(single?.087:senTrim?.117:.135);
             vec3 chairP=P-vec3(x,seatBottom,heel);
             vec3 chairD=D;
@@ -530,7 +550,19 @@ const chairs = String.raw`
               vec3 centre=vec3(0.,rest?seatRise+(single?.056:.098):seatRise*.5,0.);
               // Rear seats sit lower beneath the fastback. Keep the
               // front head pads tucked into the shoulder uprights.
-              if(sumi){
+              if(riva){
+                // Driver on posts, passenger retracted onto the carrier.
+                // The two integral rear rests sit farther outboard than
+                // the split in the single bench below them.
+                if(rest){
+                  centre.y=second?.330:chair==0?.472:.360;
+                  if(second)centre.x=sign(x)*.043;
+                  size=second?vec3(.156,.059,.069):chair==0?vec3(.126,.063,.065):vec3(.1125,.0585,.065);
+                }else{
+                  size.x=second?.315:chair==0?.209:.186;
+                  size.z=second?.071:.065;
+                }
+              }else if(sumi){
                 if(rest){
                   centre.y-=second?.107:.012;
                   size=vec3(second?.109:.127,second?.049:.067,.065);
@@ -563,9 +595,12 @@ const chairs = String.raw`
                 float stepLength=.897*inversesqrt(dot(chairD,chairD));
                 if(bucket||rotTrim)stepLength*=.912;
                 float distanceToPad=0.;
+                bool wing=riva&&!rest&&!second;
+                if(wing)stepLength*=.917;
                 for(int i=0;i<5;i++){
                   ${namiBolster}
                   ${coupeRoll}
+                  if(wing)boxCore.x=size.x-radius-.036*smoothstep(.18,.5,r.y/seatRise);
                   vec3 cut=max(vec3(0.),abs(r)-boxCore);
                   distanceToPad=length(cut)-radius;
                   if(distanceToPad<.00082)break;
@@ -574,6 +609,7 @@ const chairs = String.raw`
                 }
                 ${namiBolster}
                   ${coupeRoll}
+                if(wing)boxCore.x=size.x-radius-.036*smoothstep(.18,.5,r.y/seatRise);
                 vec3 delta=r-clamp(r,-boxCore,boxCore);
                 if(t>=min(leave,closest)||length(delta)>radius+.0016)continue;
                 paddingNormal=normalize(delta+1.e-8);
@@ -585,6 +621,7 @@ const chairs = String.raw`
               float roll=smoothstep(.0,.035,r.y+size.y);
               float ribs=1.-smoothstep(.031,.105+aa*12.,abs(fract(r.y*12.+.5)-.5));
               vec3 cloth=cabinID==11&&x>0.&&!second?vec3(.294,.163,.106):leather;
+              if(riva&&chair>0)cloth=cover;
               vec3 upholstery=cloth*(.75+.25*roll)*(edge?.76:1.);
               upholstery*=.66+.34*smoothstep(-size.y,size.y,r.y);
               if(!sumi&&!senTrim&&!rotTrim&&!rest){
@@ -634,7 +671,44 @@ const chairs = String.raw`
               ${coupeCarrier}
               ${gtTrim}
               if(passengerTrim){
-                if(!sumi&&!coachBuilt){
+                if(riva){
+                  // Reinforced binding on the outside of the tall chair.
+                  // A parked black web passes through the high loop. The
+                  // service portion below the rear split folds forward.
+                  float height=r.y+size.y;
+                  float h=height/seatRise;
+                  float hand=sign(x);
+                  float edgeX=second?.255:chair==0?.132:.119;
+                  float edgePos=abs(r.x)-edgeX+.019*smoothstep(.61,.97,h);
+                  if(!rest){
+                    float frontFace=smoothstep(.016,.057,r.z);
+                    float upper=1.-smoothstep(-.012,.008+aa,edgePos);
+                    if(!second)upholstery=mix(vec3(.049,.057,.064),upholstery,upper*frontFace);
+                    float welt=1.-smoothstep(.001,.004+aa,abs(edgePos));
+                    float inset=1.-smoothstep(.001,.005+aa,abs(edgePos+.016));
+                    upholstery+=.037*welt*frontFace-.024*inset*frontFace;
+                    if(second){
+                      float arm=max(abs(x+r.x)-.091,abs(height-.174)-.109);
+                      float slit=1.-smoothstep(.001,.005+aa,abs(arm));
+                      upholstery*=1.-.404*slit;
+                      float tab=max(abs(x+r.x)-.041,abs(height-.254)-.011);
+                      upholstery=mix(upholstery,vec3(.064,.072,.076),1.-smoothstep(-aa,aa,tab));
+                    }
+                    float outside=second?mix(.185,.242,h):
+                      mix(size.x-.020,chair==0?.159:.139,h);
+                    float web=abs(hand*r.x-outside);
+                    float parked=(1.-smoothstep(.012,.023+aa,web))*frontFace;
+                    float buckle=max(web-.032,abs(height-seatRise+.026)-.012);
+                    float clip=(1.-smoothstep(-aa,aa,buckle))*frontFace;
+                    upholstery=mix(upholstery,vec3(.022,.027,.031),parked);
+                    upholstery=mix(upholstery,vec3(.137,.143,.137),clip);
+                  }else{
+                    float seam=abs(r.y+size.y*.397);
+                    float binding=1.-smoothstep(.001,.005+aa,seam);
+                    upholstery*=.88+.19*smoothstep(-.036,.02,r.y)-.19*binding;
+                    if(second)upholstery*=1.-.31*smoothstep(.093,.155,abs(r.x));
+                  }
+                }else if(!sumi&&!coachBuilt){
                   // Dark contract cloth with a double lapped bolster.
                   // The estate has a stitched suede cap on the crown.
                   float welt=abs(r.x)-(rest?.74:.708)*size.x+.043*r.y;
@@ -679,7 +753,7 @@ const chairs = String.raw`
               cabin=upholstery*fill+stripTint*(.014+.06*float(coach))*night;
               closest=t;
             }
-            if(rotTrim)continue;
+            if(rotTrim||(riva&&chair>0))continue;
             if(passengerTrim){
               // Round uprights through the shoulder. A single planar
               // strip disappears when a seat is seen directly in profile.
