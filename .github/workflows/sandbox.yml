@@ -1,4 +1,4 @@
-name: Capital kerbsetback30 study
+name: Capital kerbchamber30 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,39 +45,54 @@ jobs:
           run-id: 52578821441
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+      - name: oppositeCast
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/oppositeCast.mjs seatplan/live.json 2>&1 | tee oppositeCast.txt;fi
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: garage
+      - name: wheelsetShadow
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then node tools/capital/dispatch/wheelsetShadow.mjs 2>&1 |tee wheelsetShadow.txt;fi
+      - name: lanternChest
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee garage.txt
-      - name: salesFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/lanternChest.mjs 2>&1 | tee lanternChest.txt
+      - name: kerbMeter
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 CARS=1 THEMES=$name node tools/capital/dispatch/salesFit.mjs 2>&1 | tee salesFit.txt
-      - name: vaultEdge
+          PLATES=1 TILE=512 THEMES=$name node tools/capital/dispatch/kerbMeter.mjs 2>&1 | tee kerbMeter.txt
+      - name: kerbViews
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/vaultEdge.mjs 2>&1 | tee vaultEdge.txt
-      - name: gatehouse
+          SHEET=1 THEMES=$name node tools/capital/dispatch/kerbViews.mjs seatplan/live.json 2>&1 | tee kerbViews.txt
+      - name: wheelsetField
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/gatehouse.mjs seatplan/live.json 2>&1 | tee gatehouse.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/wheelsetField.mjs seatplan/live.json 2>&1 | tee wheelsetField.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbsetback30-${{ matrix.mission }}
+          name: kerbchamber30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
