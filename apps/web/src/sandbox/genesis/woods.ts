@@ -8,7 +8,7 @@ import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
-import { across, bodyRoom, bundles, grownBit, handover, quadsFrom, tile } from './farview'
+import { across, bodyRoom, bundles, grownBit, handover, limbMesh, quadsFrom, tile } from './farview'
 import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
@@ -264,22 +264,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     const told = shapes[of]?.(from),
       bends = i ? 1 : 2,
       per = told ? bends + told.cards - 1 : 1,
-      quads = told ? 4 + told.pieces * per : quadsFrom(from - 7),
-      way = bends + 4 * per
-    const corner: number[] = [],
-      index: number[] = []
-    for (let q = 0; q < quads; q++) {
-      const v = q * 4
-      if (per === 3 && q >= 4 && (q - 4) % per === 2) {
-        // A bent frond's crossing card tapers to the same endpoints.
-        // Its two triangles meet at the full bend of the primary strip.
-        corner.push(q, way, 0, 0, q, way, 0.5, 1, q, way, 1, 0, q, way, 0.5, -1)
-        index.push(v, v + 1, v + 3, v + 1, v + 2, v + 3)
-        continue
-      }
-      corner.push(q, way, 0, -1, q, way, 0, 1, q, way, 1, 1, q, way, 1, -1)
-      index.push(v, v + 1, v + 2, v, v + 2, v + 3)
-    }
+      quads = told ? 4 + told.pieces * per : quadsFrom(from - 7)
+    const { corner, index } = limbMesh(quads, bends, per)
     mesh.setVerticesData('position', new Float32Array((corner.length / 4) * 3))
     mesh.setVerticesData('corner', corner, false, 4)
     mesh.setIndices(index)

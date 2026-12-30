@@ -1,4 +1,4 @@
-// node tests/gpu-crowns.test.mjs --gpu [--crossed] [--save /tmp/crowns.gz] [--compare /tmp/crowns.gz]
+// node tests/gpu-crowns.test.mjs --gpu [--crossed | --limbs] [--save /tmp/crowns.gz] [--compare /tmp/crowns.gz]
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import test from 'node:test'
@@ -71,10 +71,12 @@ function verify(rows) {
   }
   for (const [name,{pixels,leaves,tag,tone}] of Object.entries(counts)) {
     const [id,mode] = name.split('.')
-    if (['gone','branch'].includes(mode)) assert.equal(pixels,0,name)
+    if (['gone','branch','delayed'].includes(mode)) assert.equal(pixels,0,name)
     else assert.ok(pixels > 0 && tone > 12 * pixels,name)
     if (mode === 'wet') assert.ok(tag === 127 * leaves && leaves > 0,name)
-    if (['wind','overhead','winter','body','snow'].includes(mode)) assert.notDeepEqual(rows[name],rows[id+'.side'],name)
+    // The water-storing column has zero flex. Its stem holds still even in a gust.
+    if (id === 'column' && mode === 'wind') assert.deepEqual(rows[name],rows[id+'.side'],name)
+    else if (['wind','overhead','winter','body','snow'].includes(mode)) assert.notDeepEqual(rows[name],rows[id+'.side'],name)
     if (['exchange','arrival','edge'].includes(mode)) assert.ok(pixels < counts[id+'.side'].pixels,name)
   }
 }
@@ -82,8 +84,12 @@ function verify(rows) {
 if (process.argv.includes('--gpu')) {
   const paired = option('--save') || option('--compare')
   const cards = process.argv.includes('--crossed')
-  if (!paired || !cards) test('tree crowns preserve coverage, branch transfer, seasonal pigment and wet leaves', async () => {
+  const limbs = process.argv.includes('--limbs')
+  if (!paired || (!cards && !limbs)) test('tree crowns preserve coverage, branch transfer, seasonal pigment and wet leaves', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-crowns-browser.mjs')).exercise(window.fixture)))
+  })
+  if (!paired || limbs) test('real branch tables, sprouts and trunks hand their pixels to the adjacent forms', async () => {
+    verify(await withGPU(async () => (await import('/tests/gpu-limbs-browser.mjs')).exercise(window.fixture)))
   })
   if (!paired || cards) test('crossed plants keep all axes, weather and partial emergence', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-crossed-browser.mjs')).crossed(window.fixture)))

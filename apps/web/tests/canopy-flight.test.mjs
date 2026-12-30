@@ -8,13 +8,12 @@ import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { firstHabits, habits, levels, most, pack } from '../src/sandbox/genesis/far.ts'
 import { crowns } from '../src/sandbox/genesis/crowns.wgsl.ts'
-import { across, burden, limbs } from '../src/sandbox/genesis/farview.ts'
+import { limbs } from '../src/sandbox/genesis/limbs.wgsl.ts'
+import { across } from '../src/sandbox/genesis/farview.ts'
 import { natives } from '../src/sandbox/genesis/natives.ts'
 import { plantFrames, shrubReach } from '../src/sandbox/genesis/kinds.ts'
 import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
 import { depth, side } from '../src/sandbox/genesis/sprigs.ts'
-import { sprays } from '../src/sandbox/genesis/spray.ts'
-import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -30,7 +29,6 @@ const { grove } = await import('../src/sandbox/genesis/grove.ts')
 // A separate visit for the shared sheet. The other tests deliberately
 // keep their drawing worker pending to exercise asynchronous arrivals.
 const { draw, sprigmap, sprigCover } = await import('../src/sandbox/genesis/sprigmap.ts?visit')
-const growth = await import('../src/sandbox/light/growth.ts')
 hooks.deregister()
 
 const world = 4101
@@ -58,15 +56,18 @@ test('standing trees have crowns before the worker measures the site', () => {
 })
 
 test('each shader yields pixels only to a live replacement and keeps the outer forest fade', () => {
-  const trees = limbs(burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment }))))
+  const branches = limbs.vertexSource.replace(/\s/g, '')
   const vertex = crowns.vertexSource.replace(/\s/g, ''), fragment = crowns.fragmentSource.replace(/\s/g, '')
   assert.ok(vertex.includes('height=origin.w*(1.-smoothstep(2900.,3860.,d))'))
   assert.ok(vertex.includes('select(select(branchStart,250.,round<-.5),38.,plot.y>1.5)'))
   assert.ok(vertex.includes('if(plot.y>.5&&d<=start&&!(round>-.5&&uniforms.sprigCover>0.)&&arrival>=1.){return;}'))
   assert.ok(fragment.includes('if(own.y>.5){') && fragment.includes('if(own.y>1.5){visible=smoothstep(38.,47.,plane.z);'))
-  assert.match(trees.vertexSource, /int slot=int\(plot\+\.5\)&32767;/)
-  assert.match(trees.vertexSource, /turns=vec2\(plot>32767\.\?1\.-smoothstep\(38\.0,47\.0,d\):0\./)
-  assert.match(trees.vertexSource, /turns\*=1\.-sprigCover/)
+  assert.ok(branches.includes('letslot=plot&32767;'))
+  assert.ok(branches.includes('select(0.,1.-smoothstep(38.,47.,d),plot>=32768)'))
+  assert.ok(branches.includes('turns*=1.-uniforms.sprigCover;'))
+  assert.ok(branches.includes('turns.y*=branchArrival(form.z,d);'))
+  assert.ok(vertex.includes('arrival=branchArrival(first,d);'))
+  assert.ok(branches.includes('if(blade.profile.y==0.){return;}'))
   assert.ok(fragment.includes('(1.-visible)*select(1.-uniforms.sprigCover,1.,open)*(nearby.w-1.)'))
 })
 

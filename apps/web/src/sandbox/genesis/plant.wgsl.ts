@@ -1,16 +1,19 @@
 import { snowCover } from '../land/planting.wgsl.ts'
 import { scarLimit } from '../light/wash.ts'
 import { airflow } from '../particles/airflow.wgsl.ts'
-import { stem, wall } from './sway.ts'
+import { bough, sag, stem, wall } from './sway.ts'
 
 // Vegetation moves in the same velocity field as grass. The steady gust is
 // measured up in the boughs, while wash and jets push just above the roots.
-export const stemMotion = airflow + /* wgsl */ `
+const stemWind = airflow + /* wgsl */ `
 uniform treeDensity: f32;
-fn stemLean(foot: vec3f, tall: f32, seed: f32) -> vec2f {
-  let wind = uniforms.airWind;
-  var v = wind.xz;
+fn gustAt(foot: vec3f, tall: f32) -> vec2f {
+  var v = uniforms.airWind.xz;
   if (uniforms.airPlace.w > 0.) { v += airGust(foot + vec3f(0.,.6*tall,0.)).xz; }
+  return v;
+}
+fn leanAt(v: vec2f, foot: vec3f, tall: f32, seed: f32) -> vec2f {
+  let wind = uniforms.airWind;
   let pressure = uniforms.treeDensity * dot(v,v);
   let lean = v / max(.01,length(v)) * ${stem.most} * (pressure/(pressure + ${stem.half}.));
   let beat = wind.w*7.6/sqrt(max(.4,tall))*(.85 + .3*fract(seed*7.13)) + seed*40.;
@@ -24,10 +27,44 @@ fn stemLean(foot: vec3f, tall: f32, seed: f32) -> vec2f {
 }
 `
 
+export const stemMotion = stemWind + /* wgsl */ `
+fn stemLean(foot: vec3f, tall: f32, seed: f32) -> vec2f {
+  return leanAt(gustAt(foot,tall),foot,tall,seed);
+}
+`
+
+export const boughMotion = stemWind + /* wgsl */ `
+fn sway(q: vec3f, foot: vec3f, tall: f32, seed: f32, give: f32) -> vec3f {
+  if (give <= 0.) { return q; }
+  let off = length(q.xz);
+  let r = max(0.,off - .015)*smoothstep(.02,.16,q.y);
+  let v = gustAt(foot,tall);
+  let pressure = uniforms.treeDensity*dot(v,v);
+  let hold = give*r*(pressure/(pressure + ${bough.half}.));
+  let beat = uniforms.airWind.w*22./sqrt(max(.4,tall));
+  let own = seed*61. + dot(q.xz/max(off,.001),vec2f(2.1,-1.7)) + 13.*q.y;
+  let swing = sin(beat + own) + .5*sin(1.73*beat + 2.1*own + 1.);
+  var p = q.xz + v/max(.01,length(v))*hold*(${bough.most} + .15*swing);
+  var y = q.y + (hold*.13*sin(.87*beat + 1.3*own) + .04*hold*swing);
+  if (uniforms.laden.x > 0.) {
+    y -= min(.4*max(0.,q.y),give*${sag.most}*(1. - exp(-${sag.reach}*r*r))*uniforms.laden.x);
+  }
+  p += q.y*q.y*give*leanAt(v,foot,tall,seed);
+  return vec3f(p.x,y,p.y);
+}
+`
+
 // Snow loading, hoarfrost and the exposed share left for liquid water.
 // Store the layer in local variables, then issue the four surface writes once.
-export const snowOnPlant = snowCover + /* wgsl */ `
+export const snowHeap = snowCover + /* wgsl */ `
 uniform ladenPlace: vec4f;
+fn heapAt(p: vec3f) -> f32 {
+  let value = snowNoise(p*vec3f(1.7,3.9,1.7) + snowNoise(p*.8)*2.)*.68 + snowNoise(p*vec3f(4.3,8.1,4.3)+9.)*.32;
+  return clamp((value - .5)*3.4,-1.,1.);
+}
+`
+
+export const snowOnPlant = snowHeap + /* wgsl */ `
 struct Plant {
   normal: vec3f,
   tone: vec3f,
@@ -35,11 +72,6 @@ struct Plant {
   light: vec2f,
   thin: bool,
   exposed: f32,
-}
-
-fn heapAt(p: vec3f) -> f32 {
-  let value = snowNoise(p*vec3f(1.7,3.9,1.7) + snowNoise(p*.8)*2.)*.68 + snowNoise(p*vec3f(4.3,8.1,4.3)+9.)*.32;
-  return clamp((value - .5)*3.4,-1.,1.);
 }
 
 fn snowLoad(site: vec3f, hold: f32, shelter: f32) -> f32 {

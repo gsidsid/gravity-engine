@@ -97,7 +97,7 @@ export function attach({ canvas, engine, scene }) {
     const textures = rt.textures.map(internal => new BaseTexture(scene, internal))
     return {
       textures, effect: wrapper.effect,
-      draw(bind = () => {}, { clear, alphaMode, points } = {}) {
+      draw(bind = () => {}, { clear, alphaMode, points, indexCount } = {}) {
         const previous = engine._currentRenderTarget, previousLayout = engine._mrtAttachments
         const priorAlpha = engine.getAlphaMode()
         quad.saveStates()
@@ -112,6 +112,7 @@ export function attach({ canvas, engine, scene }) {
           // One pixel per vertex for geometry probes. The callback binds its
           // own vertex stream and the shader supplies the output coordinates.
           if (points !== undefined) engine.drawArraysType(Constants.MATERIAL_PointListDrawMode, 0, points)
+          else if (indexCount !== undefined) engine.drawElementsType(Constants.MATERIAL_TriangleFillMode, 0, indexCount, 1)
           else if (attributeNames.length) quad.draw()
           else engine.drawArraysType(Constants.MATERIAL_TriangleFillMode, 0, 3)
         } finally {

@@ -114,17 +114,16 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
 
 /** Light through the crown, as its own leaves let it: a mean and a way. Leaves
  * that grew in the shade are darker and bluer than those at the rim. */
-export const lighted =
+const lighted =
   'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),.5+.5*clamp(leafLight.x+.5*leafLight.z,0.,1.));tint*=mix(vec3(.72,.84,.84),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
 
-/** For the leaves here and for the branches of `farview.ts`. */
 /** Behind a gap in the crown one leaf is in full sun and the next one is not,
  * where the crown lets through a share of it on the whole. */
-export const flecked: [string, string] = [
+const flecked: [string, string] = [
   ' gSun=illumination.r*bough.x;',
   ' gSun=illumination.r*mix(bough.x,smoothstep(leafFleck.x-.2,leafFleck.x+.2,1.2*bough.x-.08),leafFleck.y);',
 ]
-export const bunches = String.raw`
+const bunches = String.raw`
 /** Several leaves or shoots around a point: a part of the field of its kind
  * from sprigs.ts, at a place and a turn of its own. leafForm: 3, radius of
  * the bunch in lengths of one leaf, layer of the field, 1 for shoots. */

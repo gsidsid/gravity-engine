@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { crowns as crown } from '../src/sandbox/genesis/crowns.wgsl.ts'
-import { burden, limbs } from '../src/sandbox/genesis/farview.ts'
+import { limbs as limb } from '../src/sandbox/genesis/limbs.wgsl.ts'
 import { leaves } from '../src/sandbox/genesis/leafview.ts'
-import { sprays } from '../src/sandbox/genesis/spray.ts'
+import { burden, sprays } from '../src/sandbox/genesis/spray.ts'
 import { crossed as brush } from '../src/sandbox/land/foliage.wgsl.ts'
 import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
 
@@ -20,7 +20,6 @@ const hooks = registerHooks({
 const growth = await import('../src/sandbox/light/growth.ts')
 hooks.deregister()
 const close = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
-const limb = limbs(close)
 
 test('the grown crown owns the only portrait pass, with no second atlas on the understory', () => {
   assert.doesNotMatch(brush.fragmentSource, /fn pose\(|\bcrown(?:Tone|Shape)\b/)
@@ -38,11 +37,13 @@ test('tree forms share only the varyings needed by their fragment shader', () =>
     .flatMap(([, flat, type, list]) => list.split(',').map(name => [name.trim(), type, Boolean(flat)]))
     .sort(([a], [b]) => a.localeCompare(b))
   const native = source => source.match(/^(?:flat )?varying [^;]+;/gm)
-  const fields = native(crown.vertexSource)
-  assert.deepEqual(native(crown.fragmentSource), fields)
-  assert.ok(fields.length > 0 && fields.length <= 16, 'portable interstage variable limit')
-  assert.equal(fields.filter(line => !line.startsWith('flat')).length, 4)
-  for (const { vertexSource, fragmentSource } of [close, plate, limb]) {
+  for (const { vertexSource, fragmentSource } of [crown, limb]) {
+    const fields = native(vertexSource)
+    assert.deepEqual(native(fragmentSource), fields)
+    assert.ok(fields.length > 0 && fields.length <= 16, 'portable interstage variable limit')
+    assert.ok(fields.filter(line => !line.startsWith('flat')).length <= (vertexSource === crown.vertexSource ? 4 : 7))
+  }
+  for (const { vertexSource, fragmentSource } of [close, plate]) {
     const outputs = varyings(vertexSource)
     assert.deepEqual(varyings(fragmentSource), outputs)
     assert.ok(outputs.length <= 28, 'Apple GPU interstage variable limit')
@@ -67,19 +68,19 @@ test('the ground shadow reaches the understory but does not shadow native treeto
 })
 
 test('compact broadleaf sprays meet the card pigment without changing close trees or stripping leaf detail', () => {
-  const tone = source => source.match(/float crownToneAt\([^}]+}/)?.[0]
-  const formula = tone(limb.vertexSource).match(/return ([^;]+);/)[1]
+  const tone = source => source.match(/fn crownToneAt\(.*?\n}/s)?.[0]
   assert.equal(tone(close.vertexSource), undefined)
-  assert.ok(crown.fragmentSource.replace(/\s/g, '').includes('lettone=' + formula + ';'))
-  assert.ok(limb.vertexSource.includes('leafForm=vec4(3.,wide_,field,broad?0.:1.)'))
-  assert.ok(limb.vertexSource.includes('if(genes&&leafForm.x>2.5&&leafForm.w<.5&&d>47.)'))
-  assert.ok(limb.vertexSource.includes('crownToneAt(rim,0.,clamp(h,0.,1.))'))
+  assert.equal(tone(limb.vertexSource),tone(crown.fragmentSource))
+  assert.ok(crown.fragmentSource.includes('let tone = crownToneAt(rim,shelf,h);'))
+  assert.ok(limb.vertexSource.includes('if (code == 255.)'))
+  assert.ok(limb.vertexSource.includes('if (genes && broad && d > 47.)'))
+  assert.ok(limb.vertexSource.includes('crownToneAt(rim,0.,saturate(h))'))
   // Factor out the individual-leaf gain once. Keep the sampled vein,
   // leaf hue, normal and sunlight on each branch through the transfer.
   assert.ok(crown.fragmentSource.includes('hue.rgb*select(select(1.04,.98,conifer),1.12,genes)*tone'))
   assert.ok(limb.vertexSource.includes('mix(tint,leaf*(1.12/1.2)*tone,smoothstep(47.,92.,d))'))
-  assert.ok(limb.fragmentSource.includes('skin*mix(1.,1.2,leaf)'))
-  assert.ok(limb.fragmentSource.includes(')*leafHue;'))
-  assert.ok(limb.fragmentSource.includes('gN=organN;'))
-  assert.ok(limb.fragmentSource.includes('gSun=illumination.r*mix(bough.x,'))
+  assert.ok(limb.fragmentSource.includes('skin*mix(1.,1.2,blade.share)'))
+  assert.ok(limb.fragmentSource.includes('tone *= blade.hue;'))
+  assert.ok(limb.fragmentSource.includes('Plant(normalize(blade.normal),tone'))
+  assert.ok(limb.fragmentSource.includes('sun = light.x*mix(light.z,'))
 })

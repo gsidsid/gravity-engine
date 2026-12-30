@@ -1,10 +1,10 @@
-import { overtopping } from '../land/crownLight.ts'
 import { leafSurface, plantGround } from '../land/planting.wgsl.ts'
 import { cardData, cardLighting, cardVertex } from '../land/foliage.wgsl.ts'
 import { crownReach } from '../light/trees.ts'
 import { fading } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
-import { handover, last, pixels } from './branchSurvey.ts'
+import { handover } from './branchSurvey.ts'
+import { crownColor, crownTone, exchange } from './crownCommon.wgsl.ts'
 import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { across, tile } from './farview.ts'
 import { plantFrames, species } from './kinds.ts'
@@ -25,33 +25,11 @@ flat varying axis: vec4f;
 flat varying nearby: vec4f;
 `
 
-// Pigments shared with the grown organs and the species table.
-const pigments = /* wgsl */ `
-fn foliage(i: i32, seed: f32, stage: f32, turn: f32, tree: bool) -> vec3f {
-  let shape = PlantKinds.kindForm[i];
-  let weights = vec3f(.25,.6,.15);
-  var c = PlantKinds.kindLeaf[i];
-  if (tree && shape.y < .5) { c *= vec3f(.84,.84,.76); }
-  if (shape.z < .05) { c *= .9; }
-  else { c = mix(vec3f(dot(c,weights)),c,.86) * select(.6,.8,tree); }
-  c *= (.86 + .3*fract(seed*41.7)) * mix(vec3f(1.),vec3f(1.14,1.02,.86),fract(seed*15.33));
-  if (!tree) { c = .84*mix(vec3f(dot(c,weights)),c,.82); }
-  let variation = fract(seed*7.7);
-  if (turn > 0.) {
-    c = mix(c,PlantKinds.kindOld[i]*(.62 + .3*variation),smoothstep(0.,.4,turn));
-    return mix(c,vec3f(.2,.125,.065),.7*smoothstep(.55,1.,turn));
-  }
-  let dry = saturate(1.7*stage - .35 - .4*fract(seed*29.3)) * PlantKinds.kindTraits[i].y;
-  return mix(c,mix(vec3f(.2,.135,.075),vec3f(.36,.27,.16),variation),.88*dry);
-}
-`
-
 const vertexSource = /* wgsl */ `
 ${shared}
 ${plantGround}
 ${stemMotion}
 ${species.wgsl}
-${pigments}
 ${cardVertex}
 attribute position: vec3f;
 attribute pick: f32;
@@ -63,15 +41,7 @@ var records: texture_2d<f32>;
 var roots: texture_2d<f32>;
 var plots: texture_2d<u32>;
 
-// Sun transmitted by the neighbouring canopy at three heights along this stem.
-fn overtopped(xz: vec2f, above: f32, tall: f32) -> f32 {
-  let sun = uniforms.sun;
-  let end = xz - sun.xz / max(.145,sun.y)*above;
-  let uv = (end - uniforms.extent.xy)/uniforms.extent.z + .5;
-  let cut = textureSampleLevel(cover,coverSampler,uv,0.).b * ${overtopping}.;
-  let start = above + .15*tall + 1.;
-  return 1. - .88*smoothstep(start,start + 6.,cut);
-}
+${crownColor}
 
 fn understory(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, plot: vec2f, cover: f32, d: f32) {
   let shape = PlantKinds.kindForm[i];
@@ -134,13 +104,13 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
   let reach = select(simple[min(3,i)],shape.x,genes);
   let green = select(0.,select(1.,2.,shape.z < .05),genes);
   let full = .665 + .691*fract(72.347*seed);
-  let branchEnd = clamp(tall/max(.000001,${pixels}.*uniforms.detailGrain),${handover.far[1]}.,${last}.);
-  let branchStart = branchEnd*(${handover.far[0]}./${handover.far[1]}.);
+  let end = branchEnd(tall);
+  let branchStart = end*(${handover.far[0]}./${handover.far[1]}.);
   var plot = slot;
   var arrival = 1.f;
   if (slot.y > 2.5) {
     let first = textureLoad(roots,vec2i(i32(slot.y)-3,2),0).z;
-    arrival = 1. - (1. - smoothstep(0.,6.,uniforms.plantFrame - first))*smoothstep(${handover.far[0]}.,${handover.far[1]}.,d);
+    arrival = branchArrival(first,d);
     plot.y = 1.;
   }
   let start = select(select(branchStart,${handover.open[0]}.,round < -.5),${handover.near[0]}.,plot.y > 1.5);
@@ -198,7 +168,7 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
   vertexOutputs.nearby = vec4f(overtopped(base.xz,.25*tall,tall),overtopped(base.xz,.55*tall,tall),overtopped(base.xz,.85*tall,tall),1. + arrival);
   vertexOutputs.own = vec4f(plot,bend);
   vertexOutputs.axis = axis;
-  vertexOutputs.form = vec4f(full,f32(i),branchEnd,floor(seed*65535. + .5));
+  vertexOutputs.form = vec4f(full,f32(i),end,floor(seed*65535. + .5));
   vertexOutputs.site = vec4f(foot,tall);
   vertexOutputs.plane = vec4f(quad,d,coverage);
   vertexOutputs.view = look;
@@ -229,7 +199,7 @@ fn plant() {
   let turn = PlantKinds.kindTraits[i].x*saturate(1.3*stage - .3*fract(seed*29.3));
   let bare = .97*smoothstep(.35,.95,turn);
   if (genes) {
-    vertexOutputs.hue = vec4f(foliage(i,seed,stage,turn,tree),bare);
+    vertexOutputs.hue = vec4f(foliage(i,seed,stage,turn,tree,0.),bare);
     vertexOutputs.wood = vec4f(PlantKinds.kindBark[i]*select(1.,.78,tree),0.);
   } else {
     vertexOutputs.hue = vec4f(leafTint(i,seed,stage,tree),bare);
@@ -342,19 +312,8 @@ var bodiesSampler: sampler;
 var habitsSampler: sampler;
 ${cardLighting}
 
-// In the branch exchange, stagger different roots without moving the
-// temporal grain relative to either branch mesh.
-fn branchGrain(grain: f32, share: f32, seed: f32, d: f32) -> f32 {
-  if (share <= 0. || share >= 1. || d <= ${handover.near[1]}.) { return grain; }
-  let cell = vec2u(fragmentInputs.position.xy) >> vec2u(2u);
-  var phase = (cell.x*0x9E3779B1u) ^ (cell.y*0x85EBCA77u) ^ (u32(seed + .5)*0xC2B2AE3Du);
-  phase ^= phase >> 16u;
-  var shift = f32(phase & 255u)/256.;
-  if (d < ${handover.far[0]}.) {
-    shift = (shift - step(.5,shift))*smoothstep(${handover.near[1]}.,${handover.far[0]}.,d);
-  }
-  return fract(grain + shift);
-}
+${exchange}
+${crownTone}
 
 fn axisAt(h: f32) -> vec2f {
   let axis = fragmentInputs.axis;
@@ -577,7 +536,7 @@ fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   let rough = vec3f(fract(grain*31.7),fract(grain*57.3),fract(grain*83.1)) - .5;
   var normal = normalize(bulge + vec3f(0.,.34 + .5*shelf,0.) + .5*rough);
   if (stem) { normal = right*rounding + view*sqrt(1. - rounding*rounding); }
-  let tone = (.62 + .36*rim)*(.98 + .34*shelf)*(.72 + .42*h)*.9;
+  let tone = crownToneAt(rim,shelf,h);
   var ink = hue.rgb*select(select(1.04,.98,conifer),1.12,genes)*tone;
   let twig = !stem && other < hue.w;
   if (stem) { ink = select(wood.rgb,hue.rgb,kind.w > 1.5)*(.72 + .42*h)*select(select(1.1,1.6,conifer),1.05,genes); }

@@ -32,9 +32,8 @@ import { shrubReach } from '../genesis/kinds'
 import { bindPlantKinds } from '../genesis/species'
 import { leaves as foliage } from '../genesis/leafview'
 import { draw as drawSprigs, sprigCover } from '../genesis/sprigmap'
-import { barkless, sprays } from '../genesis/spray'
+import { barkless, burden, sprays, type Source } from '../genesis/spray'
 import { frost, lawn } from '../genesis/lawn'
-import { burden, limbs, type Source } from '../genesis/farview'
 import { crownMaterial, emptyCanopy } from '../genesis/crownMaterial.ts'
 import { growingWoods, studyWoods } from '../genesis/woods'
 import { longest, tipped } from '../genesis/fallen'
@@ -274,7 +273,7 @@ export function* stands(
     const snowed = index > 0 && shaded
     let mat: ShaderMaterial
     if (index < 3) {
-      mat = crownMaterial(scene, common.defines, name, index === 0)
+      mat = crownMaterial(scene, common.defines, name, index === 0 ? 'crowns' : 'crossed')
       if (index === 0) painted = { mesh, mat }
       else mat.setTexture('relief', relief)
     } else {
@@ -385,7 +384,11 @@ export function* stands(
     })
     surfaceMaterial(mat, 'cutout')
     bindPlantKinds(mat)
-    mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
+    mat.setFloat('layer', 6)
+    return rootedPlant(mat)
+  }
+  function rootedPlant(mat: ShaderMaterial) {
+    mat.setTexture('cover', cover).setVector3('extent', sheet)
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     materials.push(mat)
@@ -439,7 +442,7 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
-  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, study, inherited) : undefined
+  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => rootedPlant(crownMaterial(scene, common.defines, 'Trees from branches', 'limbs')), 4101, dry, study, inherited) : undefined
   if (shelf && scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
     const shore = approachingLand(root, data)
     const approach: LaunchPlant[] = []

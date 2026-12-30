@@ -9,6 +9,7 @@ import { crossed } from '../land/foliage.wgsl.ts'
 import { canopyUniforms } from '../light/canopy.ts'
 import { airUniforms } from '../particles/airflow.ts'
 import { crowns } from './crowns.wgsl.ts'
+import { limbs } from './limbs.wgsl.ts'
 import { bindPlantKinds } from './species.ts'
 
 // A city boundary, a new shoreline or the contact chart changing resolution
@@ -16,20 +17,26 @@ import { bindPlantKinds } from './species.ts'
 const plantDefines = (defines: readonly string[]) =>
   defines.filter(flag => /^#define (WOODLAND|BADLANDS|MEADOW|MARSH)$/.test(flag))
 
-export function crownMaterial(scene: Scene, flags: readonly string[], name: string, projected: boolean) {
+const forms = {
+  crowns: { source: crowns, attributes: ['position', 'pick'], textures: ['atlas', 'bodies', 'habits', 'records', 'plots', 'roots'] },
+  crossed: { source: crossed, attributes: ['position', 'origin', 'detail'], textures: ['atlas', 'relief'] },
+  limbs: { source: limbs, attributes: ['corner', 'plot'], textures: ['roots', 'limbs', 'sprigs'] },
+}
+
+export function crownMaterial(scene: Scene, flags: readonly string[], name: string, form: keyof typeof forms) {
   const defines = plantDefines(flags)
-  const mat = new ShaderMaterial(name, scene, projected ? crowns : crossed, {
-    shaderLanguage: ShaderLanguage.WGSL, defines,
-    attributes: projected ? ['position', 'pick'] : ['position', 'origin', 'detail'],
-    uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'climateAir', 'prevailing',
-      'direction', 'moisture', 'planting', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,
-      ...(projected ? ['tick', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', ...airUniforms] : ['layer'])],
-    samplers: ['exposure', 'atlas', 'heightfield', 'terrain', 'cover',
-      ...(projected ? ['bodies', 'habits', 'records', 'plots', 'roots'] : ['relief']),
+  const { source, attributes, textures } = forms[form]
+  const mat = new ShaderMaterial(name, scene, source, {
+    shaderLanguage: ShaderLanguage.WGSL, defines, attributes: [...attributes],
+    uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'climateAir',
+      'moisture', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,
+      ...(form === 'limbs' ? [] : ['prevailing', 'direction', 'planting']),
+      ...(form === 'crossed' ? ['layer'] : ['tick', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', ...airUniforms])],
+    samplers: ['exposure', 'heightfield', 'terrain', 'cover', ...textures,
       ...(defines.includes('#define WOODLAND') ? ['crownLight'] : [])],
   })
   surfaceMaterial(mat, 'cutout')
-  if (projected) bindPlantKinds(mat)
+  if (form !== 'crossed') bindPlantKinds(mat)
   mat.backFaceCulling = false
   return mat
 }
@@ -39,7 +46,7 @@ export function crownMaterial(scene: Scene, flags: readonly string[], name: stri
  * compute scan or lighting update is needed for this survey. */
 export function emptyCanopy(root: TransformNode, flags: readonly string[], cover: RawTexture) {
   const scene = root.getScene()
-  const mat = crownMaterial(scene, flags, 'Canopy', true)
+  const mat = crownMaterial(scene, flags, 'Canopy', 'crowns')
   const records = RawTexture.CreateRGBATexture(new Float32Array(8), 2, 1, scene, false, false,
     Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   const plots = new RawTexture(new Uint16Array(2), 1, 1, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false,

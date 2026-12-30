@@ -21,35 +21,7 @@ flat varying wood: vec4f;
 flat varying form: vec4f;
 `
 
-export const cardVertex = /* wgsl */ `
-uniform planting: vec2f;
-uniform prevailing: vec4f;
-uniform direction: vec2f;
-
-fn emergence(rank: f32, seed: f32) -> f32 {
-  if (rank <= 0.) { return 1.; }
-  let age = select(1. + (uniforms.planting.y - rank + 1.)/${settling}.,uniforms.planting.x,rank == 1.);
-  return smoothstep(.65*seed,.65*seed + .35,age);
-}
-
-fn cardBreadth(i: i32) -> f32 {
-  return select(select(.647,.784,i == 3),1.63,i > 3);
-}
-fn cardBend(p: vec2f, i: i32, seed: f32, vertical: f32) -> vec2f {
-  let wind = uniforms.prevailing;
-#ifdef WOODLAND
-  let wave = sin(dot(p - wind.xy,vec2f(.247,-.139)) + seed*.32);
-#else
-  let wave = sin(.031*p.x + .023*p.y - wind.z*1.64 + seed*.69);
-#endif
-  let gust = sin(2.11*wind.z + .09*p.y + 3.*seed);
-  var bend = (.23 + .44*wave + .156*gust)*clamp(wind.w*.082,0.,1.9)*vertical*vertical*uniforms.direction*.039;
-  if (i > 3) { bend *= 4.; }
-  return bend;
-}
-fn cardLean(seed: f32) -> vec2f {
-  return .094*vec2f(seed - .5,fract(seed*23.21) - .5);
-}
+export const plantTints = /* wgsl */ `
 fn barkTint(i: i32) -> vec3f {
   return select(vec3f(.257,.206,.163),vec3f(.417,.404,.369),i == 3);
 }
@@ -83,11 +55,38 @@ fn leafTint(i: i32, seed: f32, stage: f32, tree: bool) -> vec3f {
 }
 `
 
-export const cardLighting = /* wgsl */ `
-uniform sun: vec3f;
-var atlas: texture_2d<f32>;
-var atlasSampler: sampler;
+export const cardVertex = plantTints + /* wgsl */ `
+uniform planting: vec2f;
+uniform prevailing: vec4f;
+uniform direction: vec2f;
 
+fn emergence(rank: f32, seed: f32) -> f32 {
+  if (rank <= 0.) { return 1.; }
+  let age = select(1. + (uniforms.planting.y - rank + 1.)/${settling}.,uniforms.planting.x,rank == 1.);
+  return smoothstep(.65*seed,.65*seed + .35,age);
+}
+
+fn cardBreadth(i: i32) -> f32 {
+  return select(select(.647,.784,i == 3),1.63,i > 3);
+}
+fn cardBend(p: vec2f, i: i32, seed: f32, vertical: f32) -> vec2f {
+  let wind = uniforms.prevailing;
+#ifdef WOODLAND
+  let wave = sin(dot(p - wind.xy,vec2f(.247,-.139)) + seed*.32);
+#else
+  let wave = sin(.031*p.x + .023*p.y - wind.z*1.64 + seed*.69);
+#endif
+  let gust = sin(2.11*wind.z + .09*p.y + 3.*seed);
+  var bend = (.23 + .44*wave + .156*gust)*clamp(wind.w*.082,0.,1.9)*vertical*vertical*uniforms.direction*.039;
+  if (i > 3) { bend *= 4.; }
+  return bend;
+}
+fn cardLean(seed: f32) -> vec2f {
+  return .094*vec2f(seed - .5,fract(seed*23.21) - .5);
+}
+`
+
+export const natural = /* wgsl */ `
 fn natural(tint: vec3f) -> vec3f {
   let color = pow(max(tint*1.36,vec3f(0.)),vec3f(2.2));
   let g = dot(color,vec3f(.25,.6,.15));
@@ -99,7 +98,9 @@ fn natural(tint: vec3f) -> vec3f {
   if (m > knee) { return c*(most - (most - knee)*exp((knee - m)/(most - knee)))/m; }
   return c;
 }
+`
 
+export const crownLighting = /* wgsl */ `
 fn crownEdge(h: f32, reach: f32, cone: f32) -> f32 {
   let edge = reach*1.15*(1.02 - h)*smoothstep(.03,.15,h);
   let t = (h - .6)/.41;
@@ -115,6 +116,15 @@ fn crownLightAt(q: vec3f, reach: f32, cone: f32) -> vec2f {
   let inner = 1. - saturate(length(q.xz)/crownEdge(q.y,reach,cone));
   return vec2f(exp(-mix(min(8.,2./reach),15.,cone)*thick),mix(1.,.42,inner)*mix(.62,1.,smoothstep(0.,.6,q.y)));
 }
+`
+
+export const cardLighting = /* wgsl */ `
+uniform sun: vec3f;
+var atlas: texture_2d<f32>;
+var atlasSampler: sampler;
+
+${natural}
+${crownLighting}
 
 fn cardMask(pixel: vec2f) -> f32 {
   return fract(52.982*fract(dot(floor(pixel),vec2f(.06711056,.00583715))));

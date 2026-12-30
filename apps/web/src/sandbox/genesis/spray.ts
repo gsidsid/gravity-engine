@@ -1,6 +1,8 @@
-import { splice, spliced } from '../light/splice.ts'
+import { canopyGLSL, cornerHeapGLSL, plantSnowGLSL } from '../light/canopy.ts'
+import { before, splice, spliced } from '../light/splice.ts'
 import { bladeShape, kindsGLSL } from './kinds.ts'
 import { grown } from './natives.ts'
+import { swayGLSL } from './sway.ts'
 
 // Needles and leaves of a twig from a formula. Position on the card and the
 // key of the twig go in. Which leaf is hit, its shape, hue and tilt come out.
@@ -118,7 +120,7 @@ vec4 twigAt(vec2 uv,float species){
 // What the other cards show: leaves cut into leaflets or lobes, flesh with
 // ribs, spines and flowers. Same rule: where the pixel is and the key of the
 // leaf go in, and a detail smaller than a pixel turns into the share it covers.
-export const cuts = String.raw`
+const cuts = String.raw`
 flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;
 vec3 organN=vec3(0.,1.,0.);bool organFlesh=false;float organGloss=0.;
 /** The way over a card in which a number grows, given how the point and the
@@ -622,6 +624,47 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       ['gRough=mix(.9,.55,leaf);', 'gRough=mix(.9,.55-organGloss,leaf);'],
       // Little of the sky reaches the bottom of a crack.
       ['gAo=illumination.g*bough.y', 'gAo=(1.-.5*barkDepth)*illumination.g*bough.y'],
+    ]),
+  }
+})
+
+/** Sway and snow on fully grown near trees. */
+export const burden = spliced(({ vertexSource, fragmentSource }) => {
+  return {
+    vertexSource: splice(vertexSource, [
+      before('void main(){', swayGLSL + cornerHeapGLSL + 'uniform float sprigCover;varying vec3 ladenAt;varying float ladenHeap;\n'),
+      before('if(form.w>0.)grow=shown=1.;', `if(!tall&&form.w<0.)shown*=plantArrival(-1.-form.w);
+  // A tree keeps its own moving crown while its leaf sheets are drawn.
+  // Palms and other open plants do not use the sheets.
+  if(tall&&habit.y>-.5&&form.w<=0.){
+    if(sprigCover>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
+    shown*=1.-sprigCover;
+  }
+  `),
+      // A felled tree lies still.
+      ['q.xz+=h*h*direction*bend;', `vec3 rest=q;
+  if(form.w<=0.)sway(q,(world*vec4(p,1.)).xyz,origin.w,seed,habit.z);
+  // The heap belongs to this branch. Keep its coordinates at rest even
+  // when a gust takes the needles a metre or more from their place.
+  rest=(rest-q)*origin.w;`],
+      ['q.y+=leafy*.008*bend*17.*sin(h*39.+prevailing.z*3.+seed);', ''],
+      ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p+rest,1.)).xyz;ladenHeap=laden.x>.002&&leafy>.5?snowHeapAt(ladenAt+ladenPlace.xyz):0.;'],
+    ]),
+    fragmentSource: splice(fragmentSource, [
+      before('\nvarying vec4 organ;', '\n' + canopyGLSL + plantSnowGLSL + 'varying vec3 ladenAt;varying float ladenHeap;'),
+      [
+        'gSun=illumination.r*bough.x;',
+        `{
+  bool leafy=scale.x>.5,needles=broadLeaved<.5;
+  // gN is the side of this leaf or needle that is seen.
+  // Its own tilt counts little: the heap on the bough lies over many of them.
+  vec3 up=leafy?vec3(gN.x*.3,clamp((needles?.22:.08)+.25*gN.y+.62*ladenHeap,-1.,1.),gN.z*.3):n;
+  // Broad leaves are smooth and give way, so less stays on them.
+  float hold=leafy?(needles?.8:.6):.3;
+  if(laden.x+laden.y>.002&&snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.85*(1.-smoothstep(.06,.42,bough.y)),gTone,gRough,gN)>.6)gKind=1.;
+ }
+ gSun=illumination.r*bough.x;`,
+      ],
     ]),
   }
 })

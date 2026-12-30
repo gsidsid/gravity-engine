@@ -10,15 +10,6 @@ export const pixels = 22, last = 980
 export function branchEnd(height: number, pixel: number) {
   return Math.max(handover.far[1], Math.min(last, height / (pixels * pixel)))
 }
-export const branchGLSL = `
-float branchEnd(float h){return clamp(h/max(.000001,${pixels}. * detailGrain),${handover.far[1]}.,${last}.);}
-float branchStart(float end_){return end_*(${handover.far[0]}./${handover.far[1]}.);}
-// Streamed boughs exchange pixels with the standing crown for six frames.
-// Preserve the near overlap with fully grown trees during a rapid descent.
-float branchArrival(float first,float d){
-  return 1.-(1.-smoothstep(0.,6.,plantFrame-first))*smoothstep(${handover.far[0]}.,${handover.far[1]}.,d);
-}
-`
 
 export type Survey = {
   stands: { x: number; z: number; yMin: number; yMax: number; start: number; end: number }[]

@@ -17,6 +17,7 @@ async function sweep({ first, size, streetsOnly }) {
   const { bend } = await load('land/curve')
   const lawn = await load('genesis/lawn.wgsl')
   const { crowns } = await load('genesis/crowns.wgsl')
+  const { limbs } = await load('genesis/limbs.wgsl')
   const { crossed } = await load('land/foliage.wgsl')
   const low = [], sharedPlants = new Set()
   {
@@ -35,12 +36,11 @@ async function sweep({ first, size, streetsOnly }) {
     // Verify the actual grown forms. A missed shader edit can still return
     // a valid shader with no sway, leaves or snow.
     phase('grown plant sources')
-    const [far, spray, leaf, meadow] = await Promise.all(['farview', 'spray', 'leafview', 'stock'].map((n) => import(`/src/sandbox/genesis/${n}.ts`)))
-    const wood = far.burden(spray.sprays(growth.boughs({ vertexSource: trees.treeVertex, fragmentSource: trees.treeFragment })))
+    const [spray, leaf, meadow] = await Promise.all(['spray', 'leafview', 'stock'].map((n) => import(`/src/sandbox/genesis/${n}.ts`)))
+    const wood = spray.burden(spray.sprays(growth.boughs({ vertexSource: trees.treeVertex, fragmentSource: trees.treeFragment })))
     const forest = [
       ['near wood', wood, 'sway(q,'],
       ['near leaves', leaf.leaves(8192)(wood), 'leafShake(key)'],
-      ['branches', far.limbs(wood), 'limb(slot,'],
       ['near plants', spray.barkless(wood), 'plantArrival('],
       ['meadow plants', meadow.stocked(spray.barkless(wood)), 'meadowLayer'],
     ]
@@ -97,6 +97,7 @@ async function sweep({ first, size, streetsOnly }) {
   for (const environment of ['woodland', 'open']) {
     sharedPlants.add('litter ' + environment)
     sharedPlants.add('crowns ' + environment)
+    sharedPlants.add('limbs ' + environment)
   }
   const jobs = streetsOnly ? streets : [
     ['rain on water', water],
@@ -110,7 +111,7 @@ async function sweep({ first, size, streetsOnly }) {
     ['grounded stone', rock, 'DRAWN_GROUND'],
     ['grounded stone shade', shadeShader, 'DRAWN_GROUND'],
     ...low.map(([name, material]) => [name, material, 'TILED']),
-    ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, crowns, crossed })
+    ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, crowns, crossed, limbs })
       .map(([name, source]) => [name + ' ' + environment, { ...source, shaderLanguage: lit.shaderLanguage },
         ...(environment === 'woodland' ? ['WOODLAND'] : [])])),
     ['probe lighting', { fragmentSource: passes.shadeShader(false) }],
