@@ -6,7 +6,7 @@ import { metal } from '../../../port/metalwork'
 import { type Frame, monocoque, rib } from './monocoque'
 import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
-import { black, edge, mirror, obsidian, panel } from './die'
+import { black, edge, obsidian, panel } from './die'
 import { landau, estateHardware } from './pressworkEstate'
 import { longroofEnd } from './longroofGate'
 import { press, roll } from './pressingDie'
@@ -74,6 +74,96 @@ function lids(b:Car) {
   }
 }
 
+// Ordo's tall utility head folds around the mast already seated on
+// the triangular quarter post. Its two planes serve different jobs.
+// The upper pane looks into the next lane. The lower heel turns the
+// near kerb and tow hitch ground back up into the same eye box.
+const horizon=metal.glass(0x879ca5),kerb=metal.glass(0x4a5f68)
+const relay=metal.amber(0xbf7b37),coldTrim=metal.satin(0x758389)
+const mirrorDie=[
+  [1,-.38],[1,-.25],[.993,.571],[.945,.801],[.793,.951],
+  [.601,1],[-.643,.997],[-.826,.969],[-.951,.858],[-.999,.66],
+  [-1,-.38],[-.985,-.732],[-.919,-.925],[-.703,-.996],
+  [.179,-1],[.469,-.926],[.742,-.762],[.943,-.594],
+]
+const mirrorMid=[0,1,2,4,6,8,10,12,13,14,16].map(i=>mirrorDie[i])
+const mirrorFar=[0,3,7,10,13,15].map(i=>mirrorDie[i])
+function touring(b:Car,s:number){
+  const {t,mid,fine,theme}=b
+  const shape=fine?mirrorDie:mid?mirrorMid:mirrorFar
+  const n=shape.length,seam=fine?10:mid?6:3
+  const yaw=s<0?.366:.586,tilt=s<0?.079:.037
+  const shell=theme==='ice'?coldTrim:theme==='badlands'?satin:panel
+  const at=(x:number,y:number,z:number):V=>[s*x,y,z]
+  const ring=(d:number,w:number,h:number,k:number,pitch=0)=>{
+    const row=shape.map(([x,y])=>{
+      const rise=h*(y+.38)
+      const bend=rise*pitch*(tilt-(rise<0?.17:0))
+      return at(.893+w*x,1.18+h*y,d-w*k*x+bend)
+    })
+    row.push(row[0])
+    return row
+  }
+  const lens=ring(.628,.061,.064,yaw,1)
+  t.face(lens.slice(0,seam+1),horizon,[-s*yaw,tilt,-1])
+  t.face([...lens.slice(seam,n),lens[0]],kerb,[-s*yaw,tilt-.17,-1])
+  const rim=ring(.619,.066,.07,yaw,1)
+  press(b,seal,[lens,rim],-s)
+  const retainer=ring(.625,.071,.078,yaw,.8)
+  const belt=ring(.731,.074,.082,.164)
+  const nose=ring(.823,.047,.043,.021)
+  if(mid){
+    press(b,black,[rim,retainer],-s)
+    const joint=ring(.685,.073,.081,yaw*.76)
+    const trim=ring(.694,.0737,.081,.735*yaw)
+    press(b,iron,[retainer,joint],-s)
+    press(b,theme==='ice'?nickel:edge,[joint,trim],-s)
+    const cap=[trim,belt]
+    if(fine)cap.push(ring(.776,.07,.074,.076))
+    cap.push(ring(.808,.059,.057,.033),nose)
+    // A continuous amber window occupies the outer split. Its lower
+    // edge is shared with the salt guard, with no pasted-on stripe.
+    press(b,relay,cap,-s,0,1)
+    press(b,shell,cap,-s,1,seam)
+    press(b,black,cap,-s,seam,n)
+  }else{
+    press(b,shell,[rim,belt,nose],-s,0,seam)
+    press(b,black,[rim,belt,nose],-s,seam,n)
+  }
+  t.face(nose.slice(0,n),iron,[0,0,1])
+  const pivot=at(.87,1.081,.73)
+  if(!mid){
+    t.beam(black,at(.831,.912,.886),at(.864,1.134,.725),.046,.052)
+    return
+  }
+  // Split breakaway clevis on a restrained hinge, with a recess
+  // behind the front ranging eye for its cable and heater return.
+  t.beam(black,at(.829,1.082,.898),pivot,.053,.046,.009)
+  t.beam(shell,at(.834,1.077,.85),at(.872,1.083,.732),.057,.029,.006)
+  t.pipe(black,at(.87,1.054,.73),at(.87,1.123,.73),.032,fine?16:9)
+  t.pipe(edge,at(.87,1.075,.73),at(.87,1.086,.73),.034,fine?16:9)
+  t.pipe(black,at(.904,1.18,.813),at(.904,1.18,.828),.021,fine?18:8)
+  t.pipe(obsidian,at(.904,1.18,.826),at(.904,1.18,.83),.014,fine?15:8)
+  if(!fine)return
+  t.pipe(iron,at(.87,1.059,.73),at(.87,1.05,.73),.016,12)
+  t.pipe(satin,at(.87,1.053,.73),at(.87,1.048,.73),.009,6)
+  if(theme==='badlands'){
+    // A replaceable stone hood flanks the lens.
+    for(const q of sides){
+      const x=.904+q*.026
+      t.beam(panel,at(x,1.179,.806),at(x,1.179,.836),.042,.008,.002)
+    }
+  }else if(theme==='ice'){
+    // Heater collector occupies the lower rebate inside the shell.
+    t.pipe(iron,at(.847,1.106,.705),at(.847,1.094,.706),.01,8)
+    t.pipe(satin,at(.847,1.095,.706),at(.852,1.086,.728),.007,8)
+  }else{
+    // Short external drip rail follows the tilted glass rebate.
+    const rail=(x:number)=>at(.893+x,1.252,.619-x*yaw)
+    t.beam(iron,rail(-.049),rail(.047),.012,.027,.003)
+  }
+}
+
 // The apertures and their hardware share the hard points of the outer
 // pressing. The outer skin, including both door leaves, lives in ordoSide.
 function leaves(b:Car,s:number){
@@ -81,8 +171,8 @@ function leaves(b:Car,s:number){
   const at=(x:number,h:number,z:number):V=>[s*x,h,z]
   for(const front of [false,true])latch(b,s,front)
   extractor(b,s)
+  touring(b,s)
   if(!mid)return
-  mirror(b,s,at(.828,1.091,.887),.17)
   t.beam(iron,at(.811,.892,.897),at(.825,1.109,.888),.051,.061,.012)
   // Sweep from the bottom of each actual quarterlight. No stacked
   // black sail over the glass. The two skins share a continuous seat.

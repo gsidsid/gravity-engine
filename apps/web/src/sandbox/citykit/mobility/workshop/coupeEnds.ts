@@ -11,34 +11,37 @@ import { lid } from './coupeReturns'
 import { ease } from './gtPlan'
 const brow=metal.satin(0x3c474c),faceplate=metal.satin(0x263034)
 
-// A low, full-width charge-air gallery behind the bumper. The shell
-// is drawn back onto the crash beam at the bottom. All three shutter
-// pivots sit behind the inner bevel, on twin pressed magnesium yokes.
+const sink=metal.carbon(0x101618), matrix=metal.satin(0x404645)
+const foil=metal.turned(0x75776d),ash=metal.carbon(0x22272a)
+
+// Central charge-air opening. The pressing dies back onto an inset
+// core. The die line on each side of the mouth transfers straight to
+// the bridge under its lamp. Leave the centre line dead level.
 function mouth(b:Car,q:number){
   const {mid,fine,t}=b
   const front=(x:number,y:number,z:number):V=>[q*x,y,z]
   const lip=[
-    [0,.223],[.312,.223],[.454,.223],[.49,.224],[.501,.226],
-    [.511,.232],[.518,.243],[.538,.319],[.561,.404],[.56,.421],
-    [.554,.432],[.541,.439],[.526,.441],[.392,.441],[.154,.441],[0,.441],
+    [0,.221],[.283,.221],[.344,.221],[.373,.226],
+    [.395,.241],[.404,.256],[.411,.282],[.439,.397],
+    [.439,.418],[.432,.428],[.412,.439],[.378,.441],[0,.441],
   ]
-  const path=fine?lip:lip.filter((_,i)=> (mid?[0,2,4,6,8,10,12,13,15]:[0,2,6,8,10,12,15]).includes(i))
-  const back=(y:number)=>2.1235+.00775*ease((y-.33)/.089)
+  const path=fine?lip:lip.filter((_,i)=>(mid?[0,2,3,4,6,7,9,10,12]:[0,2,4,7,9,10,12]).includes(i))
+  const back=(y:number)=>2.1205+.006*ease((y-.33)/.089)
   const throat=path.map(([x,y])=>{
     const upper=ease((y-.286)/.118)
-    const p=(u:number,v:number,z:number)=>front(x*u,.332+(y-.332)*v,z-.034*x*x)
+    const p=(u:number,v:number,z:number)=>front(x*u,.332+(y-.332)*v,z-.035*x*x)
     const floor=.332+.841*(y-.332)
-    return [p(1.104,1.5,2.075),p(1.074,1.389,2.149),
-      p(1.036,1.223,2.177),p(1.019,1.11,2.185+upper*.004),
-      p(1,1,2.184+upper*.004),p(.985,.954,2.18+upper*.003),
-      p(.976,.932,2.166),p(.956,.895,2.145),front(x*.943,floor,back(floor))]
+    return [p(1.221,1.572,2.072),p(1.123,1.401,2.154),
+      p(1.048,1.189,2.179),p(1.027,1.094,2.185+upper*.004),
+      p(1,1,2.184+upper*.004),p(.988,.963,2.181+upper*.003),
+      p(.965,.919,2.159),p(.946,.891,2.143),front(x*.923,floor,back(floor))]
   })
   if(mid){
     press(b,b.ink,throat,q,0,3)
     press(b,faceplate,throat,q,3,4)
     press(b,brow,throat,q,4,5)
-    press(b,iron,throat,q,5,6)
-    press(b,coal,throat,q,6,8)
+    press(b,ash,throat,q,5,6)
+    press(b,sink,throat,q,6,8)
   }else{
     const stock=throat.map(v=>[v[0],v[3],v[5],v[8]])
     press(b,b.ink,stock,q,0,1)
@@ -47,72 +50,104 @@ function mouth(b:Car,q:number){
   const base=front(0,.334,back(.334))
   for(let j=1;j<throat.length;j++)t.face([base,throat[j-1][8],throat[j][8]],seal,[0,0,1])
 
-  // The blade has a rolled leading edge and a darker underside. The
-  // front edge recedes towards the end pivots to keep a single clean
-  // light line at oblique views. No crossing fins across the opening.
+  // A shutter is 47 mm deep but its tightly radiused forward edge is
+  // only 5 mm high. Stagger the three noses. The middle leaf turns
+  // under the sensor with one satin strike on its leading arris.
   for(const [i,h] of (mid?[.264,.32,.376]:[.282,.368]).entries()){
-    const span=.488+.245*(h-.225)
+    const span=.403+.238*(h-.253)
     const section=(u:number)=>{
-      const x=span*u,head=2.158-.014*u*u+.002*i
+      const x=span*u,head=(mid&&i===1?2.166:2.156)-.008*u*u
       const p=(dy:number,z:number)=>front(x,h+dy,z)
-      return [p(-.017,2.107),p(-.011,head-.008),p(-.007,head-.001),p(-.003,head),
-        p(.001,head-.0007),p(.005,head-.006),p(.018,2.108)]
+      return [p(-.012,2.108),p(-.0067,head-.0035),p(-.004,head),
+        p(-.001,head-.0004),p(.0018,head-.005),p(.006,2.113)]
     }
-    const rows=(fine?[0,.32,.592,.704,.819,1]:mid?[0,.666,1]:[0,1]).map(section)
+    const rows=(fine?[0,.614,.807,1]:mid?[0,.71,1]:[0,1]).map(section)
     if(fine){
-      press(b,coal,rows,q,0,2)
-      press(b,i===1?brow:cast,rows,q,2,4)
-      press(b,faceplate,rows,q,4,5)
-      press(b,black,rows,q,5)
+      press(b,sink,rows,q,0,1)
+      press(b,brow,rows,q,1,2)
+      press(b,i===1?foil:matrix,rows,q,2,3)
+      press(b,iron,rows,q,3,4)
+      press(b,ash,rows,q,4)
     }else{
-      const short=rows.map(v=>[v[0],v[2],v[4],v[6]])
-      press(b,coal,short,q,0,1)
-      press(b,cast,short,q,1,2)
-      press(b,iron,short,q,2)
+      const short=rows.map(v=>[v[0],v[2],v[3],v[5]])
+      press(b,sink,short,q,0,1)
+      press(b,i===1?foil:brow,short,q,1,2)
+      press(b,ash,short,q,2)
     }
   }
-  if(fine){
-    // The exposed strip of condenser is some 48 mm behind the frame.
-    // The lower crimp disappears under the flared bottom reveal.
-    for(let i=0;i<15;i++){
-      const x=.016+i*.031,y=.414
-      const fin=(h:number,d:number)=>[front(x-.008,h,d-.011),
-        front(x-.001,h,d+.005),front(x+.002,h,d+.005),front(x+.008,h,d-.011)]
-      press(b,i%5?black:iron,[fin(.24,2.124),fin(.333,2.126),fin(y,2.131)],-q)
-    }
-  }
-
-  // Boxed upright. Its foot engages the splitter while its upper end
-  // turns into the return under the light. The blade trunnions remain
-  // visible on the outboard side of the raised edge.
-  const tie=(height:number,x:number,r:number)=>{
-    const p=(k:number,z:number)=>front(x+k*r,height,z)
-    return [p(-1,2.11),p(-.832,2.15),p(-.38,2.175),p(-.246,2.178),
-      p(.183,2.178),p(.538,2.174),p(1,2.145),p(1,2.112)]
-  }
-  const uprights=[tie(.208,.327,.043),tie(.251,.332,.027),tie(.399,.351,.024),tie(.449,.354,.036)]
   if(mid){
-    press(b,seal,uprights,-q,0,2)
-    press(b,iron,uprights,-q,2,4)
-    press(b,faceplate,uprights,-q,4,6)
-    press(b,black,uprights,-q,6)
-    if(fine)for(const [x,y] of [[.33,.243],[.352,.414]]){
-      t.pipe(steel,front(x,y,2.171),front(x,y,2.1791),.0037,8)
+    // Folded condenser cores sit behind the shutters. Their returns
+    // finish on the dark radiator face, clear of the leading edge.
+    const count=fine?22:7
+    for(let i=0;i<count;i++){
+      const x=(i+.5)*.377/count
+      const fin=(h:number,d:number)=>{
+        const a=x+(h-.32)*.031
+        return [front(a-.006,h,d-.005),front(a-.0014,h,d+.0047),
+          front(a+.006,h,d-.005)]
+      }
+      const rows=[fin(.235,2.121),fin(.428,2.126)]
+      press(b,i%4===1?matrix:brow,rows,-q,0,1)
+      press(b,ash,rows,-q,1,2)
     }
-    // The short-range radar sits under a shield rather than a bright
-    // tile on the leading edge. The pocket has a black elastomer seat.
+    // The sensor box is recessed behind the upper lip. A curved
+    // shoulder keeps the upper blade free to swing past the boot.
     const mount=(x:number)=>{
-      const p=(y:number,d:number)=>front(x,y,d-.005*(x/.087)**2)
-      return [p(.36,2.107),p(.372,2.157),p(.378,2.165),p(.405,2.165),
-        p(.416,2.171),p(.422,2.142),p(.436,2.111)]
+      const p=(y:number,d:number)=>front(x,y,d-.004*(x/.074)**2)
+      return [p(.37,2.11),p(.378,2.154),p(.384,2.162),p(.407,2.162),
+        p(.413,2.169),p(.423,2.142),p(.437,2.112)]
     }
-    const rows=[mount(0),mount(.073),mount(.087)]
-    press(b,iron,rows,q,0,2)
-    press(b,orbit,rows,q,2,3)
-    press(b,faceplate,rows,q,3)
-    t.face(rows[2],seal,[q,0,0])
-  }else press(b,iron,[uprights[0],uprights[3]].map(v=>[v[0],v[2],v[5],v[7]]),-q)
+    const cover=fine?[mount(0),mount(.053),mount(.064)]:[mount(0),mount(.064)]
+    press(b,iron,cover,q,0,2)
+    press(b,orbit,cover,q,2,3)
+    press(b,faceplate,cover,q,3)
+    t.face(cover.at(-1)!,seal,[q,0,0])
+  }
+  bridge(b,q)
   curtain(b,q)
+}
+
+// A pair of hollow painted buttresses carries the outboard lamp
+// brackets down to the front sled. The flanges disappear inside both
+// adjacent castings. A short bleed slot unloads the brake guide.
+function bridge(b:Car,q:number){
+  const {fine,mid,t}=b
+  const cut=[
+    [.158,.39,.609,2.145,0],[.182,.404,.586,2.179,0],
+    [.214,.408,.574,2.193,.08],[.246,.418,.579,2.194,.86],
+    [.292,.424,.587,2.191,1],[.399,.449,.624,2.187,1],
+    [.433,.453,.639,2.186,.697],[.451,.452,.651,2.187,.043],
+    [.474,.435,.674,2.18,0],[.493,.409,.686,2.148,0],
+  ]
+  const cuts=fine?cut:cut.filter((_,i)=>(mid?[0,2,4,5,7,9]:[0,3,6,9]).includes(i))
+  const rows=cuts.map(([y,x,k,d,w])=>{
+    const p=(u:number,h:number,lift=0):V=>[q*(x+(k-x)*u),y,d-h-lift*w]
+    return [p(-.277,.094),p(-.018,.035),p(.041,.011),p(.113,.002),
+      p(.419,0),p(.542,.002),p(.597,.004,.019),p(.701,.006,.017),
+      p(.758,.005,.002),p(.823,.006),p(.918,.012),p(1,.026),p(1.114,.086)]
+  })
+  if(fine){
+    press(b,black,rows,-q,0,2)
+    press(b,b.ink,rows,-q,2,5)
+    press(b,faceplate,rows,-q,5,6)
+    press(b,sink,rows,-q,6,7)
+    press(b,iron,rows,-q,7,8)
+    press(b,b.ink,rows,-q,8,12)
+    for(const j of [4,5]){
+      const p=rows[j][6]
+      const x=p[0]+q*.008,d=p[2]
+      t.pipe(steel,[x,p[1],d-.004],[x,p[1],d+.004],.0046,8)
+    }
+  }else if(mid){
+    const face=rows.map(v=>[v[0],v[2],v[4],v[6],v[8],v[10],v[12]])
+    press(b,black,face,-q,0,1)
+    press(b,b.ink,face,-q,1,2)
+    press(b,ash,face,-q,2,4)
+    press(b,b.ink,face,-q,4,6)
+  }else{
+    const rough=rows.map(v=>[v[0],v[4],v[12]])
+    press(b,b.ink,rough,-q)
+  }
 }
 
 // Splitter-fed brake duct. The narrow outer exit pulls air past the
@@ -147,32 +182,36 @@ function curtain(b:Car,q:number){
   }
   const well=at(.708,.342,-.054)
   for(let i=1;i<rim.length;i++)t.face([rim[i-1][7],rim[i][7],well],seal,[q*.46,0,1])
-  const row=(u:number)=>{
-    const x=.686+.072*u+.005*Math.sin(u*Math.PI),y=.212+.264*u
-    const p=(offset:number,k:number)=>at(x+offset,y,k)
-    return [p(-.023,-.081),p(-.008,-.006),p(-.003,.006),p(.003,.008),p(.006,.006),p(.019,-.078)]
-  }
-  const vane=(fine?[0,.099,.283,.572,.86,1]:[0,.476,1]).map(row)
-  press(b,faceplate,vane,-q,0,2)
-  press(b,mid?brow:coal,vane,-q,2,4)
-  press(b,coal,vane,-q,4,5)
-  for(const i of [0,vane.length-1])t.face(vane[i],seal,[0,i?1:-1,0])
-  if(!mid)return
-  // Offset brake bleed in the lee of the vertical vane. The vanes
-  // align with the cassette inboard but stop short of the bypass slot.
-  for(const [i,u] of [.201,.476,.763].entries()){
-    const v=(f:number)=>{
-      const x=.576+.081*u+.094*f
-      const y=.211+.225*u
-      const p=(h:number,z:number)=>at(x,y+h,z-.006*f)
-      return [p(-.013,-.073),p(-.006,-.027),p(-.003,-.024),p(.003,-.024),p(.017,-.072)]
+  // A tall turning vane and two setback guide blades form a bell
+  // mouth, open at the outside edge. The leading shoulder is backed
+  // by the actual intake. Both short blades die inside the end lips.
+  const blade=(ratio:number)=>{
+    const shift=ratio===0?.019:ratio===1?-.008:-.034
+    const row=(u:number)=>{
+      const x=.699-.04*ratio+.074*u+.0055*Math.sin(u*Math.PI)
+      const y=.214+.256*u
+      const p=(r:number,k:number)=>at(x+r,y,k+shift)
+      return [p(-.021,-.094),p(-.011,-.027),p(-.004,-.013),p(.002,-.011),
+        p(.007,-.015),p(.013,-.052),p(.019,-.095)]
     }
-    const blade=fine?[v(0),v(.533),v(1)]:[v(0),v(1)]
-    press(b,coal,blade,q,0,2)
-    press(b,i===1?brow:cast,blade,q,2,3)
-    press(b,iron,blade,q,3)
-    for(const j of [0,blade.length-1])t.face(blade[j],seal,[j?q:-q,0,0])
+    const rows=(fine?(ratio?[0,.317,.662,1]:[0,.126,.443,.831,1]):[0,1]).map(row)
+    if(fine){
+      press(b,sink,rows,-q,0,2)
+      press(b,ratio?matrix:foil,rows,-q,2,3)
+      press(b,ratio?ash:faceplate,rows,-q,3,5)
+      press(b,sink,rows,-q,5)
+      for(const j of [0,rows.length-1])t.face(rows[j],seal,[0,j?1:-1,0])
+    }else{
+      const ribbon=rows.map(v=>[v[0],v[2],v[3],v[6]])
+      press(b,sink,ribbon,-q,0,1)
+      press(b,ratio?brow:iron,ribbon,-q,1,2)
+      press(b,black,ribbon,-q,2)
+      for(const j of [0,1])t.face(ribbon[j],seal,[0,j?1:-1,0])
+    }
   }
+  blade(0)
+  if(mid)blade(1)
+  if(fine)blade(2)
 }
 
 // Pressure splitter with a raised middle and a downward kick at each
@@ -194,8 +233,9 @@ function splitter(b:Car,q:number){
   })
   if(b.mid){
     press(b,black,rows,q,0,3)
-    press(b,faceplate,rows,q,3,5)
-    press(b,coal,rows,q,5,7)
+    press(b,brow,rows,q,3,5)
+    press(b,sink,rows,q,5,6)
+    press(b,faceplate,rows,q,6,7)
     press(b,b.ink,rows,q,7,8)
   }else{
     const cold=rows.map(a=>[a[0],a[2],a[5],a[8]])
