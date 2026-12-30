@@ -1143,7 +1143,7 @@ export class Pipeline {
       this.quad.applyEffectWrapper(this.veil.wrapper)
       engine.setDepthWrite(false)
       effect = this.veil.wrapper.effect
-      effect._bindTexture('textureSampler', lit.texture!)
+      effect._bindTexture('plate', lit.texture!)
       effect._bindTexture('sceneDepth', t.depth)
       this.veil.apply(effect)
       this.draw()
