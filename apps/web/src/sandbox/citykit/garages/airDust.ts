@@ -29,8 +29,8 @@ export function collector(b:Yard,x:number,step:number,i:number){
   }
   const w=Math.min(2.76,step-1.749)
   box(i%3===2?b.frame:burn,x,.887,a,w,.903,1.803)
-  t.loft(i%2===0?clay:mill,[[1.541,.417,.52,.061],[2.179,.874,w*.462,.114],
-    [2.288,.889,w*.463,.118]],[x,0,a],[Y,Z,X])
+  t.loft(i%2===0?clay:mill,[[1.541,.417,.52,mid?.061:0],[2.179,.874,w*.462,mid?.114:0],
+    [2.288,.889,w*.463,mid?.118:0]],[x,0,a],[Y,Z,X])
   box(iron,x,1.448,a+.044,1.362,.257,1.067)
   if(!mid)return
   box(iron,x,.441,v-1.328,w+.091,.195,1.915)
@@ -62,6 +62,13 @@ export function collector(b:Yard,x:number,step:number,i:number){
   t.pipe(iron,[x-s*.426,1.614,v-.451],[x-s*.426,1.614,v-.304],.055,8)
   t.pipe(leather,[tx,1.611,v-.517],[tx,2.257,v-.517],.043,8)
   box(mill,tx,1.973,v-.584,.289,.087,.252)
+  // Rod wiper and the split collar of the hydraulic cylinder.
+  const collar=x+s*.821
+  t.pipe(iron,[collar-s*.062,1.461,v-.755],[collar+s*.061,1.461,v-.755],.156,12)
+  t.pipe(zinc,[collar-s*.102,1.461,v-.755],[collar-s*.059,1.461,v-.755],.111,12)
+  box(b.frame,x,1.862,v-.655,.527,.141,.143)
+  box(leather,x,1.876,v-.585,.378,.077,.047)
+  t.box(mill,[x,1.951,v-.617],[.568,.042,.238],0,roll(.259))
   box(b.frame,x,2.239,v-.531,w+.072,.089,.318)
   for(const j of sides)
     t.pipe(iron,[x+j*w*.342,2.238,v-.432],[x+j*w*.342,2.238,v-.336],.034,6)
@@ -92,8 +99,18 @@ export function diverter(b:Yard,x:number){
   box(iron,x+.429,h,v-.122,.329,1.393,.142)
   if(!fine)return
   t.pipe(nickel,[u,h,v-.092],[u,h,v-.026],.059,6)
-  box(zinc,x+.426,3.042,v-.066,.214,.211,.053)
+  // A covered sight flask with float and high / low stops beside the
+  // isolation wheel. The cup and jackets protect it from a passing bin.
+  t.pipe(leather,[x+.429,3.028,v-.088],[x+.429,3.028,v-.032],.124,12)
+  t.pipe(zinc,[x+.429,3.028,v-.044],[x+.429,3.028,v-.024],.091,12)
   box(leather,x+.433,2.551,v-.067,.147,.524,.06)
-  box(b.paint,x+.427,2.479,v-.051,.054,.144,.066)
+  t.pipe(mill,[x+.428,2.325,v-.059],[x+.428,2.789,v-.059],.042,9)
+  box(b.paint,x+.427,2.479,v-.051,.068,.093,.066)
+  for(const s of sides){
+    box(steel,x+.427,2.547+s*.249,v-.064,.213,.081,.068)
+    const q=x+.429+s*.121
+    t.pipe(zinc,[q,2.128,v-.073],[q,2.128,v-.032],.022,6)
+  }
+  box(mill,x+.429,3.21,v-.121,.374,.039,.182)
   box(steel,x,3.584,v-.161,1.59,.066,.21)
 }

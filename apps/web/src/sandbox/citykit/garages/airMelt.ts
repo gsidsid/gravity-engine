@@ -1,5 +1,5 @@
 import { metal } from '../../port/metalwork'
-import { roll } from '../../vessel/geometry'
+import { X,Y,Z,roll,tilt,tau } from '../../vessel/geometry'
 import { type Yard, iron, seal, steel, sides } from './yard'
 
 const pressure=metal.enamel(0x737f87)
@@ -87,6 +87,24 @@ function manifold(b:Yard,x:number,w:number,exposed:boolean){
   }
 }
 
+// One compression bonnet per room, opposite the coil pack. The seal is
+// visible through the annular gap and the T-bar can swing to unlock it.
+function bonnet(b:Yard,x:number){
+  const {t,box,v}=b,y=1.94
+  t.pipe(lint,[x,y,v-.244],[x,y,v-.153],.323,24)
+  t.band(rim,[x,y,v],-.192,-.117,.303,.229,.013,24,[Z,X,Y])
+  t.pipe(seal,[x,y,v-.169],[x,y,v-.111],.218,22)
+  t.pipe(b.frame,[x,y,v-.143],[x,y,v-.096],.201,22,.177)
+  for(let j=0;j<6;j++){
+    const a=tau*(j+.5)/6,u=x+.269*Math.cos(a),h=y+.269*Math.sin(a)
+    t.pipe(iron,[u,h,v-.155],[u,h,v-.088],.023,6)
+  }
+  t.pipe(steel,[x,y,v-.112],[x,y,v-.061],.063,12)
+  t.box(rim,[x,y,v-.07],[.328,.047,.038],0,tilt(-.28))
+  t.pipe(iron,[x,y,v-.077],[x,y,v-.039],.036,6)
+  box(b.paint,x,y+.256,v-.116,.045,.093,.037)
+}
+
 export function coldTrap(b:Yard,x:number,l:number,i:number,last:boolean){
   const {t,box,v,mid,fine}=b
   const s=last?1:-1,w=l-.438,cw=last?1.019:i%2===0?.803:1.22
@@ -107,6 +125,7 @@ export function coldTrap(b:Yard,x:number,l:number,i:number,last:boolean){
     if(fine)t.pipe(rim,[inner+s*.064,y-.107,v-.127],[inner+s*.064,y+.107,v-.127],.057,8)
   }
   if(!fine)return
+  if(last)bonnet(b,u)
   // Dropped latch knuckles. No live light behind the small witness glass.
   t.pipe(steel,[outer,1.748,v-.093],[outer,1.988,v-.093],.039,8)
   t.pipe(seal,[outer,2.158,v-.162],[outer,2.158,v-.077],.061,11)
@@ -114,6 +133,15 @@ export function coldTrap(b:Yard,x:number,l:number,i:number,last:boolean){
   box(steel,u,2.629,v-.156,Math.min(.91,clear*.346),.175,.038)
   box(b.frame,u,2.629,v-.138,Math.min(.879,clear*.309),.122,.037)
   box(rim,u,2.781,v-.163,Math.min(.999,clear*.366),.048,.163)
+  const span=Math.min(.372,clear*.122)
+  box(lint,u,2.637,v-.123,span*1.96,.079,.028)
+  box(frost,u-span*.471,2.642,v-.112,span*.899,.041,.017)
+  box(b.paint,u-span*.055,2.636,v-.109,.031,.086,.023)
+  for(const k of sides){
+    box(b.frame,u+k*span*.836,2.64,v-.108,.016,.071,.015)
+    const x=inner+s*.064
+    t.pipe(iron,[x,1.531+k*.092,v-.127],[x,1.531+k*.129,v-.127],.064,9)
+  }
   for(const hand of sides){
     const a=u+hand*(clear*.5-.204)
     t.pipe(iron,[a,1.113,v-.176],[a,1.113,v-.105],.037,6)
