@@ -16,8 +16,8 @@ export function markSections(source) {
     ['    const view = {\n      observer: camera.getWorldMatrix()', 'paths'],
     ['    const pooled = this.haze.active', 'shade'],
     ['    this.depthTest(true)\n    engine.depthCullingState.depthTest = true', 'blend'],
-    ['    if (controls && (!this.temporal || t.resolveReference)) {', 'resolve'],
-    ['    if (this.bloom) {', 'glare'],
+    ['    this.temporal.run({', 'resolve'],
+    ['    const source = this.bloom.run(', 'glare'],
   ]
   const mark = value => 'globalThis.__flightPass?.(' + value + ')'
   for (const [where, label] of markers) {

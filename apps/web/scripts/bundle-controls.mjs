@@ -123,7 +123,7 @@ export function auditBundles(engine, stats) {
 
 export function bundleControls(mode) {
   assert(['replay', 'audit'].includes(mode), 'Use --bundle-control replay or audit')
-  const start = 'await engine.initAsync(local, local)', ready = 'engine.maxFramesInFlight = 2'
+  const start = 'await engine.initAsync(disabled, disabled)', ready = 'engine.maxFramesInFlight = 2'
   const inspect = mode === 'audit' ? `(${auditBundles})(engine, (${counts})(engine))` : `(${counts})(engine)`
   return {
     name: 'flight-bundle-control', enforce: 'pre',
