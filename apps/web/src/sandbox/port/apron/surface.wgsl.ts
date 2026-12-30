@@ -1,7 +1,7 @@
 import { surfaceNoise } from '../../light/noise.wgsl.ts'
 import { routes } from '../../districts/routes.wgsl.ts'
 import { curveWGSL } from '../../land/curve.ts'
-import { heatedFloorKind } from '../../light/glsl.ts'
+import { heatedFloorKind } from '../../light/shelter.wgsl.ts'
 import { encodeNormal } from '../../light/normal.wgsl.ts'
 import { portCoverage } from '../../light/shelter.wgsl.ts'
 import { layers, metresPerTile, slopeRange } from '../../light/substance.ts'

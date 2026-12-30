@@ -3,9 +3,6 @@
 // with a 2.2 power, unbounded, so half floats spend their steps where the eye
 // sees them and older display-referred materials can still blend into them.
 
-/** An opaque heated floor retains the motion id packed above these three bits. */
-export const heatedFloorKind = 7
-
 // The same full-resolution coverage test is used by the survey, the
 // finished port and its effects. Half-resolution rays pass their selected
 // surface pixel, not the centre of the 2x2 block.

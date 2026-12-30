@@ -1,4 +1,4 @@
-import { heatedFloorKind } from '../light/glsl.ts'
+import { heatedFloorKind } from '../light/shelter.wgsl.ts'
 import { encodeNormal } from '../light/normal.wgsl.ts'
 import { portCoverage } from '../light/shelter.wgsl.ts'
 

@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { withGPU } from './gpu-fixture.mjs'
 import { deposits, packDeposit } from '../src/sandbox/light/matter.ts'
-import { heatedFloorKind } from '../src/sandbox/light/glsl.ts'
+import { heatedFloorKind } from '../src/sandbox/light/shelter.wgsl.ts'
 import { sheets } from '../src/sandbox/light/ledger.ts'
 import foundations from '../src/sandbox/urban/admiralty/foundations.json' with { type: 'json' }
 

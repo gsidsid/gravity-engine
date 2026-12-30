@@ -1,3 +1,6 @@
+/** An opaque heated floor retains the motion id packed above these three bits. */
+export const heatedFloorKind = 7
+
 // Static geometry, roof surveys and secondary rays use the same full-resolution
 // coverage test. A growing port should never shelter the previous survey.
 export const portCoverage = /* wgsl */ `

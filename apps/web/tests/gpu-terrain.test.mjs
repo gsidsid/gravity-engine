@@ -28,7 +28,12 @@ if (process.argv.includes('--gpu')) test('both terrain grids shade local climate
   for (const stage of ['tile','contact']) {
     const soil = rows[stage + '.soil'], damp = rows[stage + '.damp']
     const grass = rows[stage + '.grass']
-    assert.ok(rows[stage + '.dimGrass'].meta[1] < grass.meta[1],stage + ' lost direct sun')
+    // One climate correction in both native terrain paths. A second
+    // application would dim the same grass twice on crossing the seam.
+    const shade = rows[stage + '.dimGrass'].meta[1]
+    const expected = grass.meta[1] * (1 - .55 * .8 ** 2)
+    assert.ok(grass.meta[1] > .1 && Math.abs(shade - expected) <= 2 / 255,
+      stage + ' direct sunlight ' + shade + ' expected ' + expected)
     assert.notDeepEqual(rows[stage + '.sideGrass'].slope,grass.slope,stage + ' flattened turf')
     assert.deepEqual(rows[stage + '.valley'],soil,stage + ' moved snow below the snow line')
     assert.ok(rows[stage + '.dusting'].base[0] > soil.base[0],stage + ' lost the seasonal pack')

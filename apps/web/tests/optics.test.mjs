@@ -185,9 +185,6 @@ const {flow}=await import('../src/sandbox/extraction/flow.ts')
 const {stands,serviceFrame,apronDatum,rise}=await import('../src/sandbox/berths/operations.ts')
 const {Pipeline}=await import('../src/sandbox/light/pipeline.ts')
 const {airFor,valleyAir}=await import('../src/sandbox/view/weather.ts')
-const {lighting}=await import('../src/sandbox/land/atmosphere.ts')
-const {fragmentSource}=await import('../src/sandbox/land/slopes.ts')
-const {shadeGround}=await import('../src/sandbox/optics/geology.ts')
 loader.deregister()
 
 test('the sealed room follows the lift after ventilation stops on both deck sizes',()=>{
@@ -244,25 +241,6 @@ test('level landings follow four lift jets, gear support and vane deflection wit
   assert.ok(Math.abs(swept.z0+1.45*.18)<1e-5)
   assert.equal(swept.hullX,idle.hullX)
   assert.equal(swept.hullZ,idle.hullZ)
-})
-
-test('the survey gets one lighting correction while unrelated shaders stay untouched',()=>{
-  const engine=new NullEngine(), scene=new Scene(engine)
-  const material=(name,vertexSource,fragmentSource)=>new ShaderMaterial(name,scene,{vertexSource,fragmentSource},{})
-  const land=material('survey',lighting,fragmentSource)
-  const foliage=material('wood',lighting,'leaves')
-  const other=material('other','authored','authored')
-  const original=other.shaderPath
-  shadeGround(scene)
-  assert.equal(other.shaderPath,original)
-  assert.equal(foliage.shaderPath.fragmentSource,'leaves')
-  assert.notEqual(foliage.shaderPath.vertexSource,lighting)
-  assert.notEqual(land.shaderPath.fragmentSource,fragmentSource)
-  const installed=land.shaderPath
-  shadeGround(scene)
-  assert.equal(land.shaderPath,installed)
-  scene.dispose()
-  engine.dispose()
 })
 
 test('a camera cut invalidates temporal rendering without discarding the live snow or simulation', () => {
