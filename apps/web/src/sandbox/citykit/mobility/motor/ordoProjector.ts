@@ -1,5 +1,5 @@
-import { type Car, iron, seal, steel } from '../../../urban/fleet/schedule'
-import { type V, unit } from '../../../vessel/geometry'
+import { type Car, iron, seal, lamps } from '../../../urban/fleet/schedule'
+import { type V, type Coating, unit } from '../../../vessel/geometry'
 import { projectorFace } from './lowOptic'
 import { diode } from '../../../motorpool/shop'
 import { metal } from '../../../port/metalwork'
@@ -8,6 +8,7 @@ import { press } from './pressingDie'
 
 const pewter=metal.satin(0x887d69),silver=metal.turned(0xc8c0ad)
 const glass=metal.glass(0x1e343b),smoke=metal.glass(0x121e25)
+const flute=metal.glass(0x37444a),vacuum=metal.turned(0x747c7c)
 
 // A single optical cassette sits behind the edge of each wing.
 // The stop line and light guides run level. The dark glazing and
@@ -77,28 +78,51 @@ export function headUnit(b:Car,q:number){
     }
   }
   bar(.212,.766,.659,.019)
-  // Dipped and high beam are separately focussed. Each lens has a
-  // short machined tunnel with a lip under the cutoff shield.
-  for(const x of [.432,.613]){
-    bar(x-.046,x+.046,.584,.017,true)
+  // One recessed smoked plate. Its outer end tips into the wing,
+  // leaving the straight edge of the guide and both beams on datum.
+  const ring=(l:number,r:number,y:number,h:number,d:number,a:number,c:number,tip=0)=>[
+    p(l+a,y,d),p(r-c+tip,y,d),p(r+tip,y+c,d),p(r,h-c,d),
+    p(r-c,h,d),p(l+a,h,d),p(l,h-a,d),p(l,y+a,d),
+  ]
+  const jacket=(a:V[],c:V[],base:Coating,sole=base,head=base,cheek=base)=>{
+    for(let j=0;j<8;j++){
+      const k=(j+1)%8
+      sheet(b,j===0?sole:j===4?head:j===2?cheek:base,a[j],a[k],c[k],c[j],[0,0,1])
+    }
+  }
+  if(mid){
+    const root=ring(.207,.758,.549,.644,.039,.013,.023,-.026)
+    const bead=ring(.214,.751,.554,.64,.014,.01,.019,-.026)
+    const back=ring(.22,.745,.557,.637,.018,.009,.018,-.026)
+    jacket(root,bead,black)
+    jacket(bead,back,iron,pewter,smoke)
+    t.face(back,obsidian,[0,0,1])
+  }
+  // The smaller inboard spot throws against a short reflector. The
+  // dipped beam is centred on the actual lamp survey. One long cheek
+  // opens its bowl towards the side repeater. Facet the silvered
+  // floor separately from the black brow and unlit sidewall.
+  const [pilot,axis]=lamps[b.model]
+  for(const dipped of [false,true]){
+    const x=dipped?pilot:.364
+    const aperture=dipped?.071:.038,half=dipped?.015:.011
+    bar(x-aperture,x+aperture,axis-half,2*half,true)
     if(!mid)continue
-    const body=(w:number,h:number,d:number,c:number)=>{
-      const ring:[number,number][]=[[-w+c,-h],[w-c,-h],[w,-h+c],[w,h-c],[w-c,h],[-w+c,h],[-w,h-c],[-w,-h+c]]
-      return ring.map(([u,v])=>p(x+u,.593+v,d))
-    }
-    const a=body(.079,.046,.047,.012),c=body(.077,.045,.014,.011)
-    const e=body(.071,.039,.01,.009),j=body(.063,.034,.016,.006)
-    const shell=a.map((u,i)=>[u,c[i],e[i],j[i]])
-    shell.push(shell[0])
-    press(b,black,shell,q,0,1)
-    press(b,pewter,shell,q,1,2)
-    press(b,iron,shell,q,2,3)
-    t.face(j,smoke,[0,0,1])
+    const l=x-aperture,r=x+aperture
+    const rise=dipped?.036:.03
+    const wing=dipped?.077:.03,heel=dipped?.028:.057,slope=dipped?-.022:.005
+    const skirt=ring(l-heel-.005,r+wing+.005,axis-rise-.004,axis+rise+.004,.024,.012,.015,slope)
+    const flange=ring(l-heel,r+wing,axis-rise,axis+rise,.009,.009,.012,slope)
+    const cup=ring(l-.006,r+.006,axis-half-.0045,axis+half+.0045,.015,.005,.005)
+    jacket(skirt,flange,smoke,iron,black)
     if(fine){
-      t.beam(silver,p(x-.051,.614,.013),p(x+.051,.614,.013),.004,.01)
-      for(const u of [-.048,-.024,0,.024,.048])
-        t.beam(iron,p(x+u,.564,.015),p(x+u,.576,.015),.003,.008)
-    }
+      const bead=ring(l-heel+.004,r+wing-.004,axis-rise+.0025,axis+rise-.003,.008,.008,.011,slope)
+      const step=ring(l-.018,r+.021,axis-half-.011,axis+half+.012,.013,.008,.009,-.005)
+      jacket(flange,bead,iron,silver,pewter,vacuum)
+      jacket(bead,step,flute,vacuum,smoke,dipped?glass:iron)
+      jacket(step,cup,iron,flute,black,pewter)
+    }else jacket(flange,cup,flute,vacuum,smoke)
+    t.face(cup,smoke,[0,0,1])
   }
   // Cast a single amber guide around the outer bend. The broad
   // forward indicator and the side emitter sit on the same optical
@@ -114,7 +138,7 @@ export function headUnit(b:Car,q:number){
   const path=shoulder.filter((_,i)=>fine||(mid?[0,1,3,4,5,6,7,9,10,11]:[0,1,4,6,7,9,10,11]).includes(i))
   const side=path.map(([x,d,u,turn])=>{
     const way=turn*Math.PI*.5
-    const l=.601+.008*u,h=.637-.009*u
+    const l=.601+.008*u,h=.637-.008*u
     const at=(r:number,y:number)=>p(x-Math.sin(way)*r,y,d+Math.cos(way)*r)
     return [at(.044,l-.012),at(.011,l-.01),at(.004,l-.006),at(.0012,l-.003),
       at(0,l),at(0,h),at(.0012,h+.003),at(.004,h+.006),at(.012,h+.01),at(.043,h+.012)]
@@ -141,13 +165,5 @@ export function headUnit(b:Car,q:number){
   }
   if(!mid)return
   t.beam(seal,p(.208,.669,.031),p(.77,.669,.031),.026,.037)
-  t.beam(steel,p(.211,.651,.02),p(.749,.651,.02),.004,.014)
-  if(!fine)return
-  for(const x of [.183,.74]){
-    const d=x>.5?.026:.031
-    t.pipe(black,p(x,.596,d+.004),p(x,.596,d-.013),.019,12)
-    t.pipe(nickelSeat,p(x,.596,d-.01),p(x,.596,d-.015),.008,6)
-  }
+  t.beam(iron,p(.211,.651,.02),p(.749,.651,.02),.004,.014)
 }
-
-const nickelSeat=metal.satin(0x8e8875)
