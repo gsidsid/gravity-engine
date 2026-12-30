@@ -1,3 +1,4 @@
+import { decodeNormal } from './normal.wgsl.ts'
 import type { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { rayFloats, writeRayFields, type RayFields } from './rays.ts'
 import { rayFields } from './rays.wgsl.ts'
@@ -99,11 +100,7 @@ fn before(p: vec3f, ship: bool) -> vec4f {
   if (ship) { return camera.shipBefore * vec4f(p, 1.); }
   return camera.siteBefore * vec4f(p, 1.);
 }
-fn octDecode(e: vec2f) -> vec3f {
-  let n = vec3f(e, 1. - abs(e.x) - abs(e.y));
-  let t = vec2f(max(0., -n.z));
-  return normalize(vec3f(n.xy + select(t, -t, n.xy >= vec2f(0.)), n.z));
-}
+${decodeNormal}
 fn broken(v: vec4f) -> bool {
   let exponent = vec4u(0x7f800000);
   return any((bitcast<vec4u>(v) & exponent) == exponent);

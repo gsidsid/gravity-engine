@@ -1,3 +1,5 @@
+import { roofCoverage } from './shelter.wgsl.ts'
+
 // Interpolate into a camera uniform at a 16-byte boundary. rays.ts owns
 // the matching host layout. Texture bindings belong to the calling pass.
 export const rayFields = /* wgsl */ `
@@ -124,10 +126,8 @@ fn walk(root: i32, o: vec3f, d: vec3f, closest: Hit, layer: f32, cut: bool, obje
 `
 
 export const viewRays = /* wgsl */ `${rayWalk}
-fn commissioned(pixel: vec2f) -> bool {
-  return camera.portShare >= 1. ||
-    fract(52.982 * fract(dot(floor(pixel), vec2f(.06711056, .00583715)))) < camera.portShare;
-}
+${roofCoverage}
+fn commissioned(pixel: vec2f) -> bool { return portAt(pixel, camera.portShare); }
 fn rayOrigin(p: vec3f, lifted: vec3f, code: i32, traceStatic: bool) -> vec3f {
   var o = (camera.toSite * vec4f(lifted, 1.)).xyz;
   if (traceStatic && code < 8) { o.y += dot(p.xz, p.xz) * camera.chartBend; }
@@ -183,26 +183,9 @@ fn matterAt(hit: Hit, d: vec3f) -> Matter {
   return Matter(albedo, n, albedo * c.w, fract(b.w) * 1.0001, floor(b.w) * .5);
 }
 
-fn roofSpread(f: f32) -> vec3f {
-  let a = f - .5;
-  return vec3f(.5 * (.5 - a) * (.5 - a), .75 - a * a, .5 * (.5 + a) * (.5 + a));
-}
 fn openRoof(site: vec3f, traceStatic: bool) -> f32 {
   if (!traceStatic) { return 1.; }
-  let size = vec2f(textureDimensions(roof));
-  let q = (site.xz - camera.plan.xy) / camera.plan.zw * size;
-  let i = floor(q);
-  if (any(i < vec2f(1)) || any(i >= size - 2.)) { return 1.; }
-  let a = roofSpread(q.x - i.x);
-  let b = roofSpread(q.y - i.y);
-  var sum = 0.;
-  for (var y = 0; y < 3; y++) {
-    for (var x = 0; x < 3; x++) {
-      let h = textureLoad(roof, vec2i(i) + vec2i(x - 1, y - 1), 0).r;
-      sum += a[x] * b[y] * (1. - smoothstep(.25, .9, h - site.y));
-    }
-  }
-  return sum;
+  return exposure(site, camera.plan);
 }
 
 // -1 requests an exact ray. Secondary hits can use a single sample, while
