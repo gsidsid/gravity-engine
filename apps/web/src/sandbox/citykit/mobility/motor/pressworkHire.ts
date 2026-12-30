@@ -119,7 +119,9 @@ export function hail(b:Car){
     }
     // A clamped shoe carries the optics and rear cable gland. The
     // matte pad contacts the roof below the load spreader on all LODs.
-    t.box(seal,at(.368,1.424,-.18),[.094,.028,.212],mid?.009:0)
+    // The simple distant roof is 3.6 mm below the close crown. Carry
+    // 2 mm more stock beneath the seal, keeping its top at 1.438 m.
+    t.box(seal,at(.368,1.423,-.18),[.094,.030,.212],mid?.009:0)
     t.box(roof,at(.367,1.443,-.201),[.076,.031,.156],mid?.006:0)
     if(!mid)continue
     t.pipe(iron,at(.345,1.457,-.231),at(.409,1.457,-.231),.031,fine?16:9)

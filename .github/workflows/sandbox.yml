@@ -1,4 +1,4 @@
-name: Capital kerbbluefir1120 study
+name: Capital kerbseal1124 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,27 +38,62 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: saplings
+      - name: fleetcheck
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/saplings.mjs 2>&1 | tee saplings.txt
-      - name: evergreenFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 0 2>&1 | tee fleetcheck.txt
+      - name: depotAim
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/evergreenFit.mjs 2>&1 | tee evergreenFit.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/depotAim.mjs 2>&1 | tee depotAim.txt
+      - name: depotFocal
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/depotFocal.mjs 2>&1 | tee depotFocal.txt
+      - name: hackneyAxis
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/hackneyAxis.mjs 2>&1 | tee hackneyAxis.txt
+      - name: depotCrest
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/depotCrest.mjs 2>&1 | tee depotCrest.txt
+      - name: depotClamp
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/depotClamp.mjs 2>&1 | tee depotClamp.txt
+      - name: depotPane
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/depotPane.mjs 2>&1 | tee depotPane.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbbluefir1120-${{ matrix.mission }}
+          name: kerbseal1124-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
