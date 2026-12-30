@@ -118,7 +118,9 @@ function gill(b:Car,q:number,fit:Seat){
     const blade=[z,1.004,1.052].map((v,i)=>{
       // Both roots disappear into the offset wall. The two turned
       // edges leave a thin catchlight even in the showroom shade.
-      const y=h+(v-z)*.064,depth=i===1?.021:i?.013:.007
+      // The lower blade crosses the lower door crease. Stand its
+      // inboard end higher on the root to clear the lining here.
+      const y=h+(v-z)*.064,depth=i===1?.021:i||h<.41?.013:.007
       return [fit(v,y-.009,-.005),fit(v,y,depth-.002),
         fit(v,y+.0035,depth),fit(v,y+.008,-.005)]
     })
@@ -140,9 +142,19 @@ function inlet(b:Car,at:Seat){
     [-.978,.575],[-.973,.558],[-.963,.549],
   ]
   const points=b.fine?cuts:cuts.filter((_,i)=>![1,4,7,10,13].includes(i))
-  const shape=points.map(([z,y])=>{
+  // The wing changes draw twice through the long sides of the lid.
+  // Support those gasket spans on the actual skin so the seal does
+  // not bridge the shoulder and disappear in the painted face.
+  const land:number[][]=[]
+  for(let i=0;i<points.length;i++){
+    const [z,y]=points[i],[x,h]=points[(i+1)%points.length]
+    const run=Math.abs(h-y)
+    const count=run<.024?1:Math.ceil(run/(b.fine?.0088:.0134))
+    for(let j=0;j<count;j++)land.push([lerp(z,x,j/count),lerp(y,h,j/count)])
+  }
+  const shape=land.map(([z,y])=>{
     const p=(t:number,h:number)=>at(lerp(-.887,z,t),lerp(.602,y,t),h)
-    return [p(1.062,-.006),p(1.031,.0038),p(.921,.0041),p(.881,.003),p(.862,-.005)]
+    return [p(1.035,-.005),p(1.008,.0033),p(.955,.0036),p(.932,.0031),p(.904,-.004)]
   })
   shape.push(shape[0])
   press(b,seal,shape,1,0,3)
