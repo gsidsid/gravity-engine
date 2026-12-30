@@ -3,31 +3,26 @@
 // answer whether that receiver was the ship or a cloud in front of land.
 // Feed the recorder true signed metres, including the pre-cloud tap on
 // --cover runs. No extra work or attachments during cadence measurements.
-import { flightSurface } from '../src/raysynapse/surface.wgsl.ts'
+import { flightReceiver } from '../src/raysynapse/surface.wgsl.ts'
 import { lightView } from '../src/sandbox/light/dispatch.ts'
 
-function computeSource() {
-  // Keep the original classification and skyDepth(), strip colour work.
-  const end = flightSurface.indexOf('  var clip: vec4f;')
-  if (end < 0) throw Error('Missing planetary depth boundary')
-  const receiver = flightSurface.slice(0, end)
-    .replace('@fragment fn surface(@builtin(position) xy: vec4f) -> CameraSample', 'fn receiver(xy: vec4f) -> vec3f')
-    .replace('return CameraSample(vec4f(0.,0.,0.,1.), vec4f(0.), 1.);', 'return vec3f(0.);')
-    .replace('var distant = z >= 1.;', `var distant = z >= 1.;
-  let tag = select(select(1., -1., ship) * min(depth, 65000.), 0., distant);`)
-  return receiver + `
-  return vec3f(f32(code & 7), tag, select(tag, 0., cloud));
-}
+export function computeSource() {
+  return flightReceiver + `
 @group(1) @binding(0) var shownImage: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(1) var surfaceImage: texture_storage_2d<rgba16float, write>;
 @compute @workgroup_size(16,8)
 fn inspect(@builtin(global_invocation_id) id: vec3u) {
   let size = vec2u(camera.display);
   if (any(id.xy >= size)) { return; }
-  let hit = receiver(vec4f(vec2f(id.xy) + .5, 0., 1.));
   let p = vec2u(id.x, size.y - 1u - id.y);
-  textureStore(shownImage, p, vec4f(hit.x, 0., 0., hit.z));
-  textureStore(surfaceImage, p, vec4f(hit.x, 0., 0., hit.y));
+  let uv = (vec2f(p) + .5) / camera.display;
+  let q = min(vec2i(uv * camera.full), vec2i(camera.full) - 1);
+  let z = textureLoad(depthMap, q, 0).r;
+  let hit = receiver(q, z);
+  let tag = select(1., -1., hit.ship) * min(hit.surfaceDepth, 65000.);
+  let kind = f32(hit.code & 7);
+  textureStore(shownImage, p, vec4f(kind, 0., 0., select(tag, 0., hit.cloud)));
+  textureStore(surfaceImage, p, vec4f(kind, 0., 0., tag));
 }`
 }
 

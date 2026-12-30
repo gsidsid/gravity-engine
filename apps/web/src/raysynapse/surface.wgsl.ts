@@ -7,7 +7,7 @@ export const bodyStart = 88
 // RaySynapse Camera light, Camera motion and D32. Fragment positions in
 // this pass are top-left. Gravity field textures and its projection are
 // lower-left. The projection has *already* received the native jitter.
-export const flightSurface = /* wgsl */ `
+export const flightReceiver = /* wgsl */ `
 struct Camera {
   observer: mat4x4f, siteBefore: mat4x4f, shipBefore: mat4x4f, cloudView: mat4x4f,
   lens: vec4f, planet: vec4f,
@@ -27,6 +27,60 @@ struct Camera {
 ${rainReceiverWGSL}
 ${flightDepth}
 
+// Also used by the depth recorder. surfaceDepth is the receiver before
+// cloud composition (zero beyond the geometry), depth the visible one.
+struct Receiver {
+  code: i32, ship: bool, cloud: bool, distant: bool,
+  centre: vec2f, world: vec3f, pos: vec3f,
+  surfaceDepth: f32, depth: f32, apart: f32,
+}
+
+fn receiver(p: vec2i, z: f32) -> Receiver {
+  var mat = textureLoad(surfaceMeta, p, 0);
+  _ = rainReceiver(&mat);
+  let code = i32(mat.a * 255. + .5);
+  let owner = code / 8;
+  // Reciprocal W can outlive depth precision in a long view from the
+  // cockpit. The sky writes colour only, so a tagged last row of ocean
+  // or terrain is still a real surface when D32 rounds up to 1.
+  var distant = z >= 1. && code == 0;
+  var depth = metres(z);
+  if (!distant && z > .999996) {
+    let terrain = textureLoad(emission, p, 0).a;
+    if (terrain < 0.) { depth = -16. * terrain; }
+  }
+  let surfaceDepth = select(depth, 0., distant);
+  let ship = !distant && (owner == 1 || depth < camera.shipDepth);
+  let centre = (vec2f(p) + .5) / camera.full;
+  let view = vec3f((centre * 2. - 1. + camera.lens.zw) * camera.lens.xy, -1.);
+  let world = (camera.observer * vec4f(view, 0.)).xyz;
+  var pos = camera.observer[3].xyz + world * depth;
+  var cloud = false;
+  var apart = 0.f;
+  if (distant || (!ship && camera.cloudy > .5 && depth > 600.)) {
+    let ray = normalize(world);
+    let bank = skyDepth(ray);
+    if (bank.x > 0. && bank.x < 1e8) {
+      let there = camera.observer[3].xyz + ray * bank.x;
+      // In a gap the bank returns the reference sphere. On slopes
+      // below sea level this can lie in front of actual terrain, but
+      // it contributes no cloud and must not invalidate its motion.
+      if (distant || (bank.y > 0. && bank.x < length(world) * depth)) {
+        if (!distant) { apart = drift(pos, there); }
+        if (distant || bank.y > .5) {
+          pos = there;
+          depth = bank.x / length(world);
+          distant = false;
+          cloud = bank.y > 0.;
+        }
+      }
+    }
+  }
+  return Receiver(code, ship, cloud, distant, centre, world, pos, surfaceDepth, depth, apart);
+}
+`
+
+export const flightSurface = /* wgsl */ `${flightReceiver}
 @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let corner = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
   return vec4f(corner * 2. - 1., 0., 1.);
@@ -62,12 +116,19 @@ fn support(p: vec2i, axis: vec2i) -> f32 {
 }
 fn bevel(p: vec2i, c: vec3f, kind: i32) -> vec3f {
   let value = peak(c);
-  if (value < .28 || kind == 0 || kind == 3 || camera.debug > .5) { return c; }
+  // The lower bound and early rejection must agree. A brighter tap
+  // cannot get darker by crossing the threshold between jitter phases.
+  let floorValue = .075;
+  if (value <= floorValue || kind == 0 || kind == 3 || camera.debug > .5) { return c; }
+  // A smooth panel normally establishes support with the first two
+  // fetches. Every further direction can only increase the limit.
+  let across = support(p, vec2i(1, 0));
+  if (value <= floorValue + 1.85 * across) { return c; }
   let origin = textureLoad(emission, p, 0);
   if (origin.a > .5 || peak(origin.rgb) > .14) { return c; }
-  let cross = max(support(p, vec2i(1, 0)), support(p, vec2i(0, 1)));
+  let cross = max(across, support(p, vec2i(0, 1)));
   let diagonal = max(support(p, vec2i(1, 1)), support(p, vec2i(1, -1)));
-  let limit = .075 + 1.85 * max(cross, diagonal);
+  let limit = floorValue + 1.85 * max(cross, diagonal);
   return c * min(1., limit / value);
 }
 
@@ -82,64 +143,35 @@ fn bevel(p: vec2i, c: vec3f, kind: i32) -> vec3f {
   }
   let z = textureLoad(depthMap, p, 0).r;
   if (broken(sample) || broken(vec4f(z))) {
-    return CameraSample(vec4f(0.,0.,0.,1.), vec4f(0.), 1.);
+    // A broken colour cannot accumulate, but its surface still
+    // occludes a native lamp or lens drawn behind the hull.
+    return CameraSample(vec4f(0.,0.,0.,1.), vec4f(0.), select(z, 1., broken(vec4f(z))));
   }
-  var depth = metres(z);
-  if (z > .999996 && z < 1.) {
-    let terrain = textureLoad(emission, p, 0).a;
-    if (terrain < 0.) { depth = -16. * terrain; }
-  }
-  var mat = textureLoad(surfaceMeta, p, 0);
-  _ = rainReceiver(&mat);
-  let code = i32(mat.a * 255. + .5);
-  let owner = code / 8;
-  let ship = z < 1. && (owner == 1 || depth < camera.shipDepth);
-  let centre = (vec2f(p) + .5) / camera.full;
-  let view = vec3f((centre * 2. - 1. + camera.lens.zw) * camera.lens.xy, -1.);
-  let world = (camera.observer * vec4f(view, 0.)).xyz;
-  var pos = camera.observer[3].xyz + world * depth;
-  var distant = z >= 1.;
-  var cloud = false;
-  var apart = 0.f;
-  if (distant || (!ship && camera.cloudy > .5 && depth > 600.)) {
-    let ray = normalize(world);
-    let bank = skyDepth(ray);
-    if (bank.x > 0. && bank.x < 1e8) {
-      let there = camera.observer[3].xyz + ray * bank.x;
-      if (distant || bank.x < length(world) * depth) {
-        if (!distant) { apart = drift(pos, there); }
-        if (distant || bank.y > .5) {
-          pos = there;
-          depth = bank.x / length(world);
-          distant = false;
-          cloud = true;
-        }
-      }
-    }
-  }
+  let hit = receiver(p, z);
+  let owner = hit.code / 8;
   var clip: vec4f;
-  if (distant) {
-    clip = camera.siteBefore * vec4f(world, 0.);
-  } else if (ship) {
-    clip = camera.shipBefore * vec4f(pos, 1.);
-  } else if (owner >= 2 && owner < 2 + i32(camera.bodies) && !cloud) {
-    clip = camera.bodyBefore[owner - 2] * vec4f(pos, 1.);
+  if (hit.distant) {
+    clip = camera.siteBefore * vec4f(hit.world, 0.);
+  } else if (hit.ship) {
+    clip = camera.shipBefore * vec4f(hit.pos, 1.);
+  } else if (owner >= 2 && owner < 2 + i32(camera.bodies) && !hit.cloud) {
+    clip = camera.bodyBefore[owner - 2] * vec4f(hit.pos, 1.);
   } else {
-    clip = camera.siteBefore * vec4f(pos, 1.);
+    clip = camera.siteBefore * vec4f(hit.pos, 1.);
   }
   // RaySynapse's stock and super-resolution paths both expect previous
   // minus current UV, independent of projection jitter. Zero prior depth
   // rejects a disocclusion even when the new pixel has the same colour.
-  var velocity = vec4f(0., 0., 0., select(rangeKey(depth), 65000., distant));
+  var velocity = vec4f(0., 0., 0., select(rangeKey(hit.depth), 65000., hit.distant));
   if (camera.reset == 0. && clip.w > 1e-5 && !broken(clip) && owner != ${restless} &&
-      sample.a > .8 && apart < 1.25 && !(code == 3 && camera.gale > 24.)) {
+      sample.a > .8 && hit.apart < 1.25 && !(hit.code == 3 && camera.gale > 24.)) {
     let old = clip.xy / clip.w * .5 + .5;
-    let shift = old - (centre - camera.jitter / camera.full);
+    let shift = old - (hit.centre - camera.jitter / camera.full);
     if (all(abs(shift) < vec2f(1.))) {
-      velocity = vec4f(shift.x, -shift.y, select(rangeKey(clip.w), 65000., distant), velocity.w);
+      velocity = vec4f(shift.x, -shift.y, select(rangeKey(clip.w), 65000., hit.distant), velocity.w);
     }
   }
-  let linear = pow(clamp(bevel(p, sample.rgb, code & 7), vec3f(0.), vec3f(64.)), vec3f(2.2));
+  let linear = pow(clamp(bevel(p, sample.rgb, hit.code & 7), vec3f(0.), vec3f(64.)), vec3f(2.2));
   let hdr = select(linear * camera.gain, sample.rgb, camera.debug > .5) * camera.scale;
   return CameraSample(vec4f(min(hdr, vec3f(65000.)), 1.), velocity, z);
 }
