@@ -1,3 +1,4 @@
+import { lampPulse } from '../light/pulse.wgsl.ts'
 import { surfaceNoise } from '../light/noise.wgsl.ts'
 
 export const viewFrame = /* wgsl */ `
@@ -18,20 +19,12 @@ ${lens}
 attribute color: vec3f;
 attribute uv: vec4f;
 uniform t: f32;
+${lampPulse}
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
   let p = uniforms.worldView * vec4f(input.position,1.);
   let mode = input.uv.w;
-  let t = uniforms.t;
-  var level = select(1.,.046,mode < 0.);
-  if (mode > 2.5) {
-    let pulse = max(0.,cos((mode-3.)*18.84956+t*9.));
-    level = .72+1.02*pow(pulse,9.);
-  } else if (mode > 1.5) {
-    level = .89+.145*cos(t*3.);
-  } else if (mode > .5) {
-    level = .28+.82*pow(max(0.,cos(t*4.+(mode-1.)*12.56637)),8.);
-  }
+  let level = select(lampLevel(mode,uniforms.t),.046,mode < 0.);
   let range = -p.z;
   let size = input.uv.z + clamp(range*.0084-input.uv.z,0.,21.);
   let fog = exp(-.000000173*range*range);
