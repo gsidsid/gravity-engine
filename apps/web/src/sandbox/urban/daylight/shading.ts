@@ -1,3 +1,4 @@
+import { kerbFinish } from '../../citykit/roadlights/kerbFinish'
 import { serviceTaskGLSL } from '../../citykit/streetside/servicesGlow'
 import { counterGLSL } from '../../citykit/letterpress/reader'
 import { transmission } from '../../citykit/companies/transmission'
@@ -381,6 +382,7 @@ export const cityApply=String.raw`
   if(dot(nCity,viewDirectionW)<0.)nCity=-nCity;
   #ifdef DIFFUSE
     cityTop(vDiffuseUV,siteP.xz,lumenP.xz,viewDirectionW,gl_FragColor.rgb);
+    ${kerbFinish}
   #endif
   vec3 siteNormal=vec3(dot(nCity.xz,cityFrame.xy),nCity.y,dot(nCity.xz,cityFrame.zw));
   vec3 siteView=vec3(dot(viewDirectionW.xz,cityFrame.xy),viewDirectionW.y,dot(viewDirectionW.xz,cityFrame.zw));
