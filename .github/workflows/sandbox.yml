@@ -1,4 +1,4 @@
-name: Capital kerbcadence30 study
+name: Capital kerbhalation30 study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -38,46 +32,32 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
+      - name: Load flight 347 / snowport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: streetPulse
+          run-id: 52677534852
+          name: snowport
+          path: plates/347
+      - name: Browser
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/streetPulse.mjs seatplan/live.json 2>&1 | tee streetPulse.txt
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: streetHeadroom
+          NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
+      - name: Glass
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          FULL=1 SWEEP=1 THEMES=$name node tools/capital/dispatch/streetHeadroom.mjs seatplan/live.json 2>&1 | tee streetHeadroom.txt
-      - name: streetMargins
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/streetMargins.mjs seatplan/live.json 2>&1 | tee streetMargins.txt
-      - name: streetLens
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/streetLens.mjs seatplan/live.json 2>&1 | tee streetLens.txt
+          node tools/capital/dispatch/opticBench.mjs plates/347/snowport fleet-ordo-road fleet-riva-road 2>&1|tee blooms.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcadence30-${{ matrix.mission }}
+          name: kerbhalation30
           retention-days: 2
           path: |
             *.txt
