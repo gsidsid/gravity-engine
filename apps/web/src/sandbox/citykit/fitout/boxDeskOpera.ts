@@ -36,8 +36,18 @@ function archive(q:Stand,h:number){
     const u=x+s*.396
     box(press,u,.349,-.881,.761,.466,.701)
     box(s<0?powder:charcoal,u,.386,-.562,.663,.272,.211)
-    box(iron,u,.394,-.459,.302,.077,.038)
-    box(edge,u,.419,-.44,.247,.035,.049)
+    // A folded pull clears the fingers by 44 mm. The left drawer
+    // has the worn key plate, the right one keeps an index slip.
+    box(iron,u,.39,-.462,.336,.104,.036)
+    for(const k of sizes)box(gun,u+k*.13,.403,-.421,.036,.058,.077)
+    t.box(tin,at(u,.415,-.386),[.292,.031,.053],0,roll(.277))
+    if(s<0){
+      pipe(bronze,[u+.252,.412,-.482],[u+.252,.412,-.426],.032,8)
+      box(carbon,u+.252,.409,-.425,.009,.034,.008)
+    }else{
+      box(saddle,u-.238,.429,-.459,.121,.061,.049)
+      box(paper,u-.238,.431,-.434,.096,.038,.008)
+    }
   }
   box(iron,x,.615,-.838,1.745,.102,.877)
   box(carbon,x,.657,-.798,1.706,.046,.789)
@@ -45,6 +55,12 @@ function archive(q:Stand,h:number){
   box(paper,x-.126,.718,-.661,.247,.085,.321)
   box(ledger,x-.135,.756,-.648,.218,.031,.316)
   t.box(press,at(x-.113,.779,-.629),[.26,.029,.069],0,tilt(-.064))
+  box(red,x-.179,.771,-.542,.078,.006,.046)
+  box(iron,x-.076,.772,-.537,.067,.007,.012)
+  box(gun,x-.114,.745,-.634,.077,.116,.035)
+  // A rack-stop on the inner rail allows the shutter to stay ajar.
+  box(charcoal,x+.812,1.145,-.797,.092,.326,.164)
+  pipe(tin,[x+.814,1.132,-.767],[x+.814,1.132,-.671],.031,7)
   const u=x+.937
   pipe(gun,[u,1.716,-.864],[u,1.716,-.512],.147,12)
   t.band(bronze,at(u,1.716,-.571),.012,.088,.139,.094,.006,12,[Z,X,Y])
@@ -93,13 +109,24 @@ function exchange(q:Stand,h:number){
   const p=x+.064
   box(iron,p,h+.047,-.621,.478,.117,.462)
   box(leather,p,h+.107,-.586,.401,.051,.386)
-  box(ledger,p-.04,h+.134,-.481,.161,.007,.14)
+  box(ledger,p-.046,h+.134,-.465,.155,.007,.093)
+  box(press,p-.083,h+.137,-.467,.059,.005,.032)
+  box(red,p-.001,h+.137,-.445,.008,.006,.046)
   for(const s of sizes)box(press,p+s*.102,h+.232,-.695,.071,.311,.192)
-  pipe(bronze,[p,h+.127,-.529],[p,h+.282,-.529],.065,9)
+  // A sliding guide, die and collar leave the narrow ticket slot
+  // visible from the street. The die bears on a replaceable cutting mat.
+  q.round(gun,p,h,-.516,[[.129,0],[.129,.052],[.139,.052],[.143,.046],[.143,0]],8)
+  pipe(tin,[p,h+.14,-.516],[p,h+.278,-.516],.022,8)
+  q.round(bronze,p,h,-.516,[[.197,0],[.197,.037],[.212,.041],[.239,.04],
+    [.244,.054],[.28,.054],[.28,0]],9)
   t.box(gun,at(p,h+.296,-.639),[.155,.081,.279],0,roll(.157))
   pipe(iron,[p-.183,h+.367,-.668],[p+.185,h+.367,-.668],.041,10)
   t.beam(wax,at(p,h+.366,-.666),at(p,h+.536,-.438),.052,.047)
   pipe(rubber,[p-.123,h+.523,-.461],[p+.123,h+.523,-.461],.026,8)
+  for(const s of sizes){
+    pipe(bronze,[p+s*.14,h+.367,-.668],[p+s*.165,h+.367,-.668],.054,8)
+    box(gun,p+s*.179,h+.065,-.43,.064,.037,.108)
+  }
   // Twin blank magazines and a shallow feed cover. All stock is below
   // the retaining lip, away from the public transfer pad.
   box(charcoal,x-.49,h+.166,-.657,.396,.355,.446)
@@ -107,6 +134,13 @@ function exchange(q:Stand,h:number){
   box(carbon,x-.491,h+.261,-.431,.26,.056,.062)
   box(tin,x-.497,h+.259,-.396,.157,.024,.033)
   box(iron,x-.336,h+.087,-.431,.047,.065,.038)
+  box(powder,x-.489,h+.317,-.417,.33,.035,.053)
+  box(iron,x-.489,h+.347,-.618,.303,.099,.269)
+  t.box(gun,at(x-.498,h+.39,-.575),[.247,.042,.191],0,roll(.102))
+  box(iron,x-.502,h+.158,-.439,.218,.067,.033)
+  box(red,x-.565,h+.161,-.422,.051,.048,.019)
+  flex(q,.013,.072,[x-.661,h+.138,-.741],[x-.788,h+.19,-.79],
+    [x-.814,h+.178,-.971],[x-.67,h+.175,-1.18])
 }
 
 export function opera(q:Stand,h:number){
