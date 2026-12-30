@@ -112,6 +112,82 @@ function doorway(city:Capital,i:number):Entrance|undefined {
   return (street>=12.93?lane(false):undefined)??(cross>=10.75?lane(true):undefined)
 }
 
+// On a scattered workbus route the terminal may serve a single compact
+// village or a strung-out chain of settlements. Choose only doorways
+// admitted by the existing pavement survey. A bridge, rack or lift counts
+// at its walking time, so nearby but disconnected streets never share a stop.
+export function* ruralBoarding(city:Capital, links:Link[][], distance:Float64Array, reach=1460) {
+  const {wards}=city
+  const extra:Entrance[]=[]
+  for(const [,first,count,,,mode] of city.districts??[]){
+    if(mode!==3)continue
+    const end=first+count
+    const needed=new Set<number>()
+    for(let j=first;j<end;j++)if(wards[j][9]&&distance[j]>reach)needed.add(j)
+    if(!needed.size)continue
+    type Candidate={site:Entrance,serves:number[],gain:number[]}
+    const available:Candidate[]=[]
+    const cost=new Float64Array(count),degree=new Int32Array(count)
+    for(let i=first;i<end;i++){
+      if((i-first)%36===35)yield
+      if(!wards[i][9]||distance[i]<reach*.51)continue
+      const site=doorway(city,i)
+      if(!site)continue
+      const heap=new Queue(),serves:number[]=[],gain:number[]=[]
+      cost.fill(Infinity)
+      cost[i-first]=Math.hypot(site.x,site.z)
+      heap.add(cost[i-first],i)
+      while(heap.list.length){
+        const [m,j]=heap.pop()
+        if(m!==cost[j-first])continue
+        if(needed.has(j)){
+          serves.push(j)
+          degree[j-first]++
+          // Prefer an existing junction with short walks to the busiest
+          // frontages over a remote leaf covering just its own door.
+          gain.push((6+wards[j][9])*(1-.34*m/reach))
+        }
+        for(const {to,metres} of links[j]){
+          const d=m+metres
+          if(to<first||to>=end||d>reach||d>=cost[to-first])continue
+          cost[to-first]=d
+          heap.add(d,to)
+        }
+      }
+      if(serves.length)available.push({site,serves,gain})
+    }
+    const chosen:Candidate[]=[]
+    const served=new Int32Array(count)
+    while(needed.size){
+      let best=0,place:Candidate|undefined
+      for(const q of available){
+        let score=0
+        for(let k=0;k<q.serves.length;k++){
+          const j=q.serves[k]
+          if(needed.has(j))score+=q.gain[k]*(1+2/degree[j-first])
+        }
+        if(score>best){place=q;best=score}
+      }
+      if(!place)break
+      chosen.push(place)
+      for(const j of place.serves){
+        needed.delete(j)
+        served[j-first]++
+      }
+    }
+    // Reclaim redundant entrances on overlapping branches. Retain every
+    // original terminal and the last feasible boarding option for each ward.
+    for(let i=chosen.length-1;i>=0;i--){
+      const {site,serves}=chosen[i]
+      if(serves.every(j=>served[j-first]>1)){
+        for(const j of serves)served[j-first]--
+      }else extra.push(site)
+    }
+    yield
+  }
+  return extra
+}
+
 /** Survey real street mouths, including return galleries and vertical
  * connections. Two streets close in plan have no implicit connection. */
 export function* interchangeSteps(city:Capital):Generator<void,Network> {
@@ -202,6 +278,12 @@ export function* interchangeSteps(city:Capital):Generator<void,Network> {
     yield* improve()
     if(++count%20===0)yield
   }
+  // Preserve the ordering and catchments of the capital and its towns.
+  // The additional street lifts reach the same local branch reservation
+  // as ordinary secondary stops and never cross a green belt directly.
+  const extra=yield* ruralBoarding(city,links,distance)
+  for(const stop of extra)open(stop)
+  if(extra.length)yield* improve()
   const plan={links,region,entrances,distance,nearest,toward}
   cache.set(wards,plan)
   return plan
