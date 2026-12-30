@@ -24,6 +24,7 @@ import { forms } from '../view/forms'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
 import { grassOrbit } from '../renderer/grassOrbit'
+import { grassFlight } from '../renderer/grassFlight'
 import { parkedCraft, plotCache } from '../renderer/plotCache'
 import { sharedSurvey } from '../land/shared'
 import { drying } from '../land/sere'
@@ -590,6 +591,7 @@ export function lawn(
 
   const plots = new Map<string, Held>()
   const orbit = grassOrbit()
+  const flight = grassFlight()
   const parked = parkedCraft()
   const dormant = plotCache<Held>(300, 16 * 1024 * 1024, clear)
   // Outside the active disc the height slot can wrap under another plot.
@@ -832,7 +834,9 @@ export function lawn(
     eye.set(x, y, z)
     const lens = scene.activeCamera
     lens?.getDirectionToRef(forward, gaze)
-    const cone = lens ? sight(lens.fov, engine.getAspectRatio(lens)) : undefined
+    const aspect = lens ? engine.getAspectRatio(lens) : 1
+    const cone = lens ? sight(lens.fov, aspect) : undefined
+    const line = lens ? flight(root.position, x, z, above, gaze, lens.fov, aspect, engine.getDeltaTime()) : undefined
     wanted = []
     let waitingForReserve = false
     const lowEye = orbit(x, y, z, lens?.globalPosition, engine.getDeltaTime(), level)
@@ -1025,7 +1029,7 @@ export function lawn(
       ...fields.update(x, y, z, !paved, stretch, advance, gaze, cone, (task, done) => {
         const id = turn++
         ask({ afar: { ...task, id } }, id, ({ plot }) => done(plot!))
-      }, resting, priority),
+      }, resting, priority, line),
     )
     stats.draws += fields.stats.draws
     stats.blades += fields.stats.blades
@@ -1053,6 +1057,7 @@ export function lawn(
     })
   return {
     materials,
+    field: fields.materials[0],
     drawn,
     stats,
     update,

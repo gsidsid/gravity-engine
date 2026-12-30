@@ -47,6 +47,8 @@ export function seaDepth(
   let surface: Elevations | undefined, level = 0
   let failed = false
   const lost = engine.onContextLostObservable.add(() => { failed = true })
+  const flags = engine.getRenderingCanvas()?.dataset
+  let cold = flags?.launch === 'preparing'
   const restored = engine.onContextRestoredObservable.add(() => { failed = false })
   // Follow the camera-only index cuts. Neither reflection cubes nor shadow
   // cameras can reach the active lighting target.
@@ -69,10 +71,16 @@ export function seaDepth(
     const height = eye.y - world.m[13]
     // Below 100 m the dense near rings cost as much as the shading they
     // replace. High approaches already skip whole submerged tiles.
-    if (!(height >= 100 && height < 800)) return
-    camera.getViewMatrix().getRotationMatrixToRef(view)
-    view.multiplyToRef(camera.getProjectionMatrix(), view)
-    if (!broadWater(surface, level, eye.x + offset.x, eye.z + offset.y, height, view.invert().m)) return
+    // On a departure over water there may be almost no drawn land.
+    // Metal still has a distinct first draw for the masked pipeline.
+    if (cold && flags?.launch !== 'preparing') cold = false
+    const trial = cold && height > 0 && height < 800
+    if (!trial) {
+      if (!(height >= 100 && height < 800)) return
+      camera.getViewMatrix().getRotationMatrixToRef(view)
+      view.multiplyToRef(camera.getProjectionMatrix(), view)
+      if (!broadWater(surface, level, eye.x + offset.x, eye.z + offset.y, height, view.invert().m)) return
+    }
 
     // Babylon's active mesh list includes other passes. Require the actual
     // opaque queue and at least one full sheet of live ground indices.
@@ -84,9 +92,9 @@ export function seaDepth(
       const item = parts.data[i]
       if (item === part) live = true
       else if (item.indexCount && item.getMesh().name.startsWith('Ground ')) terrain += item.indexCount
-      if (live && terrain >= count) break
+      if (live && (trial || terrain >= count)) break
     }
-    if (!live || terrain < count || part.getMaterial() !== water || !part.effect?.isReady() ||
+    if (!live || (!trial && terrain < count) || part.getMaterial() !== water || !part.effect?.isReady() ||
         !part.effect.getUniformNames().includes('interiorDepth') || !water.isReadyForSubMesh(mesh, part, false) ||
         !engine.getColorWrite() || !engine.getDepthBuffer() || !engine.getDepthWrite() ||
         engine.getDepthFunction() !== Constants.LEQUAL || engine.getZOffset() || engine.getZOffsetUnits()) return
@@ -96,6 +104,13 @@ export function seaDepth(
     try {
       water.zOffsetUnits = 8
       water.disableColorWrite = true
+      if (trial) {
+        // One real triangle, no writes. The ring selector only substitutes
+        // full sheets, so this cannot pull in an entire water grid.
+        cold = false
+        water.disableDepthWrite = true
+        part.indexCount = 3
+      }
       water.setFloat('interiorDepth', 1)
       part.render(false)
     } catch {
@@ -107,6 +122,10 @@ export function seaDepth(
       part.indexCount = count
       water.setFloat('interiorDepth', 0)
       water.disableColorWrite = false
+      if (trial) {
+        water.disableDepthWrite = false
+        engine.setDepthWrite(true)
+      }
       water.zOffsetUnits = 0
       engine.setColorWrite(true)
       engine.setZOffsetUnits(0)

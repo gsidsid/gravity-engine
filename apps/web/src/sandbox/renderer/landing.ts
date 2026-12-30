@@ -92,15 +92,15 @@ export function needsLandingCapture(root: TransformNode | undefined) {
 // Distant seed heads can make their first real draw only after takeoff.
 // Exercise the same instanced pipeline behind the launch panel. The stock
 // never participates in a reflection, and may already have drawn naturally.
-export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (mesh: Mesh) => void) {
+export type LaunchPlant = { material: ShaderMaterial; triangle: (mesh: Mesh) => void }
+export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (mesh: Mesh) => void, approach?: LaunchPlant[]) {
   const scene = root.getScene(), engine = scene.getEngine(), canvas = engine.getRenderingCanvas()
   if (canvas?.dataset.launch !== 'preparing' || seedHeads.has(root) || !source.material) return
   const state: { mesh?: Mesh; finished: boolean } = { finished: false }
   seedHeads.set(root, state)
-  let primary = -1
-  function observe() {
-    if (!scene.metadata?.portCapture && engine.currentRenderPassId === scene.activeCamera?.renderPassId) primary = engine.frameId
-  }
+  let primary = -1, natural = -1, stage = 0
+  const steps = approach?.length ?? 0
+  const main = () => !scene.metadata?.portCapture && engine.currentRenderPassId === scene.activeCamera?.renderPassId
   function finish() {
     if (state.finished) return
     state.finished = true
@@ -114,22 +114,36 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
       else mesh.dispose()
     }
   }
-  const real = source.onBeforeDrawObservable.add(observe)
+  const real = source.onBeforeDrawObservable.add(() => { if (main()) natural = engine.frameId })
   const disposed = source.onDisposeObservable.addOnce(finish)
   const end = scene.onAfterRenderObservable.add(() => {
-    if (primary === engine.frameId && cameraDrawsComplete(engine) || canvas.dataset.launch !== 'preparing' || !source.material) return finish()
+    if (canvas.dataset.launch !== 'preparing' || !source.material) return finish()
+    if (primary === engine.frameId && cameraDrawsComplete(engine)) {
+      if (stage === steps) return finish()
+      const previous = state.mesh
+      state.mesh = undefined
+      if (previous) retire(previous)
+      stage++
+      primary = -1
+    }
+    if (stage === steps && natural === engine.frameId && cameraDrawsComplete(engine)) return finish()
     if (state.mesh || !root.isEnabled() || canvas.dataset.scenery !== 'whole' || canvas.dataset.shadows !== 'ready') return
     const landing = trials.get(root)
     if (landing && (!landing.main || (!landing.reflected && scene.metadata?.gravityRadianceTarget === 'vessel'))) return
-    const mesh = state.mesh = new Mesh('Seed head shader trial', scene)
+    const plant = approach?.[stage]
+    const mesh = state.mesh = new Mesh(plant ? plant.material.name + ' shader trial' : 'Seed head shader trial', scene)
     mesh.parent = root
-    mesh.material = source.material
+    mesh.material = plant?.material ?? source.material
     mesh.isPickable = false
     mesh.alwaysSelectAsActiveMesh = true
     mesh.metadata = { skipRadiance: true }
-    triangle(mesh)
-    mesh.onBeforeDrawObservable.add(observe)
+    const build = plant?.triangle ?? triangle
+    build(mesh)
+    // An async draw callback can precede a suppressed WebGPU draw.
+    // Advance only on a complete primary submission, never on a cube.
+    mesh.onBeforeDrawObservable.add(() => { if (main()) primary = engine.frameId })
     mesh.onDisposeObservable.addOnce(() => {
+      if (state.mesh !== mesh) return
       state.mesh = undefined
       finish()
     })
