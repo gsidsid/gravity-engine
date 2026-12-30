@@ -147,16 +147,19 @@ export function collide(s: Step): Bump | undefined {
   const key = JSON.stringify(s.world)
   const [x, z] = offsetOn(s.world.place, s.from),
     [x1, z1] = offsetOn(s.world.place, s.to)
-  const reach = s.reach_m + Math.hypot(x1 - x, z1 - z)
+  const distance = Math.hypot(x1 - x, z1 - z)
+  const reach = s.reach_m + distance
   const from = rubbleOf(s.world, key)
-  // The next second of speculative rock generation used to run even
-  // during level flight above the canopy. Resume when descending toward
-  // the rock band. Always gather the entire current footprint below,
-  // even if a rising hillside or abrupt dive outruns that prediction.
+  // Forecast two squares ahead at low speed. A full second at speed
+  // puts the guesses hundreds of metres past a bend or sudden stop.
+  // Allow at least two integration steps, at most the original second.
+  const lead = distance > 0 ? Math.min(1, Math.max(0.1, 2 * step_s, (2 * square * step_s) / distance)) : 1
   const band = s.reach_m + 2 * largest
   const falling = (Math.hypot(...s.from.position_m) - Math.hypot(...s.to.position_m)) / step_s
-  if (s.over_m < band + Math.max(0, falling)) {
-    const ahead = 1 / step_s
+  // Warm a cold rock field on the first descent as early as before.
+  // The exact current footprint below is independent of every forecast.
+  if (s.over_m < band + Math.max(0, falling) * (from.squares.size ? lead : 1)) {
+    const ahead = lead / step_s
     scout(from, x + (x1 - x) * ahead, z + (z1 - z) * ahead, reach + largest + square)
   }
   const stones =
