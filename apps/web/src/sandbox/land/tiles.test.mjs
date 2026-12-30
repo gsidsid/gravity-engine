@@ -1210,6 +1210,35 @@ test('low corner at 535 m/s with ' + rate + ' replies per frame', t => {
   assert.ok(late <= limit, late + ' frames late on the 2 m path')
 })
 
+test('a detached chase has visible 32 m support when its half-second zoom ends', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis:Float64Array.of(-20480,0,20480), vertices:new Float32Array(36)}
+  const {tiles, eye, root, answer, queue} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .0016)
+  const velocity = new Vector3(-425,0,-320), ship = new Vector3(-2200,230,-1180)
+  const arm = new Vector3(-4600,3450,395), gaze = arm.negate().normalize()
+  const draw = scale => {
+    now += 33
+    root.position.copyFrom(ship).scaleInPlace(-1)
+    eye.copyFrom(ship).addInPlace(arm.scale(scale))
+    tiles.update(eye,velocity,gaze)
+  }
+  for (let i = 0; i < 31; i++) {
+    draw(.01)
+    for (const k of queue.slice()) answer(k)
+  }
+  for (let i = 1; i <= 15; i++) {
+    for (let j = 0; j < 3 && queue.length; j++) answer(queue[0])
+    ship.addInPlace(velocity.scale(1 / 30))
+    draw(i / 15)
+  }
+  // Visible across the next 4 km boundary, outside both direct columns.
+  const flank = [...tiles.handoff.shown.keys()].find(n =>
+    Math.floor(-4223 / n.size) === n.x && Math.floor(1305 / n.size) === n.z)
+  assert.ok(flank && cell * 2 ** flank.level <= 32)
+})
+
 test('a moving glance sees both 8 m shoulders at the split even while the queue is full', t => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)

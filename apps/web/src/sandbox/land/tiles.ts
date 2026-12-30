@@ -905,8 +905,11 @@ export function createTiles(
     // A visible ridge can block the finer grids already below it. At
     // a high hover, finish these families before guessing a departure.
     // Keep the 2/4 m departure reserves first on a low, fast takeoff.
-    if (!horizon && departure && lensReady && metres >= cell && !survey?.port &&
-        Math.abs(course.y) <= 1 && n.level >= 2 && inView(n, .74, .71))
+    const hover = !horizon && departure && lensReady && metres >= cell && Math.abs(course.y) <= 1
+    // The detached lens forecast starts at the 16 m family. Give the
+    // visible 32 m support a turn before speculative side requests.
+    const wide = detached && !opening && horizon === 1 && n.level === 3
+    if (!survey?.port && n.level >= 2 && (hover || wide) && inView(n, .74, .71))
       return ringRank(.5 * relative)
     if (!resolution || horizon < 1 || relative > 1.5 ||
         (fast ? n.level < 2 || n.level > 4 : n.level > 3)) return Infinity
@@ -1200,7 +1203,7 @@ export function createTiles(
   // Complete the siblings on a fast craft's course before more distant
   // scenery. Use the swept line: a single look-ahead point can jump past a
   // family, notably during a bank or just before a worker stalls.
-  let lowPass = false
+  let lowPass = false, detached = false
   let portSweep = false
   let horizon = 0, closeHorizon=0, nearLens=false, sightX=0, sightZ=0, shoulder=2*cell*quads, stationary=false
   const arc = flightArc()
@@ -1299,6 +1302,7 @@ export function createTiles(
     const travel = Math.hypot(eye.x - last.x, eye.z - last.z)
     turning = arc.follow(course, velocity, travel)
     resolution = grain
+    detached = Math.max(Math.abs(eye.x + root.position.x), Math.abs(eye.z + root.position.z)) > cell * quads
     cone = nextCone
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
@@ -1511,7 +1515,6 @@ export function createTiles(
         Math.abs(arc.rate) < .01 ? lookup : undefined, ridgePixels, delayedFamily(delay, flying))
     }
     if (reach && covered && !preparing && !opening) {
-      const detached = Math.max(Math.abs(eye.x + root.position.x), Math.abs(eye.z + root.position.z)) > cell * quads
       if (path || detached) anticipate(path ?? [], root.position, course, !!survey?.port, reach, ground,
         (level,x,z,rank) => requestFamily(node(level,x,z), rank), detached)
     }
