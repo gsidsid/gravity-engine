@@ -124,7 +124,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
    for(const mesh of root.getChildMeshes()){
      if(mesh.metadata?.skipRadiance||!mesh.isVisible||!mesh.isEnabled())continue
      const material=mesh.material
-     if(!material||material instanceof StandardMaterial||material.pluginManager||
+     if(!material||material instanceof StandardMaterial||'terminalSurface' in material||material.pluginManager||
         mesh.isVerticesDataPresent('motorPhase')||material.needAlphaBlendingForMesh(mesh))continue
      list.push(mesh)
    }

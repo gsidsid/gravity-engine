@@ -15,6 +15,9 @@ fn coverage(x: vec2f, a: vec2f, b: vec2f, width: vec2f) -> vec2f {
   let w = clamp(width,vec2f(.0001),vec2f(6.));
   return saturate((primitive(x+.5*w,a,b)-primitive(x-.5*w,a,b))/w);
 }
+fn stripe(phase: f32, width: f32, px: f32) -> f32 {
+  return coverage(vec2f(phase+.5),vec2f(.5-width),vec2f(.5+width),vec2f(px)).x;
+}
 fn seams(q: vec2f, halfWidth: vec2f, px: vec2f) -> f32 {
   let pair = coverage(q+.5,.5-halfWidth,.5+halfWidth,px);
   return max(pair.x,pair.y);

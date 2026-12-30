@@ -436,13 +436,13 @@ export class InkPaint extends MaterialPluginBase {
   constructor(
     material: Material,
     scene: Scene,
-    marking: Marking,
+    marking: Marking | ReturnType<typeof inkTextures>,
     ground = 0.33,
     sheet?: readonly [number, number],
   ) {
     super(material, 'Ink', 129, { INK: true, INK_SHEET: false }, true, true)
     this.sheet = sheet
-    const { map, small, place, grid } = inkTextures(scene, marking)
+    const { map, small, place, grid } = 'map' in marking ? marking : inkTextures(scene, marking)
     this.map = map
     this.small = small
     this.place = place

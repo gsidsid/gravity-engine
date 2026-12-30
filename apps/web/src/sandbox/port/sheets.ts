@@ -1,5 +1,7 @@
 import { pipelineOf } from '../light/pipeline'
-import { InkPaint, Marking } from '../light/marks'
+import { InkPaint, inkTextures, Marking } from '../light/marks'
+import { substances } from '../light/substance'
+import { TerminalMaterial } from './exterior/material.ts'
 import type { Flux, Site } from './irradiance'
 import { PortFinish, portMaterial } from './finish'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
@@ -13,7 +15,7 @@ import { tile, tau } from './kit'
 
 // The painted sheets and materials of the ports.
 
-function* sheets(scene: Scene, site?: Site) {
+export function* sheets(scene: Scene, site?: Site) {
   const canvas = document.createElement('canvas')
   const n = 1024
   canvas.width = n
@@ -564,13 +566,16 @@ export function architecture(scene: Scene, flux: Flux) {
 /** The same, piece by piece. */
 export function* fitting(scene: Scene, flux: Flux) {
   const { map, lights, finish, marking } = yield* sheets(scene, flux.site)
-  const forward = !pipelineOf(scene)
+  const pipeline = pipelineOf(scene)
+  const forward = !pipeline
   const relief = forward ? yield* rolledSteel(scene) : null
+  const ink = inkTextures(scene, marking)
+  const scale = [marking.ink.bounds[2], marking.ink.bounds[3]] as const
   const create = (name: string, layer = 0) => {
-    const m = portMaterial(name, scene, !layer && !forward)
+    const m = portMaterial(name, scene)
     new PortFinish(m, layer ? 'street' : 'metal', flux)
     m.diffuseTexture = map
-    new InkPaint(m, scene, marking, 1, [marking.ink.bounds[2], marking.ink.bounds[3]])
+    new InkPaint(m, scene, ink, 1, scale)
     m.emissiveTexture = lights
     m.specularTexture = finish
     m.useGlossinessFromSpecularMapAlpha = true
@@ -587,7 +592,9 @@ export function* fitting(scene: Scene, flux: Flux) {
     }
     return m
   }
-  const m = create('Terminal • shell and glazing')
+  const m = pipeline
+    ? new TerminalMaterial(scene, flux, pipeline, { map, ink, scale, ...substances(scene) })
+    : create('Terminal • shell and glazing')
   const apron = create('Terminal • earthworks', 1)
   const street = create('Terminal • transverse lanes', 2)
   return {
@@ -599,6 +606,8 @@ export function* fitting(scene: Scene, flux: Flux) {
       m.dispose()
       apron.dispose()
       street.dispose()
+      ink.map.dispose()
+      ink.small.dispose()
       map.dispose()
       lights.dispose()
       finish.dispose()

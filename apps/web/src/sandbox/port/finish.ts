@@ -484,7 +484,7 @@ export class PortFinish extends MaterialPluginBase {
       const light=mesh.metadata?.daylight as Daylight|undefined
       if(light){
         const d=(scene.getLightByName('Sun') as DirectionalLight|null)?.direction
-        light.bind(ubo)
+        light.bind(sub.effect!)
         const shapes=mesh.metadata?.cityShapes
         if(shapes){
           ubo.setTexture('cityShapes',shapes)

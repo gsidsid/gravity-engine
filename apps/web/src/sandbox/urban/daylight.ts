@@ -2,7 +2,7 @@ import { printing } from '../citykit/companies/afterglow'
 import { bindSpill } from './media/spill'
 import {album,size,pages} from './daylight/roofs'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
+import type { Effect } from '@babylonjs/core/Materials/effect'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { pipelineOf } from '../light/pipeline'
@@ -37,22 +37,24 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
       roofs.wrapU=roofs.wrapV=Texture.CLAMP_ADDRESSMODE
     },
     update,
-    bind(ubo:UniformBuffer){
-      bindSpill(city,ubo)
-      // Each commissioned terminal is across its runway (±90 degrees).
-      const g=city.gate
-      if(g)ubo.updateFloat4('terminalOrigin',g[0],g[2],g[1],g[5])
-      else ubo.updateFloat4('terminalOrigin',0,0,0,0)
-      ubo.setTexture('citySurvey',texture)
+    bind(effect:Effect,skyline=false){
+      if(!skyline){
+        bindSpill(city,effect)
+        // Each commissioned terminal is across its runway (±90 degrees).
+        const g=city.gate
+        if(g)effect.setFloat4('terminalOrigin',g[0],g[2],g[1],g[5])
+        else effect.setFloat4('terminalOrigin',0,0,0,0)
+        effect.setTexture('cityPosters',printing.get(city)??texture)
+      }
+      effect.setTexture('citySurvey',texture)
       // A hidden draw can warm the city pipeline while the survey is
       // still being painted. Every declared WebGPU binding must exist.
-      if(roofs)ubo.setTexture('cityRoofs',roofs)
-      else ubo.bindTexture('cityRoofs',engine.emptyTexture)
-      ubo.setTexture('cityPosters',printing.get(city)??texture)
+      if(roofs)effect.setTexture('cityRoofs',roofs)
+      else effect._bindTexture('cityRoofs',engine.emptyTexture)
       for(let i=0;i<steps.length;i++){
         const f=fields[i]
-        if(f)ubo.updateFloat4(layers[i],f.x,f.z,1/(width*f.unit),f.unit)
-        else ubo.updateFloat4(layers[i],0,0,0,0)
+        if(f)effect.setFloat4(layers[i],f.x,f.z,1/(width*f.unit),f.unit)
+        else effect.setFloat4(layers[i],0,0,0,0)
       }
     },
     dispose(){image.dispose();roofs?.dispose()}

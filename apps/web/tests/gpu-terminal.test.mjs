@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { withGPU } from './gpu-fixture.mjs'
+
+if (process.argv.includes('--gpu'))
+  test('terminal exteriors retain measured rooms, street lighting, skyline and live handovers', async (t) => {
+    const {
+      stats: s,
+      turn,
+      shift,
+      programs,
+      engineState,
+      wgsl,
+    } = await withGPU(async () => {
+      const { terminal } = await import('/tests/gpu-terminal-browser.mjs')
+      return { ...(await terminal(window.fixture)), wgsl: window.fixture.ShaderLanguage.WGSL }
+    })
+    t.diagnostic(JSON.stringify({ programs, turn, shift, stats: s }))
+    assert.equal(engineState.language, wgsl)
+    for (const [defines, [order]] of Object.entries(programs)) {
+      assert.equal(order, defines.includes('CITY_SHAPES') ? 2 : defines.includes('CITY_OPAQUE') ? 0 : 1)
+    }
+    assert.ok(Object.keys(programs).some((p) => p.includes('PROFILE_PANES')))
+    assert.ok(s.near.glass > 5000 && s.near.toward > 8500 && s.near.levels > 20)
+    assert.ok(turn > 0.01 && shift < 0.0005)
+    assert.equal(s.near.glass, s.rebased.glass)
+    for (const f of [s.close, s.middle, s.approach, s.night]) {
+      assert.ok(f.glass > 2000 && f.solid > 1000)
+      assert.ok(f.levels > 25, 'visible room lighting')
+    }
+    const count = (f) => f.solid + f.glass
+    assert.equal(count(s.middle), count(s.tele))
+    assert.ok(Math.abs(s.middle.glass - s.tele.glass) < 250)
+    for (const [a, b] of [
+      [s.partial, s.near],
+      [s.arrival, s.middle],
+    ]) {
+      assert.ok(Math.abs(count(a) / count(b) - 0.5) < 0.01)
+    }
+    for (const f of [s.gone, s.hidden]) assert.equal(count(f), 0)
+    assert.deepEqual(s.owned, s.middle)
+    assert.deepEqual(s.again, s.middle)
+    assert.equal(count(s.occluded), count(s.middle))
+    assert.ok(s.occluded.sun < s.middle.sun * 0.23 && s.occluded.sky < s.middle.sky * 0.6)
+    assert.ok(s.sign.paints > 40 && s.steel.paints > 30)
+    assert.notEqual(s.ice.colour, s.dust.colour)
+    assert.deepEqual(s.heated.codes, [7])
+    assert.deepEqual(s.vehicle.codes, [249])
+    assert.ok(s.vehicle.glow > 1000)
+    assert.deepEqual(s.skyline.codes, [1])
+    assert.equal(s.skyline.colour, s.dusk.colour)
+    assert.ok(s.dusk.glow > s.skyline.glow * 1.25)
+  })

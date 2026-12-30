@@ -63,11 +63,10 @@ export function wallMiddle({position, normal}: Prepared['data'], i: number) {
 
 /** Instances are metric yaw rotations in a translated, yawed site chart.
  * Use the live camera for the draw, including an orthographic overview. */
-export function bindWalls(ubo: UniformBuffer, scene: Scene, mesh: AbstractMesh) {
+export function wallView(scene: Scene, mesh: AbstractMesh) {
   const camera = scene.activeCamera
   if (!camera || !mesh.metadata.pairedWalls) {
-    ubo.updateFloat4('cityEye',0,0,0,0)
-    return
+    return [0,0,0,0] as const
   }
   const world = mesh.getWorldMatrix().m
   const eye = camera.globalPosition
@@ -76,7 +75,11 @@ export function bindWalls(ubo: UniformBuffer, scene: Scene, mesh: AbstractMesh) 
   const sign = scene.useRightHandedSystem ? 1 : -1
   const x = orthographic ? sign*view[2] : eye.x-world[12]
   const z = orthographic ? sign*view[10] : eye.z-world[14]
-  ubo.updateFloat4('cityEye',x*world[0]+z*world[2],x*world[8]+z*world[10],orthographic?0:1,0)
+  return [x*world[0]+z*world[2],x*world[8]+z*world[10],orthographic?0:1,0] as const
+}
+
+export function bindWalls(ubo: UniformBuffer, scene: Scene, mesh: AbstractMesh) {
+  ubo.updateFloat4('cityEye', ...wallView(scene,mesh))
 }
 
 export const wallVertex = `

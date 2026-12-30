@@ -34,6 +34,14 @@ function grid(site?: Site) {
   const step = Math.ceil(Math.max(site.name==='FROST'?36:35, (2 * x) / (width - 10), (2 * z) / (depth - 10), h / (height - 6)))
   return { base: -5 * step, step, west: -step * (width >> 1), north: -step * (depth >> 1) }
 }
+/** Sample the centre of each physical cell, including off-centre sites. */
+export function lampGrid(site?: Site) {
+  const { base, step, west, north } = grid(site)
+  return {
+    origin: [west - step * .5, base - step * .5, north - step * .5] as const,
+    scale: [1 / (step * width), 1 / (step * height), 1 / (step * depth)] as const,
+  }
+}
 export function bakeSite(...input: Parameters<typeof bakingSite>) {
   return finish(bakingSite(...input))
 }

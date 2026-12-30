@@ -1,4 +1,4 @@
-import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
+import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Projector } from '../../citykit/projectors/survey'
 import type { Capital } from '../chart'
 
@@ -20,13 +20,13 @@ export function emit(city:Capital,sites:readonly Projector[]){
   return ()=>{if(register.get(city)===pools)register.delete(city)}
 }
 
-export function bindSpill(city:Capital,ubo:UniformBuffer){
+export function bindSpill(city:Capital,effect:Effect){
   const sources=register.get(city)
   for(let i=0;i<names.length;i++){
-    if(!sources)ubo.updateFloat4(names[i],0,0,0,0)
+    if(!sources)effect.setFloat4(names[i],0,0,0,0)
     else {
       const [x,y,z,r]=sources[i]
-      ubo.updateFloat4(names[i],x,y,z,r)
+      effect.setFloat4(names[i],x,y,z,r)
     }
   }
 }

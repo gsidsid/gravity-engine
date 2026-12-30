@@ -58,7 +58,7 @@ test('hidden city draws bind a neutral roof until the finished atlas is publishe
   t.after(() => sky.dispose())
   const textures = new Map()
   const bind = (name, value) => textures.set(name, value)
-  const ubo = { updateFloat4() {}, setTexture: bind, bindTexture: bind }
+  const ubo = { setFloat4() {}, setTexture: bind, _bindTexture: bind }
   sky.bind(ubo)
   const survey = textures.get('citySurvey')
   assert.equal(survey, scene.pipe.fields.texture)

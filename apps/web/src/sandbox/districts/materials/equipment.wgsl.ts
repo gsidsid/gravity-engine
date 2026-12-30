@@ -1,10 +1,6 @@
 /** Signs and coatings follow the material and part codes baked into each
  * shell. Widths and pitches are in metres, including on moving equipment. */
 export const equipment = /* wgsl */ `
-fn stripe(phase: f32, width: f32, px: f32) -> f32 {
-  return coverage(vec2f(phase+.5),vec2f(.5-width),vec2f(.5+width),vec2f(px)).x;
-}
-
 // Landing gear witness marks share their dimensions and clipped footprint
 // with the physical octagonal district stand.
 fn stand(q: vec2f, radius: f32, px: f32, s: ptr<function, Surface>) {
