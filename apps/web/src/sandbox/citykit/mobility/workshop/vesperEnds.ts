@@ -655,6 +655,70 @@ function lids(b:Car){
   edge(b,[0,.839,-2.404],end(-1),garnet,.462,.012,.038,.005)
 }
 
+// The exposed flange between the plastic wheel liner and the bumper
+// receives a pressed lower apron. The part turns back over the iron
+// tray and laps under the upper skin. Its heel stands outside the
+// tyre sweep, with an opening inboard to clear the formed splash dog.
+function spat(b:Car,f:Frame,s:number,front:boolean){
+  const {fine,mid}=b
+  const a=front?1:-1
+  const outer=f.arch+f.welt
+  const edge=b.axles[front?1:0]+a*(outer+.0007)
+  // Distance, lower hem height, cheek extension and flange height.
+  const shape=front?[
+    [edge,.201,.016,.365],[1.915,.194,.019,.371],
+    [1.942,.193,.021,.373],[1.986,.195,.022,.377],
+    [2.039,.204,.023,.378],[2.083,.213,.021,.377],
+    [2.122,.218,.019,.371],[2.163,.232,.015,.36],
+  ]:[
+    [edge,.204,.016,.365],[-1.937,.197,.019,.369],
+    [-1.966,.197,.021,.373],[-2.002,.199,.022,.377],
+    [-2.033,.205,.022,.381],[-2.066,.214,.019,.382],
+    [-2.094,.222,.013,.376],[-2.112,.231,.008,.37],
+  ]
+  const stations=fine?shape:(mid?[0,2,5,7]:[0,3,7]).map(i=>shape[i])
+  const rows=stations.map(([z,bottom,depth,top])=>{
+    const h=mid?bottom:Math.min(bottom,.224)
+    const along=(z-edge)/(shape[7][0]-edge)
+    const shoulder=b.r-.025+.014*along
+    const p=(k:number,y:number):V=>[s*(flank(b,f,z,Math.max(y,b.r))+k),y,z]
+    return [p(-.071,h+.014),p(depth-.026,h-.002),p(depth-.005,h),
+      p(depth,h+.006),p(depth,h+.018),p(depth-.006,h+.025),
+      p(depth-.013,h+.03),p(depth-.009,shoulder-.025),
+      p(depth-.011,shoulder-.006),p(depth-.004,shoulder),
+      p(depth-.006,shoulder+.009),p(.003,top-.012),
+      p(-.013,top)]
+  })
+  const hand=-s*a
+  const join=(endLine:V[])=>{
+    // Split at the valley between the lower curl and the shoulder
+    // bead. The two flanges turn away from each other here and a
+    // single fan would span the small reverse draw at the upper arris.
+    const last=endLine.length-1,fold=fine?8:last
+    const panel=(i:number,j:number,k:number)=>
+      b.t.face([endLine[i],endLine[j],endLine[k]],iron,[0,0,-a])
+    for(let i=1;i<fold;i++)panel(0,i,i+1)
+    if(fold<last){
+      panel(0,fold,last)
+      for(let i=fold;i<last-1;i++)panel(last,i,i+1)
+    }
+  }
+  if(fine){
+    press(b,coal,rows,hand,0,3)
+    press(b,flint,rows,hand,3,5)
+    press(b,seal,rows,hand,5,6)
+    press(b,b.ink,rows,hand,6,8)
+    press(b,b.ink,rows,hand,8,10)
+    press(b,b.ink,rows,hand,10)
+    join(rows[0])
+  }else{
+    const skin=rows.map(v=>mid?[v[0],v[3],v[5],v[7],v[9],v[11],v[12]]:[v[0],v[2],v[4],v[9],v[12]])
+    press(b,coal,skin,hand,0,2)
+    press(b,b.ink,skin,hand,2)
+    join(skin[0])
+  }
+}
+
 export function vesperEnds(b:Car,f:Frame){
   lids(b)
   tailPress(b,f)
@@ -662,5 +726,7 @@ export function vesperEnds(b:Car,f:Frame){
   for(const s of sides){
     cooling(b,s)
     returnAir(b,s)
+    spat(b,f,s,true)
+    spat(b,f,s,false)
   }
 }
