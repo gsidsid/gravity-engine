@@ -12,6 +12,7 @@ import type {Scene} from '@babylonjs/core/scene'
 import type {Effect} from '@babylonjs/core/Materials/effect'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS} from '../simulation/body.ts'
+import {atlasEdge,horizonWeight} from '../view/handover.ts'
 import {arrival} from '../sky/handoff.ts'
 import {chartBuffer,chartWorkers,firstCorners,tileWriter} from '../sky/charts.ts'
 import type {Triple} from '../simulation/schema.ts'
@@ -22,9 +23,8 @@ import {cellOf,corners,faceOf,faces,layers,layerShare,levelFor,onFace,side,span,
 
 /** Widths of the chart of the whole planet, one after the other. */
 const widths=[firstWidth,1024,2048]
-/** Below this height in metres the low sky and the ground fill the picture. It is
- * the same on a planet of any size. */
-const under=3600
+/** Start the first map and weather slightly before the planet contributes. */
+const under=atlasEdge-200
 /** Three complete corners can show while the detailed chart is built. */
 const earlyTiles=12
 
@@ -95,14 +95,12 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  let weather:{next:Uint8Array,left:number,seconds:number,received:Set<number>}|undefined
  let shown:Uint8Array|undefined,from:Uint8Array|undefined,to:Uint8Array|undefined,mixed=1,fresh=NaN
  let queue:AloftRequest[]=[],checked=-1,faulty=0,closed=false,resting=true
+ const capacity=chartWorkers(navigator.hardwareConcurrency||4)
+ let detail=0
  const hands:{worker:Worker,busy:number}[]=[]
  const nameOf=(q:AloftRequest)=>q.kind==='tile'?[turn,q.face,q.level,q.x,q.y].join():''
 
- function hire(){
-  // The land around the ship has workers of its own, and the flight one more.
-  // This high up those of the land rest, so a computer with many cores lends more.
-  const cores=navigator.hardwareConcurrency||4
-  const count=chartWorkers(cores)
+ function hire(count=capacity){
   while(hands.length<count){
    const h={worker:new Worker(new URL('./aloft.worker.ts',import.meta.url),{type:'module'}),busy:0}
    h.worker.onmessage=({data}:MessageEvent<AloftResult>)=>{h.busy--;if(!closed){receive(data);hand()}}
@@ -112,7 +110,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  }
  function hand(){
   if(resting)return
-  for(const deep of [0,1])for(const h of hands)if(h.busy===deep){
+  for(const deep of [0,1])for(const [i,h] of hands.entries())if(h.busy===deep){
    // Cached tiles can arrive much faster than the frame can accept them.
    // Leave surplus jobs queued so a turn can still reprioritize them.
    if(queue[0]?.kind==='tile'&&(arrived.length>=16||!stage&&asked.size>=4))return
@@ -121,6 +119,13 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    // behind several seconds of calculation.
    if(asked.size&&queue[0]?.kind==='whole'&&queue[0].width===widths[2])return
    const first=stage===1&&issued<earlyTiles&&queue[0]?.kind==='whole'?queue.findIndex(t=>t.kind==='tile'):-1
+   // Always serve the first maps. A low zoom can touch just the rim of
+   // the planet while all three landscape workers still fill the view.
+   // Limit follow-up work even on a retained, previously full crew.
+   const next=queue[first>0?first:0]
+   if(!next)return
+   const urgent=next.kind==='sky'||next.kind==='whole'&&next.width===firstWidth
+   if(!urgent&&(i>=detail||deep&&detail<capacity))return
    // Keep fast cache hits and the first corners pipelined. A detailed
    // chart strip can take seconds. Do not bury the next view behind two.
    if(deep&&first<=0&&queue[0]?.kind==='whole'&&queue[0].width>firstWidth)return
@@ -166,7 +171,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  /** The whole planet in bands, at the next width. */
  function survey(){
   const width=widths[stage]
-  if(!width||!world)return
+  if(!width||!world||stage&&!detail)return
   rows=chartBuffer(width*width/2);left=width/2;received.clear()
   const bands:AloftRequest[]=[]
   // The first map is needed as soon as possible. Allow workers on
@@ -263,7 +268,10 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    const next=whole(flight),key=JSON.stringify(next)
    cities.update(!!next.globe&&next.seed===homeSeed,!!flight?.port||height*RADIUS>800,now,below,height*RADIUS,RADIUS,pixel)
    // Close to the ground nothing of this shows, and its workers need the time.
-   const idle=height*RADIUS<under
+   const altitude=height*RADIUS,idle=altitude<under
+   // A deliberate orbit gesture can cross the entire blend in one turn.
+   // Otherwise admission follows the same weight as the final picture.
+   detail=prime&&!idle?capacity:Math.ceil(capacity*horizonWeight(altitude))
    if(key!==name)start(next,key,seconds)
    if(cancelWeather&&!(seconds>=0&&seconds<weatherSpan)){cancelWeather();cancelWeather=undefined}
    if(idle)change.clear()
@@ -271,13 +279,14 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    // In a non-default season there is no packaged map. As soon as
    // a pilot asks for orbit, fill its first chart in parallel with
    // camera travel. Detailed rings and weather still wait for height.
-   resting=idle&&(!prime||stage>0)
+   const urgent=!stage||!shown||!!weather||!(Math.abs(seconds-fresh)<weatherSpan)
+   resting=idle&&(!prime||stage>0)||!detail&&!urgent
    if(rows&&!left&&!change.prior)spread(widths[stage])
    // A later wheel gesture can start the crew while the camera is
    // still travelling. Wait for the correct view before issuing work.
-   if(prime&&resting&&!hands.length&&queue.length)hire()
+   if(prime&&resting&&!hands.length&&(queue.length||stage<widths.length))hire()
    if(!resting){
-    if(!hands.length)hire()
+    hire(urgent?capacity:detail)
     if(!rows)survey()
    }
    current=key===name
@@ -314,9 +323,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     upload(device(engine).queue,ask.level,cellOf(ask),pixels);n++
     held[i][cellOf(ask)]={level:ask.level,x:ask.x,y:ask.y,since:now}
    }
-   if(!idle&&(checked<0||now-checked>.25)){
+   if(!idle&&!resting&&(checked<0||now-checked>.25)){
     checked=now
-    const order=wanted(eye,face,level)
+    const order=detail?wanted(eye,face,level):[]
     const tiles=(issued<earlyTiles?firstCorners(order,at,earlyTiles):order).filter(t=>{
      const h=held[t.level%layers][cellOf(t)]
      return !(h&&h.x===t.x&&h.y===t.y)&&!asked.has([turn,face,t.level,t.x,t.y].join())

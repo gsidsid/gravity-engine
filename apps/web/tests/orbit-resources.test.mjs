@@ -4,7 +4,8 @@ import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { orbitalRest } from '../src/sandbox/aloft/dormant.ts'
-import { goTo } from '../src/sandbox/simulation/body.ts'
+import { goTo, RADIUS } from '../src/sandbox/simulation/body.ts'
+import { atlasEdge } from '../src/sandbox/view/handover.ts'
 
 test('only a sustained return under the orbital layer can release the mapping crew', () => {
   const rest = orbitalRest()
@@ -64,10 +65,10 @@ test('a low wait drains orbital replies without discarding the map or losing que
     setFloat() { return this }, setArray3() { return this }, setArray4() { return this },
   }
   const globe = createGlobe(scene, shader, () => {})
-  const update = (now, height, prime = false) => globe.update({
+  const update = (now, height, prime = false, pixel = .04) => globe.update({
     flight: { theme: 'meadow', seed: 2027, port: false, globe: true },
     frame: [[0,1,0],[1,0,0],[0,0,-1]], below: [1,0,0], look: [-1,0,0],
-    height, pixel: .04, seconds: 0, now, prime,
+    height, pixel, seconds: 0, now, prime,
   })
   function drain(stopAtLand = false) {
     while (queued.length && !(stopAtLand && queued[0].ask.kind === 'whole')) {
@@ -92,6 +93,22 @@ test('a low wait drains orbital replies without discarding the map or losing que
   globe.rest()
   globe.rest()
   assert.equal(active.size, 0)
+  // A stop at the far end of the chase lens can reach the prefetch
+  // band without ever showing the planet. Complete any missing weather,
+  // but retain the first map instead of starting the detail survey.
+  update(9, (atlasEdge - 100) / RADIUS)
+  assert.ok(queued.every(q => q.ask.kind === 'sky'))
+  drain()
+  update(9.5, (atlasEdge - 100) / RADIUS)
+  assert.ok(globe.settled && !queued.length)
+  assert.equal(shader.baseColour, first)
+  // Only one detailed strip at a time while most of the frame is local,
+  // including when a full crew has survived the previous return.
+  // As in the high-altitude test below use a coarse projection so the
+  // NullEngine needs no detail tile uploads.
+  update(10, (atlasEdge + 180) / RADIUS, false, 1.1)
+  assert.equal(queued.length, 1)
+  assert.equal(queued[0].ask.width, 1024)
   update(11, .1)
   assert.equal(active.size, 5)
   assert.equal(shader.baseColour, first)
