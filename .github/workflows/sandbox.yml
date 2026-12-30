@@ -1,4 +1,4 @@
-name: Capital kerbvision1453 study
+name: Capital kerbcone1459 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,57 +38,38 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: namiBodyFit
+      - name: depotFocal
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/namiBodyFit.mjs 11 2>&1 | tee namiBodyFit.txt
-      - name: namiBrow
+          SHEET=1 THEMES=$name node tools/capital/dispatch/depotFocal.mjs 2>&1 | tee depotFocal.txt
+      - name: pairBench
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/namiBrow.mjs 2>&1 | tee namiBrow.txt
-      - name: namiGauge
+          SHEET=1 THEMES=$name node tools/capital/dispatch/pairBench.mjs 2>&1 | tee pairBench.txt
+      - name: depotAim
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/namiGauge.mjs 2>&1 | tee namiGauge.txt
-      - name: shutFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/shutFit.mjs 2>&1 | tee shutFit.txt
-      - name: lightSeat
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/lightSeat.mjs 2>&1 | tee lightSeat.txt
-      - name: namiCanopy
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/namiCanopy.mjs 2>&1 | tee namiCanopy.txt
-      - name: namiSight2
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/namiSight2.mjs 2>&1 | tee namiSight2.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/depotAim.mjs 2>&1 | tee depotAim.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbvision1453-${{ matrix.mission }}
+          name: kerbcone1459-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
