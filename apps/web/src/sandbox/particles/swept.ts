@@ -82,6 +82,11 @@ export function createSwept(scene: Scene) {
   let bed: InternalTexture | undefined
   const bound = material.onBindObservable.add(() => {
     if (bed) material.getEffect()?._bindTexture('bed', bed)
+    else {
+      const empty = scene.getEngine().emptyTexture
+      material.getEffect()?._bindTexture('bed', empty)
+      material.getEffect()?._bindTexture('land', empty)
+    }
   })
   const mesh = CreateBox('Swept ground', { size: 1 }, scene)
   mesh.material = material

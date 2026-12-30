@@ -11,7 +11,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { pipelineOf } from '../light/pipeline'
 import { airflowGLSL, airUniforms, type Airflow, type Triple } from './airflow'
 import { water, type Ground } from './ground'
-import { prepareIgnition } from './ignition'
+import { prepareIgnition, requestIgnition } from './ignition'
 import { blend, inkGLSL } from './ink'
 import { turbulenceOf } from './noise'
 import { Plots, plotDefines, plotGLSL } from './plots.ts'
@@ -311,15 +311,15 @@ export function createLayer(scene: Scene) {
   const period = 2, phase = [0, 0.5], seeds = [0, 1]
   let look: (() => void) | undefined
 
-  function run(effect: EffectWrapper, target: RenderTargetWrapper, bind: (e: Effect) => void) {
+  function run(effect: EffectWrapper, target: RenderTargetWrapper, bind: (e: Effect) => void, screen = quad) {
     engine.bindFramebuffer(target)
-    quad.setViewport()
+    screen.setViewport()
     engine.setAlphaMode(Constants.ALPHA_DISABLE)
     engine.depthCullingState.depthTest = false
-    quad.applyEffectWrapper(effect)
+    screen.applyEffectWrapper(effect)
     engine.setDepthWrite(false)
     bind(effect.effect)
-    quad.draw()
+    screen.draw()
   }
   function readMaps(e: Effect) {
     const t = maps![now].textures!
@@ -398,7 +398,50 @@ export function createLayer(scene: Scene) {
     mesh.setEnabled(false)
   }
 
+  function grid(size: number, label: string) {
+    return engine.createMultipleRenderTarget({ width: size, height: size }, {
+      label, textureCount: 3, types: [half, half, half], samplingModes: [2, 2, 2],
+      formats: [5, 5, 5], generateDepthBuffer: false, generateDepthTexture: false, generateMipMaps: false,
+    }, true)
+  }
+
+  // Link alone does not create the Metal pipelines for these two formats.
+  // Use one zero-area triangle in throwaway targets. No maps, clock,
+  // terrain samples or dust history from this trial can reach the flight.
+  let prepared = false
+  function prepare() {
+    if (maps || engine.getRenderingCanvas()?.dataset.launch !== 'preparing') return
+    requestIgnition(scene)
+    if (prepared || !stepping.effect.isReady() || !seeing.effect.isReady() || engine._currentRenderTarget) return
+    const trial = new EffectRenderer(engine, { indices: [0, 0, 0] })
+    const alpha = engine.getAlphaMode(), depth = engine.getDepthWrite()
+    const bind = (e: Effect) => {
+      for (const name of e.getSamplers()) e.setTexture(name, name === 'eddies' ? eddies : landMap)
+    }
+    let step: RenderTargetWrapper | undefined, view: RenderTargetWrapper | undefined
+    trial.saveStates()
+    try {
+      step = grid(1, 'dust preparation')
+      view = engine.createRenderTargetTexture(1, {
+        type: half, format: Constants.TEXTUREFORMAT_RGBA, samplingMode: 2, generateDepthBuffer: false, generateMipMaps: false,
+      })
+      run(stepping, step, bind, trial)
+      run(seeing, view, bind, trial)
+      prepared = true
+    } finally {
+      engine.restoreDefaultFramebuffer()
+      trial.restoreStates()
+      engine.setAlphaMode(alpha)
+      engine.setDepthWrite(depth)
+      scene.resetCachedMaterial()
+      step?.dispose()
+      view?.dispose()
+      trial.dispose()
+    }
+  }
+
   return {
+    prepare,
     clear,
     get live() {
       return due > 0
@@ -415,10 +458,7 @@ export function createLayer(scene: Scene) {
       if (!(due > 0) || air.thin) return
       if (!stepping.effect.isReady() || !seeing.effect.isReady()) return
       maps ??= [0, 1].map((i) => {
-        const t = engine.createMultipleRenderTarget({ width: cells, height: cells }, {
-          label: 'dust layer ' + i, textureCount: 3, types: [half, half, half], samplingModes: [2, 2, 2],
-          formats: [5, 5, 5], generateDepthBuffer: false, generateDepthTexture: false, generateMipMaps: false,
-        }, true)
+        const t = grid(cells, 'dust layer ' + i)
         for (const x of t.textures!) engine.updateTextureWrappingMode(x, Constants.TEXTURE_WRAP_ADDRESSMODE, Constants.TEXTURE_WRAP_ADDRESSMODE)
         return t
       })

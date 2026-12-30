@@ -411,6 +411,7 @@ function build(scene: Scene, ship: TransformNode) {
   function draw(shown: boolean) {
     const s = now
     if (!s) return
+    if (!dt && shown && s.near && !s.ended && !s.failed && !air.thin) layer?.prepare()
     if (dt > 0) {
       if (s.near) {
         blown(s)

@@ -75,19 +75,20 @@ export const transparencyPending = (scene: Scene) => transparent.has(scene)
 export const surfacesPending = (scene: Scene) => opaque.has(scene) || transparencyPending(scene)
 
 /** Keep one representative per layout as the builder checks each mesh. */
-export function reserveSurfaces(scene: Scene, mesh: AbstractMesh) {
+export function reserveSurfaces(scene: Scene, mesh: AbstractMesh, pass: 'surface' | 'overlay' = 'surface') {
   if (!mesh.subMeshes?.length || mesh.isDisposed()) return
   for (const part of mesh.subMeshes) {
     const effect = part.effect
     if (!effect || part.indexCount < 3) continue
     const phase = writers.get(effect)
-    if (phase !== 'solid' && phase !== 'cutout' && phase !== 'skyline') continue
+    if (pass === 'surface' && phase !== 'solid' && phase !== 'cutout' && phase !== 'skyline') continue
     const source = part.getRenderingMesh()
     const copies = !!source._thinInstanceDataStorage?.matrixBuffer || !!source.metadata?.streetInstances
     if (source !== mesh || !source.material ||
         effect.defines.includes('#define THIN_INSTANCES') !== copies) continue
     const material = source.material
     const blend = material.needAlphaBlendingForMesh(source)
+    if (pass === 'overlay' && !blend) continue
     const waiting = blend ? transparent : opaque
     const layout = (blend ? material.alphaMode + '/' : '-') + surfaceLayout(source, effect)
     let layouts = reserved.get(effect)
