@@ -177,7 +177,7 @@ void main(){
   fragmentSource:
     String.raw`
 precision highp float;
-varying vec3 vPositionW,vNormalW;
+varying vec3 vPositionW,vNormalW,lumenP,lumenN;
 varying vec4 finish,base;
 uniform float seconds,serial,size,body,rows;
 uniform vec4 wear;
@@ -190,6 +190,9 @@ uniform vec3 plate;
     portDefinitions +
     inkGLSL +
     String.raw`
+float cloudy(vec2 p){
+  return lumenPick(p)*.55+lumenPick(p*2.17+19.)*.3+lumenPick(p*4.61+7.)*.15;
+}
 struct Sheet{float seam,rivets,id;vec2 at,half_;};
 // Sheets cut to fit: every bay is split again and again at its own places,
 // some along a slant, so no two are alike and no joint runs on for long.
