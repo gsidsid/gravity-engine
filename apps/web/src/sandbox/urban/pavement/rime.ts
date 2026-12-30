@@ -2,21 +2,6 @@
 // routes in access/frostWalks stay authoritative. Work on the cold side
 // in the flat metres shared by the pavement and the active roof survey.
 export const streetRime = String.raw`
-// A fragment of the track left when cutting a corner off the inner walk.
-// The heel and forefoot compact separately. A drift can erase either.
-float bootScuff(float along,float across,float grit,float px){
-  float pace=along*1.45;
-  float index_=floor(pace);
-  float hand=2.*mod(index_,2.)-1.;
-  float j=hash(vec2(index_,34.1));
-  vec2 p=vec2((fract(pace)-.5)*.69+.14*(j-.5),across-hand*(.083+.053*j));
-  p.y-=p.x*(hand*.091+j*.29-.14);
-  float heel=length(vec2(max(0.,abs(p.x+.09)-.011),p.y))-.039;
-  float toe=length(vec2(max(0.,abs(p.x-.052)-.043),p.y))-.048;
-  float sole=min(heel,toe)+(grit-.5)*.03;
-  float feather=.013+1.17*px;
-  return (1.-smoothstep(-feather,feather,sole))*(.43+.54*j);
-}
 // walk.xy = distance to each street axis, z = shop setback; w measures
 // distance outside the nearest arcade or its transverse transfer path.
 // The cold strip here runs between the outer limits of the two heating
@@ -42,57 +27,66 @@ void trackedSnow(inout Snow o,inout float heat,vec4 walk,float height,
     heat=max(heat,fade);
     return;
   }
-  // Drift follows the lane; smaller broken lumps and their analytic
-  // slope stay anchored in site space, independent of the moving eye.
+  // The pavement is warmed from two sides. Pavement joints pitch
+  // towards the 57 mm receiving slot at 57% of the kerb apron. Spread
+  // melt water down that seam and along the two worn shoulders, rather
+  // than measuring an equal retreat from both straight heating loops.
+  float chase=walk.y-mix(6.199,walk.z,.57);
+  float inboard=abs(sill-.915)-.915,outboard=walk.y-8.955;
   vec3 clods=bankSlope(siteAt*3.15);
-  float draft=value(siteAt*.71+vec2(.25,-.18)*clods.z);
+  float gust=value(siteAt*.71+vec2(.25,-.18)*clods.z);
   float fine=1.-smoothstep(.017,.063,px);
   float grit=.5;
   if(fine>0.){
-    vec2 gritAt=mat2(14.7,-8.2,9.8,18.6)*walk.xy;
-    grit=mix(.5,value(gritAt+clods.xy*.54+vec2(draft,clods.z)*1.73),fine);
+    vec2 grain=mat2(13.7,-6.2,7.1,17.6)*walk.xy;
+    grit=mix(.5,value(grain+clods.xy*.48+vec2(gust,clods.z)*1.73),fine);
   }
-  // The 57 mm expansion drain in kerbs/kerb.apronJoints runs 57% up
-  // the cant from the heel of the kerb. Runoff catches here in pockets
-  // and fans towards the gutter. Vary both the side and the reach of
-  // the overflow with the site, including opposing bays on one street.
-  float chase=walk.y-mix(6.199,walk.z,.57);
-  float flow=value(vec2(walk.x*.337-chase*.195,chase*.17)+siteAt*.093);
-  float run=.69*flow+.15*draft+.16*clods.z;
-  float throat=abs(chase+.14*(clods.z-.5)+.04*(grit-.5));
-  float cut=(1.-smoothstep(.022,.19+.27*flow,throat))*smoothstep(.41,.74,run);
-  float wash=smoothstep(.586,.826,run+.15*(grit-.5));
-  float thaw=.48*draft+.34*clods.z+.18*grit;
-  float bleed=.069+.43*smoothstep(.18,.87,thaw)+.156*(grit-.5)+.37*wash;
-  // The heated cross-connection clears a full cart width. Heat
-  // carried out of the passage is strongest in the worn diagonal
-  // between the door and the curb walk. The compacted banks on
-  // either side melt back different distances. Do not put snow on
-  // the raised sill or the heated mesh to soften the boundary.
-  float melt=0.;
-  if(walk.w<2.94){
-    float offset=walk.y-(walk.z-2.93);
-    float diagonal=value(vec2((walk.x-.46*offset)*.643,offset*.448)+siteAt*.174);
-    float diagonalWear=1.-smoothstep(.116,.748,abs(offset+.241-.371*walk.w+.43*(draft-.5)));
-    float marginIn=.027+.14*(clods.z-.5)+.085*(grit-.5);
-    float tail=.51+1.06*diagonal+.935*diagonalWear;
-    melt=(1.-smoothstep(marginIn,tail,walk.w))*(.75+.25*diagonalWear);
-    bleed+=min(.41,.45*melt);
+
+  // Low-frequency runout along a gutter. Opposing banks break at
+  // different positions; the two fields cross the path obliquely.
+  // Use the real site position to separate mirrored lease fronts.
+  float a=value(vec2(.316*walk.x-.243*chase,.21*chase)+siteAt*.093);
+  float b=value(vec2(.393*walk.x+.29*chase,-.17*chase)+siteAt*.162+clods.xy*.061);
+  float left=smoothstep(.389,.824,.68*a+.236*gust+.084*clods.z);
+  float right=smoothstep(.397,.806,.693*b+.222*(1.-gust)+.085*clods.z);
+  float crumble=.184*(clods.z-.5)+.115*(grit-.5);
+  float apron=min(inboard-1.175*left*left,outboard-1.246*right*right);
+  float lip=max(.079,.166+crumble+.116*(gust-.5));
+
+  // The three-metre cleared throat opens into the larger dry area
+  // occupied by people turning towards the curb. The exit blends into
+  // either bank at a distance governed by its actual setback.
+  float turn=0.;
+  if(walk.w<2.82&&sill>1.83){
+    float field=min(2.8,sill-.21);
+    float glide=chase+.381*(a-b)+.298*(gust-.5);
+    float fan=1.-smoothstep(.084,.837,abs(glide+.16-.406*walk.w));
+    float tail=min(field,.742+.751*b+.367*a+1.106*fan);
+    turn=1.-smoothstep(.055,tail,walk.w+crumble);
+    apron=min(apron,walk.w-.49*turn);
   }
-  float margin=smoothstep(bleed,bleed+.132+px*1.78,gap);
-  // Broad streaks eroded by passing feet. Avoid an uninterrupted row
-  // of prints: the wandering track comes and goes under fresh powder.
-  float trail=sill-2.42+(flow-.5)*.92;
-  float traffic=smoothstep(.22,.72,draft+.18*(grit-.5));
-  float track=0.;
-  if(abs(trail)<.31&&fine>0.&&traffic>.02)
-    track=bootScuff(walk.x+.38*flow,trail,grit,px)*fine*traffic;
-  float rub=(1.-smoothstep(.04,.41,abs(trail)))*traffic;
-  float scatter=smoothstep(.56,.86,thaw+.13*rub);
-  float slush=min(1.,.84*cut+.67*wash);
-  float pressed=clamp(.82*track+.47*rub+.38*scatter+.31*slush,0.,1.);
-  pressed=max(pressed,.73*melt);
-  float hold=margin*(1.-.76*scatter)*(1.-.78*track)*(1.-.26*rub)*(1.-slush)*(1.-.75*melt);
+  float margin=smoothstep(lip,lip+.138+1.64*px,apron);
+
+  // Crest, compressed shoulder and bare patches. Keep the receiving
+  // slot visible through groups of broken crust. On a stronger flow
+  // the wet edge extends as a shallow fan down the drainage slope.
+  float flow=.58*a+.17*b+.17*gust+.08*clods.z;
+  float runoff=smoothstep(.306,.741,flow);
+  float drain=abs(chase+.086*(clods.z-.5)+.029*(grit-.5));
+  float wash=runoff*(1.-smoothstep(.034,.127+.319*flow,drain));
+  float flood=smoothstep(.634,.863,flow+.118*(grit-.5));
+  // A wandering patch of pressure-polished snow on the shoulder.
+  // The cut follows the drain only briefly. It leaves small interrupted
+  // remnants instead of a row of identical boot prints.
+  float tread=chase-.917*(a-b)-.624*(gust-.5)-.41*turn;
+  float worn=1.-smoothstep(.05,.19+.37*gust,abs(tread)+crumble);
+  float track=worn*smoothstep(.226,.752,.64*b+.25*gust+.11*grit);
+  float gritCut=smoothstep(.468,.91,.55*clods.z+.27*gust+.18*grit);
+  float rub=track*mix(.51,1.,gritCut);
+  float lossAtSlot=min(1.,.914*wash+.74*flood);
+  float pressed=clamp(.61*track+.35*gritCut+.36*lossAtSlot+.63*turn,0.,1.);
+  float hold=margin*(1.-.83*rub)*(1.-lossAtSlot)*(1.-.923*turn);
+  hold*=1.-.784*gritCut*gritCut;
   float loss=(1.-hold)*fade;
   heat=max(heat,loss);
   o.cover*=1.-loss;
