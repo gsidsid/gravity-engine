@@ -1,4 +1,4 @@
-name: Capital kerbwingpost0728 study
+name: Capital kerbsun0749 study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -38,73 +32,65 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
+      - name: Load flight 346 / dustport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
+          run-id: 52675699246
+          name: dustport
+          path: plates/346
+      - name: Load flight 347 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52677534852
+          name: snowport
+          path: plates/347
+      - name: Load flight 352 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52685012262
+          name: dustport
+          path: plates/352
+      - name: Load flight 357 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52692686914
+          name: dustport
+          path: plates/357
       - name: Browser
         if: success() || failure()
         shell: bash
         run: |
           apps/web/node_modules/.bin/playwright install chromium --only-shell
+      - name: Frost
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/sigPress.mjs plates/347/snowport fleet-ordo-road fleet-riva-road 2>&1|tee frost.txt
+      - name: Deck
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/sigPress.mjs plates/352/dustport fleet-sumi-tail fleet-ordo-profile 2>&1|tee deck.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: hatchPane
+          NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
+      - name: Sky
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = snowport ];then THEMES=ice node tools/capital/dispatch/hatchPane.mjs seatplan/live.json 2>&1|tee hatchPane.txt;fi
-      - name: rearBank
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then THEMES=ice node tools/capital/dispatch/rearBank.mjs seatplan/live.json 2>&1|tee rearBank.txt;fi
-      - name: fleetcheck
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 0 4 2>&1 | tee fleetcheck.txt
-      - name: coupe
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
-      - name: rearCrown
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rearCrown.mjs $(if [ "$MISSION" = snowport ];then printf %s rearBank.json;fi) 2>&1 | tee rearCrown.txt
-      - name: rearSweep
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then THEMES=ice SELECTED=1 node tools/capital/dispatch/rearSweep.mjs seatplan/live.json 2>&1|tee rearSweep.txt;fi
-      - name: roadElevation
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" != snowport ];then cp seatplan/live.json "seatplan/${MISSION}.json"; node tools/capital/dispatch/roadElevation.mjs "seatplan/${MISSION}.json" 2>&1|tee roadElevation.txt;fi
-      - name: casementFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          cp seatplan/live.json "seatplan/${MISSION}.json"; PLATES=1 node tools/capital/dispatch/casementFit.mjs "seatplan/${MISSION}.json" 2>&1|tee casementFit.txt
+          node tools/capital/dispatch/sigPress.mjs plates/357/dustport fleet-vesper-road 2>&1|tee real.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbwingpost0728-${{ matrix.mission }}
+          name: kerbsun0749
           retention-days: 2
           path: |
             *.txt
             *.jpg
             *.json
-            *.png
