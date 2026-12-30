@@ -9,10 +9,8 @@ import type { LandData } from '../land/field'
 import { registerRoadbed } from './roadbed'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Meshes/thinInstanceMesh'
-import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration'
-import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { surfaceMaterial } from '../../gpu/surfaces.ts'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { industrialMaterial } from './material.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -26,10 +24,7 @@ import { orders, platformMap, place, tileSize, type Lot, type Batch } from './su
 import { catalog, radius, shape, region } from './works'
 import { routeMapName } from './streets'
 import { chartedPad } from './routes'
-import { vertex, fragment } from './cladding'
 import { pipelineOf } from '../light/pipeline'
-import { bend } from '../land/curve'
-import { settlements } from '../light/settlements'
 import { finish, inAdvance, type Slices } from '../view/slices'
 import { wallsOf } from '../light/facades'
 import { grain, reach, fading } from '../view/detail'
@@ -409,48 +404,8 @@ export function* buildDistricts(
   // retains ownership and the district still works as a standalone module.
   const guide = scene.textures.find((t) => t.name === routeMapName && t.metadata?.districts === plan)
   const light = pipelineOf(scene)
-  const material = new ShaderMaterial(
-    'Industrial finishes',
-    scene,
-    light
-      ? settlements({ vertexSource: vertex, fragmentSource: fragment })
-      : { vertexSource: vertex, fragmentSource: fragment },
-    {
-      defines: [
-        bend(),
-        '#define PROTOTYPE_RADIUS ' + radius.toFixed(4),
-        ...(guide ? ['#define STREETS'] : []),
-      ],
-      attributes: [
-        'position',
-        'normal',
-        'color',
-        'uv',
-        'uv2',
-        'stamp',
-        ...(light ? ['wallSpan', 'wallAt'] : []),
-      ],
-      uniforms: [
-        'world',
-        'viewProjection',
-        'projection',
-        'cameraPosition',
-        'mist',
-        'visibility',
-        'sun',
-        'clockSeconds',
-        'portShare',
-        'signalPaint',
-        'season',
-      ],
-      samplers: ['contact', ...(guide ? ['guideways'] : [])],
-    },
-  )
-  if (light) {
-    surfaceMaterial(material, 'cutout')
-    material.onBindObservable.add(() => material.getEffect()?.setFloat('portShare', light.portShare))
-  }
-  const finishMaterials = districtFinish(scene, material, plan)
+  const material = industrialMaterial(scene, light, !!guide)
+  const finishMaterials = districtFinish(scene, material, plan, !!light)
   const relight = castBuildings(guide, plan)
   const unregister =
     guide && data?.districts === plan && data.theme === world.theme
@@ -532,14 +487,14 @@ export function* buildDistricts(
           material.setVector3('sun', sun)
         }
       }
-      finishMaterials.update(position)
+      finishMaterials.update?.(position)
       relight.focus(position)
       finish?.update(position)
       rails?.update(time, position)
       material
         .setFloat('clockSeconds', time)
         .setColor3('mist', scene.fogColor)
-        .setFloat('visibility', Math.min(0.85, Math.max(0.04, scene.fogDensity * 964)))
+      if (!light) material.setFloat('visibility', Math.min(0.85, Math.max(0.04, scene.fogDensity * 964)))
       for (const step of refresh) step(time, position)
     },
     dispose() {

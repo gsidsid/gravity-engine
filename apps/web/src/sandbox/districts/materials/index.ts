@@ -14,8 +14,12 @@ let inkData: Uint8Array | undefined
 
 /** District meshes are excluded from the flight probe. The probe owns
  * the sky and landscape, including their lifetime across scene changes. */
-export function districtFinish(scene: Scene, material: ShaderMaterial, plan: District[]) {
-  const neighbours = frontage(plan)
+export function districtFinish(
+  scene: Scene,
+  material: ShaderMaterial,
+  plan: District[],
+  deferred = false,
+) {
   const relief = new RawTexture(
     (finishData ??= makeSwatch()),
     swatchSize,
@@ -43,23 +47,29 @@ export function districtFinish(scene: Scene, material: ShaderMaterial, plan: Dis
   mask.name = 'District enamel masks'
   mask.wrapU = mask.wrapV = Texture.CLAMP_ADDRESSMODE
   mask.anisotropicFilteringLevel = 4
+  material.setTexture('alloy', relief).setTexture('enamel', mask)
+  const dispose = () => {
+    relief.dispose()
+    mask.dispose()
+  }
+  // The flight lighting stage owns reflections for all materials. Only
+  // standalone inspections need a private cube and nearby wall survey.
+  if (deferred) return { dispose }
+  const neighbours = frontage(plan)
   material
-    .setTexture('alloy', relief)
-    .setTexture('enamel', mask)
     .setArray4('frontMin', neighbours.lower)
     .setArray4('frontMax', neighbours.upper)
     .setFloat('frontCount', 0)
   // The picture of the surroundings comes late. Another shader for it would be the
   // largest of all a second time, so until then it is an empty one with no share.
   // An engine that draws nothing, as in the tests, can't make one.
-  const nothing =
-    !scene.getEngine().getRenderingCanvas()
-      ? undefined
-      : new RawCubeTexture(
-          scene,
-          Array.from({ length: 6 }, () => new Uint8Array(4)),
-          1,
-        )
+  const nothing = !scene.getEngine().getRenderingCanvas()
+    ? undefined
+    : new RawCubeTexture(
+        scene,
+        Array.from({ length: 6 }, () => new Uint8Array(4)),
+        1,
+      )
   const show = (cube?: BaseTexture) => {
     const seen = cube ?? nothing
     if (seen) material.setTexture('districtRadiance', seen)
@@ -89,8 +99,7 @@ export function districtFinish(scene: Scene, material: ShaderMaterial, plan: Dis
     dispose() {
       material.removeTexture('districtRadiance')
       nothing?.dispose()
-      relief.dispose()
-      mask.dispose()
+      dispose()
     },
   }
 }
