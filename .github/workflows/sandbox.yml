@@ -1,4 +1,4 @@
-name: Capital kerbthaw30 study
+name: Capital kerbknee30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,50 +38,21 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: seatedScan
+      - name: lanternChest
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/seatedScan.mjs seatplan/live.json 2>&1 | tee seatedScan.txt
-      - name: pressureGL
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureGL.mjs 2>&1 | tee pressureGL.txt
-      - name: powderRun
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/powderRun.mjs seatplan/live.json 2>&1 | tee powderRun.txt
-      - name: slipstorm
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/slipstorm.mjs 2>&1 | tee slipstorm.txt;fi
+          SHEET=1 THEMES=$name node tools/capital/dispatch/lanternChest.mjs 2>&1 | tee lanternChest.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbthaw30-${{ matrix.mission }}
+          name: kerbknee30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
