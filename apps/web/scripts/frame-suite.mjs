@@ -30,6 +30,26 @@ function pictureSizes(job, frames) {
   return sizes
 }
 
+// renderer-motion samples host counters in Node every 250 ms. Check the
+// same interval as routeCpu, including the leading and trailing edges.
+// A gap says nothing about *why* the browser did or didn't submit frames.
+function cpuCoverage({ cpu, frames }) {
+  const start = frames?.find(f => f.at >= 0)?.frameBeganMs, end = frames?.at(-1)?.ms
+  if (!Array.isArray(cpu) || !(end > start)) return { status: 'unavailable' }
+  const ticks = cpu.map(c => c?.ms).filter(t => Number.isFinite(t) && t >= start && t <= end)
+  let previous = start, fromMs = start, gapMs = 0
+  for (const t of [...ticks, end]) {
+    if (t - previous > gapMs) {
+      fromMs = previous
+      gapMs = t - previous
+    }
+    previous = t
+  }
+  // Allow scheduling jitter. Only flag gaps exceeding three periods.
+  const status = gapMs > 3 * 250 ? 'incomplete' : ticks.length < 2 ? 'unavailable' : 'covered'
+  return { status, samples: ticks.length, fromMs, gapMs }
+}
+
 // Depth-matched samples, distinct from the one column below the camera.
 // A reason explains a short sample. It never removes a quality warning.
 function terrainSamples(frames) {
@@ -168,6 +188,11 @@ export function measurement(job, data, visual = false) {
   const row = { job, adapter, gpu, host: data.host, baselineCpuPercent: r?.baselineCpuPercent,
     flightCpuPercent: r?.flightCpuPercent, errors, warnings: [] }
   try {
+    if (!visual) {
+      row.cpuCoverage = isLive ? { status: 'unavailable' } : cpuCoverage(r)
+      if (row.cpuCoverage.status === 'incomplete')
+        row.warnings.push('CPU sampler gap of ' + Math.round(row.cpuCoverage.gapMs) + ' ms')
+    }
     if (device?.trace) row.warnings.push('instrumented command trace')
     if (device?.uploads) row.warnings.push('instrumented upload trace')
     if (isLive) {
@@ -190,6 +215,9 @@ export function pair(before, after) {
   if (after.job.plot || before?.job.plot) return { excluded: 'direct maneuver chart only' }
   if (!before) return { excluded: 'no baseline' }
   if (before.job.site !== after.job.site && after.job.change) return { excluded: after.job.change }
+  const gaps = [before, after].flatMap((r, i) => r.cpuCoverage?.status === 'incomplete' ?
+    [i ? 'candidate' : 'baseline'] : [])
+  if (gaps.length) return { excluded: 'CPU sampler gap in ' + gaps.join(' and ') }
   if ([before, after].some(r => r.status !== 'measured' || r.adapter !== 'hardware'))
     return { excluded: 'requires two clean hardware timings' }
   const key = ({ job, gpu, host: { load, ...machine }, route }) => ({ job, gpu, machine, route })
@@ -242,6 +270,7 @@ function print(row) {
     row.phaseWait != null && 'aligned after ' + row.phaseWait + ' frames',
     host && [host.cpu, host.cores + ' CPUs', (host.memory / 2 ** 30).toFixed(1) + ' GiB', host.platform, host.browser].join(' '),
     baselineCpuPercent != null && 'CPU ' + baselineCpuPercent + '%→' + (flightCpuPercent ?? '?') + '%',
+    row.cpuCoverage?.status === 'unavailable' && 'no interval CPU samples',
     adapter, gpu?.vendor, gpu?.architecture, gpu?.description,
     comparison && (comparison.excluded ?? comparison.fpsPercent.toFixed(1) + '% vs baseline'),
     ...row.warnings, ...row.errors].filter(Boolean).join(' | '))

@@ -142,6 +142,59 @@ test('pairs exclude software, changed paths and CPU drift without adjusting FPS'
   assert.equal(a.cadence.fps, .5)
 })
 
+test('a host sampler interruption disqualifies either side without rewriting the browser stall', () => {
+  // Copper scope75c. Compact the intervening frames, retaining the measured
+  // window, all independent CPU ticks, and the last two canvas submissions.
+  const d = replay()
+  const timings = [
+    [20710.2, 20722.7, 20722.7], [20731, 20751.6, 20752.1], [23277.4, 23295.5, 23295.6],
+    [24428.4, 24454.8, 24455.2], [26755.2, 26782.4, 26782.5], [35203, 35313.7, 35314.3],
+  ]
+  for (const [i, [frameBeganMs, ms, t]] of timings.entries()) {
+    Object.assign(d.frames[i], { frameBeganMs, ms })
+    d.submissions[i].t = t
+  }
+  d.flightCpuPercent = 39.2
+  d.cpu = [20931.9, 21183.9, 21434.9, 21697.9, 21950.9, 22202.9, 22469.9, 22729.9,
+    23012.9, 23287.9, 35029.9, 35282.9].map(ms => ({ ms }))
+  const row = measurement(forest, d)
+  assert.equal(row.status, 'degraded')
+  assert.equal(row.cpuCoverage.samples, 12)
+  assert.equal(row.cpuCoverage.fromMs, 23287.9)
+  assert.deepEqual(row.warnings, ['CPU sampler gap of 11742 ms'])
+  assert.equal(row.flightCpuPercent, 39.2)
+  assert.equal(row.cadence.worstMs.toFixed(1), '8531.8')
+  d.cpu = Array.from({ length: 59 }, (_, i) => ({ ms: 20731 + i * 250 }))
+  const steady = measurement(forest, d)
+  assert.equal(steady.status, 'measured')
+  assert.equal(steady.cpuCoverage.status, 'covered')
+  assert.deepEqual(row.cadence, steady.cadence)
+  assert.deepEqual(row.zoom, steady.zoom)
+  assert.equal(pair(steady, steady).fpsPercent, 0)
+  assert.match(pair(row, steady).excluded, /CPU sampler gap in baseline$/)
+  assert.match(pair(steady, row).excluded, /CPU sampler gap in candidate$/)
+  assert.match(pair(row, row).excluded, /baseline and candidate/)
+})
+
+test('CPU sampler coverage includes measured edges and distinguishes an absent recording', () => {
+  const d = replay()
+  const legacy = measurement(forest, d)
+  assert.equal(legacy.cpuCoverage.status, 'unavailable')
+  assert.equal(measurement(port, launch()).cpuCoverage.status, 'unavailable')
+  const start = d.frames[1].frameBeganMs, end = d.frames.at(-1).ms
+  const ticks = Array.from({ length: 32 }, (_, i) => ({ ms: start + (i + 1) * 250 }))
+  d.cpu = [{ ms: -5000 }, ...ticks, { ms: end + 5000 }]
+  const row = measurement(forest, d)
+  assert.equal(row.cpuCoverage.samples, ticks.length)
+  assert.equal(row.cpuCoverage.gapMs, 250)
+  assert.equal(pair(row, legacy).fpsPercent, 0)
+  for (const cpu of [ticks.slice(3), ticks.slice(0, -3), [ticks[0]], []]) {
+    const partial = measurement(forest, { ...d, cpu })
+    assert.equal(partial.cpuCoverage.status, 'incomplete')
+    assert.deepEqual(partial.cadence, row.cadence)
+  }
+})
+
 test('serial jobs retain failures, resume only completed recordings, and refuse stale builds', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'frame-suite-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
