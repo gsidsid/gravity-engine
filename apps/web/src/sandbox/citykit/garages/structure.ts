@@ -1,3 +1,4 @@
+import { deckPier } from './deckPier'
 import { type V, Z, Y } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { tile } from '../../port/kit'
@@ -16,10 +17,10 @@ export function frame(b:Yard){
   const edge=rampX+rampHalf
   for(const x of [edge+.37,-3.478,3.378,u-1.39]){
     box(b.frame,x,6.384,v-.952,.52,4.504,.886,.051)
-    box(b.stone,x,8.333,v-1.036,.841,.769,1.022,.046)
+    if(!mid)box(b.stone,x,8.333,v-1.036,.841,.769,1.022,.046)
   }
   slab(iron,edge+.052,u-.526,v-.782,v-.417,landing,5.181)
-  box(b.skin,(edge+u-.495)*.5,5.145,v-.716,u-edge-.332,.164,.668)
+  deckPier(b)
   slab(b.frame,edge+.035,edge+.298,b.end+.021,v-.55,landing-.058,5.047)
   // Protect the passenger side of the grade. The wall rises with the
   // road along the outside. The upper rail meets the return above it.
@@ -63,7 +64,6 @@ export function frame(b:Yard){
     for(const x of [-3.434,3.402,u-1.425]){
       const z=v-.523
       box(steel,x,6.736,z,.356,3.083,.155,.021)
-      box(b.paint,x,5.796,z+.066,.546,1.135,.136,.023)
       if(fine){
         box(seal,x,6.956,z+.105,.176,1.286,.07)
         box(b.light,x,7.038,z+.144,.083,.894,.034)
