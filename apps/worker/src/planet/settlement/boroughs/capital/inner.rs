@@ -385,7 +385,7 @@ impl Works<'_, '_> {
                 if a + length + 180 > half {
                     length = half - a
                 }
-                let gap = if key.word() % 7 == 0 { 18 } else { 5 };
+                let gap = if key.word().is_multiple_of(7) { 18 } else { 5 };
                 let u = (length / 2 - gap).min(334);
                 if u >= 68 {
                     let run = Rect {
@@ -603,8 +603,8 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
         // Keep the opposite three corners and both through streets intact.
         let mut fund = Stream(p.seed ^ 0xa8a84246);
         let funded = (p.main || core > 0.3) && fund.word() % 5 < 2;
-        let corner = if fund.word() % 2 == 0 { -1 } else { 1 };
-        let bank = if fund.word() % 2 == 0 { -1 } else { 1 };
+        let corner = if fund.word().is_multiple_of(2) { -1 } else { 1 };
+        let bank = if fund.word().is_multiple_of(2) { -1 } else { 1 };
         let campus = funded
             .then(|| {
                 lib.campus(
@@ -778,7 +778,7 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
                             if rest > 0 && rest < 32 {
                                 score -= rest as f64 * 0.058;
                             }
-                            if core > 0.12 && rest >= 32 && rest < 54 && depth >= 32 {
+                            if core > 0.12 && (32..54).contains(&rest) && depth >= 32 {
                                 score -= 1.;
                             }
                             score -= f64::from((depth - 2 * v).max(0)) * 0.09;
@@ -868,7 +868,8 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
 // the two site levels. Each face accepts at most one crossing. The centre of
 // a public road and the joint on its opposite side meet at the same point.
 pub(super) fn link(plots: &[Option<SiteFit>], t: &mut Town, sky: &Grid) {
-    let mut ends: HashMap<(i32, i32), Vec<(usize, usize, Point)>> = HashMap::new();
+    type Abutment = (usize, usize, Point);
+    let mut ends: HashMap<(i32, i32), Vec<Abutment>> = HashMap::new();
     let mut pairs = vec![];
     for (i, p) in plots.iter().enumerate() {
         let Some(p) = p else {
@@ -1202,7 +1203,7 @@ fn ground_floors(
                     }
                 }
                 let length = ceiling - foot + 9.;
-                if length < 55. || length > 912. {
+                if !length.is_nan() && !(55. ..=912.).contains(&length) {
                     continue;
                 }
                 towers[i] = [index as i32, x, z];

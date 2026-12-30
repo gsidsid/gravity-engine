@@ -241,13 +241,9 @@ fn interpolate_noise<const DERIVATIVE: bool>(r: V, corners: &[[[V; 2]; 2]; 2]) -
     let side = |a: usize| [(r[a], 1. - u[a], -d[a]), (r[a] - 1., u[a], d[a])];
     let (wide, high, deep) = (side(0), side(1), side(2));
     let mut out = [0.; 4];
-    for z in 0..2 {
-        let (at_z, w_z, e_z) = deep[z];
-        for y in 0..2 {
-            let (at_y, w_y, e_y) = high[y];
-            for x in 0..2 {
-                let (at_x, w_x, e_x) = wide[x];
-                let g = corners[z][y][x];
+    for (plane, &(at_z, w_z, e_z)) in corners.iter().zip(&deep) {
+        for (row, &(at_y, w_y, e_y)) in plane.iter().zip(&high) {
+            for (&g, &(at_x, w_x, e_x)) in row.iter().zip(&wide) {
                 let value = dot(g, [at_x, at_y, at_z]);
                 let all = w_x * w_y * w_z;
                 out[0] += value * all;

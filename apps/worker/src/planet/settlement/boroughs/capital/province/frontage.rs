@@ -152,11 +152,12 @@ impl Letting<'_> {
         while back - line >= 36 {
             let mut left = start;
             let mut deepest = 0;
-            let mut target = if course == 0 && back - line >= 88 && self.die.word() % 3 != 0 {
-                back - line
-            } else {
-                (back - line).min(59)
-            };
+            let mut target =
+                if course == 0 && back - line >= 88 && !self.die.word().is_multiple_of(3) {
+                    back - line
+                } else {
+                    (back - line).min(59)
+                };
             let mut floor = course;
             while front - left >= 52 {
                 let reserved = anchor.filter(|_| course == 0 && left == start);
@@ -280,14 +281,14 @@ pub(super) fn develop(town: &mut Town, plan: &Plan, b: Block, book: &[Design], l
         })
         .flatten();
     for (i, (a, d)) in [(-1, -1), (1, 1), (-1, 1), (1, -1)].into_iter().enumerate() {
-        let kind = if i < 2 || agent.die.word() % 3 == 0 {
+        let kind = if i < 2 || agent.die.word().is_multiple_of(3) {
             agent.use_code
         } else if i == 2 {
             1
         } else {
             0
         };
-        let turn = i as u32 == face && q.v > 94. && agent.die.word() % 4 != 0;
+        let turn = i as u32 == face && q.v > 94. && !agent.die.word().is_multiple_of(4);
         let reserved = campus.filter(|_| i == corner);
         agent.quadrant(a, d, turn && reserved.is_none(), kind, reserved);
     }

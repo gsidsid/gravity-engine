@@ -144,7 +144,7 @@ fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
     if !matches
         || version != FORMAT
         || decks.len() != town.landings.len()
-        || data.len() % ROW != 0
+        || !data.len().is_multiple_of(ROW)
         || count == 0
         || count > 2_000_000
     {
