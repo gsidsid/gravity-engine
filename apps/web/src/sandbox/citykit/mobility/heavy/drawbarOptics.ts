@@ -291,7 +291,121 @@ export const haulMeter = String.raw`
                   base=mix(base,vec3(.052,.06,.065),plug);
                   base+=.133*(1.-smoothstep(.003,.005+aa,nail));
                   if(v.z<.048)base*=.63;
+                  if(workSeat){
+                    // A split clamp and recessed break at the formed
+                    // return of the monitor. The operator-facing display
+                    // remains shaded from this side of the housing.
+                    float w=v.z>.048?lid.x:v.z-.049;
+                    float seam=max(w,lid.y);
+                    float returnEdge=1.-smoothstep(.001,.006+aa,abs(seam+.004));
+                    float saddle=1.-smoothstep(-aa,aa,max(abs(v.x+.022)-.041,
+                      abs(v.y+size.y-.023)-.023));
+                    float ear=1.-smoothstep(.004,.008+aa,abs(abs(v.x+.022)-.036));
+                    base+=workGrade*(vec3(.112,.121,.114)*returnEdge+
+                      saddle*(vec3(.086,.081,.067)+.11*ear));
+                  }
                   cabin=base*fill;
                 }
               }
+`
+
+// A one-piece suspension seat uses a waterproof side bolster folded
+// around a separate fabric insert. The web parks through a metal guide
+// just below the shoulder. Use the normal of the actual rounded pad,
+// with no texture or separate ray for the return at the edge.
+export const haulHarness = String.raw`
+              if(workSeat){
+                vec3 n=paddingNormal;
+                float sky=max(0.,dot(n,vec3(-.348,.819,.455)));
+                float grazingPad=1.-min(1.,abs(dot(n,D)));
+                float coverWidth=rest?.115:.19-.038*smoothstep(.07,.178,r.y);
+                float line=abs(r.x)-coverWidth;
+                float face=smoothstep(.16,.77,abs(n.z));
+                float field=(1.-smoothstep(-.01,.005+aa,line))*face;
+                float stitch=1.-smoothstep(.001,.004+aa,abs(line+.005));
+                float turn=1.-smoothstep(.001,.006+aa,abs(line-.009));
+                float seam=1.-smoothstep(.001,.005+aa,abs(r.z-.021));
+                vec3 edging=vec3(.084,.094,.102);
+                vec3 pad=mix(edging,cloth,field);
+                pad+=.061*face*stitch;
+                pad*=1.-.41*face*turn-.42*seam;
+                if(!rest){
+                  // Pressed lumbar inserts and the clipped metal bezel.
+                  float crossline=abs(r.y+.046)-.071;
+                  float inset=1.-smoothstep(-.039,.01+aa,crossline);
+                  float cord=abs(fract((r.y+.007)*31.25)-.5)*.032;
+                  float groove=1.-smoothstep(.001,.004+aa,cord);
+                  pad*=1.-.21*field*inset*groove;
+                  if(r.z>.0){
+                    float rise=size.y-.064;
+                    vec2 d=r.xy-vec2(-.157,rise);
+                    float web=d.x+.76*d.y;
+                    float strap=1.-smoothstep(.019,.025+aa,abs(web)*.796);
+                    float binding=1.-smoothstep(.001,.003+aa,abs(abs(web)-.022));
+                    vec3 belt=vec3(.054,.061,.066)+.042*binding;
+                    pad=mix(pad,belt,strap*(1.-smoothstep(.004,.013+aa,d.y)));
+                    float slot=max(abs(d.x)-.041,abs(d.y)-.013);
+                    float ferrule=1.-smoothstep(-.006,.002+aa,abs(slot)-.004);
+                    pad=mix(pad,vec3(.342,.304,.245),ferrule);
+                  }else{
+                    float flap=max(abs(r.x)-.151,abs(r.y+.074)-.073);
+                    pad=mix(pad,edging,1.-smoothstep(-aa,aa,flap));
+                  }
+                }else{
+                  // A dark turned-under lower seam where the restraint
+                  // keys into the back. The rear cap is impact vinyl.
+                  if(r.z<.0)pad=mix(pad,edging,.68);
+                  pad*=.65+.35*smoothstep(-.051,.017,r.y);
+                }
+                float raking=sky*sky;
+                vec3 coverLight=pad*(.517+1.044*sky)+.089*grazingPad*grazingPad+.132*raking*raking;
+                upholstery=mix(upholstery,coverLight,workGrade);
+              }
+`
+
+// On the long cabs the column is longer than the depth of the meter
+// housing. Fit a shrouded pedestal from the back of the hub down into
+// that housing. The front and back plugs share their face datums.
+export const haulColumn = String.raw`
+            if(workSeat){
+              // Coordinates relative to the hub. The casing overlaps
+              // its shaft by 9 mm at the short end of the travel.
+              vec3 hub=vec3(.046,.039,stem*.5);
+              vec3 o=delta-vec3(0.,-.023,stem*.5-.009);
+              vec3 nearPlane=(-hub*dir-o)*inv;
+              vec3 farPlane=(hub*dir-o)*inv;
+              float shaft=max(nearPlane.x,max(nearPlane.y,nearPlane.z));
+              if(shaft>.0&&shaft<min(closest,min(farPlane.x,min(farPlane.y,farPlane.z)))){
+                vec3 cut=o+D*shaft;
+                float cap=1.-smoothstep(.004,.011+aa,abs(abs(cut.z)-hub.z+.016));
+                float fold=abs(fract(cut.z*54.+.5)-.5);
+                float highlight=max(.0,1.-(hub.y-cut.y)*138.);
+                vec3 rubber=vec3(.055,.069,.076)*(.79+.42*fold+.77*highlight);
+                cabin=(rubber+vec3(.136,.139,.127)*cap)*fill;
+                closest=shaft;
+              }
+            }
+`
+
+// An oval grip milled flat at the top and bottom. Roll a 34 mm grip
+// off the strip centreline. The centre marker is an unpowered inlay.
+export const haulWheel = String.raw`
+                if(workSeat){
+                  vec3 finish=vec3(.183,.188,.179);
+                  if(rim<.0){
+                    float roll=clamp(rimShape/.017,-1.,1.);
+                    float edge=max(0.,1.-roll*roll);
+                    float sun=smoothstep(-.126,.115,r.y);
+                    float grain=1.-smoothstep(.002,.005+aa,abs(k.x-.098));
+                    finish=vec3(.061,.071,.073)*(.82+.69*edge+.51*sun-.46*grain);
+                    finish+=.099*edge*edge*sun;
+                    float mark=(1.-smoothstep(.009,.013+aa,k.x))*step(.078,r.y);
+                    finish+=vec3(.29,.167,.039)*mark;
+                  }
+                  if(hub<0.){
+                    float edge=1.-smoothstep(.002,.006+aa,abs(hub+.009));
+                    finish=vec3(.069,.083,.088)+.078*edge;
+                  }
+                  wheel=mix(wheel,finish,workGrade);
+                }
 `
