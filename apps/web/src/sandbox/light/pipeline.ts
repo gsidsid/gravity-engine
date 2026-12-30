@@ -46,12 +46,12 @@ import { Bloom } from './bloom'
 import { Temporal } from './temporal'
 import { cloudsOverShader } from '../sky/overlay.wgsl.ts'
 import { filmShader } from './film.wgsl.ts'
+import { shadeStage } from './shade.wgsl.ts'
 import {
   smoothShader,
   growShader,
   meterShader,
   resolveShader,
-  shadeShader,
   shrinkShader,
 } from './passes'
 import { coatingDepth, fittedCoat, mantle, uncovered } from './climate'
@@ -321,8 +321,7 @@ export class Pipeline {
         uniformNames,
         samplerNames,
       })
-    const eye = ['lens', 'clip', 'observer'],
-      main = ['depthMap', 'emission', 'surfaceNormal', 'surfaceBase', 'surfaceMeta']
+    const eye = ['lens', 'clip', 'observer']
     this.stages = {
       shroud: stage(
         'hot air',
@@ -346,12 +345,12 @@ export class Pipeline {
         [...eye, 'full', 'stride', 'level', 'pathCorner'],
         ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase'],
       ),
-      shade: stage(
-        'shading',
-        shadeShader(traced),
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'overview', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
-        [...main, ...(traced ? ['bounceMap', 'mirrorMap'] : []), 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
-      ),
+      shade: new EffectWrapper({
+        engine: this.engine,
+        name: 'Light • shading',
+        shaderLanguage: ShaderLanguage.WGSL,
+        ...shadeStage(traced),
+      }),
       resolve: !controls || (this.temporal && !this.temporalCheck) ? undefined : stage(
         'supersampling',
         resolveShader,
@@ -1047,7 +1046,6 @@ export class Pipeline {
     effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
     effect.setFloat4('airMass', ...frame.haze).setFloat('overview', frame.overview)
-    effect.setMatrix('toSite', this.toSite)
     this.creeping(effect)
     effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
     effect.setFloat4('dustTone', ...frame.dust.tone, frame.dust.foot)

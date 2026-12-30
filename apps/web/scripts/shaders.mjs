@@ -14,6 +14,7 @@ async function sweep({ first, size, streetsOnly }) {
   const drifts = await load('light/drifts'), snow = await load('light/snow')
   const { weatherVertex, soakShader, ...rain } = await load('light/rain')
   const passes = await load('light/passes')
+  const lighting = await load('light/shade.wgsl')
   const { bend } = await load('land/curve')
   const lawn = await load('genesis/lawn.wgsl')
   const { crowns } = await load('genesis/crowns.wgsl')
@@ -87,8 +88,8 @@ async function sweep({ first, size, streetsOnly }) {
     ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, flowers, shrubs, ferns, crowns, crossed, limbs, stock, herbs, timber, leaves })
       .map(([name, source]) => [name + ' ' + environment, { ...source, shaderLanguage: lit.shaderLanguage },
         ...(environment === 'woodland' ? ['WOODLAND'] : [])])),
-    ['probe lighting', { fragmentSource: passes.shadeShader(false) }],
-    ['path lighting', { fragmentSource: passes.shadeShader(true) }],
+    ['probe lighting', { fragmentSource: lighting.shadeShader(false), shaderLanguage: lit.shaderLanguage, attachments: 1 }],
+    ['path lighting', { fragmentSource: lighting.shadeShader(true), shaderLanguage: lit.shaderLanguage, attachments: 1 }],
     ...Object.entries({ ...snow, ...rain, ...passes })
       .filter(([, source]) => typeof source === 'string' && /void main/.test(source))
       .map(([name, fragmentSource]) => [name, { fragmentSource }]),

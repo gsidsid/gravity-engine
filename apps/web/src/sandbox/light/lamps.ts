@@ -15,50 +15,6 @@ export type Lamp = {
 }
 export const lampLimit = 8
 
-/** In `lampsAt`, H and a2 follow the shading stage: N, V unit vectors, F0 the
- * mirror colour, body the diffuse one. */
-export const lampsGLSL = String.raw`
-uniform vec4 lampFrom[${lampLimit}],lampTo[${lampLimit}];
-uniform vec3 lampColor[${lampLimit}];
-uniform float lamps;
-vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
-  vec3 sum=vec3(0.);
-  float nv=clamp(dot(N,V),.02,1.),a=rough*rough;
-  vec3 R=reflect(-V,N);
-  for(int i=0;i<${lampLimit};i++){
-    if(float(i)>=lamps)break;
-    vec3 A=lampFrom[i].xyz-P,D=lampTo[i].xyz-lampFrom[i].xyz;
-    float reach=lampFrom[i].w,radius=lampTo[i].w,l2=max(1e-6,dot(D,D));
-    // Diffuse light comes mostly from the nearest part of the source.
-    float t=clamp(-dot(A,D)/l2,0.,1.);
-    vec3 L=A+D*t;
-    float d=length(L);
-    if(d>reach)continue;
-    L/=max(d,1e-4);
-    float window=1.-pow(d/reach,4.);window*=window;
-    // Seen from close by, a long source fills more of the sky than a point.
-    float fall=window/(d*d+radius*radius+.5*d*sqrt(l2));
-    float facing=dot(N,L);
-    float nl=clamp((facing+min(.4,radius/max(d,radius)))/(1.+min(.4,radius/max(d,radius))),0.,1.);
-    vec3 light=lampColor[i]*fall;
-    sum+=light*body*.3183*(nl+(leaf?.3*max(0.,-facing):0.));
-    // The highlight comes from the part nearest to the mirrored ray.
-    float rd=dot(R,D),k=clamp((dot(R,A)*rd-dot(A,D))/max(1e-6,l2-rd*rd),0.,1.);
-    vec3 S=A+D*k,off=dot(S,R)*R-S;
-    S+=off*clamp(radius/max(length(off),1e-4),0.,1.);
-    float sd=max(length(S),1e-3);S/=sd;
-    vec3 H=normalize(S+V);
-    float nh=max(0.,dot(N,H)),vh=clamp(dot(V,H),0.,1.),sl=max(0.,dot(N,S));
-    float wide=clamp(a+radius/(2.*sd),0.,1.),a2=max(1e-5,a*a),spread=a/max(a,wide);
-    float dd=nh*nh*(a2-1.)+1.;
-    float lobe=a2/(3.14159*dd*dd)*spread*.5/max(1e-4,sl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(sl*sl*(1.-a2)+a2));
-    // The leaves of a spray point every way, so they glitter and never flash.
-    sum+=(leaf?.08:1.)*light*sl*min(lobe,40.)*(f0+(1.-f0)*pow(1.-vh,5.));
-  }
-  return sum;
-}
-`
-
 const from = new Float32Array(lampLimit * 4),
   to = new Float32Array(lampLimit * 4),
   color = new Float32Array(lampLimit * 3)
