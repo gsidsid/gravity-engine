@@ -1,4 +1,4 @@
-name: Capital kerbimprint1127 study
+name: Capital kerbhoist1138 study
 on:
   workflow_dispatch:
 permissions:
@@ -49,16 +49,28 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/printRacks.mjs 2>&1 | tee printRacks.txt
-      - name: depotLensFit
+      - name: garage
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/depotLensFit.mjs 2>&1 | tee depotLensFit.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee garage.txt
+      - name: headroom
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/headroom.mjs 2>&1 | tee headroom.txt
+      - name: passageBus
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/passageBus.mjs 2>&1 | tee passageBus.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbimprint1127-${{ matrix.mission }}
+          name: kerbhoist1138-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
