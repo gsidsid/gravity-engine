@@ -1,4 +1,4 @@
-name: Capital kerbneontube30 study
+name: Capital kerbcartouche30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,27 +38,13 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load flight 347 / snowport
+      - name: Load seatplan
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52677534852
-          name: snowport
-          path: plates/347
-      - name: Load flight 355 / dustport
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52690391513
-          name: dustport
-          path: plates/355
-      - name: Load flight 355 / spaceport
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52690391513
-          name: spaceport
-          path: plates/355
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Browser
         if: success() || failure()
         shell: bash
@@ -69,18 +55,35 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Bloom
+      - name: hatchPane
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) plate="plates/355/spaceport range-avenue-terrace";; dustport) plate="plates/355/dustport copper-avenue-terrace";; snowport) plate="plates/347/snowport fleet-ordo-road fleet-riva-road";; esac
-          node tools/capital/dispatch/opticBench.mjs $plate 2>&1|tee opticBench.txt
+          if [ "$MISSION" = snowport ];then THEMES=ice node tools/capital/dispatch/hatchPane.mjs seatplan/live.json 2>&1|tee hatchPane.txt;fi
+      - name: rearBank
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then THEMES=ice node tools/capital/dispatch/rearBank.mjs seatplan/live.json 2>&1|tee rearBank.txt;fi
+      - name: fleetcheck
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 0 4 10 11 12 13 14 17 2>&1 | tee fleetcheck.txt
+      - name: coupe
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbneontube30-${{ matrix.mission }}
+          name: kerbcartouche30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             *.jpg
             *.json
+            *.png

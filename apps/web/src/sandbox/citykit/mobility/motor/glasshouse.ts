@@ -12,7 +12,7 @@ export type Post = [foot:number, head:number, width:number, height:number]
 type Hole = [V,V,V,V]
 const len = (a:V,b:V)=>Math.hypot(...sub(a,b))
 
-function aperture(b:Car, p:Hole, out:V, side:boolean, backed:boolean, blind=false) {
+function aperture(b:Car, p:Hole, out:V, side:boolean, backed:boolean, blind=false, crown=0) {
   const { t, fine, mid, model } = b
   const h = (len(p[0],p[3])+len(p[1],p[2]))/2
   const w = (len(p[0],p[1])+len(p[3],p[2]))/2
@@ -60,7 +60,13 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, backed:boolean, blind=fals
       for(let q=0;q<4;q++) {
         const u=q===1||q===2?r:l
         const v=q<2?0:1
-        const normal=nrm(pos(u-.002,v),pos(u+.002,v),pos(u,v+.004),n)
+        // A ruled pane stretches one small luminaire over its full height.
+        // Use the tangent of the specified longitudinal bow at the head
+        // and sill, retaining the transverse crown, surveyed gasket,
+        // wash arm and cabin rays on the original chords.
+        const dv=pos(u,v+.004)
+        const tangent=crown ? add(dv,mul(n,.004*4*crown*(1-2*v))) : dv
+        const normal=nrm(pos(u-.002,v),pos(u+.002,v),tangent,n)
         const i=first+2*q
         uv[i]=(side?-1:1)*(.25+(model+.0625+.875*u)/32)
         uv[i+1]=-10-v
@@ -174,7 +180,10 @@ export function innerCard(b:Car,f:Frame,s:number,a:V,c:V){
 
 type Opening = {hand:number;index:number;draw:(b:Car,p:Hole)=>void}
 export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Opening,
-    roof?:(b:Car,s:number)=>void, backed=b.model===3) {
+    roof?:(b:Car,s:number)=>void, backed=b.model===3,
+    // The landau callback on gauge four belongs to the Ordo alone.
+    // Other curved lights opt in at the body drawing.
+    backlightBow=b.model===4 && roof ? .012 : 0) {
   const {t,model,mid}=b
   const foot=(i:number,s:number):V=>{
     const [z]=posts[i],r=rib(f,z)
@@ -188,7 +197,8 @@ export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Open
   for(const s of sides) {
     const i=s>0?last:0
     const a=head(i,-s), c=head(i,s), d=foot(i,s), e=foot(i,-s)
-    aperture(b,[a,c,d,e],[0,0,s],false,backed)
+    const crown=s<0 ? backlightBow : 0
+    aperture(b,[a,c,d,e],[0,0,s],false,backed,false,crown)
     // Continuous lintel behind the pressure seal, tied to the top skin.
     if(!roof)t.beam(black,add(a,[0,.016,-s*.016]),add(c,[0,.016,-s*.016]),.068,.063)
     for(let j=1;j<=last;j++){
