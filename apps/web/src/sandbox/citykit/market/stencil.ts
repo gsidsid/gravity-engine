@@ -8,6 +8,7 @@ import { cutout, harness, haze, linen, mesh, mill, oxide, pewter, runoff, tar } 
 import { cheek, flaps, push, shoe } from './machinery.ts'
 import { bins, jobs, signCase, sill } from './trade.ts'
 import { dustHood, endWheel, journal, printCabinet, inkLine } from './printRoom.ts'
+import { apron } from './wearKit.ts'
 import { cashbox } from './cashbox.ts'
 import { encoder } from './radio.ts'
 import { cup, glaze } from './pottery.ts'
@@ -167,12 +168,13 @@ function pattern(b:Bench){
   for(const s of sides){
     const x=-.921+s*.391
     journal(b,c,s)
-    g.pipe(aged(iron,.696),[x-.123,c[1],c[2]],[x+.117,c[1],c[2]],.107,n)
+    // The axle ends beneath the bronze sleeve on both journals.
+    g.pipe(aged(iron,.696),[x-.1,c[1],c[2]],[x+.1,c[1],c[2]],.107,n)
     endWheel(b,c,s)
     g.box(aged(m.trim,.731),[x,.198,.004],[.164,.164,.87],.011)
   }
   dustHood(b)
-  g.band(aged(brass,.818),c,-.277,.273,.426,0,.021,n*2)
+  g.band(aged(brass,.662),c,-.277,.273,.426,0,.021,n*2)
   // The winding already supplies the hub. Turn the exposed ridges only;
   // the inside and side faces of a closed annulus would be buried.
   for(let j=-3;j<=3;j++){
@@ -183,9 +185,10 @@ function pattern(b:Bench){
   g.box(ash,[.493,.494,-.053],[1.861,.737,.951],.019)
   g.box(aged(m.inlay,.687),[.567,.461,.406],[1.561,.593,.209],.029)
   screen(b,[.574,.449,.519],1.286,'7042',aged(linen,.958))
-  sill(b,[.503,level,.037],1.927,1.078,aged(nickel,.906))
+  sill(b,[.503,level,.037],1.927,1.078,aged(nickel,.694))
   cashbox(b,[1.069,level,.241],'42')
   printCabinet(b)
+  apron(b)
   inks(b,[.174,level,.212],4)
   jobs(b,[.557,level,-.307],1.267,['30','45','57','74'],.717)
   // Keep the fixed trough 15 mm below the flange at bottom dead centre.
