@@ -222,7 +222,58 @@ float riseOf(ivec2 t,vec3 from,vec2 way,float d,float h){
   if(rise>1.3&&!blocked(from+vec3(0.,1.,0.),normalize(vec3(way.x,.015,way.y)),d+1.))return .7;
   return max(0.,rise);
 }
+// The 9 tail rays have zero supply after 1.1/.13 m and their origins
+// shift by at most .2*|WIND| m. The other rays stop after 6 m and 3 m.
+// At normal wind their combined reachable height is [.28,.414] above
+// the sample. If no static leaf even touches this expanded box the
+// entire wind integral is the unmodified, open accumulation.
+bool openToWind(vec2 at,float h){
+  float wind2=dot(WIND,WIND);
+  if(!(wind2>=.90&&wind2<=1.10&&roots.x>=0.&&roots.z==0.&&roots.w==1.))return false;
+  vec3 p=vec3(at.x,h+.35,at.y),r=vec3(9.,.15,9.);
+  vec3 lo=p-r,hi=p+r;
+  // Match the packed tree and instance-return sentinel in walk().
+  // An occupied leaf or either search limit takes the full ray path.
+  int node=int(roots.x),pending[12],n=0;
+  bool inSolid=false;
+  for(int visit=0;visit<80;visit++){
+    if(node<0){
+      if(inSolid||n>=12)return false;
+      int first=(-node-1)>>3;
+      if(((-node-1)&7)!=1)return false;
+      vec4 a=cell(first),b=cell(first+1),c=cell(first+2);
+      vec3 q=vec3(dot(a.xyz,p)+a.w,dot(b.xyz,p)+b.w,dot(c.xyz,p)+c.w);
+      // Descend into this assembly with its inverse placement from walk().
+      // The absolute rows bound the rotated or scaled half extents. Pad
+      // for roundoff in both the position and the inverse translation.
+      vec3 e=r+vec3(.02)+abs(p)*.00001;
+      vec3 d=vec3(dot(abs(a.xyz),e),dot(abs(b.xyz),e),dot(abs(c.xyz),e))+abs(vec3(a.w,b.w,c.w))*.00001+.0001;
+      lo=q-d;hi=q+d;node=int(cell(first+3).x);
+      inSolid=true;pending[n++]=1000000000;
+      continue;
+    }
+    vec4 a=cell(node),b=cell(node+1),c=cell(node+2),e=cell(node+3);
+    bool left=all(lessThanEqual(a.xyz,hi))&&all(greaterThanEqual(b.xyz,lo));
+    bool right=all(lessThanEqual(c.xyz,hi))&&all(greaterThanEqual(e.xyz,lo));
+    int i=int(a.w)+65536*int(c.w),j=int(b.w)+65536*int(e.w);
+    if(left&&right){
+      if(n>=12)return false;
+      pending[n++]=j;
+    }
+    if(left||right)node=left?i:j;
+    else{
+      if(n==0)return true;
+      node=pending[--n];
+      if(node==1000000000){
+        if(n==0)return true;
+        inSolid=false;lo=p-r;hi=p+r;node=pending[--n];
+      }
+    }
+  }
+  return false;
+}
 float drifted(ivec2 t,vec2 at,float h,float open_){
+  if(openToWind(at,h))return open_;
   float supply=min(1.1,bed.x*4.),tail=0.,bank=0.,keep=1.,sum=0.;
   vec2 across=vec2(-WIND.y,WIND.x);
   vec3 from=vec3(at.x,h+.28,at.y);
