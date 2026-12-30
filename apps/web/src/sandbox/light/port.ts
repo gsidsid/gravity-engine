@@ -23,8 +23,26 @@ import { fleetGLSL } from './vehicles'
 // of. The light stage does the rest. ./stock.ts says which substance a colour is.
 
 const list = (values: readonly number[]) => values.map((v) => v.toFixed(3)).join(',')
+
+// The bodywork position is already available in vehicle metres in
+// lumenP. On these undecaled road panels only, use its otherwise unused
+// second copy for a world-oriented offset without the city translation.
+// Display stages need their yaw here. Glazing carries the cabin ray.
+const pressDatum = String.raw`
+#if defined(LUMEN) && defined(MOTOR_TRACTION) && defined(THIN_INSTANCES) && defined(UV1) && defined(PORT_FACE) && defined(DIFFUSE) && defined(VERTEXCOLOR) && !defined(PROFILE_PANES) && !defined(CITY_SHAPES)
+  #define MOBILE_PRESS_DATUM
+  bool pressDatumAt(vec2 demand,vec3 card,float band){
+    if(demand.y>=0.||demand.x>3.5||abs(band+1.)>.25)return false;
+    float id=card.x;
+    bool privateCoat=abs(card.z-69.)<.5&&((id>9.5&&id<14.5)||abs(id-17.)<.5);
+    bool fleetCoat=abs(card.z-72.)<.5&&(abs(id-220.)<.5||abs(id-224.)<.5);
+    return privateCoat||fleetCoat;
+  }
+#endif
+`
+
 export const portDefinitions =
-  surfaceOutputs +
+  pressDatum + surfaceOutputs +
   response +
   apron +
   fixings +
@@ -114,7 +132,7 @@ export const portDepth = String.raw`
 `
 
 export const portVertex = {
-  definitions: `varying vec3 lumenP,lumenN;`,
+  definitions: pressDatum + `varying vec3 lumenP,lumenN;`,
   end: String.raw`
   {
     #if defined(THIN_INSTANCES) && !defined(PROFILE_PANES)
@@ -123,6 +141,10 @@ export const portVertex = {
       vec3 lumenScale=vec3(1.);
     #endif
     ${portDepth}
+    #ifdef MOBILE_PRESS_DATUM
+      if(pressDatumAt(motorDemand.zw,portFace.xyz,uv.y))
+        componentP=mat3(finalWorld)*positionUpdated;
+    #endif
     lumenP=positionUpdated*lumenScale;
     lumenN=normalUpdated/lumenScale;
     #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && defined(MOTOR_TRACTION)
@@ -472,7 +494,14 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   vec3 wn=N,ln=${kind === 'metal' ? 'n' : 'vec3(0.,1.,0.)'};
   #ifdef DIFFUSE
   if(dot(bump,bump)>1e-7){
-    vec3 a1=dFdx(vPositionW),a2=dFdy(vPositionW);
+    // At 4.6 km, adjacent world positions can differ in 0.49 mm
+    // steps. A press crown measured from those steps becomes a comb
+    // across the reflection. Subtract the translation before rasterising.
+    vec3 datum=vPositionW;
+    #ifdef MOBILE_PRESS_DATUM
+      if(pressDatumAt(motorLights,fitted.xyz,vDiffuseUV.y))datum=componentP;
+    #endif
+    vec3 a1=dFdx(datum),a2=dFdy(datum);
     // World gradient whose derivatives match the object-space ones.
     vec3 r1=cross(a2,wn),r2=cross(wn,a1);
     float det=dot(a1,r1);
