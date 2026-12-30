@@ -10,7 +10,9 @@ export function millCourse(g: Works, first: number) {
     previous?.(p, face)
     for (let i = first; i < last; ++i) {
       const f = 4 * i
-      if (face[f] !== -1 || face[f + 1] !== 0 || face[f + 2] !== 76 || p[i * 3 + 1] !== 0) continue
+      // Undoing Works.fit on a broad street can leave a sub-nanometre
+      // residual at the zero deck. Preserve every actual step and inset.
+      if (face[f] !== -1 || face[f + 1] !== 0 || face[f + 2] !== 76 || Math.abs(p[i * 3 + 1]) > 1e-10) continue
       face[f + 1] = -272 - p[i * 3 + 2]
     }
   }

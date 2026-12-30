@@ -10,6 +10,7 @@ import type { Works } from '../../port/kit'
 import { way, across, hands, mix, stop, type Paint } from './surface'
 import { pocket } from './sections'
 import { course, lay } from './finish'
+import { stitchTracks } from './seams'
 import { crossing, detector, turn } from './crossing'
 
 // Draw one approach from the crosswalk toward its actual end. The other
@@ -107,7 +108,9 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
   }
   if (banks) for (const bay of banks) if (bay.dx === dir) rainRoad(g,d,p,bay)
   if(edge>=20.31)reflectors(g,d,p,dir)
+  const start = g.g.idx.length
   lay(g, d, dir, dir)
+  stitchTracks(g.g, start)
 }
 
 // The 9.8 m road crossing is a two-lane carriageway with sidewalks.
