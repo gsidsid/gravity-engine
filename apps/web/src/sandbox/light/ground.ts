@@ -323,10 +323,15 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       // blades are smaller than a pixel. Wet leaves are a little smoother.
       gRough=mix(gRough,mix(.91,.72,sat(climateAir.y)*(1.-exposedSoil)),.62*shed_*low.a);
     }
-    gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
-    gAo=mix(gAo,sat(illumination.g*(1.-.5*shade))*(1.-.58*roots.y)*mattedLight.y,low.a);gCrease=mix(gCrease,1.,low.a);
-    gSun=mix(gSun,illumination.r*(1.-.91*flecked)*(1.-.92*roots.x)*mattedLight.x,low.a);
-    gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
+    if(low.a>0.){
+      // A complete chart means the colour samples arrived. The land below
+      // still varies, especially in gaps under trees. Keep its relief and
+      // light. Close to the eye chartDeep darkens the feet of actual blades.
+      float openTurf=mix(.55,.86,sat(max(1.45*biome.w,1.24*shade)))*(1.-1.36*chartDeep);
+      vec3 growth=mix(cover_,gTone,openTurf);
+      gTone=mix(gTone,mix(growth,natural(brush.rgb),brush.a),low.a);
+      gN=normalize(mix(gN,normalize(side.xyz),.13*low.a));
+    }
   }
 #endif
   // Crowns are not in the traced scene. They hide most of the sky from the soil,
