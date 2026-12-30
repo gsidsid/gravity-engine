@@ -196,14 +196,8 @@ export function reflector(a: Shop, x: number) {
     const l=side(i,.68-h/2,12.355), r=side(j,.68-h/2,12.413)
     const lt=side(i,.68+h/2,12.355), rt=side(j,.68+h/2,12.413)
     const n: V = [hand*.058,0,-s*Math.abs(j-i)]
-    t.face([l,r,rt,lt],ice ? amber : tape,n)
-    t.face([l,r,side(j,r[1],12.431),side(i,l[1],12.431)],liner,[0,-1,0])
-    t.face([lt,rt,side(j,rt[1],12.431),side(i,lt[1],12.431)],base,[0,1,0])
-    for (const end of [true,false]) {
-      const u=end ? j : i
-      t.face([end ? r : l,end ? rt : lt,side(u,lt[1],12.431),side(u,l[1],12.431)],
-        liner,[end ? hand : -hand,0,0])
-    }
+    a.cassette(ice ? amber : tape,ice ? edge : dry ? trace : zinc,base,true,
+      l,r,lt,rt,12.431,n)
     if (!fine) continue
     const q=x+hand*(w-.043)
     t.box(base,side(q,.678,12.414),[.072,.147,.034])
