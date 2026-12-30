@@ -1,3 +1,5 @@
+import { aggregate, lapSeal } from '../../citykit/mobility/ordinary/aggregate.ts'
+
 // Paving on the road model and commercial plots. Keep wear in metres.
 // Site coordinates carry large repairs across model boundaries. The
 // short strokes and grooves use the local drawing for sub-centimetre work.
@@ -18,6 +20,9 @@ export const streetWear = String.raw`
   // on their original charts. Both shader paths use this same datum.
   float chain=-224.-fitted.y;
   bool viaduct=(coat==76||coat==77)&&abs(fitted.x+1.)<.001&&chain>.438&&chain<12.402;
+  float streetAxis=-272.-fitted.y;
+  bool localRoad=coat==76&&abs(fitted.x+1.)<.001&&abs(streetAxis)<7.;
+  bool trafficCourse=coat==76&&(localRoad||viaduct);
   float shoulder=0.,sweep=0.,wash=0.;
   vec2 world=siteP.xz;
   float bank=.5,scuff=.5,bed=.5,stone=.5,fines=.5,pitting=0.,grit=0.;
@@ -27,19 +32,24 @@ export const streetWear = String.raw`
     scuff=siteNoise(world*vec2(.327,.48)+bank*.62);
     if(roadRange>0.)bed=siteNoise(world*.0371+vec2(17.4,5.2));
     if(viaduct){
-      // Follow first and pitch in motorways/timetable and the .84 m
-      // tyre offsets in ordinary/wear. Ribbons in all three lanes meet
-      // continuously even when a curved panel changes detail level.
+      // Follow first and pitch in motorways/timetable. The .84 m wide
+      // fleet datum also carries narrower passenger axles. Blend their
+      // histories without displacing the authored roller stock edges.
       float lane=chain-(2.42+3.76*clamp(floor((chain-.54)/3.76),0.,2.));
       float wander=(bank-.5)*.109+(scuff-.5)*.063;
-      float track=abs(abs(lane+wander)-.84);
+      float track=abs(lane+wander);
       float blur=min(.194,span*.76);
       // Churn varies with broad patches of exposed aggregate, not with
       // the model origin. Confining that variation to the contact bell
       // keeps the nominal binder continuous at a lane change or joint.
       float grainLoad=smoothstep(.29,.741,.48*bed+.418*bank+.102*scuff);
       float pressure=.448+.513*grainLoad;
-      float channel=1.-smoothstep(.033-blur,.219+.061*grainLoad+blur,track);
+      // Half tracks from fleet/schedule: cars .714, service .783,
+      // shuttles .819 and freight .857. Keep the middle slightly more
+      // polished than either furthest shoulder of the traffic mix.
+      float lightAxle=1.-smoothstep(.041-blur,.201+.027*grainLoad+blur,abs(track-.714));
+      float loadAxle=1.-smoothstep(.047-blur,.222+.046*grainLoad+blur,abs(track-.849));
+      float channel=mix(loadAxle,lightAxle,.353)+.127*min(loadAxle,lightAxle);
       wheel=asphalt*channel*roadRange*pressure;
       // Restore nominal binder roughness before applying pressure.
       // A close-in engraved band is already .208 smoother. Rebuild
@@ -57,10 +67,12 @@ export const streetWear = String.raw`
       }
     }
     if(closeRange>0.){
-      // Exposed aggregate clumps in the binder. Chips span 5–18 mm
-      // and their pale arris and occluded underside share one contour.
-      stone=siteNoise(at*6.31+.581*scuff);
-      if(span<.064)fines=mix(.5,siteNoise(at*24.8+stone*.56),1.-smoothstep(.013,.064,span));
+      // Registered road faces follow the site through curvature, shears
+      // and changes of model origin. Other drawings retain their own
+      // local treatment, including all markings, concrete and metal.
+      vec2 originP=trafficCourse?world:at;
+      stone=siteNoise(originP*6.31+.581*scuff);
+      if(span<.064)fines=mix(.5,siteNoise(originP*24.8+stone*.56),1.-smoothstep(.013,.064,span));
       pitting=(1.-smoothstep(.159,.346,fines*.61+stone*.39))*closeRange;
       grit=closeRange*((stone-.5)*.277+(fines-.5)*.226)-.292*pitting;
       // The inserted roller strips are 570 mm wide, spanning all axle
@@ -68,7 +80,8 @@ export const streetWear = String.raw`
       // Roll off its tint AND roughness before the edge, so a light raking
       // across loose sand never reveals a pair of unbroken ruler lines.
       if(!viaduct&&wheel>.5&&outside>.5){
-        float distanceToRoller=abs(abs(abs(at.y)-2.35)-.849);
+        float station=localRoad?streetAxis:at.y;
+        float distanceToRoller=abs(abs(abs(station)-2.35)-.849);
         float offset=(bank-.5)*.065+(scuff-.5)*.092;
         float cuff=.119+offset+(stone-.5)*.085+(fines-.5)*.067;
         float width=max(.024,cuff);
@@ -82,7 +95,13 @@ export const streetWear = String.raw`
         // binder before windblown mineral and the final wet coat apply.
         brightness*=1.-margin*mix(.166,.145,dry);
       }
-      if(grainRange>0.){
+      if(trafficCourse){
+        // Leave more of the tint and normal range for individual
+        // clasts than for the broad weather bands in their bedding.
+        grit*=.614;
+        pitting*=.729;
+${aggregate}
+      }else if(grainRange>0.){
         vec2 lattice=mat2(38.24,-17.28,17.28,38.24)*at;
         float key=siteHash(floor(lattice));
         vec2 point=fract(lattice)-.5+.265*(fract(key*vec2(38.91,61.39))-.5);
@@ -137,6 +156,12 @@ export const streetWear = String.raw`
       mottling*=.46;
       grit*=.81;
     }
+    if(trafficCourse){
+      mottling*=.801;
+      // Broad binder. Overlapping passes leave a restrained yet
+      // unbroken contact sheen below the resolvable aggregate.
+      surface-=wheel*(.013+.028*closeRange);
+    }
     rub=wheel*glaze;
     float chip=marked*closeRange*clamp(1.37*pitting+.12-.25*scuff,0.,1.);
     if(viaduct)chip*=.49;
@@ -167,6 +192,7 @@ export const streetWear = String.raw`
       brightness*=1.+asphalt*sweep*(.043+.126*polish)-paintLoss-.042*polish;
       surface+=.118*paintLoss-.033*polish+.031*sweep*asphalt;
       damage=clamp(.372*pitting+.691*paintLoss,0.,1.);
+${lapSeal}
     }else if(roadRange>0.&&outside>.5){
       vec2 pitch=vec2(6.32,5.57);
       vec2 bay=(world+vec2(8.14,-3.79))/pitch;
@@ -329,7 +355,7 @@ export const streetWear = String.raw`
       float wave=siteNoise(wind*vec2(.239,1.34)+vec2(scuff*.7,bank*1.83));
       // On a street section the longitudinal local axis begins at
       // the junction and the slot drain starts at 5.77 m from crown.
-      float reach=abs(at.y);
+      float reach=abs(localRoad?streetAxis:at.y);
       float verge=smoothstep(3.81,5.58,reach)*(1.-smoothstep(5.81,6.59,reach));
       float tail=.419*wave+.263*bank+.166*bed+.159*scuff+.226*dustBed
         +.162*verge*asphalt+.193*(stone-.5)+.15*(fines-.5);
@@ -337,6 +363,9 @@ export const streetWear = String.raw`
       float grains=smoothstep(.59,.844,tail+.184*(stone-.5)+.17*(fines-.5));
       float sand=clamp(.706*banked+.294*grains,0.,1.)*roadRange*acrossPaint*
         (1.-.79*wheel-.63*sidewalk);
+      // Accumulation is strongest where the kerb traps dust. Traffic
+      // lifts the loose surface, leaving exposed stone between drifts.
+      if(localRoad)sand*=.65+.31*verge+.04*dustBed;
       pavementTint+=sand*vec3(3.216,1.782,.697);
       surface=mix(surface,.887,sand);
       depression=mix(depression,.951,.76*sand);

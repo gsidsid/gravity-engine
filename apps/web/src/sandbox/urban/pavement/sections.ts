@@ -1,3 +1,4 @@
+import { millCourse } from '../../citykit/mobility/ordinary/millCourse.ts'
 import { curbWalk } from '../../citykit/access/frostWalks'
 import { leadIn, stencil } from '../../citykit/kerbs/approachWear'
 import { median } from '../../citykit/kerbs/median'
@@ -13,6 +14,7 @@ import { across, way, stop, hands, mix, type Paint, fill, strip, boundary, stree
 // For the touring altitude keep *widths* in metres, fit only the run.
 // The crossing, both bridge sills and the end pockets stay fixed size.
 export function intersection(g: Works, p: Paint, long=true) {
+  const first = g.g.pos.length / 3
   g.heatedFloor(() => {
     ladderProfile(g, p)
     const edge=long?leadIn:stop
@@ -31,9 +33,11 @@ export function intersection(g: Works, p: Paint, long=true) {
     }
     for (const dir of hands) lay(g,d,dir,dir)
   })
+  millCourse(g, first)
 }
 
 export function carriage(g: Works, p: Paint) {
+  const first = g.g.pos.length / 3
   g.heatedFloor(() => {
     strip(g,0,100,-.066,.066,p.asphalt,metal.asphalt)
     for(const s of hands){
@@ -57,6 +61,7 @@ export function carriage(g: Works, p: Paint) {
       fill(g, [[x, 5.77*s], [100, 5.957*s], [100, way*s], [x, way*s]], p.seam, metal.grate)
     }
   })
+  millCourse(g, first)
 }
 
 export const pocket = (link: number) => (link === 2 ? 0 : link === 1 ? 32 : 20)
@@ -184,6 +189,7 @@ export function skyline(g: Works, p: Paint, use: number, plaza: boolean) {
     return
   }
   const dye = mix(p.paver, p.dye[use], 0.52)
+  const first = g.g.pos.length / 3
   g.heatedFloor(() => {
     strip(g, -168, 168, -.066, .066, p.asphalt, metal.asphalt)
     for (const s of hands) {
@@ -217,4 +223,5 @@ export function skyline(g: Works, p: Paint, use: number, plaza: boolean) {
         (x, z) => (Math.abs(z) < 20 ? p.shade : Math.abs(x) > 100 ? dye : p.paver),
       )
     }
+  millCourse(g, first)
 }
