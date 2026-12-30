@@ -231,13 +231,14 @@ export function sow(o: Order): Plot {
   return { id: o.id, level: o.level, ...pack(list, x0, z0, span, share) }
 }
 /** Blades as the card reads them, sorted by rank already. */
-function pack(list: readonly sward.Leaf[], x0: number, z0: number, side: number, share: number) {
+function pack(list: readonly sward.Card[], x0: number, z0: number, side: number, share: number) {
   const blades = new ArrayBuffer(list.length * bladeBytes)
   const u16 = new Uint16Array(blades),
     u8 = new Uint8Array(blades)
   const ranks = new Uint32Array(33)
   const half = (v: number) => Math.round(clamp(v) * 15)
-  list.forEach((b, i) => {
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i]
     const q = i * bladeBytes
     u16[q / 2] = place(b.x - x0, side)
     u16[q / 2 + 1] = place(b.z - z0, side)
@@ -255,12 +256,13 @@ function pack(list: readonly sward.Leaf[], x0: number, z0: number, side: number,
     u8[q + 12] = byte(b.rank / share)
     u8[q + 13] = dead ? 255 : Math.min(254, byte(b.age))
     const c = dead ? b.old : b.fresh
+    if (!c) throw new Error('A dead blade requires its straw colour')
     const five = (v: number, top: number) => Math.round(Math.sqrt(clamp(v)) * top)
     u16[q / 2 + 7] = five(c[0], 31) * 2048 + five(c[1], 63) * 32 + five(c[2], 31)
     // Bin the exact byte read by the GPU. A value just above a bucket
     // boundary can round down, and still be visible at that boundary.
     ranks[Math.min(32, Math.floor((u8[q + 12] / 255) * 32) + 1)]++
-  })
+  }
   for (let k = 1; k <= 32; k++) ranks[k] += ranks[k - 1]
   return { blades, count: list.length, ranks }
 }
@@ -323,14 +325,15 @@ export function sowFar(o: Expanse): Plot {
       ) > 0.2
     )
   }
-  const list = bareGround(turf, o.ground, false) ? [] : [
+  const blades = bareGround(turf, o.ground, false) ? [] : [
     ...sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
       share: 1,
       cell: side / 32,
       thatch: 0,
       apart,
-    }),
-  ].filter((b) => free(b.x, b.z))
+    }, 'card'),
+  ]
+  const list = o.room ? blades.filter((b) => free(b.x, b.z)) : blades
   if (!o.minimum) list.sort((a, b) => a.rank - b.rank)
   const plot = { id: o.id, level: o.ring, ...pack(list, x0, z0, side, 1) }
   return o.minimum ? bySight(plot, o.minimum) : plot
