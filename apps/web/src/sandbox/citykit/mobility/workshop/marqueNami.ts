@@ -1,8 +1,8 @@
-import { type Car, sides, iron, seal } from '../../../urban/fleet/schedule'
-import { type Body, chalk, flint, orbit, rail, repeater, teal } from './marqueShell'
+import { type Car, sides, iron } from '../../../urban/fleet/schedule'
+import { type Body, chalk, flint, orbit, repeater, teal } from './marqueShell'
 import { end, pin, top } from '../heavy/form'
 import type { V } from '../../../vessel/geometry'
-import { press, roll } from '../motor/pressingDie'
+import { press } from '../motor/pressingDie'
 import { coal, edge, garnet } from './shop'
 import { namiEnds } from './namiEnds'
 import { namiDoors } from './namiDoors'
@@ -50,20 +50,12 @@ export const nami:Body={
 
 function roof(b:Car){
   const {t,mid,fine}=b
-  roll(b,orbit,[[-1.083,.486,.028,.014,0,1.569],[-.714,.559,.041,.024,0,1.628],
-    [-.219,.598,.035,.016,0,1.684],[.339,.543,.028,.017,0,1.681],
-    [.586,.492,.024,.014,0,1.663]])
   // Small ceramic aerial and compliant rearward whip on a rubber boot.
   edge(b,[0,1.714,-.491],top,coal,.152,.254,.086,.032)
   t.pipe(coal,[0,1.683,-.536],[0,1.79,-.604],.034,mid?12:6,.017)
   t.pipe(flint,[0,1.781,-.603],[0,1.851,-.711],.011,mid?10:6,.006)
   if(!mid)return
-  for(const s of sides){
-    roll(b,seal,[[-1.056,.019,.023,.009,s*.449,1.571],[-.71,.024,.023,.01,s*.517,1.633],
-      [-.221,.023,.021,.009,s*.561,1.687],[.342,.022,.019,.011,s*.509,1.68],
-      [.567,.021,.014,.008,s*.431,1.664]])
-    if(fine)pin(b,[s*.059,1.715,-.478],top,.008)
-  }
+  if(fine)for(const s of sides)pin(b,[s*.059,1.715,-.478],top,.008)
 }
 
 // Bridge the lower demister and the main screen with one swept hinge
@@ -89,18 +81,37 @@ function transit(b:Car){
 // lower pane to the inner edge of the ceramic roof gutter.
 function liftgate(b:Car){
   const {t,mid,fine}=b
-  roll(b,chalk,[[-1.536,.589,.016,.009,0,1.443],[-1.467,.643,.031,.016,0,1.462],
-    [-1.353,.647,.043,.025,0,1.481],[-1.207,.619,.043,.023,0,1.503]])
-  edge(b,[0,1.445,-1.542],end(-1),garnet,.462,.02,.071,.006)
+  // A shallow visor shares the crown at the hinge line. The lower
+  // pressure ledge sweeps forward to the two jambs. The repeater is
+  // sunk under the lip, where the underside can shade its clear lens.
+  const stations=fine?[0,.277,.422,.524,.585,.616]:
+    mid?[0,.292,.487,.569,.616]:[0,.486,.616]
+  const rows=[...stations.slice(1).reverse().map(x=>-x),...stations].map(x=>{
+    const u=Math.abs(x)/.616,w=u*u,sweep=.083*w*w
+    const y=1.425-.011*w-.022*w*w
+    const p=(z:number,h:number):V=>[x,y+h*(1-.366*w),z+sweep*(-z-1.25)/.211]
+    const foot=p(-1.269,-.036)
+    if(!fine)return [foot,p(-1.439,-.026),p(-1.456,-.014),p(-1.458,.013),
+      p(-1.412,.021),p(-1.314,.044),p(-1.27,.032),foot]
+    return [foot,p(-1.363,-.031),p(-1.439,-.024),p(-1.449,-.019),p(-1.451,-.013),
+      p(-1.45,.004),p(-1.459,.006),p(-1.461,.011),p(-1.455,.015),p(-1.429,.018),
+      p(-1.382,.028),p(-1.328,.042),p(-1.304,.043),p(-1.287,.036),p(-1.266,.015),foot]
+  })
+  press(b,coal,rows,-1,0,fine?6:3)
+  press(b,flint,rows,-1,fine?6:3,fine?8:4)
+  press(b,b.ink,rows,-1,fine?8:4)
+  for(const j of [0,rows.length-1]){
+    const r=rows[j]
+    const p:V=[r[0][0],1.392,-1.319]
+    for(let i=1;i<r.length;i++)t.face([p,r[i-1],r[i]],coal,[j?1:-1,0,0])
+  }
+  edge(b,[0,1.419,-1.464],end(-1),garnet,.431,.014,.046,.004)
   transit(b)
   for(const s of sides){
-    t.beam(orbit,[s*.779,1.039,-2.078],[s*.61,1.427,-1.351],.064,.087,mid?.013:0)
     t.beam(iron,[s*.776,1.038,-2.069],[s*.828,.979,-1.826],.036,.035,mid?.008:0)
     if(!mid)continue
-    edge(b,[s*.438,1.45,-1.389],end(-1),coal,.103,.044,.072,.009)
-    t.pipe(flint,[s*.481,1.438,-1.384],[s*.39,1.438,-1.384],.017,fine?14:8)
-    if(!fine)continue
-    t.beam(seal,[s*.775,1.057,-2.061],[s*.611,1.43,-1.362],.017,.025)
+    edge(b,[s*.438,1.41,-1.396],end(-1),coal,.083,.029,.076,.008)
+    if(fine)t.pipe(flint,[s*.468,1.41,-1.388],[s*.403,1.41,-1.388],.012,10)
   }
 }
 
@@ -124,6 +135,5 @@ function paintwork(b:Car){
   for(const s of sides){
     namiDoors(b,s,nami.frame)
     repeater(b,s,nami.frame,.227)
-    rail(b,s,nami.posts,chalk)
   }
 }

@@ -13,12 +13,20 @@ const slate=metal.cord(0x222428), wool=metal.cord(0x384443)
 // Tuck the coloured neck pad into the same cover as the headrest.
 // This keeps the chrome posts and the crown visible through the open
 // sash without intersecting a second solid with the front of the pad.
-function neck(b:Car,x:number,z:number,cloth:typeof lining){
+function neck(b:Car,x:number,z:number,cloth:typeof lining,front:boolean){
   const {t,fine}=b
+  // The front passenger pad rests one detent lower. Each folded rear
+  // pad remains on the passenger centreline, independent of bench split.
+  const height=front?1.244:1.166
+  const centre=front?(x<0?1.345:1.309):1.219
+  const wide=(front?(x<0?.133:.127):.146)/.135
+  const deep=(front?(x<0?.071:.063):.061)/.073
+  const thick=(front?(x<0?.066:.061):.054)/.077
   for(const s of sides){
-    const u=x+s*.064
-    if(fine)t.pipe(steel,[u,1.222,z-.206],[u,1.304,z-.201],.009,6)
-    else t.beam(steel,[u,1.222,z-.206],[u,1.304,z-.201],.018,.018)
+    const u=x+s*.062
+    const a:V=[u,height-.026,z-.182],c:V=[u,height+.045,z-.193]
+    if(fine)t.pipe(steel,a,c,.01,7)
+    else t.beam(steel,a,c,.018,.018)
   }
   const rows:V[][]=[]
   const ribs=fine?[
@@ -27,7 +35,7 @@ function neck(b:Car,x:number,z:number,cloth:typeof lining){
     [-.141,.113,.056,1.329],[-.126,.092,.038,1.313],
   ]:[[-.272,.086,.052,1.345],[-.204,.135,.077,1.346],[-.126,.092,.038,1.313]]
   for(const [d,w,h,y] of ribs){
-    const p=(u:number,v:number):V=>[x+w*u,y+h*v,z+d]
+    const p=(u:number,v:number):V=>[x+wide*w*u,centre+(y-1.346+h*v)*thick,z-.191+(d+.2)*deep]
     const a=p(-1,.24)
     rows.push(fine?[a,p(-.88,.72),p(-.61,.955),p(0,1),p(.61,.955),p(.88,.72),
       p(1,.24),p(.96,-.57),p(.734,-.935),p(0,-1),p(-.734,-.935),p(-.96,-.57),a]
@@ -53,12 +61,25 @@ function seat(b:Car,s:number,front:boolean){
   const at=(u:number,v:number,d:number):V=>[x+u,v,z+d]
   const lower=b.theme==='ice'?metal.cord(0x384958):b.theme==='badlands'?metal.cord(0x574c40):wool
   const cloth=b.theme==='ice'?metal.cord(0x616666):b.theme==='badlands'?metal.cord(0x87482a):saddle
-  // Door metal covers the runners. The opposite window only exposes
-  // the tops of the rear pair, so carry the bolster contour down to a
-  // single stamped tub and keep the neck and post stations identical.
   t.box(cast,at(0,.676,-.016),[.329,.146,.329])
-  neck(b,x,z,cloth)
-  if(!front||!fine){
+  neck(b,x,z,front?cloth:lower,front)
+  if(!front){
+    // A broad 60/40 rear bench. Each back hinges over its own squab.
+    // Both leaves clear the travelling reel and the folded cargo cover.
+    const centre=x+.0605-.0305*s,w=.3035-.0605*s
+    t.box(lower,[centre,.771,z],[2*w,.112,.407])
+    t.loft(lower,[
+      [.757,w-.012,.062,.032,0,-.116],[.849,w,.078,.036,0,-.131],
+      [1.083,w-.002,.072,.037,0,-.172],[1.145,w-.014,.061,.027,0,-.183],
+      [1.166,w-.035,.039,.021,0,-.186],
+    ],[centre,0,z],[Y,X,Z])
+    if(fine){
+      t.beam(lining,at(-x+centre-w+.035,1.093,-.105),at(-x+centre+w-.035,1.093,-.105),.008,.009)
+      t.beam(slate,at(-x+centre-w+.035,1.127,-.119),at(-x+centre+w-.035,1.127,-.119),.016,.011)
+    }
+    return
+  }
+  if(!fine){
     t.box(lower,at(0,.771,0),[.422,.112,.407])
     t.loft(cloth,[
       [.76,.173,.069,.036,0,-.107],[.851,.209,.122,.071,0,-.079],
@@ -131,7 +152,7 @@ function seat(b:Car,s:number,front:boolean){
 // The web sits in its unloaded position on the inside of the jamb.
 function belt(b:Car,s:number,front:boolean){
   const {t,fine}=b
-  const y=.769,h=front?.626:.581,low=front?-.074:-1.265,hi=front?-.128:-1.093
+  const y=.769,h=front?.626:.581,low=front?-.129:-1.308,hi=front?-.165:-1.102
   const pt=(u:number,d=0,w=0):V=>[s*(.612+.026*u*h+d),y+u*h,low+(hi-low)*u+w]
   const ear:V=front?[s*.757,1.403,-.211]:[s*.692,1.358,-1.141]
   t.beam(lining,ear,pt(1,-.009,-.015),.051,.052)
@@ -161,9 +182,10 @@ function belt(b:Car,s:number,front:boolean){
   press(b,slate,sides,-s,6)
   if(!fine)return
   t.pipe(steel,pt(1,-.017,-.043),pt(1,.017,-.043),.011,8)
-  t.box(iron,pt(.516,0,.006),[.017,.064,.067])
-  t.box(lining,pt(.517,0,-.001),[.02,.041,.046])
-  t.box(silver,pt(.517,0,.051),[.008,.028,.038])
+  const stop=front?.508:.357
+  t.box(iron,pt(stop,0,.006),[.017,.054,.062])
+  t.box(lining,pt(stop+.001,0,-.001),[.02,.036,.044])
+  t.box(flint,pt(stop+.001,0,.045),[.008,.024,.034])
 }
 
 // Physical steering rim with a gently flattened lower chord. The two
