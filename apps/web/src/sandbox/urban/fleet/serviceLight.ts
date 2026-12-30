@@ -1,6 +1,7 @@
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { halo, lowBeam, rearLamp, surfaceLamp } from '../../citykit/mobility/motor/contactLight'
+import { beamSpan } from '../../citykit/mobility/motor/beamSpan'
 import { EMBER } from '../../light/embers'
 import type { Lamp } from '../../light/lamps'
 import { pipelineOf } from '../../light/pipeline'
@@ -21,7 +22,7 @@ export function serviceLight(root: TransformNode) {
   const haze = { root, count: 0, data: new Float32Array(limit*4*EMBER) }
   const { data } = haze
   const lights: Lamp[] = Array.from({length:4},()=>({
-    from:new Vector3(), to:new Vector3(), color:[0,0,0], radius:0.32, reach:0,
+    from:new Vector3(), to:new Vector3(), color:[0,0,0], radius:0.32, reach:0, opticalPair:new Float32Array(4),
   }))
   const { frame } = pipe
   const nearest: Light[] = []
@@ -79,6 +80,10 @@ export function serviceLight(root: TransformNode) {
         const a=end ? -length : length
         surfaceLamp(lamp.from,world,x,y,z)
         surfaceLamp(lamp.to,world,x+a*u,y+a*grade-length*0.08,z+a*v)
+        // This pool is reused across buses, work vehicles and metro cabs.
+        // Train projectors retain the long line source over the track.
+        if(rail)lamp.opticalPair![3]=0
+        else beamSpan(lamp.opticalPair!,world,gap*v,0,-gap*u,red)
         lamp.reach=red ? 2.97 : rail ? 12.2 : 7.42
         for(let k=0;k<3;k++) lamp.color[k]=color[k]*power*0.000057
       }
