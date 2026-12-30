@@ -185,7 +185,7 @@ export function createLand(
   const oldAxis = previous?.ledger.axis
   const reuse = axis && oldAxis && previous?.tiles.movable && oldAxis.extent === axis.extent &&
     oldAxis.values.every((u,i) => u === axis.values[i]) ? previous : undefined
-  const ledger = reuse?.ledger ?? (ask ? footings(scene, data.port, axis) : undefined)
+  const ledger = reuse?.ledger ?? (ask ? footings(scene, data.port, axis, !!pipeline) : undefined)
   let feed: ReturnType<typeof contactFeed> | undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined

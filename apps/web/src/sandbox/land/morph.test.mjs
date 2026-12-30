@@ -21,6 +21,37 @@ const split = (t, f) =>
   [0, 1, 2, 3].map((k) => tile(t.level - 1, t.x * 2 + (k & 1), t.z * 2 + (k >> 1), f))
 const close = (a, b, eps = 0.0004) => assert.ok(Math.abs(a - b) <= eps, `${a} differs from ${b}`)
 
+test('on-demand contact samples match every CPU knot across skipped reads, reversals and chart changes', () => {
+  const root = tile(1, 0, 0), kids = split(root)
+  const reference = transitions(), live = transitions(undefined, () => true)
+  let moving = 0, reversed = 0
+  for (const track of [reference, live]) track.choose([root])
+  for (let frame = 0; frame < 124; frame++) {
+    const target = frame < 6 || frame >= 11 && frame < 22 ? kids : [root]
+    for (const track of [reference, live]) {
+      track.advance((frame % 3 ? 1 : 2) / 60, 119, 123)
+      track.choose(target)
+    }
+    assert.equal(live.moving, reference.moving)
+    for (const [t, p] of live.shown) {
+      const expected = reference.shown.get(t).heights
+      if (!p.spring) { assert.deepEqual(p.heights, expected); continue }
+      moving++
+      if (p.spring.velocity) reversed++
+      for (const k of [0,97,1023,expected.length - 1]) assert.equal(p.spring.at(k), expected[k])
+      if (frame % 7 === 0) assert.deepEqual(p.spring.read(), expected)
+    }
+    if (frame === 5 || frame === 14) {
+      const next = transitions(), control = transitions()
+      for (const track of [next,control]) track.choose(kids)
+      next.inherit(live.shown)
+      control.inherit(reference.shown)
+      for (const t of kids) assert.deepEqual(next.shown.get(t).heights, control.shown.get(t).heights)
+    }
+  }
+  assert.ok(moving && reversed && !live.moving)
+})
+
 test('projected vertices follow the exact previously rasterized diagonal, including curvature', () => {
   const source = tile(
     5,

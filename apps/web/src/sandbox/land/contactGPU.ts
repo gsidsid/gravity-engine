@@ -1,7 +1,8 @@
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh.js'
-import { WebGPUDataBuffer } from '@babylonjs/core/Meshes/WebGPU/webgpuDataBuffer.js'
+import type { WebGPUDataBuffer } from '@babylonjs/core/Meshes/WebGPU/webgpuDataBuffer.js'
 import { compute, submission } from '../../gpu/commands.ts'
+import { storage } from '../../gpu/storage.ts'
 import { contactCut, type Cut } from '../berths/foundations.ts'
 import { contactAttributes, contactStride } from '../renderer/contactStreams.ts'
 import type { grid } from './field.ts'
@@ -50,17 +51,6 @@ function cutsAt(start: number, cuts: { i: number; j: number; t: number }[]) {
   return layers.map(values => new Float32Array(values))
 }
 
-/** Allocate without synthesizing an equally large zeroed CPU array. The
- * engine defers the last reference's destruction through queue submission. */
-function storage(engine: WebGPUEngine, bytes: number, usage = GPUBufferUsage.COPY_DST) {
-  const buffer = new WebGPUDataBuffer(engine._device.createBuffer({
-    label, size: bytes, usage: usage | GPUBufferUsage.STORAGE,
-  }), bytes)
-  buffer.engineId = engine.uniqueId
-  buffer.references = 1
-  return buffer
-}
-
 function positions(mesh: Mesh, position: Float32Array, indices: Uint32Array, changed: boolean, reuse: boolean) {
   const geometry = mesh.geometry
   if (!reuse || !geometry || mesh.getIndices() !== indices) {
@@ -94,11 +84,12 @@ export function contactFeed(mesh: Mesh, base: ReturnType<typeof grid>, cuts?: Cu
   function allocate(n: number, count: number) {
     if (!chart) {
       const size = base.climate.byteLength
-      chart = storage(engine, size * chartFields.length)
+      chart = storage(engine, label, size * chartFields.length)
       for (let i = 0; i < chartFields.length; i++) write(chart, base[chartFields[i]], i * size)
     }
-    const packet = storage(engine, n*n*60), axes = storage(engine, (4 + 10*n)*4), height = storage(engine, n*n*4)
-    const output = storage(engine, count * contactStride * 4, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_SRC)
+    const packet = storage(engine, label, n*n*60), axes = storage(engine, label, (4 + 10*n)*4)
+    const height = storage(engine, label, n*n*4)
+    const output = storage(engine, label, count * contactStride * 4, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_SRC)
     contactAttributes(mesh, output, count)
     const group = device.createBindGroup({
       label, layout: kernels.surface.getBindGroupLayout(0),
@@ -158,7 +149,7 @@ export function contactFeed(mesh: Mesh, base: ReturnType<typeof grid>, cuts?: Cu
         let link = batch.links[i]
         if (!link || link.capacity < data.byteLength) {
           if (link) engine._releaseBuffer(link)
-          link = batch.links[i] = storage(engine, Math.max(4096, data.byteLength))
+          link = batch.links[i] = storage(engine, label, Math.max(4096, data.byteLength))
         }
         write(link, data)
         pass.setBindGroup(0, device.createBindGroup({

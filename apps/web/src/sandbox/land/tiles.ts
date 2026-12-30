@@ -121,7 +121,7 @@ export function createTiles(
   let gpuBytes = indices.byteLength + (grid ? corners * positionBytes : 0), resident = 0
   let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
-  const morph = transitions<Node>(top)
+  const morph = transitions<Node>(top, ledger?.animated ? n => !n.position && !!n.drawn?.source : undefined)
   // The slot token changes on release and on context restoration.
   let sounded: WeakMap<NonNullable<Drawn['source']>, Sounding> | undefined
   let preview = survey && surveyPreview<Node>(survey)
@@ -421,7 +421,12 @@ export function createTiles(
     if (!n.provisional) resident++
     const heights = (n.heights = d.heights ?? new Float32Array((quads + 1) ** 2))
     if (d.position) for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
-    n.drawn = { level: n.level, x: n.x, z: n.z, heights, shape: d.shape }
+    let live = heights
+    n.drawn = {
+      level: n.level, x: n.x, z: n.z, shape: d.shape,
+      get heights() { return this.spring?.read() ?? live },
+      set heights(value) { live = value },
+    }
     // Keep the original pointer and the actual drawing separate. A
     // transition or a restitched edge may be sampling other heights.
     if (!hole && !n.provisional && ledger) {
@@ -1178,9 +1183,10 @@ export function createTiles(
     for (const n of morph.changed) {
       const p = morph.shown.get(n)
       if (!p || !n.drawn) continue
-      const previous = n.drawn.heights
+      const previous = n.drawn.spring?.output ?? n.drawn.heights
       const unchanged = p.heights === n.heights && previous === n.heights
       n.drawn.heights = p.heights
+      n.drawn.spring = p.spring
       if (unchanged) continue
       // A spring can update an existing height array in place.
       if (n.drawn.source) sounded?.delete(n.drawn.source)
@@ -1640,15 +1646,16 @@ export function createTiles(
         const left = n.x * n.size, back = n.z * n.size
         if (left > east || back > south || left + n.size < west || back + n.size < north) continue
         if (!n.drawn?.source) return false
-        if (n.drawn.heights === n.heights && n.high < ceiling) continue
         if (pass?.ceiling === ceiling && sounded?.get(n.drawn.source) === pass) continue
+        const h = n.drawn.heights
+        if (h === n.heights && n.high < ceiling) continue
         const step = n.size / quads
         const from = Math.max(0, Math.floor((west - left) / step))
         const last = Math.min(quads, Math.ceil((east - left) / step))
         const end = Math.min(quads, Math.ceil((south - back) / step))
         for (let j = Math.max(0, Math.floor((north - back) / step)); j <= end; j++)
           for (let i = from; i <= last; i++)
-            if (!(n.drawn.heights[j * (quads + 1) + i] < ceiling)) return false
+            if (!(h[j * (quads + 1) + i] < ceiling)) return false
       }
       return true
     },
@@ -1664,13 +1671,14 @@ export function createTiles(
         if ((n.shownLow ?? n.low) > floor) continue
         // A skirt or a hollow outside the square can lower the bound.
         // Inspect only vertices of the triangles the water could reach.
+        const h = n.drawn.heights
         const step = n.size / quads
         const from = Math.max(0, Math.floor((x - reach - left) / step))
         const last = Math.min(quads, Math.ceil((x + reach - left) / step))
         const end = Math.min(quads, Math.ceil((z + reach - back) / step))
         for (let j = Math.max(0, Math.floor((z - reach - back) / step)); j <= end; j++)
           for (let i = from; i <= last; i++)
-            if (!(n.drawn.heights[j * (quads + 1) + i] > floor)) return false
+            if (!(h[j * (quads + 1) + i] > floor)) return false
       }
       return true
     },

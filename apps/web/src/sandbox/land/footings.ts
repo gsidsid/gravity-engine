@@ -6,15 +6,18 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
 import { across, axisColumn, axisWidth, type surveyAxis, below, chart, corner, insetColumn, insets, insetStride, insetWidth, slots, slotting, width, type Shown } from './footing'
 import { quads, surveyLevel } from './tile'
+import { heightSprings } from './springs.ts'
+import type { Spring } from './morph.ts'
 
 /** A tile with its heights, row by row. */
-export type Drawn = PoolTile & { heights: Float32Array; source?: [number, number] }
+export type Drawn = PoolTile & { heights: Float32Array; source?: [number, number]; spring?: Spring }
 export type Footings = ReturnType<typeof footings>
 /** The heights that plants and stones stand on, 12 MB on the graphics card. */
-export function footings(scene: Scene, port = false, axis?: ReturnType<typeof surveyAxis>) {
+export function footings(scene: Scene, port = false, axis?: ReturnType<typeof surveyAxis>, animated = false) {
   const span = 2 << surveyLevel(port)
   const engine = scene.getEngine() as WebGPUEngine
-  const texture = RawTexture.CreateRTexture(
+  const create = animated ? RawTexture.CreateRStorageTexture : RawTexture.CreateRTexture
+  const texture = create(
     null as never,
     width,
     below + span,
@@ -25,6 +28,7 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
     Constants.TEXTURETYPE_FLOAT,
   )
   texture.name = 'Basin • drawn ground'
+  const springs = animated ? heightSprings(scene, engine, texture) : undefined
   const held = slotting<Drawn>()
   const side = quads + 1
   const column = new Float32Array(side)
@@ -80,13 +84,17 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
   write(map, 0, below, span)
   return {
     texture,
+    animated,
     axis,
     restoreAxis,
     finishHeights,
     placeWater: water.place,
     release(tile: Drawn) {
       const slot = held.of.get(tile)
-      if (slot !== undefined) pending[slot] = undefined
+      if (slot !== undefined) {
+        pending[slot] = undefined
+        springs?.cancel(slot)
+      }
       if (tile.source && tile.level >= 0) {
         const x = (tile.x << tile.level) + span / 2, z = (tile.z << tile.level) + span / 2
         // Releasing a live slot (including context loss) requires a full
@@ -101,6 +109,10 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
     refresh(tile: Drawn, sparse?: Uint16Array, group = false) {
       const slot = held.of.get(tile)
       if (slot === undefined) return
+      if (springs?.schedule(slot, tile.spring)) {
+        pending[slot] = undefined
+        return
+      }
       if (group && (!sparse || pending[slot])) return queue(slot, tile.heights)
       if (!group && after) finishHeights()
       const [x, y] = corner(slot)
@@ -128,7 +140,7 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
       for (const t of held.take(tiles)) {
         const slot = held.of.get(t)!
         t.source = corner(slot)
-        queue(slot, t.heights)
+        if (!springs?.schedule(slot, t.spring)) queue(slot, t.heights)
       }
       finishHeights()
       // A complete dyadic cover assigns one level and slot to every cell.

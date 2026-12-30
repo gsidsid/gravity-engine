@@ -10,6 +10,7 @@ export const operations = {
   'land/tiles': { update: 'tiles', flush: 'tiles.flush', install: 'tiles.install', dispatch: 'tiles.dispatch' },
   'land/morph': { advance: 'morph', choose: 'morph.choose' },
   'land/footings': { finishHeights: 'tiles.heights' },
+  'land/springs': { dispatch: 'tiles.springs' },
   'land/detail': { refine: 'contact.refine' },
   'land/contactGPU': { upload: 'contact.upload' },
   'land/boulders': { update: 'boulders' },

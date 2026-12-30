@@ -94,7 +94,7 @@ function slot(engine: AbstractEngine, mesh: Mesh, indices: DataBuffer) {
 // change the grid underneath a bound computed on the original survey.
 function stableRelief(mesh: Mesh, box: GroundBounds['boundingBox']): Relief | undefined {
   const loss = mesh.metadata?.relief
-  if (!loss || loss.drawn.heights !== loss.heights) return
+  if (!loss || loss.drawn.spring || loss.drawn.heights !== loss.heights) return
   const opening = mesh.material?.metadata?.aperture
   if (opening && (opening.x >= opening.z || box.minimum.x >= opening.z ||
       box.maximum.x <= opening.x || box.minimum.z >= opening.w || box.maximum.z <= opening.y))
