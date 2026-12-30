@@ -80,7 +80,7 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
     t.after(() => { delete globalThis[name] })
   }
   const draws = [], copies = [], writes = [], pipelines = [], releases = [], textures = [], recipes = []
-  const addresses = [], bases = []
+  const addresses = [], bases = [], cells = []
   let submissions = 0
   const device = {
     limits: { minUniformBufferOffsetAlignment: 256 },
@@ -154,7 +154,10 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
         assert.equal(start, 0)
         assert.equal(bytes % 256, 0)
         assert.ok(bytes <= values.byteLength)
-        for (let i = 0; i < bytes; i += 256) bases.push(new Int32Array(values, i, 7)[6])
+        for (let i = 0; i < bytes; i += 256) {
+          bases.push(new Int32Array(values, i, 7)[6])
+          cells.push(new Float32Array(values, i, 2)[1])
+        }
       },
       submit() { submissions++ },
     },
@@ -188,10 +191,27 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
   skin.ready()
   await new Promise(setImmediate)
   assert.ok(cache.ready() && neighbour.ready())
-  neighbour.dispose()
+  assert.ok(neighbour.rehearse(0))
+  assert.equal(submissions, 0, 'an empty landscape must not block launch')
   const vertices = {}, indices = {}
   cache.add(5, { vertices, indices, table: { createView: () => 'Rows' }, indexFormat: 'uint16',
     stones: [{ first: 6, count: 21, rock: 0, box: [1, 1, 1] }] })
+  const blank = structuredClone(cache.plan.held)
+  assert.ok(cache.rehearse(0))
+  assert.ok(cache.rehearse(1))
+  assert.ok(neighbour.rehearse(0))
+  assert.equal(submissions, 1, 'one private trial per device')
+  assert.deepEqual(draws.map(d => d.label), ['Stone depth', 'Rock skin', 'Rock atlas'])
+  assert.deepEqual(draws[0].indexed, [3, 1, 6])
+  assert.deepEqual(draws[1].indexed, [3, 1, 6])
+  assert.deepEqual(draws[1].scissor, [0, 0, 4, 4])
+  assert.deepEqual(draws[2].groups, [1, 1])
+  assert.deepEqual(cells, [4, 0])
+  assert.equal(draws[2].offset, 256, 'compute discards the empty cell')
+  assert.equal(copies.length + writes.length, 0)
+  assert.deepEqual(cache.plan.held, blank)
+  draws.length = 0
+  neighbour.dispose()
   const visible = [{ tile: 5, stone: 0, pixels: 90, eye: [4, 3, 1] }]
   assert.equal(cache.frame(visible), 32)
   assert.deepEqual(draws.map(d => d.label), ['Stone depth', 'Rock skin'])
@@ -207,7 +227,7 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
   assert.ok(cache.rehearse(0))
   assert.ok(cache.rehearse(1))
   assert.deepEqual(cache.plan.held, before)
-  assert.equal(submissions, 1)
+  assert.equal(submissions, 2)
   assert.equal(writes.length, published)
   draws.length = 0
   assert.equal(cache.frame(visible), 32)

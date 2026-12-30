@@ -57,8 +57,7 @@ function buildPrograms(device: GPUDevice) {
     ],
   })
 
-  // Wait for complete native pipelines with their real vertex and target
-  // formats. This includes backend compilation, without dummy submissions.
+  // The backend can still defer work until the first submitted triangle.
   function waitFor<T>(label: string, pending: Promise<T>) {
     let pipeline: T | undefined
     let failure: Error | undefined
@@ -99,7 +98,7 @@ function buildPrograms(device: GPUDevice) {
     },
     depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'equal' },
   })
-  return { placeLayout, finishLayout, shape, skin, finish }
+  return { placeLayout, finishLayout, shape, skin, finish, submitted: false }
 }
 
 export function rockCache(
@@ -113,8 +112,8 @@ export function rockCache(
   },
 ) {
   const device = engine._device
-  let program = programs.get(device)
-  if (!program) programs.set(device, program = buildPrograms(device))
+  const program = programs.get(device) ?? buildPrograms(device)
+  programs.set(device, program)
   const { placeLayout, finishLayout, shape, skin, finish } = program
   const [across, down] = o.pages ?? [2, 3]
   const wide = across * 3 * LARGEST,
@@ -184,6 +183,23 @@ export function rockCache(
   const target = (view: GPUTextureView, clear = false): GPURenderPassColorAttachment => ({
     view, loadOp: clear ? 'clear' : 'load', storeOp: 'store', clearValue: [0, 0, 0, 0],
   })
+  const depthPass = (encoder: GPUCommandEncoder) => encoder.beginRenderPass({
+    colorAttachments: [],
+    depthStencilAttachment: {
+      view: depthView, depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1,
+    },
+  })
+  const skinPass = (encoder: GPUCommandEncoder, clear: boolean) => encoder.beginRenderPass({
+    colorAttachments: scratch.map(view => target(view, clear)),
+    depthStencilAttachment: { view: depthView, depthReadOnly: true },
+  })
+  function gradient(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline, offset: number, size: number) {
+    const pass = encoder.beginComputePass({ label: 'Finish stone side' })
+    pass.setPipeline(pipeline)
+    pass.setBindGroup(0, finishGroup, [offset])
+    pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(size / 8))
+    pass.end()
+  }
   let going: { cell: Cell; line: number } | null = null
 
   return {
@@ -194,7 +210,27 @@ export function rockCache(
     set texels(n: number) { texels = n },
     ready: () => !!(shape() && skin() && finish()),
     rehearse(rock: number) {
-      return rock >= o.rocks.length || !!(shape() && skin() && finish())
+      if (program.submitted || rock >= o.rocks.length) return true
+      const geometry = shape(), paint = skin(), resolve = finish()
+      if (!geometry || !paint || !resolve) return false
+      // Before the launch fence, draw one real triangle into scratch. The
+      // second parameter record has a zero cell so finish writes no atlas.
+      for (const t of tiles.values()) {
+        const stone = t.stones.find(s => s.count >= 3 && s.rock < o.rocks.length)
+        if (!stone) continue
+        const triangle = { ...stone, count: 3 }
+        const encoder = device.createCommandEncoder({ label: 'First rock surface' })
+        floats[1] = 4
+        ints[6] = t.firstRow ?? 0
+        bake(depthPass(encoder), geometry, t, triangle, 0, 4, 0, 4)
+        bake(skinPass(encoder, true), paint, t, triangle, 0, 4, 0, 4)
+        gradient(encoder, resolve, stride, 1)
+        device.queue.writeBuffer(params, 0, values, 0, 2 * stride)
+        device.queue.submit([encoder.finish()])
+        program.submitted = true
+        break
+      }
+      return true
     },
     /** Standalone six-column tables own a separate patch texture. The
      * flight scene supplies a shared page for both records and patches. */
@@ -256,28 +292,14 @@ export function rockCache(
         ints[k + 6] = t.firstRow ?? 0
         if (!line) {
           // Compute depth once and keep it across all the strips.
-          const pass = encoder.beginRenderPass({
-            colorAttachments: [],
-            depthStencilAttachment: {
-              view: depthView, depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1,
-            },
-          })
-          bake(pass, geometry, t, stone, offset, s, 0, s)
+          bake(depthPass(encoder), geometry, t, stone, offset, s, 0, s)
         }
         const lines = Math.min(s - line, Math.max(1, Math.ceil((texels - spent) / s)))
-        const side = encoder.beginRenderPass({
-          colorAttachments: scratch.map(view => target(view, !line)),
-          depthStencilAttachment: { view: depthView, depthReadOnly: true },
-        })
-        bake(side, paint, t, stone, offset, s, line, lines)
+        bake(skinPass(encoder, !line), paint, t, stone, offset, s, line, lines)
         spent += lines * s
         going.line += lines
         if (going.line < s) break
-        const slope = encoder.beginComputePass({ label: 'Finish stone side' })
-        slope.setPipeline(resolve)
-        slope.setBindGroup(0, finishGroup, [offset])
-        slope.dispatchWorkgroups(Math.ceil(s / 8), Math.ceil(s / 8))
-        slope.end()
+        gradient(encoder, resolve, offset, s)
         encoder.copyTextureToTexture({ texture: rim }, { texture: tone, origin: [x, y] }, [s, s])
         work.drawn(cell)
         going = null
@@ -285,6 +307,7 @@ export function rockCache(
       if (encoder) {
         device.queue.writeBuffer(params, 0, values, 0, bytes)
         device.queue.submit([encoder.finish()])
+        program.submitted = true
       }
       // Publish only the last address and face mask for a stone, after
       // the atlas writes it points to are in the device queue.
