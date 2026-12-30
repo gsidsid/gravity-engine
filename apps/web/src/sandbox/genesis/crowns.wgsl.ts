@@ -1,6 +1,6 @@
 import { overtopping } from '../land/crownLight.ts'
 import { leafSurface, plantGround } from '../land/planting.wgsl.ts'
-import { settling } from '../land/standing.ts'
+import { cardData, cardLighting, cardVertex } from '../land/foliage.wgsl.ts'
 import { crownReach } from '../light/trees.ts'
 import { fading } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
@@ -14,24 +14,14 @@ import { snowOnPlant, stemMotion } from './plant.wgsl.ts'
 // One instanced quad per visible record. Only the projected coordinates,
 // exposure and position on a small plant vary across it. Instance constants
 // stay flat, including the integer keys used for spatial and temporal noise.
-const shared = /* wgsl */ `
-uniform world: mat4x4f;
-uniform climateAir: vec3f;
+const shared = cardData + /* wgsl */ `
 uniform sprigCover: f32;
 var habits: texture_2d<f32>;
 var bodies: texture_2d<f32>;
-varying plane: vec4f;
-varying lightAt: vec2f;
-varying cardAt: vec3f;
-varying site: vec4f;
-flat varying view: vec3f;
-flat varying hue: vec4f;
-flat varying wood: vec4f;
 flat varying kind: vec4f;
 flat varying span: vec4f;
 flat varying own: vec4f;
 flat varying axis: vec4f;
-flat varying form: vec4f;
 flat varying nearby: vec4f;
 `
 
@@ -54,34 +44,6 @@ fn foliage(i: i32, seed: f32, stage: f32, turn: f32, tree: bool) -> vec3f {
   let dry = saturate(1.7*stage - .35 - .4*fract(seed*29.3)) * PlantKinds.kindTraits[i].y;
   return mix(c,mix(vec3f(.2,.135,.075),vec3f(.36,.27,.16),variation),.88*dry);
 }
-
-fn leafTint(i: i32, seed: f32, stage: f32, tree: bool) -> vec3f {
-  let tint = fract(seed*15.33);
-  var c = mix(vec3f(.12,.18,.08),vec3f(.29,.3,.13),tint);
-  if (i < 2) { c = mix(vec3f(.096,.142,.118),vec3f(.206,.247,.151),tint); }
-  if (i == 2) { c = mix(vec3f(.197,.207,.119),vec3f(.377,.311,.171),tint); }
-  if (i == 3) { c = mix(vec3f(.152,.227,.118),vec3f(.303,.294,.164),tint); }
-  if (i == 6) { c = mix(vec3f(.25,.26,.19),vec3f(.46,.39,.25),tint); }
-  var color = c;
-#ifdef BADLANDS
-  color = mix(c,vec3f(.456,.237,.119),.54*tint);
-#elif defined(MEADOW)
-  color *= vec3f(1.07,1.119,.96);
-#elif defined(MARSH)
-  color *= vec3f(.92,1.061,.96);
-#endif
-  if (tree && i >= 2) {
-    let green = select(vec3f(.179,.221,.107),vec3f(.176,.232,.109),i == 3);
-    let gold = select(vec3f(.358,.274,.094),vec3f(.364,.318,.1),i == 3);
-    let turn = smoothstep(0.,.4,saturate(1.3*stage - .3*fract(seed*29.3)));
-    color *= mix(green*mix(vec3f(.94,.97,1.02),vec3f(1.12,1.04,.94),tint),
-      gold*mix(vec3f(1.,.92,1.),vec3f(1.,1.05,1.),tint),turn)/c;
-  } else if (i >= 5) {
-    let straw = saturate(stage*(.7 + .6*fract(seed*41.7)));
-    color = mix(color,mix(vec3f(.42,.32,.18),vec3f(.62,.49,.29),fract(23.217*seed)),straw);
-  }
-  return color;
-}
 `
 
 const vertexSource = /* wgsl */ `
@@ -90,15 +52,13 @@ ${plantGround}
 ${stemMotion}
 ${species.wgsl}
 ${pigments}
+${cardVertex}
 attribute position: vec3f;
 attribute pick: f32;
 uniform worldViewProjection: mat4x4f;
 uniform cameraPosition: vec3f;
-uniform planting: vec2f;
 uniform plantFrame: f32;
 uniform detailGrain: f32;
-uniform prevailing: vec4f;
-uniform direction: vec2f;
 var records: texture_2d<f32>;
 var roots: texture_2d<f32>;
 var plots: texture_2d<u32>;
@@ -133,26 +93,16 @@ fn understory(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i3
   let eye = (uniforms.cameraPosition - foot)/max(.01,d);
   let h = select(vec2f(cos(6.28318*seed),sin(6.28318*seed)),normalize(eye.xz),dot(eye.xz,eye.xz) > .000001);
   let side = vec2f(h.y,-h.x);
-  var breadth = select(select(.647,.784,i == 3),1.63,i > 3);
-  if (genes) { breadth = 2.*shape.x; }
+  let breadth = select(cardBreadth(i),2.*shape.x,genes);
   let width = breadth*(.665 + .691*fract(72.347*seed));
   let pitch = h*smoothstep(.5,.99,eye.y)*width*tall*(corner.y - .579)*.83;
   var bend = vec2f(0.);
   if (genes) {
     bend = shape.z*corner.y*corner.y*stemLean(foot,tall,seed);
   } else {
-    let p = base.xz - pitch;
-    let wind = uniforms.prevailing;
-#ifdef WOODLAND
-    let wave = sin(dot(p - wind.xy,vec2f(.247,-.139)) + seed*.32);
-#else
-    let wave = sin(.031*p.x + .023*p.y - wind.z*1.64 + seed*.69);
-#endif
-    let gust = sin(2.11*wind.z + .09*p.y + 3.*seed);
-    bend = (.23 + .44*wave + .156*gust)*clamp(wind.w*.082,0.,1.9)*corner.y*corner.y*uniforms.direction*.039;
-    if (i > 3) { bend *= 4.; }
+    bend = cardBend(base.xz - pitch,i,seed,corner.y);
   }
-  let lean = .094*vec2f(seed - .5,fract(seed*23.21) - .5);
+  let lean = cardLean(seed);
   let across = side*corner.x*width;
   let offset = base.xz - pitch + height*(across + bend + corner.y*lean);
   let p = vec3f(offset.x,base.y + height*(corner.y - .027),offset.y);
@@ -263,12 +213,8 @@ fn plant() {
   let detail = textureLoad(records,texel + vec2i(1,0),0);
   let tag = floor(detail.xy*.5);
   let seed = detail.z;
-  var coverage = 1.f;
-  if (tag.x > 0.) {
-    let age = select(1. + (uniforms.planting.y - tag.x + 1.)/${settling}.,uniforms.planting.x,tag.x == 1.);
-    coverage = smoothstep(.65*seed,.65*seed + .35,age);
-    if (coverage <= 0.) { return; }
-  }
+  var coverage = emergence(tag.x,seed);
+  if (coverage <= 0.) { return; }
   let position = (uniforms.world*vec4f(origin.xyz,1.)).xz;
   let base = vec3f(origin.x,rooted(origin.xz,position,origin.y),origin.z);
   let foot = (uniforms.world*vec4f(base,1.)).xyz;
@@ -287,7 +233,7 @@ fn plant() {
     vertexOutputs.wood = vec4f(PlantKinds.kindBark[i]*select(1.,.78,tree),0.);
   } else {
     vertexOutputs.hue = vec4f(leafTint(i,seed,stage,tree),bare);
-    vertexOutputs.wood = vec4f(select(vec3f(.257,.206,.163),vec3f(.417,.404,.369),i == 3),0.);
+    vertexOutputs.wood = vec4f(barkTint(i),0.);
   }
   vertexOutputs.lightAt = skylight(detail.xy - tag*2.);
   let plot = vec2f(textureLoad(plots,at,0).rg);
@@ -392,39 +338,9 @@ ${leafSurface}
 ${snowOnPlant}
 ${crownNoise}
 uniform tick: f32;
-uniform sun: vec3f;
 var bodiesSampler: sampler;
 var habitsSampler: sampler;
-var atlas: texture_2d<f32>;
-var atlasSampler: sampler;
-
-fn natural(tint: vec3f) -> vec3f {
-  let color = pow(max(tint*1.36,vec3f(0.)),vec3f(2.2));
-  let g = dot(color,vec3f(.25,.6,.15));
-  let c = mix(g*vec3f(1.06,1.,.82),color,.76);
-  let m = max(c.r,max(c.g,c.b));
-  let low = min(c.r,min(c.g,c.b));
-  let most = mix(.95,.56,smoothstep(.12,.55,1. - low/max(m,1e-3)));
-  let knee = .5*most;
-  if (m > knee) { return c*(most - (most - knee)*exp((knee - m)/(most - knee)))/m; }
-  return c;
-}
-
-fn crownEdge(h: f32, reach: f32, cone: f32) -> f32 {
-  let edge = reach*1.15*(1.02 - h)*smoothstep(.03,.15,h);
-  let t = (h - .6)/.41;
-  return max(.004,mix(reach*sqrt(max(0.,1. - t*t)),edge,cone));
-}
-fn crownLightAt(q: vec3f, reach: f32, cone: f32) -> vec2f {
-  var thick = 0.f;
-  for (var i = 0; i < 5; i++) {
-    let p = q + uniforms.sun*(.02 + .05*f32(i));
-    let edge = crownEdge(p.y,reach,cone);
-    thick += .05*(1. - smoothstep(.55*edge,1.06*edge,length(p.xz)))*step(p.y,1.);
-  }
-  let inner = 1. - saturate(length(q.xz)/crownEdge(q.y,reach,cone));
-  return vec2f(exp(-mix(min(8.,2./reach),15.,cone)*thick),mix(1.,.42,inner)*mix(.62,1.,smoothstep(0.,.6,q.y)));
-}
+${cardLighting}
 
 // In the branch exchange, stagger different roots without moving the
 // temporal grain relative to either branch mesh.
@@ -498,35 +414,15 @@ struct Crown {
 fn understory(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   let card = fragmentInputs.own.xy;
   let plane = fragmentInputs.plane;
-  let form = fragmentInputs.form;
-  let eye = fragmentInputs.view;
-  let cardAt = fragmentInputs.cardAt;
   if (card.x >= 0. && (grain < card.x || grain >= card.y)) { discard; }
   let branch = textureSampleGrad(atlas,atlasSampler,plane.xy,dx,dy);
   var threshold = mix(.492,.143,smoothstep(120.,1690.,plane.z));
   if (card.x < 0.) { threshold = mix(1.28,threshold,smoothstep(24.,41.,plane.z)); }
   if (branch.a < threshold) { discard; }
   let pigment = branch.rgb/branch.a;
-  let edge = crownEdge(cardAt.z,form.x,form.y);
-  let off = length(cardAt.xy);
-  let front = normalize(eye.xz + 1e-5);
-  let point = cardAt.xy + front*sqrt(max(0.,edge*edge - off*off))*(.62 + .5*pigment.r);
-  let q = vec3f(point.x,cardAt.z,point.y);
-  let body = crownLightAt(q,form.x,form.y);
-  let lean = vec2f(-front.y,front.x)*(pigment.b - .5)*1.3;
-  let normal = normalize(vec3f(point/edge + lean,mix(1.7*(q.y - .5),.5,form.y) + .5*(pigment.r - .5)).xzy);
-  let light = fragmentInputs.lightAt * vec2f(body.x,body.y*(.6 + .5*pigment.r));
-  var tint = mix(fragmentInputs.wood.rgb,fragmentInputs.hue.rgb,pigment.g);
-#ifdef WOODLAND
-  let silhouette = saturate(pigment.b + .35*(pigment.r - .51));
-  let rim = pow(saturate(plane.w + .23*silhouette),2.);
-  tint *= .912 + .141*silhouette + .062*rim;
-#endif
-  tint *= .62 + .74*pigment.r;
-  let tone = select(natural(tint),tint*.56,card.x >= 0.);
-  let plant = Plant(normal,tone,mix(.85,.62,pigment.g),light,true,1.);
+  let plant = roundedLeaves(pigment,card.x >= 0.);
   let hold = select(0.,.4,card.x >= 0.);
-  return Crown(plant,Frost(fragmentInputs.site.xyz,normal,pigment.g,hold,.6*saturate(1. - light.y)));
+  return Crown(plant,Frost(fragmentInputs.site.xyz,plant.normal,pigment.g,hold,.6*saturate(1. - plant.light.y)));
 }
 
 // First intersect a cone or ellipsoid near the stem. The direction of
@@ -718,7 +614,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let dy = dpdy(plane.xy);
   let tree = fragmentInputs.nearby.w > .5;
   let cover = select(fragmentInputs.own.y,plane.w,tree);
-  if ((tree || fragmentInputs.own.x < 0.) && cover < 1. && fract(52.982*fract(dot(floor(screen),vec2f(.06711056,.00583715)))) >= cover) { discard; }
+  if ((tree || fragmentInputs.own.x < 0.) && cover < 1. && cardMask(screen) >= cover) { discard; }
   var surface: Crown;
   if (tree) { surface = pose(grain,dx,dy); }
   else { surface = understory(grain,dx,dy); }

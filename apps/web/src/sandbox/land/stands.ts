@@ -18,7 +18,7 @@ import { canopy, shootMap } from './canopy'
 import { Field } from '../../gpu/fields.ts'
 import { opacity, crownSize } from './crownLight'
 import { crownField, crownKernel } from './crownField'
-import { clumpReach, vertexSource, fragmentSource } from './foliage'
+import { clumpReach } from './foliage.wgsl.ts'
 import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow } from '../light/trees'
@@ -269,34 +269,37 @@ export function* stands(
     mesh.alwaysSelectAsActiveMesh = true
     mesh.isVisible = false
     mesh.metadata = { skipRadiance: true }
-    const [drawn, lit, phase] =
-      index >= 9
-        ? ([{ vertexSource: floorVertex, fragmentSource: floorFragment }, growth.undergrowth, 'cutout'] as const)
-        : index === 6
-          ? ([{ vertexSource: treeVertex, fragmentSource: treeFragment }, growth.boughs, 'cutout'] as const)
-          : traits
-            ? ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades, 'solid'] as const)
-            : ([{ vertexSource, fragmentSource }, growth.cards, 'cutout'] as const)
     const shaded = !!pipelineOf(scene)
-    const own = index === 0 && !!hire
-    const airy = !own && (index >= 9 || !!traits)
+    const airy = index >= 9 || !!traits
     const snowed = index > 0 && shaded
-    const mat = own ? crownMaterial(scene, common.defines) : new ShaderMaterial(name, scene, snowed ? growth.snowy(lit(drawn)) : drawn, {
-      ...common,
-      attributes: ['position', 'origin', 'detail', ...(traits ? ['trait'] : []), ...(normals ? ['treeNormal'] : [])],
-      uniforms: [...common.uniforms, 'layer', 'planting', 'bounds', 'extent', 'nested', 'focus',
-        ...(index >= 9 ? ['detailGrain'] : []), ...(airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
-      samplers: [...common.samplers, 'atlas', 'heightfield', 'terrain', 'cover', 'relief', 'shoots', 'shadows'],
-    })
-    if (own) painted = { mesh, mat }
-    else if (shaded) surfaceMaterial(mat, phase)
+    let mat: ShaderMaterial
+    if (index < 3) {
+      mat = crownMaterial(scene, common.defines, name, index === 0)
+      if (index === 0) painted = { mesh, mat }
+      else mat.setTexture('relief', relief)
+    } else {
+      const [drawn, lit, phase] =
+        index >= 9
+          ? ([{ vertexSource: floorVertex, fragmentSource: floorFragment }, growth.undergrowth, 'cutout'] as const)
+          : index === 6
+            ? ([{ vertexSource: treeVertex, fragmentSource: treeFragment }, growth.boughs, 'cutout'] as const)
+            : ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades, 'solid'] as const)
+      mat = new ShaderMaterial(name, scene, snowed ? growth.snowy(lit(drawn)) : drawn, {
+        ...common,
+        attributes: ['position', 'origin', 'detail', ...(traits ? ['trait'] : []), ...(normals ? ['treeNormal'] : [])],
+        uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus',
+          ...(index >= 9 ? ['detailGrain'] : []), ...(airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
+        samplers: [...common.samplers, 'atlas', 'heightfield', 'terrain', 'cover', 'relief', 'shoots', 'shadows'],
+      })
+      if (shaded) surfaceMaterial(mat, phase)
+      mat.setTexture('shoots', shoots).setTexture('relief', relief)
+    }
     if (index === 1) branchMaterial = mat
     if (index === 0 || index === 1) mat.setVector2('planting', progress)
     if (airy) windy.push(mat)
     if (snowed) dusted.push(mat)
     if (index >= 9) follow(mat).setTexture('shadows', shadows).setVector4('focus', focus)
-    if (!own) mat.setFloat('layer', index === 7 || index === 8 ? 3 : index)
-      .setTexture('shoots', shoots).setTexture('relief', relief)
+    if (index > 0) mat.setFloat('layer', index === 7 || index === 8 ? 3 : index)
     mat.setTexture('atlas', atlas).setTexture('cover', cover).setVector3('extent', sheet)
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
@@ -347,7 +350,7 @@ export function* stands(
     }
   }
   // Unique trees bring their own table of records, in `woods.ts`.
-  if (trees) layer('Canopy', 0)(hire ? [] : patches.map((p) => p.trees))
+  if (trees && hire) layer('Canopy', 0)
   const branches = trees ? layer('Branch layers', 1) : undefined
   const grass = trees ? layer('Understory', 2) : undefined
   if (trees) yield

@@ -5,7 +5,7 @@ import { crowns as crown } from '../src/sandbox/genesis/crowns.wgsl.ts'
 import { burden, limbs } from '../src/sandbox/genesis/farview.ts'
 import { leaves } from '../src/sandbox/genesis/leafview.ts'
 import { sprays } from '../src/sandbox/genesis/spray.ts'
-import * as foliage from '../src/sandbox/land/foliage.ts'
+import { crossed as brush } from '../src/sandbox/land/foliage.wgsl.ts'
 import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
 
 const hooks = registerHooks({
@@ -23,8 +23,9 @@ const close = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSo
 const limb = limbs(close)
 
 test('the grown crown owns the only portrait pass, with no second atlas on the understory', () => {
-  const brush = growth.snowy(growth.cards(foliage))
-  assert.doesNotMatch(brush.fragmentSource, /void pose\(|\bcrown(?:Tone|Shape)\b/)
+  assert.doesNotMatch(brush.fragmentSource, /fn pose\(|\bcrown(?:Tone|Shape)\b/)
+  assert.ok(brush.fragmentSource.includes('plant = roundedLeaves(pigment,false)'))
+  assert.ok(crown.fragmentSource.includes('let plant = roundedLeaves(pigment,card.x >= 0.)'))
   assert.equal(crown.fragmentSource.match(/fn pose\(/g)?.length, 1)
   assert.ok(crown.fragmentSource.includes('if (tree) { surface = pose(grain,dx,dy); }'))
   assert.doesNotMatch(crown.fragmentSource, /\bcrown(?:Tone|Shape)\b/)

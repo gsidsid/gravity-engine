@@ -1,4 +1,4 @@
-// node tests/gpu-crowns.test.mjs --gpu [--save /tmp/crowns.gz] [--compare /tmp/crowns.gz]
+// node tests/gpu-crowns.test.mjs --gpu [--crossed] [--save /tmp/crowns.gz] [--compare /tmp/crowns.gz]
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import test from 'node:test'
@@ -40,8 +40,7 @@ function difference([a,b,c], [normal,base,meta]) {
   return { shared, edges, kinds, peak, mean: mean(sum/8), degrees: mean(turn), maxDegrees: +worst.toFixed(5) }
 }
 
-if (process.argv.includes('--gpu')) test('tree crowns preserve coverage, branch transfer, seasonal pigment and wet leaves', async () => {
-  const rows = await withGPU(async () => (await import('/tests/gpu-crowns-browser.mjs')).exercise(window.fixture))
+function verify(rows) {
   if (option('--save')) writeFileSync(option('--save'),gzipSync(JSON.stringify(rows)))
   const control = option('--compare') && JSON.parse(gunzipSync(readFileSync(option('--compare'))))
   if (control) assert.deepEqual(Object.keys(rows),Object.keys(control))
@@ -76,6 +75,17 @@ if (process.argv.includes('--gpu')) test('tree crowns preserve coverage, branch 
     else assert.ok(pixels > 0 && tone > 12 * pixels,name)
     if (mode === 'wet') assert.ok(tag === 127 * leaves && leaves > 0,name)
     if (['wind','overhead','winter','body','snow'].includes(mode)) assert.notDeepEqual(rows[name],rows[id+'.side'],name)
-    if (mode === 'exchange') assert.ok(pixels < counts[id+'.side'].pixels,name)
+    if (['exchange','arrival','edge'].includes(mode)) assert.ok(pixels < counts[id+'.side'].pixels,name)
   }
-})
+}
+
+if (process.argv.includes('--gpu')) {
+  const paired = option('--save') || option('--compare')
+  const cards = process.argv.includes('--crossed')
+  if (!paired || !cards) test('tree crowns preserve coverage, branch transfer, seasonal pigment and wet leaves', async () => {
+    verify(await withGPU(async () => (await import('/tests/gpu-crowns-browser.mjs')).exercise(window.fixture)))
+  })
+  if (!paired || cards) test('crossed plants keep all axes, weather and partial emergence', async () => {
+    verify(await withGPU(async () => (await import('/tests/gpu-crossed-browser.mjs')).crossed(window.fixture)))
+  })
+}

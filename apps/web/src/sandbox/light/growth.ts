@@ -51,51 +51,6 @@ vec2 crownLightAt(vec3 q,vec3 toSun,float reach,float conifer){
 // from the final depth, so keep its four coefficients out of these interfaces.
 const deferred = '#define DEFER_AIR\n'
 
-/** Distant crowns, boughs and tussocks. */
-export const cards = surfaceShader('foliage cards', ({ vertexSource, fragmentSource }) => {
-  return {
-    vertexSource:
-      splice(deferred + vertexSource, [
-        before('void main(){', crown + 'varying vec3 crownAt;varying vec4 crownForm;varying vec3 lookAt;\n'),
-        before(
-          'hue=leafTint(kind,seed);',
-          `crownAt=vec3(axis.x*spread*width,vertical,axis.y*spread*width);
-    crownForm=vec4(.46*width,kind<2.5?1.:0.,layer>1.5||bankGrass?0.:1.,seed);
-    // Sedge fills out down to the root. Extend the volume used to shade
-    // it below the soil, keeping the lower crown rim (.19) off the blades.
-    if(!bankGrass&&abs(kind-7.)<.5)crownAt.y=.28+.72*vertical;
-    lookAt=v;
-    `,
-        ),
-      ]),
-    fragmentSource: splice(deferred + fragmentSource, [
-      before('uniform sampler2D atlas,relief;', surface + crown + 'uniform vec4 prevailing;\nvarying vec3 crownAt;varying vec4 crownForm;varying vec3 lookAt;\n'),
-      before(
-        'color=albedo*lit*(.581+.789*detail.r);',
-        `gKind=3.;gRough=mix(.85,.62,leaf);
-    gTone=natural(albedo*(.62+.74*detail.r));
-    gSun=illumination.r;gAo=illumination.g;
-    if(crownForm.z>.5){
-      // Lay the flat picture of a crown over the round body it stands for.
-      vec3 q=crownAt;
-      float edge=crownEdge(q.y,crownForm.x,crownForm.y),off=length(q.xz);
-      vec2 out_=normalize(lookAt.xz+1e-5);
-      q.xz+=out_*sqrt(max(0.,edge*edge-off*off))*(.62+.5*detail.r);
-      vec2 body=crownLightAt(q,sun,crownForm.x,crownForm.y);
-      vec2 lean=vec2(-out_.y,out_.x)*(detail.b-.5)*1.3;
-      gN=normalize(vec3(q.xz/edge+lean,mix(1.7*(q.y-.5),.5,crownForm.y)+.5*(detail.r-.5)).xzy);
-      gSun*=body.x;gAo*=body.y*(.6+.5*detail.r);
-    }else{
-      gN=normalize(vec3(lookAt.x*.35+(detail.b-.5)*.5,1.,lookAt.z*.35));
-      gSun*=mix(.3,1.,light.y);gAo*=mix(.4,1.,light.y);
-    }
-    `,
-      ),
-      [finish, 'grow();gl_FragColor=vec4(0.);'],
-    ]),
-  }
-})
-
 /** Grass blades, flowers and reeds. */
 export const blades = surfaceShader('grass blades', ({ vertexSource, fragmentSource }) => {
   return {

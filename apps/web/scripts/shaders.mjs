@@ -17,13 +17,13 @@ async function sweep({ first, size, streetsOnly }) {
   const { bend } = await load('land/curve')
   const lawn = await load('genesis/lawn.wgsl')
   const { crowns } = await load('genesis/crowns.wgsl')
+  const { crossed } = await load('land/foliage.wgsl')
   const low = [], sharedPlants = new Set()
   {
     const growth = await load('light/growth')
     phase('land plant sources')
-    const [cards, plants, trees, floor] = await Promise.all(['foliage', 'botany', 'tree', 'bracken'].map((n) => import(`/src/sandbox/land/${n}.ts`)))
+    const [plants, trees, floor] = await Promise.all(['botany', 'tree', 'bracken'].map((n) => import(`/src/sandbox/land/${n}.ts`)))
     for (const [name, change, vertexSource, fragmentSource] of [
-      ['tufts', growth.cards, cards.vertexSource, cards.fragmentSource],
       ['flowers', growth.blades, plants.plantVertex, plants.plantFragment],
       ['shrubs', growth.boughs, trees.treeVertex, trees.treeFragment],
       ['ferns', growth.undergrowth, floor.floorVertex, floor.floorFragment],
@@ -110,7 +110,7 @@ async function sweep({ first, size, streetsOnly }) {
     ['grounded stone', rock, 'DRAWN_GROUND'],
     ['grounded stone shade', shadeShader, 'DRAWN_GROUND'],
     ...low.map(([name, material]) => [name, material, 'TILED']),
-    ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, crowns })
+    ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, crowns, crossed })
       .map(([name, source]) => [name + ' ' + environment, { ...source, shaderLanguage: lit.shaderLanguage },
         ...(environment === 'woodland' ? ['WOODLAND'] : [])])),
     ['probe lighting', { fragmentSource: passes.shadeShader(false) }],
