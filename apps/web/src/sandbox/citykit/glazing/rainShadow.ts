@@ -61,9 +61,11 @@ export class RainShadow {
     const id=(type>>2)-90, edition=type&3
     if(id<0||id>=plans.length||d>110||this.level<y-5||this.level>y+57)return
     if(id>=9&&edition!==0) {
-      // Fire lane and curb stay clear of the side return. The first
-      // storey of the parking structure ends at the 4.17 m landing.
-      const west=3.38, east=u-.618, rear=-v+.311, front=v-.352
+      // The 4.17 m parking deck continues west over the public way and
+      // charger, up to the open ramp at rampX + rampHalf (garages/ramp).
+      // Keep the curb and inclined vehicle approach exposed. The east
+      // and rear edges still stop at the recessed sales-hall envelope.
+      const west=-10.67, east=u-.618, rear=-v+.311, front=v-.406
       if(east<=west||front<=rear)return
       const a=(west+east)*.5,b=(rear+front)*.5
       this.record(false,d,x+a*c+b*s,y,z-a*s+b*c,c,s,(east-west)*.5,(front-rear)*.5,3.69)

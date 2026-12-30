@@ -1,3 +1,5 @@
+import { headReturn } from './headReturn'
+
 // Existing six-lane heads only. The dedicated negative span and positive
 // width range leave all deck, vehicle, tower base and sign charts alone.
 export const headFinish=String.raw`
@@ -157,4 +159,5 @@ if(fitted.x>215.54&&fitted.x<227.46&&fitted.y> -124.&&fitted.y< -100.&&pixel<.08
   }
 }
 #endif
+${headReturn}
 `
