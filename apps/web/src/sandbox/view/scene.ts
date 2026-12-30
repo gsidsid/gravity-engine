@@ -401,7 +401,10 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const amongRings=sample.setup.mission==='rings'
   // Low over the ring, so that the planet stands over it.
   if(amongRings)track={...track,beta:Math.min(track.beta+.31,3)}
-  const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind,amongRings?outOfRings:undefined,arc)
+  const levelHorizon=!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering
+  const aimLens=(at:number,live=false)=>dolly(at,track,globe,horizon,pose,altitude,clearance+foot,
+    stationView?offset:V.Zero(),w/h,levelHorizon,landBehind,amongRings?outOfRings:undefined,live?arc:undefined)
+  const lens=aimLens(level,true)
   // Fixed viewpoints for picture tests, in metres from the ship.
   const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number,/** The sky and the planet follow the eye, too. */aloft?:boolean}}).__lens:undefined
   if(fixed){
@@ -566,7 +569,13 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   // atmosphere. Keep one program and reach vacuum through its density.
   scene.fogMode=Scene.FOGMODE_EXP2
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=low?.000188*clamp((7500-lens.height)/3000):0
-  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated,clock.stoppedAt)
+  // Project in ship metres, then let each live chart apply its own origin.
+  // Sampling a future pose must never advance the current orbit or camera.
+  const path=low&&!fixed&&!following&&!stationView&&route.destination!==level
+    ?route.forecast(mapped||!groundReady)?.filter(s=>s.level<=3.05)
+      .map(({seconds,level})=>({seconds,eye:aimLens(level).view.eye}))
+    :undefined
+  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated,clock.stoppedAt,path)
   sounding=planetScene?.sounding
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'

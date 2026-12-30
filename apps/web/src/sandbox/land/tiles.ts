@@ -11,6 +11,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { provisionalTile, surveyPreview, type Survey, type SurveyGrid } from './preview'
 import { approach, priority } from './prediction'
 import { nearby, supported } from './nearby'
+import { anticipate, type LensPath } from './lensPath.ts'
 import { splitReach, surveyCone } from './surveyCone.ts'
 import { flightArc } from './route'
 import { delayedFamily, flightPressure, queueDelay } from './pressure.ts'
@@ -485,6 +486,19 @@ export function createTiles(
 
   type Request = { n: Node; rank: number }
   const wanted: Request[] = []
+  // A tile can belong to the current eye, a projected zoom and a turn.
+  // Give it the earliest deadline, with at most one unsent queue entry.
+  const pending = new Map<Node, Request>()
+  function enqueue(n: Node, rank: number) {
+    if (n.mesh || n.asked) return
+    const queued = pending.get(n)
+    if (queued) queued.rank = Math.min(queued.rank, rank)
+    else {
+      const job = { n, rank }
+      pending.set(n, job)
+      wanted.push(job)
+    }
+  }
   const approaching: Node[] = []
   const plan: (Request & { priority: number })[] = []
   const later: Node[] = []
@@ -558,7 +572,7 @@ export function createTiles(
         // A partial family cannot replace its parent when the ship moves.
         if(!n.mesh) {
           departureMissing++
-          if(!n.asked)wanted.push({n,rank})
+          enqueue(n, rank)
         }
       }
     }
@@ -805,7 +819,7 @@ export function createTiles(
   function requestFamily(n: Node, rank: number) {
     for (let k=0; k<4; k++) {
       const child = node(n.level-1,2*n.x+(k&1),2*n.z+(k>>1),n)
-      if (!child.mesh && !child.asked) wanted.push({ n:child, rank })
+      enqueue(child, rank)
     }
   }
 
@@ -946,7 +960,7 @@ export function createTiles(
         // needs it. Older versions only asked once the split had ended.
         if (!n.mesh && !n.asked && horizon && n.level < top && (
           here || range * n.size + 2 * Math.max(0, course.y) >= detail * n.size
-        )) wanted.push({n, rank:here ? -.33 : Math.max(-.2, rank)})
+        )) enqueue(n, here ? -.33 : Math.max(-.2, rank))
         return true
       }
       // Until all four quarters are here the coarse tile stays.
@@ -954,7 +968,7 @@ export function createTiles(
     } else foresee(n)
     if (!n.mesh) {
       demand++
-      if (!n.asked) wanted.push({ n, rank })
+      enqueue(n, rank)
       // A retreat must never discard a complete finer grid just because
       // its replacement is still in flight. Otherwise one absent child
       // makes the whole neighbouring region jump back two levels.
@@ -1113,7 +1127,7 @@ export function createTiles(
         if (!child.mesh) {
           complete = false
           demand++
-          if (!child.asked) wanted.push({ n: child, rank })
+          enqueue(child, rank)
         }
       }
       // Dispatch the next family in parallel, but do not draw it until
@@ -1210,7 +1224,7 @@ export function createTiles(
   }
 
   /** `eye` in site metres, `velocity` in site metres per second. */
-  function update(eye: Vector3, velocity = zero, gaze?: Vector3) {
+  function update(eye: Vector3, velocity = zero, gaze?: Vector3, path?: LensPath) {
     if (disposed) return
     ease(eye)
     if (!gaze) {
@@ -1223,7 +1237,7 @@ export function createTiles(
     const nextCone = camera && canvas && grain > 0 && gaze.lengthSquared() > .99
       ? surveyCone(camera.fov, canvas.width / canvas.height) : -1
     if (
-      !stale &&
+      !stale && !path &&
       grain === resolution &&
       !morph.folding &&
       Vector3.DistanceSquared(eye, last) < 9 &&
@@ -1250,6 +1264,7 @@ export function createTiles(
     delay = survey?.port ? 0 : queueDelay(delay, travel, speed, issued, waiting, flying)
     issued = waiting
     demand = active = 0
+    pending.clear()
     priorityCount = wanted.length = approaching.length = plan.length = later.length = 0
     const altitude=ground(eye.x,eye.z)
     // The finest family needs every touching sibling one level up.
@@ -1436,6 +1451,11 @@ export function createTiles(
       flightPressure(eye, course, lastGaze, reach, arc.sweep, arc.drop, ground,
         (level, x, z, rank) => requestFamily(node(level, x, z), rank),
         Math.abs(arc.rate) < .01 ? lookup : undefined, ridgePixels, delayedFamily(delay, flying))
+    }
+    if (reach && covered && !preparing && !opening) {
+      const detached = Math.max(Math.abs(eye.x + root.position.x), Math.abs(eye.z + root.position.z)) > cell * quads
+      if (path || detached) anticipate(path ?? [], root.position, course, !!survey?.port, reach, ground,
+        (level,x,z,rank) => requestFamily(node(level,x,z), rank), detached)
     }
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))
@@ -1734,6 +1754,7 @@ export function createTiles(
       shown.clear()
       morph.dispose()
       eases.clear()
+      pending.clear()
       wanted.length = approaching.length = plan.length = later.length = 0
       covered = focused = lensReady = false
       waiting = prefetch = 0

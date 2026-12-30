@@ -42,6 +42,7 @@ export function wheelPixels(delta:number,unit:number,page:number){
 export const lenses={close:1.72,far:3,nearOrbit:3.74,farOrbit:4.64}
 const detent=610
 const speedScale={ship:2190,orbit:3200,cockpit:1,maneuver:1}
+const limit=(x:number)=>clamp(x,0,lenses.farOrbit)
 export function navigation(initial:number=stops.ship){
  let level=initial,destination=initial,speed=0,idle=0,pressure=0,latch=false
  let band:Band=at(level)
@@ -50,7 +51,6 @@ export function navigation(initial:number=stops.ship){
    if(x<1.48)return 'cockpit'
    return x>=3.54?'orbit':'ship'
  }
- const limit=(x:number)=>clamp(x,0,lenses.farOrbit)
  function go(value:number,instant=false){
    if(!Number.isFinite(value))return
    destination=limit(value);idle=pressure=0;latch=false
@@ -98,6 +98,7 @@ export function navigation(initial:number=stops.ship){
    latch=true
    idle=.21
  }
+ const reachable=(charted:boolean)=>!charted&&level<=lenses.far?Math.min(lenses.far,destination):destination
  function step(seconds:number,still=false,charted=true){
    // Preserve real time through 10 Hz, then limit any single stalled draw.
    const dt=Number.isFinite(seconds)?clamp(seconds,0,.1):0
@@ -105,8 +106,37 @@ export function navigation(initial:number=stops.ship){
    if(idle===0){pressure=0;latch=false}
    // Keep the last exterior view on a cold first map. The request is
    // still live, so its survey can run and a reversal takes effect now.
-   const next=!charted&&level<=lenses.far?Math.min(lenses.far,destination):destination
+   const next=reachable(charted)
    if(still){level=next;speed=0}
+   else if(level!==next){
+     const result=advance(level,speed,next,dt)
+     level=result.level
+     speed=result.speed
+   }
+   band=at(level)
+   return {level,band,destination,pressure:pressure/detent}
+ }
+ // Project the real spring without changing where this frame draws. Stop
+ // at the same boundary as the camera while the globe is still loading.
+ function forecast(charted=true){
+   const next=reachable(charted)
+   if(next===level)return
+   let state={level,speed},elapsed=0
+   const path=[]
+   for(const seconds of [.15,.3,.5,.75]){
+     state=advance(state.level,state.speed,next,seconds-elapsed)
+     elapsed=seconds
+     path.push({seconds,level:state.level})
+     if(state.level===next)break
+   }
+   return path
+ }
+ return {go,scroll,step,forecast,get level(){return level},get band(){return band},get destination(){return destination},
+   get targetBand(){return at(destination)},
+   get wantsMap(){return destination>lenses.far||level>lenses.far}}
+}
+
+function advance(level:number,speed:number,next:number,dt:number){
    const pieces=Math.ceil(dt*120)
    const h=dt/pieces
    for(let i=0;i<pieces;i++){
@@ -128,12 +158,7 @@ export function navigation(initial:number=stops.ship){
      if(delta*gap>=gap*gap||Math.abs(gap)<.00025&&Math.abs(speed)<.004){level=next;speed=0;break}
      level=limit(level+delta)
    }
-   band=at(level)
-   return {level,band,destination,pressure:pressure/detent}
- }
- return {go,scroll,step,get level(){return level},get band(){return band},get destination(){return destination},
-   get targetBand(){return at(destination)},
-   get wantsMap(){return destination>lenses.far||level>lenses.far}}
+   return {level,speed}
 }
 
 export type Navigation=ReturnType<typeof navigation>

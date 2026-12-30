@@ -13,6 +13,7 @@ import {valleyAir} from './weather'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import {createLand,portHalfExtents} from '../land'
+import type {LensPath} from '../land/lensPath'
 import {canReplace,chartVelocity,nextSurvey,surveyMotion,surveyTurn} from '../land/prediction'
 import {contactReach,nextContact,usefulContact} from '../land/route'
 import {groundOf as groundData,type Groundwork} from '../land/groundwork'
@@ -495,7 +496,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(sounding)sounding.detail=undefined
    if(data)ocean?.setSeabed(undefined,data.sea,true)
  }
- function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false,stoppedAt=sample.craft.state.time_s){
+ function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false,stoppedAt=sample.craft.state.time_s,path?:LensPath){
    const {air,craft}=sample
    if(world.port)workers.departure(low&&scene.getEngine().getRenderingCanvas()?.dataset.launch==='preparing')
    if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
@@ -630,7 +631,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         if(origin.x!==-x||origin.y!==-altitude||origin.z!==-z)origin.set(-x,-altitude,-z)
         observer.set(eye.x+x,eye.y+altitude,eye.z+z)
         course.set(...(other?chartVelocity(other.place,craft.state):velocity))
-        ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course)
+        ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course,path)
         ground.update(time,weather,sun)
       }
       if(clearance<roamingHeight)advance(sample,east,south,velocity)

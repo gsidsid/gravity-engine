@@ -25,6 +25,7 @@ import { contactInset, contactView, contactWeight } from './contactRim'
 import { contactFaces, faceHeight } from './contactFaces'
 import { locate } from './detail'
 import { createTiles } from './tiles'
+import type { LensPath } from './lensPath'
 import { follow, grain } from '../view/detail'
 import { patchHeight, rimWidth } from './morph'
 import { createDeadwood } from './deadwood'
@@ -722,8 +723,8 @@ export function createLand(
     /** Choose tiles for a camera in site metres, and for where it will be soon.
      * `pixel` is the angle of one. Tells whether another piece lies around the
      * craft now, whose triangles still cover the pits of a port. */
-    follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
-      if (terrain?.owner === root) terrain.tiles.update(eye, velocity)
+    follow(eye: Vector3, pixel = 0.001, velocity?: Vector3, path?: LensPath) {
+      if (terrain?.owner === root) terrain.tiles.update(eye, velocity, undefined, path)
       growth?.course(velocity)
       // Chart rebasing puts the craft at -root.position. Only the visual
       // patch retires. Keep the raw survey for sounding and a quick return.
