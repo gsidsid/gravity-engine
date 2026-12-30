@@ -11,7 +11,7 @@ import { consulInk, consulLine } from './consulPlan.ts'
 // own paint code, including the D7's rail yellow and the Nami's chalk.
 export const pigments: Readonly<Record<number, readonly number[]>> = {
   10: [0x752631, 0x172d44, 0x344841, 0x905635, 0xa6a09f], // ROTHE
-  11: [0x376963, 0x93a8ac, 0x873729, 0x2c4667, 0xb3ac90], // SEN
+  11: [0x1b3941, 0x858e90, 0x652b20, 0x26374b, 0xaa9776], // SEN
   12: [0x485050, 0x515833, 0x843d26, 0x213744, 0xb09574], // HARROW
   13: [consulInk, 0x582031, 0xa49885, 0x123c39, 0x243470], // ROTHE Consul
   14: [micaInk, 0x485e67, 0x7d5345, 0x51635a, 0x414850], // SEN Mica
