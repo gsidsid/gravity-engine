@@ -30,6 +30,14 @@ test('direct spans separate frame work, incoming work, nested calls and worker t
   scope.lawn(19)
   timer.begin()
   scope.stand({ above: 20 })
+  scope.wall(64, 0, 399)
+  scope.wall(64, 1, 240)
+  scope.wall(68, 1, 142)
+  scope.wall(72, 2, 10)
+  const field = { x: 576, z: -288, unit: 3 }, eye = { x: 665, z: -295 }
+  scope.daylight('paint', field, eye)
+  scope.daylight('publish', field, eye, 2359296)
+  eye.z = 900
   scope.candidates(3000, 500)
   scope.candidates(3000, 501)
   scope.run('scene', () => { now += 4 })
@@ -43,6 +51,11 @@ test('direct spans separate frame work, incoming work, nested calls and worker t
   assert.equal(a.work.incoming, undefined)
   assert.deepEqual(b.work.incoming.lawn, { replies: 1, workerMs: 19 })
   assert.deepEqual(b.work.draw.stands, [{ above: 20 }])
+  assert.deepEqual(b.work.draw.walls, { count: [1, 2, 1], pending: [{ type: 64, distance: 399 }] })
+  assert.deepEqual(b.work.draw.daylight, [
+    { stage: 'paint', ...field, bytes: 0, offset: 89 },
+    { stage: 'publish', ...field, bytes: 2359296, offset: 89 },
+  ])
   assert.deepEqual(b.work.draw.candidates, [{ resident: 3000, eligible: 500 }, { resident: 3000, eligible: 501 }])
   assert.equal(trace.tail.spans.submit.self, 1)
   const summary = workSummary([{ at: -1 }, a, b])

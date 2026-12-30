@@ -27,6 +27,17 @@ export function installWork(now = () => performance.now(), host = globalThis) {
       try { return fn() } finally { this.leave(name, time) }
     },
     stand(state) { if (bucket !== startup) bucket?.stands.push(state) },
+    wall(type, level, distance) {
+      if (!bucket || bucket === startup) return
+      const walls = bucket.walls ??= { count: [0, 0, 0], pending: [] }
+      walls.count[level]++
+      if (level === 0) walls.pending.push({ type, distance })
+    },
+    daylight(stage, { x, z, unit }, eye, bytes = 0) {
+      if (bucket && bucket !== startup) (bucket.daylight ??= []).push({
+        stage, x, z, unit, bytes, offset: Math.max(Math.abs(eye.x - x), Math.abs(eye.z - z)),
+      })
+    },
     candidates(resident, eligible) {
       if (bucket && bucket !== startup) (bucket.candidates ??= []).push({ resident, eligible })
     },

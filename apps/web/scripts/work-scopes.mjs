@@ -24,6 +24,8 @@ export const operations = {
   'genesis/afar': { update: 'lawn.afar' },
   'avionics/terrain': { renderSurvey: 'radar', layer: 'radar.layer', fixed: 'radar.fixed' },
   'urban/capital': { update: 'city', populate: 'city.populate' },
+  'urban/daylight': { update: 'city.daylight' },
+  'urban/exchangers': { publish: 'city.vents', update: 'city.heat' },
   'urban/batches': { begin: 'city.begin', end: 'city.publish', stream: 'city.stream', light: 'city.windows' },
   'urban/horizon': { visible: 'city.sectors' },
   'urban/motorways': { draw: 'city.motorways', update: 'city.express' },
@@ -51,7 +53,29 @@ function mark(code, text, replacement) {
 }
 
 function instrument(code, file) {
+  if (file === 'urban/daylight') {
+    const drop = '>job.field.unit*width*.29)job=undefined'
+    code = mark(code, drop, ">job.field.unit*width*.29){globalThis.__flightWork.daylight('drop',job.field,eye);job=undefined}")
+    const next = 'if(job.lines.next().done)'
+    code = mark(code, next, "globalThis.__flightWork.daylight('paint',job.field,eye)\n        " +
+      "if(globalThis.__flightWork.run('city.daylight.paint',()=>job.lines.next().done))")
+    code = mark(code, '          data.set(page,index*4*cells)',
+      "          globalThis.__flightWork.daylight('publish',field,eye,page.byteLength)\n" +
+      "          globalThis.__flightWork.run('city.daylight.upload',()=>{\n          data.set(page,index*4*cells)")
+    code = mark(code, '          else texture.update(data)', '          else texture.update(data)\n          })')
+  }
   if (file === 'urban/capital') {
+    // Count only placements accepted by the current frustum. Pending
+    // buildings still receive their completed profile for this frame.
+    const house = 'streets.house(mesh,book.matrix,i)'
+    code = mark(code, house, 'const before=mesh.count\n      ' + house +
+      '\n      if(mesh.count>before&&sharedWall(f,k))globalThis.__flightWork.wall(type,level,distance)')
+    code = mark(code, 'let distant=false', 'let distant=false,awaiting=-1')
+    code = mark(code, 'if(dist<reach&&near(j,dist,h))continue',
+      'if(dist<reach){if(near(j,dist,h))continue;if(sharedWall(type>>2,type&3))awaiting=dist}')
+    const profile = 'if(!distant)streets.house(mass[type],book.matrix,j)'
+    code = mark(code, profile, 'if(!distant){const before=mass[type].count;streets.house(mass[type],book.matrix,j);' +
+      'if(awaiting>=0&&mass[type].count>before)globalThis.__flightWork.wall(type,0,awaiting)}')
     code = mark(code, '    const wall=streetLens()', "    globalThis.__flightWork.run('city.wards',()=>{\n    const wall=streetLens()")
     code = mark(code, '    streetLife.draw()', '    })\n    streetLife.draw()')
     code = mark(code, '    signs.draw()', "    signs.draw()\n    globalThis.__flightWork.run('city.links',()=>{")
