@@ -100,6 +100,19 @@ export function adaptation(air: Air, under = 1, local = 1) {
   }
 }
 
+// A lamp in clear air has a small local skirt of spray and exhaust.
+// When the entire street is already full of suspended water the same
+// droplets are in the measured extinction. Let that column take over
+// instead of multiplying it by the full clear-air enhancement again.
+function streetHalo(sigma: number, night: number, wet: number) {
+  // Clear to about 2 km meteorological visibility. Blend by optical
+  // depth across a 16 m street above that point. Neither the surveyed
+  // sight distance nor the power reaching a receiver is changed.
+  const excess = Math.max(0, 16 * sigma - .031)
+  const spray = .02 / (.02 + excess)
+  return 1 + night * (3.1 + 1.06 * wet) * spray
+}
+
 const sources = String.raw`
 uniform highp sampler2D embers;
 uniform mat4 siteToWorld;
@@ -757,7 +770,7 @@ export class Haze {
       // remain the same outside the illuminated volume.
       const scatter=kind==='halo'
       const density=scatter?sigma+night*(.00072+.0007*wet):sigma
-      const gain=scatter?1+night*(3.1+1.06*wet):kind==='pool'?ground*(1+.36*night):1
+      const gain=scatter?streetHalo(sigma,night,wet):kind==='pool'?ground*(1+.36*night):1
       effect.setMatrix('siteToWorld',this.world)
       if(scatter){
         effect.setFloat('streetAir',night)
