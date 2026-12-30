@@ -91,12 +91,14 @@ vec3 facRoom(vec2 at,vec3 room,vec3 e,vec3 l,vec2 id,float lamp,vec3 day,
   }
   if(blend>0.){
     vec3 source=mean,key=vec3(.5);
+    float plan=.5;
     if(unresolved<1.){
+      plan=paneHash(id+71.9);
       key=vec3(paneHash(id),paneHash(id+17.3),paneHash(id+41.7));
       vec3 electric=paneHue(key.y)*(lamp*paneLoad(key.z)*(.65+.6*paneHash(id+61.)));
       source=mix(electric,mean,unresolved);
     }
-    vec3 radiance=bayView(o,room,inward,px,day*3.2,source*${roomLight.toFixed(3)},key);
+    vec3 radiance=baySuite(o,room,inward,px,day*3.2,source*${roomLight.toFixed(3)},key,plan);
     result=mix(result,radiance,blend);
   }
   return result;

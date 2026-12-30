@@ -496,11 +496,12 @@ Pane paneFiltered(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 s
     vec3 extent=vec3(span.x*count,height,5.8);
     float tiny=smoothstep(.27,.93,max(px.x/extent.x,px.y/extent.y));
     vec3 source=vec3(0.),key=vec3(.5);
-    float blind=.149,clothType=.3;
+    float blind=.149,clothType=.3,plan=.5;
     if(tiny<1.){
       vec2 rid=vec2(first,cell.y)+face;
       extent.z=4.2+3.2*paneHash(rid+2.);
       key=vec3(paneHash(rid),paneHash(rid+17.3),paneHash(rid+41.7));
+      plan=paneHash(rid+71.9);
       float lamp=step(${(1 - litShare).toFixed(2)},paneHash(rid+23.));
       source=paneHue(key.y)*(lamp*paneLoad(key.z)*(.65+.6*paneHash(rid+61.)));
       // Blind travel and sun access use the same rail as the detailed room.
@@ -517,7 +518,7 @@ Pane paneFiltered(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 s
       source=mix(source,district*(${litShare.toFixed(2)}*.837*usage),tiny);
     }
     vec2 from=f+shift+vec2(here*span.x,tall?0.:.85)+d.xy*.012*(1./cosine-1./(1.52*inner));
-    inside=bayView(from,extent,d,px,vec3(.86,.96,1.1)*day,source*${roomLight.toFixed(3)},key);
+    inside=baySuite(from,extent,d,px,vec3(.86,.96,1.1)*day,source*${roomLight.toFixed(3)},key,plan);
     float sunshine=sunward.w*max(0.,sunward.z);
     vec3 cloth=mix(vec3(.42,.385,.34),vec3(.19,.215,.24),clothType);
     inside=mix(inside,cloth*(source*.109+day*vec3(.35,.39,.43)+sunshine*.48),blind);
