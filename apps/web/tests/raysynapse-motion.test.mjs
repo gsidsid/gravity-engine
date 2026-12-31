@@ -10,6 +10,7 @@ test('the recorder uses the same receiver as the flight camera, without a second
   assert.ok(flightSurface.startsWith(flightReceiver))
   assert.ok(computeSource().startsWith(flightReceiver))
   assert.ok(!computeSource().includes('@fragment'))
+  assert.ok(!computeSource().includes('var<storage, read_write>'))
   assert.ok(!flightSurface.includes('texture_storage_2d'))
 })
 
@@ -151,6 +152,32 @@ if (process.argv.includes('--gpu')) test('native motion carries each receiver ac
   close(frames.bevel.depth, (1 - .25/8) / (1 - .25/50000), .000001)
   close(frames.remapped.depth, (1 - .17/8) / (1 - .17/50000), .000001)
   assert.deepEqual(frames.remapped.velocity, frames.bevel.velocity)
+  // At rest, the previous key follows the blade or its immediate soil
+  // neighbour. The motion target's current key, recorder and D32 still
+  // describe the visible surface. Reading the recorder did not change it.
+  for (const x of [0,1]) {
+    assert.deepEqual(tap(frames.soil, x), [0,0,16,18])
+    assert.deepEqual(tap(frames.reverse, x), [0,0,18,16])
+  }
+  close(frames.soil.depth, (1 - .25/18) / (1 - .25/50000), .000001)
+  close(frames.soil.record.shown[4 * 30 + 3], 18, .01)
+  // Architecture, a wet receiver, water, moving body, ship and soil on
+  // soil. The restless object rejects motion, sky remains sky.
+  for (const x of [2,3,4,5,6,9]) close(tap(frames.soil, x)[2],18,.01)
+  assert.equal(tap(frames.soil, 7)[2],0)
+  assert(tap(frames.soil, 8)[3] > 64000)
+  for (let x = 2; x < 10; ++x) close(tap(frames.reverse, x)[2],16,.01)
+  // Relative and absolute separation, near and far caps, opacity,
+  // invalid colour and a reflection probe. No stale leaf on return.
+  for (const [x, d] of [13,46,2.1,97,0,18,0,18].entries()) close(tap(frames.soil,x,5)[2],d,.001 * d + .001)
+  for (const [x, d] of [10,40,1.85,95,16,16,16,16].entries()) close(tap(frames.reverse,x,5)[2],d,.001 * d + .001)
+  close(tap(frames.pan,0)[0], .1/36, .00001)
+  close(tap(frames.dolly,0)[2], 17.875, .018)
+  for (const name of ['pan','wind','skip','exposed']) close(tap(frames[name],0)[2],18,.01)
+  for (const name of ['blade','brake','rest','restart','returning','calm','back','settling','disabled'])
+    close(tap(frames[name],0)[2],16,.01)
+  assert.equal(tap(frames.jump,0)[2],0)
+  assert.deepEqual(tap(frames.steady,0),[0,0,16,18])
   const h = 500000, radius = 6371000
   const a = 1 + .1 ** 2 + .125 ** 2, b = radius + h, c = h * (2*radius + h)
   const depth = c / (b + Math.sqrt(b*b - a*c))

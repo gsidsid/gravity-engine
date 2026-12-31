@@ -59,6 +59,7 @@ export async function camera() {
     return { shown: [...await read(t.signed.image)], prior: [...await read(t.audit.image)] }
   }
   const z = (d) => (1 - near / d) / (1 - near / far)
+  const lens = { foliage: false, phase: 0, preExposure: 1 }
   async function frame(jx, jy, w = width, h = height, depthCheck = false, nativeNear = near) {
     const target = (format) => texture(format, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC, w, h)
     const colour = target('rgba16float'), motion = target('rgba16float'), buffer = target('depth32float')
@@ -69,7 +70,7 @@ export async function camera() {
     })
     f.jitter = [jx, jy]
     f.lens = [1, 1, -2*jx/width, -2*jy/height]
-    surfaces.draw(pass, program, f, { width: w, height: h, preExposure: 1, near: nativeNear })
+    surfaces.draw(pass, program, f, { width: w, height: h, ...lens, near: nativeNear })
     pass.end()
     let d32
     if (depthCheck) {
@@ -143,6 +144,64 @@ export async function camera() {
     })
     const bevel = await frame(0, 0, width, height, true)
     const remapped = await frame(0, 0, width, height, true, .17)
+
+    // A foreground leaf alternates with its neighbour at the same screen
+    // pixel. Two rows also contain disocclusions, wet ground and a lamp.
+    f.shipBefore = projection
+    lens.foliage = true
+    const foliage = {}
+    async function leaf(name, back, w = width, h = height) {
+      const other = [1,3,1,3,5,17,9,8 * restless + 1,0,1]
+      const row = back ? [13, 46, 2.1, 97] : [10, 40, 1.85, 95]
+      meta.fill((x, y) => {
+        const solid = (y === 3 && x === 9) || (y === 2 && back && x === 7)
+        const code = y === 3 && back ? other[x] : solid ? 1 : 3
+        return [y === 3 && back && x === 3 ? 143 : 0, 0, 0, code]
+      })
+      depth.fill((x, y) => {
+        const d = y === 2 && x < 4 ? row[x] : back ? 18 : 16
+        return [y === 3 && back && x === 8 ? 1 : z(d)]
+      })
+      emission.fill((x, y) => [0, 0, 0, y === 3 && ((back && !x) || x === 9) ? .25 : y === 2 && back && x === 7 ? 1 : 0])
+      lit.fill((x, y) => [y === 2 && back && x === 6 ? Infinity : .1, .2, .3,
+        y === 2 && back && x === 4 ? .4 : y === 2 && back && x === 5 ? .98 : 1])
+      lens.phase++
+      foliage[name] = await frame(back ? -.45 : .4, back ? .25 : -.4, w, h, true)
+    }
+    await leaf('blade', false)
+    await leaf('soil', true)
+    foliage.soil.record = await audit()
+    await leaf('reverse', false)
+    f.siteBefore = previous(.1)
+    await leaf('pan', true)
+    f.siteBefore = projection
+    await leaf('brake', false)
+    f.siteBefore = previous(0,0,.125)
+    await leaf('dolly', true)
+    f.siteBefore = projection
+    await leaf('rest', false)
+    lens.phase += 3
+    await leaf('skip', true)
+    lens.phase = 0
+    await leaf('restart', false)
+    lens.preExposure = 2
+    await leaf('exposed', true)
+    lens.preExposure = 1
+    await leaf('returning', false)
+    f.gale = 15
+    await leaf('wind', true)
+    f.gale = 0
+    await leaf('calm', false)
+    await leaf('odd', true, 9, 7)
+    await leaf('back', false)
+    f.reset = true
+    await leaf('jump', true)
+    f.reset = false
+    await leaf('settling', false)
+    await leaf('steady', true)
+    lens.foliage = false
+    await leaf('disabled', false)
+
     // Two optical distances, the scene eye limited to 14.5 km for
     // both. A planet of physical radius 6371 km rises under that eye.
     meta.fill(() => [0, 0, 0, 0])
@@ -162,7 +221,7 @@ export async function camera() {
     f.planet = undefined
     f.siteBefore = Matrix.RotationZ(Math.PI / 2).multiply(projection)
     const stars = await frame(0, 0)
-    return { first, next, cut, roll, clear, cloud, separated, still, ramp, bevel, remapped, cold, orbit, reset, stars }
+    return { first, next, cut, roll, clear, cloud, separated, still, ramp, bevel, remapped, ...foliage, cold, orbit, reset, stars }
   } finally {
     for (const image of owned) image.destroy()
     surfaces.dispose()

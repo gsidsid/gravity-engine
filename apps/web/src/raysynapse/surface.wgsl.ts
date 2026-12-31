@@ -2,7 +2,7 @@ import { rainReceiverWGSL } from '../sandbox/renderer/rainGround.ts'
 import { bodyLimit, restless } from '../sandbox/light/motion.ts'
 import { flightDepth } from '../sandbox/light/flightDepth.wgsl.ts'
 
-// clipScale ends at float 89, followed by a 16-byte matrix boundary.
+// The next matrix after clipScale and foliage starts on a 16-byte boundary.
 export const skyStart = 92
 export const planetStart = skyStart + 16
 export const bodyStart = planetStart + 16
@@ -17,7 +17,7 @@ struct Camera {
   clip: vec2f, full: vec2f, display: vec2f, jitter: vec2f,
   reset: f32, gain: f32, shipDepth: f32, gale: f32,
   bodies: f32, cloudy: f32, debug: f32, scale: f32,
-  clipScale: f32,
+  clipScale: f32, foliage: f32,
   skyBefore: mat4x4f, planetBefore: mat4x4f,
   bodyBefore: array<mat4x4f, ${bodyLimit}>,
 }
@@ -89,6 +89,11 @@ fn receiver(p: vec2i, z: f32) -> Receiver {
 `
 
 export const flightSurface = /* wgsl */ `${flightReceiver}
+// One full-screen triangle, one sample per pixel. Each invocation owns a
+// different entry, reads its own last sample and always replaces it. The
+// read-only receiver used by the depth recorder does not see this buffer.
+@group(0) @binding(8) var<storage, read_write> blades: array<f32>;
+
 @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let corner = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
   return vec4f(corner * 2. - 1., 0., 1.);
@@ -107,6 +112,33 @@ struct CameraSample {
 fn rangeKey(z: f32) -> f32 {
   if (z < 32000.) { return max(.0001, z); }
   return min(62000., 32000. + 2500. * log2(z / 32000.));
+}
+
+// Jitter can exchange a blade with the soil behind it while the camera
+// and both surfaces stand still. Predict the actual depth of the last
+// sample only for that overlap. The ordinary native depth test, current
+// depth, hardware depth and colour rejection all remain in force.
+// Positive is thin vegetation, negative is local porous ground tagged
+// by land/appearance.wgsl.ts. Zero clears coverage for all other pixels.
+fn foliageMotion(index: u32, p: vec2i, hit: Receiver, prior: f32, alpha: f32, motion: vec4f) -> vec4f {
+  var here = 0.f;
+  let z = hit.depth;
+  if ((hit.code == 3 || hit.code == 1) && !hit.ship && !hit.cloud && alpha > .995 &&
+      z >= 2. && z < 96. && motion.z > 0. && abs(prior - z) < .0001 * z &&
+      all(abs(motion.xy * camera.display) < vec2f(.003))) {
+    if (hit.code == 3) { here = z; }
+    else if (textureLoad(emission, p, 0).a == .25) { here = -z; }
+  }
+  var last = 0.f;
+  if (here != 0. && camera.foliage > 1.) { last = blades[index]; }
+  blades[index] = here;
+  if (last != 0. && (last > 0. || here > 0.)) {
+    let before = abs(last);
+    if (abs(before - z) < min(5., .25 * min(before, z))) {
+      return vec4f(0., 0., before, motion.w);
+    }
+  }
+  return motion;
 }
 
 // A subpixel reflection of the solar disc can be hundreds of times
@@ -150,10 +182,12 @@ fn bevel(p: vec2i, c: vec3f, kind: i32) -> vec3f {
     sample = textureSampleLevel(lit, linearClamp, uv, 0.);
   }
   let z = textureLoad(depthMap, p, 0).r;
+  let index = u32(xy.y) * u32(camera.display.x) + u32(xy.x);
   let mappedDepth = saturate(select(1. - (1. - z) * camera.clipScale, z, camera.clipScale == 1.));
   if (broken(sample) || broken(vec4f(z))) {
     // A broken colour cannot accumulate, but its surface still
     // occludes a native lamp or lens drawn behind the hull.
+    if (camera.foliage > 0.) { blades[index] = 0.; }
     return CameraSample(vec4f(0.,0.,0.,1.), vec4f(0.), select(mappedDepth, 1., broken(vec4f(z))));
   }
   let hit = receiver(p, z);
@@ -184,6 +218,7 @@ fn bevel(p: vec2i, c: vec3f, kind: i32) -> vec3f {
       velocity = vec4f(shift.x, -shift.y, select(rangeKey(clip.w), 65000., hit.distant), velocity.w);
     }
   }
+  if (camera.foliage > 0.) { velocity = foliageMotion(index, p, hit, clip.w, sample.a, velocity); }
   let linear = pow(clamp(bevel(p, sample.rgb, hit.code & 7), vec3f(0.), vec3f(64.)), vec3f(2.2));
   let hdr = select(linear * camera.gain, sample.rgb, camera.debug > .5) * camera.scale;
   return CameraSample(vec4f(min(hdr, vec3f(65000.)), 1.), velocity, mappedDepth);

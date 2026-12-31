@@ -154,6 +154,7 @@ export class RaySynapse {
       r.selectFlightView()
     }
     r.resize(width, height)
+    this.lens.foliage = scale === 'native' && !!frame.haze[0] && !!frame.ground?.isEnabled()
     const observer = camera.getWorldMatrix()
     const m = observer.m
     const cut = this.eye.advance(m, camera.fov, camera.minZ, this.history.changed(frame, view) || reset || !this.completed)

@@ -41,6 +41,8 @@ export interface Lens {
   phase: number
   preExposure: number
   near?: number
+  /** Only a native-size temporal view of the local terrain. */
+  foliage?: boolean
 }
 
 function distanceSquared(a: ArrayLike<number>) {
@@ -135,7 +137,15 @@ export class SkyHistory {
   }
 }
 
-type Binding = { away: InternalTexture; group: GPUBindGroup }
+type Binding = { away: InternalTexture; blades: GPUBuffer; group: GPUBindGroup }
+
+// Reject a moving view before touching storage. The fragment checks
+// the much tighter projected motion and axial distance for each plant.
+function stillGround(f: Fields) {
+  const p = f.siteBefore.m, q = f.screen.m
+  for (let i = 0; i < 16; i++) if (Math.abs(p[i] - q[i]) > .00001) return false
+  return true
+}
 
 /** The deferred materials are a custom draw of the native camera, ahead
  * of forward objects. Never make a second device or copy a canvas. */
@@ -146,6 +156,11 @@ export class SurfacePass {
   private readonly engine: WebGPUEngine
   private readonly sampler: GPUSampler
   private readonly buffer: GPUBuffer
+  private blades: GPUBuffer
+  private lastWidth = 0
+  private lastHeight = 0
+  private lastPhase = 0
+  private lastExposure = 0
   private readonly data = new Float32Array(bodyStart + bodyLimit * 16)
   private readonly groups = new WeakMap<RenderTargetWrapper, WeakMap<InternalTexture, Binding>>()
 
@@ -155,6 +170,7 @@ export class SurfacePass {
     const label = 'RaySynapse • planetary surfaces'
     this.sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
     this.buffer = device.createBuffer({ label, size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+    this.blades = device.createBuffer({ label: 'RaySynapse • empty foliage', size: 4, usage: GPUBufferUsage.STORAGE })
     this.layout = device.createBindGroupLayout({
       label, entries: [
         { binding: 0, visibility, buffer: {} },
@@ -162,6 +178,7 @@ export class SurfacePass {
         { binding: 2, visibility, texture: {} },
         { binding: 3, visibility, texture: { sampleType: 'unfilterable-float' } },
         ...[4, 5, 6, 7].map(binding => ({ binding, visibility, texture: {} })),
+        { binding: 8, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'storage' } },
       ],
     })
     const module = device.createShaderModule({ label, code: flightSurface })
@@ -173,6 +190,36 @@ export class SurfacePass {
     })
   }
 
+  // Reuse the same pixel only on consecutive native camera samples.
+  // The view owns one signed depth, no colour or second history chain.
+  // A new surface, device or cut starts without a previous footprint.
+  // Zero disables storage, one replaces it and two also permits reads.
+  private foliage(f: Fields, lens: Lens) {
+    const device = this.engine._device
+    const { width, height, phase } = lens
+    const size = 4 * width * height
+    const enabled = lens.foliage && !f.debug && !f.reset && f.gale < 2 && phase > 0 &&
+      (f.jitter[0] !== 0 || f.jitter[1] !== 0) && width === f.lit.width && height === f.lit.height &&
+      size <= Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize) && stillGround(f)
+    if (!enabled) {
+      this.lastPhase = 0
+      return 0
+    }
+    if (this.blades.size < size) {
+      this.blades.destroy()
+      this.blades = device.createBuffer({ label: 'RaySynapse • foliage', size, usage: GPUBufferUsage.STORAGE })
+    }
+    const exposure = f.gain * lens.preExposure
+    const reuse = this.lastPhase > 0 && phase === this.lastPhase + 1 &&
+      width === this.lastWidth && height === this.lastHeight &&
+      exposure > .8 * this.lastExposure && exposure < 1.25 * this.lastExposure
+    this.lastWidth = width
+    this.lastHeight = height
+    this.lastPhase = phase
+    this.lastExposure = exposure
+    return reuse ? 2 : 1
+  }
+
   // Render-size changes replace the light, depth and material images
   // together. Weather and its two cloud textures alternate independently.
   private bindings(f: Fields) {
@@ -182,7 +229,7 @@ export class SurfacePass {
     const cloud = f.clouds?.light.getInternalTexture() ?? engine.emptyTexture
     const away = f.clouds?.away.getInternalTexture() ?? engine.emptyTexture
     const previous = cache.get(cloud)
-    if (previous?.away === away) return previous.group
+    if (previous?.away === away && previous.blades === this.blades) return previous.group
     const maps = [f.lit.texture!, f.depth, f.meta, f.emission, cloud, away]
     const group = engine._device.createBindGroup({
       label: 'RaySynapse • planetary fields', layout: this.layout,
@@ -190,9 +237,10 @@ export class SurfacePass {
         { binding: 0, resource: { buffer: this.buffer } },
         { binding: 1, resource: this.sampler },
         ...maps.map((map, i) => ({ binding: 2 + i, resource: lightView(map) })),
+        { binding: 8, resource: { buffer: this.blades } },
       ],
     })
-    cache.set(cloud, { away, group })
+    cache.set(cloud, { away, blades: this.blades, group })
     return group
   }
 
@@ -221,6 +269,7 @@ export class SurfacePass {
     a[86] = Number(f.debug)
     a[87] = lens.preExposure
     a[88] = depthScale(f.near, f.far, lens.near ?? f.near)
+    a[89] = this.foliage(f, lens)
     this.sky.write(a, f)
     if (f.bodies) a.set(f.transforms, bodyStart)
     // RaySynapse submits before render() returns. There is never another
@@ -231,5 +280,8 @@ export class SurfacePass {
     pass.draw(3)
   }
 
-  dispose() { this.buffer.destroy() }
+  dispose() {
+    this.buffer.destroy()
+    this.blades.destroy()
+  }
 }

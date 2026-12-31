@@ -12,10 +12,12 @@ if (process.argv.includes('--gpu')) test('both terrain grids shade local climate
   const distance = (a,b) => Math.hypot(...a.map((value,i) => value - b[i]))
   for (const [id,row] of Object.entries(rows)) {
     assert.ok(rgb(row).some(c => c > 0), id + ' has no albedo')
-    assert.equal(row.light[3], id.endsWith('.probe') ? 1 : 0, id)
     assert.ok(row.meta[1] > 0 && row.meta[2] > 0, id + ' has no light')
     const water = /pond|flooded/.test(id)
     const damp = id.endsWith('.damp')
+    const soil = /\.(soil|globe|older|grass|sideGrass|dimGrass|valley|sand|covered|wash|frozen)$/.test(id)
+    if (id.endsWith('.probe')) assert.equal(row.light[3], 1, id)
+    else assert.deepEqual(row.light, [0, 0, 0, soil ? .25 : 0], id)
     assert.equal(Math.round(255 * row.meta[3]),water ? 5 : damp ? 3 : 1,id + ' lost material kind')
     if (!water) assert.equal(Math.round(255 * row.meta[0]),damp ? 191 : 0,id + ' incorrect receiver')
     if (id.startsWith('tile.') && !water) {

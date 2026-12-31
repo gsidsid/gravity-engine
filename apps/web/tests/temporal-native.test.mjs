@@ -149,7 +149,9 @@ async function nativeProbe({ shaders, floats }) {
       }
     device.queue.writeTexture({ texture: lit }, pixels, { bytesPerRow: w * 4 }, [w, h])
     const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
-    const inputs = [{ buffer: uniform }, sampler, lit.createView(), ...Array(5).fill(dark.createView())]
+    const empty = device.createBuffer({ size: 4, usage: GPUBufferUsage.STORAGE })
+    owned.push(empty)
+    const inputs = [{ buffer: uniform }, sampler, lit.createView(), ...Array(5).fill(dark.createView()), { buffer: empty }]
     const group = device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: inputs.map((resource, binding) => ({ binding, resource })),
