@@ -58,6 +58,42 @@ fn receiver(p: vec2f, broad: vec2f) -> vec2f {
   return broad;
 }
 
+// Snow settles from this normal, so copying one face every 23 metres
+// repeats the same bright ledges across a mountainside. Each grid corner
+// picks a shift and a turn. Rotate the slope back into the face's axes.
+fn slab(uv: vec2f, at: vec2f, lod: f32) -> vec4f {
+  let cell = vec2u(vec2i(at));
+  var h = (cell.x * 0x9E3779B1u) ^ ((cell.y + 0x7F4A7C15u) * 0x85EBCA77u);
+  h = (h ^ (h >> 16u)) * 0x85EBCA6Bu;
+  h = (h ^ (h >> 13u)) * 0xC2B2AE35u;
+  h ^= h >> 16u;
+  let offset = vec3f(vec3u(h & 1023u,(h >> 10u) & 1023u,h >> 20u)) / vec3f(1024.,1024.,4096.);
+  let axis = normalize(vec2f(1.,(offset.z - .5) * 2.5));
+  let axes = mat2x2f(axis,vec2f(-axis.y,axis.x));
+  let block = textureSampleLevel(crags,cragsSampler,axes * uv + offset.xy,0,lod);
+  return vec4f((block.rg - .5) * axes + .5,block.ba);
+}
+
+fn brokenStone(q: vec2f, lod: f32) -> vec4f {
+  let uv = q / 23.;
+  // The two sides of each triangle edge share both surviving samples.
+  // Skew the coordinates to make the triangles equilateral.
+  let tile = vec2f(q.x - .57735027 * q.y,1.15470054 * q.y) / 15.;
+  let f = fract(tile);
+  let upper = f.x + f.y > 1.;
+  let origin = floor(tile) + select(0.,1.,upper);
+  let stepCell = select(1.,-1.,upper);
+  let t = select(f,1. - f,upper);
+  let a = slab(uv,origin,lod);
+  let b = slab(uv,origin + vec2f(stepCell,0.),lod);
+  let c = slab(uv,origin + vec2f(0.,stepCell),lod);
+  // Let high facets meet first and keep the joints sharp at the seams.
+  let weight = vec3f(1. - t.x - t.y,t) * (.6 + vec3f(a.b,b.b,c.b));
+  let pair = weight * weight;
+  let w = pair * pair;
+  return (a * w.x + b * w.y + c * w.z) / (w.x + w.y + w.z);
+}
+
 // The rock field stores the normal, height and cavity tone of fractured
 // slabs. Sample a fixed set of octaves so zooming never slides the joints.
 fn cliff(p: vec3f, n: vec3f, span: f32, strength: f32, surface: ptr<function, Surface>) {
@@ -65,7 +101,7 @@ fn cliff(p: vec3f, n: vec3f, span: f32, strength: f32, surface: ptr<function, Su
   let rise = cross(n,tangent);
   let q = vec2f(dot(p,tangent),p.y);
   let lod = log2(max(.0001,span) * f32(textureDimensions(crags).x) / 23.);
-  let coarse = textureSampleLevel(crags,cragsSampler,q / 23.,0,lod);
+  let coarse = brokenStone(q,lod);
   let layer = textureSampleLevel(crags,cragsSampler,vec2f(p.y / 11. + .052 * coarse.b,.5),1,lod + 1.);
   var slope = coarse.xy - .5;
   var tint = .47 * (coarse.a - .5) + .35 * (layer.a - .5) + .28 * (coarse.b - .5);

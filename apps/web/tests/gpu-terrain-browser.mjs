@@ -36,6 +36,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
       outputs:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
       width:12, height:12, attributeNames:fields, samplers:Object.keys(textures),
     })
+    const face = {normal:[.8,.6,0]}
     const cases = profiles ?? (air ? {
       dry:{}, sand:{arid:[0,1,0,0]}, hidden:{mist:true}, buried:{mist:true,arid:[0,1,0,0]},
       bank:{depth:.04,mist:true}, bankClear:{depth:.04},
@@ -49,14 +50,16 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
       dimGrass:{pasture:[1,0,0,0],dim:true},
       dusting:{line:[.045,-9,-1]}, valley:{line:[.045,3429,4222]}, sand:{arid:[0,1,0,0]},
       ash:{burnt:[1,0,0,0]}, ice:{state:[0,1,0,0]},
-      snow:{cold:true,arid:[0,0,1,0]}, cliff:{normal:[.8,.6,0]},
+      snow:{cold:true,arid:[0,0,1,0]}, cliff:face,
+      // Move one whole rock tile along the face and keep the camera above it.
+      nextCliff:{...face,along:-23}, zoomCliff:{...face,along:-23,pixel:1.4}, farCliff:{...face,along:-23,range:3000},
       forest:{woods:1,range:3000}, pond:{depth:.65,range:3000},
       flooded:{woods:1,depth:.65,range:3000,rain:true}, shore:{height:.1}, probe:{probe:true,rain:true},
       damp:{rain:true}, covered:{rain:true,roof:240}, wash:{rain:true,tide:2}, frozen:{rain:true,cold:true},
     })
     for (const [key, settings] of Object.entries(cases)) {
       if (!tiled && settings.depth) continue
-      const { height=.5, range=60, normal=[0,1,0], cold, woods=0 } = settings
+      const { height=.5, range=60, along=0, normal=[0,1,0], cold, woods=0 } = settings
       const data = {
         climate:[.72,.07,tiled ? ((cold ? 260 : 298) - 200) / 127.5 : cold ? 260 : 298,woods],
         normal:tiled ? [...normal,0] : normal, uv:[.5,.5], pasture:settings.pasture ?? uv,
@@ -64,7 +67,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
         shape:[0,0,0,settings.depth ? .25 + .5 * settings.depth : 0],
         farNormal:[...normal,0], farPasture:uv, farArid:uv, farState:uv,
       }
-      const packed = corners.flatMap(([x,z]) => fields.flatMap(name => name === 'position' ? [x,height,z] : data[name]))
+      const packed = corners.flatMap(([x,z]) => fields.flatMap(name => name === 'position' ? [x,height,z + along] : data[name]))
       const stride = packed.length / 4
       const stream = new Buffer(engine,Float32Array.from(packed),false,stride)
       const buffers = {}
@@ -94,9 +97,9 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
           effect.setFloat4('airLimits',settings.limit ?? 1000,.5/6371000,settings.tide ?? -1200,.001)
         } else {
           const projection = vp.clone()
-          projection.setTranslationFromFloats(0,0,fall(x,settings.radius))
+          projection.setTranslationFromFloats(0,-along,fall(x,settings.radius))
           effect.setMatrix('worldViewProjection',projection)
-          effect.setFloat3('cameraPosition',x,range,0)
+          effect.setFloat3('cameraPosition',x,range,along)
         }
         effect.setFloat3('climateAir',settings.dim ? .8 : 0,0,0)
         effect.setFloat3('snowLine',...(settings.line ?? [0,0,1]))
