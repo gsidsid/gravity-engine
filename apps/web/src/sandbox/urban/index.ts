@@ -11,6 +11,7 @@ import { chart, skybridge, skyport } from '../headhouses/urban'
 import {metropolis} from './capital'
 import {primePaths} from './paths'
 import {arcades} from './arcades'
+import { arcadeRoads } from './arcades/survey'
 import {quays} from './quays'
 import type { Eye, Facilities } from '../metropolis/intercity'
 import { Yard } from '../port/fabrication'
@@ -71,7 +72,8 @@ export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,t
   }
   for(const [x,z,y,c,s,depth,road,grade] of site.overlooks??[])
     overlook(yard,x,y,z,heading(c,s),theme,depth,road,grade,site.roads)
-  arcades(yard,site.halls??[],theme,site.roads)
+  const halls=site.halls??[]
+  arcades(yard,halls,theme,paths?.roads??arcadeRoads(halls,site.roads))
   if(site.capital)quays(yard,site.capital.quays,theme,root)
   const dock=port&&site.districts.some(d=>d.openGround)?port:undefined
   const buildings=raise(yard,root,hardware)
