@@ -154,11 +154,18 @@ export function dispatch(before:FlightState,p:Input){
      // of the load. Keep sufficient pitch authority to flare at the end.
      const speed=dot(air?.environment?.relative_air_m_s??v,axis.nose)
      const cruise=.09*smooth(36,98,speed)*(1-smooth(125,236,speed))+.021*smooth(144,233,speed)
+     // Flare gently through the transition to hover. Aft lift then
+     // helps stop the ship without burning reaction mass. Fade back
+     // to level before touchdown, at speed or on any pilot input.
+     const braking=s.brake&&s.hold&&!final&&!want&&main===0&&!mag(p.axes)&&drive>0
+     const fore=dot(flat,axis.nose)
+     const flare=braking?.15*smooth(2,10,h)*smooth(1.5,13,Math.abs(fore))*
+       (1-smooth(34,54,mag(flat)))*Math.sign(fore):0
      const pitch=Math.asin(clamp(dot(axis.nose,up),-1,1))
      const lateral=dot(axis.right,up),top=dot(axis.roof,up)
      const roll=Math.atan2(lateral,top)
      if(!axes[0]&&Math.abs(dot(axis.nose,up))<.992)axes[0]=correct(roll,rate[0])
-     if(!axes[2])axes[2]=correct((final?0:cruise)-pitch,rate[2])
+     if(!axes[2])axes[2]=correct((final?0:cruise+flare)-pitch,rate[2])
    }else{
      const along=dot(axis.nose,up)
      if(!axes[1])axes[1]=correct(-Math.atan2(dot(axis.right,up),along),rate[1])
@@ -207,7 +214,9 @@ export function dispatch(before:FlightState,p:Input){
  const match=!inAir&&station&&mag(sub(station.position_m,craft.position_m))<13500
  if(!s.brake||inAir||match||controls.inhibit)out.drift=zero
  let required:Triple=zero
- if((s.brake||final)&&authority&&dt>0&&!controls.inhibit&&main===0&&!mag(p.axes)){
+ // The lift vanes run on the main feed. Losing or isolating RCS should
+ // not take away the brake on an otherwise healthy hovering vehicle.
+ if((s.brake||final)&&(authority||aero&&out.lift>0)&&dt>0&&!controls.inhibit&&main===0&&!mag(p.axes)){
    let error=inAir?flat:match?sub(craft.velocity_m_s,station.velocity_m_s):out.drift
    if(final&&air?.environment){
      const [x,z]=air.environment.offset_m
@@ -219,6 +228,8 @@ export function dispatch(before:FlightState,p:Input){
    required=scale(controls.trim,mass)
  }
  if(mag(required)>0){
+   const along=unit(flat)
+   let retarding=0
    if(aero&&out.lift>0){
      // Both guided and manual braking use collective vectoring first.
      // Retain the vertical component, pay for the entire resultant in
@@ -230,9 +241,28 @@ export function dispatch(before:FlightState,p:Input){
      const allocation=scale(across,Math.min(1,limit/Math.max(.0001,mag(across))))
      vanes[0]=dot(allocation,axis.nose)/vertical
      vanes[1]=dot(allocation,axis.right)/vertical
+     retarding=-dot(allocation,along)-vertical*dot(axis.roof,along)
      required=sub(required,allocation)
    }
-   const rate=Math.min(authority*trimN,mag(required),pose.rcs_kg*trimExhaust/dt)
+   // A spring to zero velocity used to saturate 16 kN of trim throughout
+   // a high speed glide, including one already slowing under lift and
+   // drag. Use trim only to make up the approach braking demand. Leave
+   // final capture, explicit maneuvers and orbital station keeping alone.
+   let limit=authority*trimN
+   if(airControl&&inAir&&!final&&!controls.inhibit){
+     const speed=mag(flat)
+     const close=1-smooth(2,6,speed)
+     const approach=1-smooth(airControl.hoverMps,airControl.poweredBrakeMps,speed)
+     // Aim for 3.5 m/s² near hover, up to 8 m/s² on approach. Include
+     // the horizontal components of lift thrust and measured drag. The
+     // last few m/s need direct drift control in a crosswind. Protect
+     // the last 5 kg for attitude control and guided manoeuvres.
+     const airBrake=(air?.airframe?.drag_n??0)*dot(unit(air?.environment?.relative_air_m_s??flat),along)
+     const target=mix(3.5,8,smooth(35,85,speed))*mass
+     const need=clamp(target-retarding-airBrake,0,limit)
+     limit=mix(need*approach,limit,close)*smooth(5,20,pose.rcs_kg)
+   }
+   const rate=Math.min(limit,mag(required),pose.rcs_kg*trimExhaust/dt)
    trim=scale(unit(required),rate)
  }
  return {axes,power,trim,vanes,state:out,assist:steady,track:!inAir&&!match&&s.brake&&!controls.inhibit}

@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { initSync } from '../src/pkg/gravity.js'
 import { globe } from '../src/sandbox/simulation/body.ts'
-import { initialPose } from '../src/sandbox/simulation/frames.ts'
+import { add, cross, initialPose, mag, scale, unit } from '../src/sandbox/simulation/frames.ts'
+import { horizonPose } from '../src/sandbox/flightdeck/regulation.ts'
 import { preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 
 initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
@@ -84,4 +85,45 @@ test('Mach-dependent control moments survive checkpoints, with old saves still a
   delete save.air.airframe.reach_m3
   assert.ok(validSave(save))
   await ask({ kind: 'restore', save })
+})
+
+async function brakeRun(speed, gas, rcs = true) {
+  const save = saveFrame(await ask({ kind: 'reset', setup: { ...preset('dune'), vehicle: 'kestrel' } }))
+  const p = scale(unit(save.craft.position_m), globe.radius_m + 1800)
+  save.craft.position_m = p
+  save.craft.velocity_m_s = add(cross([0, 0, globe.spin_rad_s], p), scale(unit(cross([0, 0, 1], p)), speed))
+  save.pose = { ...horizonPose(save.craft), rcs_kg: gas }
+  Object.assign(save.systems.switches, { brake: true, rcs, level: true, hold: true })
+  let t = await ask({ kind: 'restore', save })
+  let distance = 0, vectoring = false
+  for (let step = 0; step < 165 && t.air.horizontal_m_s >= 1; step++) {
+    const before = t
+    t = await ask({ kind: 'pilot', dt: .2, axes: [0, 0, 0], assist: true, samples: false, throttle: 0 })
+    distance += .1 * (before.air.horizontal_m_s + t.air.horizontal_m_s)
+    assert.ok(t.pose.rcs_kg <= before.pose.rcs_kg)
+    if (!rcs || !gas) {
+      assert.equal(t.pose.rcs_kg, gas)
+      assert.equal(mag(t.actuators.trim), 0)
+      assert.equal(mag(t.pose.jets), 0)
+    }
+    if (t.actuators.ventral > 0 && mag(t.actuators.vanes) > .01) vectoring = true
+  }
+  assert.ok(vectoring && t.craft.state.fuel_kg < save.craft.fuel_kg)
+  assert.ok(t.air.horizontal_m_s < 1, 'did not stop within 33 seconds')
+  assert.ok(Math.abs(t.craft.altitude_m - 1800) < 2)
+  return { left: t.pose.rcs_kg, distance }
+}
+
+test('automatic braking from forward flight saves attitude gas while limiting stopping distance', async () => {
+  const approach = await brakeRun(105, 100)
+  assert.ok(approach.left > 75 && approach.left < 100 && approach.distance < 875, JSON.stringify(approach))
+  const fast = await brakeRun(410, 100)
+  assert.ok(fast.left > 65 && fast.distance < 3100, JSON.stringify(fast))
+  const low = await brakeRun(105, 12)
+  assert.ok(low.left > 5 && low.left < 12 && low.distance < 930, JSON.stringify(low))
+})
+
+test('a hover brake still vectors lift on main fuel when attitude jets are isolated or dry', async () => {
+  await brakeRun(18, 45, false)
+  await brakeRun(18, 0)
 })
