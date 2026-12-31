@@ -40,11 +40,36 @@ fn flightCoverage(scene: vec2f, display: vec2f, temporal: vec2f, depth: vec2f,
 }
 `
 
+// Repeated bilinear reprojection softens paint and vents on a tracked
+// hull. Estimate the lost contrast using the current and previous samples
+// against the same 3×3 mean. Stay inside the four accepted history taps.
+const tracking = /* wgsl */ `
+fn flightTracked(temporal: vec2f, depth: vec2f, velocity: vec2f) -> bool {
+  // Keep the stock treatment at depth changes and above 2.5 output
+  // pixels of travel per frame. After the near-field test the remaining
+  // checks use register values and need no short-circuit branches.
+  let squared = dot(velocity, velocity);
+  return (temporal.x >= .82) & (abs(abs(temporal.y) - 1.) < .01) &
+    (depth.x > 0.) & (abs(depth.x - depth.y) < .01 * depth.y) &
+    (squared >= .0001) & (squared < 6.25);
+}
+
+fn flightDetail(prior: vec3f, centre: vec3f, mean: vec3f, exposure: f32,
+                phase: vec2f, least: vec3f, most: vec3f) -> vec3f {
+  let surround = hC(mean); // from the SDK's YCoCg back to scene-linear RGB
+  let detail = (prior * exposure - surround) * .09 + (centre - surround) * .09;
+  // A bilinear pair separated by one pixel has variance t * (1 - t).
+  // Integer travel and slow drift need little or no compensation.
+  let blur = saturate(3. * dot(phase, 1. - phase));
+  return clamp(prior + detail / exposure * blur, least, most);
+}
+`
+
 function temporalResolve(source: string) {
   // In the pinned physical resolve, nW is reconstruct(). At this point
   // aP, m and bq denote coherent motion, a moving contour and open sky.
   // The history lookup, disocclusion test and exposure correction have
-  // already succeeded. Leave the spatial kernel and memory cap intact.
+  // already succeeded. Leave the native memory cap intact.
   const clip = 'var aC:vec3<f32>;if(aH){aC=bU;}else{aC=bk;}'
   const trust = 'var gC:f32=b.bt.x*min(1.0f,2.0f*bg)*(1.0f-iD);'
   const reconstruct = 'fn nW(nX:vec2<f32>,gf:vec2<i32>,ef:vec3<f32>,ac:vec4<f32>)'
@@ -55,8 +80,10 @@ function temporalResolve(source: string) {
   // Both prepare() and selectFlightView() request TemporalHistory.output.
   // That profile never allocates the finer grid read by supersample().
   const fine = 'if(((b.ak.w)>=12.0f)){var aN:vec3<f32> =og(ez,a);aB=aN;}else{aB=ez.bu;}'
-  const sites = [reconstruct, centre, colour, motion, alpha, fine, 't.lY=bk;t.lZ=cc;', clip, trust]
-  if (source.includes('flightCoverage') || sites.some(site =>
+
+  const previous = 'var bU:vec3<f32> =dG(A/vec3<f32>(bg)*vec3<f32>(abs(b.bt.w)));'
+  const sites = [reconstruct, centre, colour, motion, alpha, fine, 't.lY=bk;t.lZ=cc;', previous, clip, trust]
+  if (/flight(Coverage|Tracked|Detail)/.test(source) || sites.some(site =>
     !source.includes(site) || source.indexOf(site) !== source.lastIndexOf(site)))
     throw Error('Review the RaySynapse physical temporal resolve shader')
 
@@ -84,11 +111,34 @@ function temporalResolve(source: string) {
         if (tapAlpha < 1. && l.w == 0.) { aQ += b.fg.xyz * (1. - tapAlpha); }
       }
     `)
-  return coverage + paired.replace(clip, clip + /* wgsl */ `
+
+  // At reduced resolution only, narrow the spatial filter towards the
+  // closest scene sample. Keep the SDK filter at scene texel boundaries.
+  // gJ is RaySynapse's observed ridge weight from the preceding frame.
+  // Let it bridge a missed lamp sample for one frame. Otherwise require
+  // compatible luminance before relaxing color clipping and reactivity.
+  // Mixed depth (bG) and invalid motion in the footprint (iy) stay stock.
+  const reduced = paired.replace(previous, /* wgsl */ `
+    let tracked = ac.w < 140. && b.aa.x < U.x && (
+      aP & !m & !bq & !iy & !bG & (centreAlpha >= 1.) & (bg > .99999) & (bM < .09) &
+      flightTracked(b.bt.xw, ac.zw, bn * U) & ((cc.x - bk.x > .01 * cc.x) | (gJ > .01)));
+    if (tracked) {
+      A = flightDetail(A / bg, ef, bL / 9., abs(b.bt.w), ib, aQ, dc) * bg;
+      let radius = 4. * max(af.x * af.x, af.y * af.y);
+      kx = mix(kx, ef, .82 * saturate(1. - radius * radius));
+    }
+  ` + previous).replace(clip, clip + /* wgsl */ `
     let stillCoverage = flightCoverage(b.aa.xy, U, b.bt.xw, ac.zw, aP && !m && !bq,
                                        bg, bM, bn, t.lY.x, cc.x);
     if (stillCoverage) { aC = mix(aC, bU, .95); }
-  `).replace(trust, 'if (stillCoverage) { iD *= .05; }' + trust)
+    let observed = tracked & ((gJ > .01) | ((cc.x >= .6 * bU.x) & (bU.x >= .6 * t.lY.x)));
+    if (observed) { aC = mix(aC, bU, .86); }
+  `).replace(trust, /* wgsl */ `
+    if (stillCoverage) { iD *= .05; }
+    if (observed) { iD *= .14; }
+  ` + trust)
+
+  return tracking + coverage + reduced
 }
 
 // output.slang (OutputFrame.view.yz is size, .frame.x is frame index).
