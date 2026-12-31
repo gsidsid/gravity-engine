@@ -2,6 +2,7 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { facesOf, gatherLights, roomLights, type Face, type WindowLight } from './rooms'
 import { verticalPanes } from '../renderer/profile'
+import { gather } from './coarse'
 
 const known = new WeakMap<object, Face[]>()
 /** The walls of windows of a mesh, tagged for the shader on the first call. */
@@ -26,6 +27,31 @@ export function glaze(mesh: AbstractMesh) {
     }
   }
   return faces
+}
+
+/** A projected building may keep only one triangle of a window, or use
+ * the same corner several times. Copy the original edges and room seed by
+ * source index. Rediscovering quads in the new order loses those windows. */
+export function inheritGlazing(original: Mesh, reduced: Mesh, vertices: Uint32Array) {
+  const walls = glaze(original), retained: Face[] = []
+  known.set(reduced.geometry ?? reduced, retained)
+  if (!walls.length) return
+  const kind = original.isVerticesDataPresent('profilePane') ? 'profilePane' : 'pane'
+  const edges = original.getVerticesData(kind)!
+  const keep = new Uint8Array(edges.length/4)
+  for (const i of vertices) keep[i] = 1
+  // facesOf marks exactly four consecutive corners for each surveyed sheet.
+  let sheet = 0
+  for (let i=0; i<keep.length; i++) {
+    if (!edges[4*i+3]) continue
+    if (keep[i] || keep[i+1] || keep[i+2] || keep[i+3]) retained.push(walls[sheet])
+    sheet++
+    i+=3
+  }
+  if (!retained.length) return
+  reduced.setVerticesData(kind,gather(edges,4,vertices),false,4)
+  if (kind==='pane')
+    reduced.setVerticesData('paneRise',gather(original.getVerticesData('paneRise')!,3,vertices),false,3)
 }
 
 /** All lit windows of the port on show, joined in cubes of `size` metres. */

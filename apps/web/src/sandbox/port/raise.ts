@@ -4,6 +4,7 @@ import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { coarsen, gather, lump } from '../light/coarse'
+import { inheritGlazing } from '../light/glass'
 import { pipelineOf } from '../light/pipeline'
 import { fall } from '../land/curve'
 import { webOf } from '../light/web'
@@ -524,6 +525,13 @@ function standIn(mesh: Mesh, cell: number, most: number, loose: boolean, buildin
     if (data) far.setVerticesData(kind, gather(data, size, (kind === 'position' && lumped?.place) || source))
   }
   far.setIndices(index)
+  if (building) {
+    // Material and room anchors follow the surviving triangle even where
+    // a coarse corner takes its position from a neighbouring surface.
+    const stock = mesh.getVerticesData('portFace')
+    if (stock) far.setVerticesData('portFace',gather(stock,4,source),false,4)
+    inheritGlazing(mesh,far,source)
+  }
   far.parent = mesh.parent
   far.material = mesh.material
   far.isPickable = false

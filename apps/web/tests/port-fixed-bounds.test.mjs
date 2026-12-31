@@ -40,6 +40,8 @@ const { instanceBounds } = await import('../src/sandbox/port/instanceBounds.ts')
 const { installWorks, uploadWorks } = await import('../src/sandbox/port/upload.ts')
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
 const { skyline } = await import('../src/sandbox/port/projected.ts')
+const { glaze } = await import('../src/sandbox/light/glass.ts')
+const { bays } = await import('../src/sandbox/light/rooms.ts')
 const { bazaar } = await import('../src/sandbox/urban/bazaars.ts')
 const { finish } = await import('../src/sandbox/view/slices.ts')
 const { installVisibility } = await import('../src/sandbox/visibility/index.ts')
@@ -149,6 +151,24 @@ test('only the tagged stationary hall uses projected geometry, with its ordinary
   assert.equal(projected[0], full[0])
   assert.equal(projected.length, 4)
   assert.ok(projected[1] < full[1] * 0.8 && projected[2] < full[2] * 0.8)
+  const street = root.getChildMeshes().filter(m=>m.name.startsWith('Tagged'))
+  const original = street.find(m=>!m.name.endsWith(' • far'))
+  const rooms = new Set(glaze(original))
+  assert.ok(rooms.size>20)
+  for (const mesh of street) {
+    // Reordering corners or retaining a single triangle can't change the
+    // actual dimensions or the random lighting seed of a surviving bay.
+    const faces = glaze(mesh)
+    assert.ok(faces.length && faces.every(f=>rooms.has(f)))
+    const uv = mesh.getVerticesData('uv'), panes = mesh.getVerticesData('pane')
+    const panel = mesh.getVerticesData('portFace')
+    assert.ok(panel.some((v,i)=>i%4===2 && v>=64))
+    for (let j=0;j<uv.length;j+=2) {
+      const u=uv[j], v=uv[j+1]
+      if (u<0 || v<0 || !bays[Math.floor(4*u)+4*Math.floor(8*v)]) continue
+      assert.ok(faces.some(f=>f.seed===panes[j*2+3]),mesh.name+' retained window corner '+j/2)
+    }
+  }
 })
 
 test('a fast pass keeps entering static rows, checks the real lens and never freezes traffic', t => {

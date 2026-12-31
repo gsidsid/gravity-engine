@@ -3,7 +3,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { ShellMaterial } from './upload'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { dot, type V } from '../vessel/geometry'
-import { fittings, measuredFace, parts, type Elevation, type Opening, type Part } from './fenestration'
+import { fittingReach, fittings, measuredFace, parts, type Elevation, type Opening, type Part } from './fenestration'
 import { Works } from './kit'
 import { instanceBounds } from './instanceBounds'
 import { uploadWorks } from './upload'
@@ -49,7 +49,7 @@ export class Fronts {
     // hasn't moved the metre normally needed to choose new fittings.
     const restored=scene.getEngine().onContextRestoredObservable.add(()=>{prior.x=Infinity})
     root.onDisposeObservable.addOnce(()=>restored.remove())
-    const radius=155
+    const radius=fittingReach
     const blocks=groups(this.survey,radius)
     const frames=this.survey.map(face=>({face, distance:0}))
     function cull(f:Opening){
