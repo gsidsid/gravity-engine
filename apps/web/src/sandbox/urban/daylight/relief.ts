@@ -1,7 +1,7 @@
 import type { Works } from '../../port/kit'
 import { familyLimit } from '../estates/ledger'
 import type { Study } from './roofs'
-import { size, pages, mapElevations } from './elevations'
+import { size, pages, mapElevations, chartWalls } from './elevations'
 
 // The top views use the first page. Four elevations occupy pages two
 // and three. The final page is an unlit height and shelter field, in the
@@ -37,8 +37,9 @@ export function mapRoofs(works:Works, study:Study, lod:number) {
   // Preserve the shelter map from the tenancies before charting the roof.
   // A shop floor is not a second outside roof under the same footprint.
   const prior=works.chartStock
-  works.chartStock = (pos, stock) => {
-    prior?.(pos,stock)
+  works.chartStock = (pos, stock, paint) => {
+    prior?.(pos,stock,paint)
+    if (paint) chartWalls(works,study,pos,stock,paint)
     const {flats, norm} = works.g
     for (const [at,length] of flats) {
       // Architectural metal, masonry, ceramics, weatherproofing. A sign,

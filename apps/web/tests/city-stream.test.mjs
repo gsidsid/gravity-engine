@@ -23,6 +23,7 @@ const hooks = registerHooks({
   },
 })
 const { Streets } = await import('../src/sandbox/urban/batches.ts')
+const { trackFlight } = await import('../src/sandbox/renderer/motionDetail.ts')
 const { exchangers } = await import('../src/sandbox/urban/exchangers.ts')
 const { Workshop } = await import('../src/sandbox/urban/admiralty/workshop.ts')
 const { drawSection } = await import('../src/sandbox/urban/admiralty/drawing.ts')
@@ -324,6 +325,96 @@ test('overflight retains guarded blocks and respects a brake, a pan, a bay and r
   assert(begin(241, .03, true))
   assert(begin(256))
   assert.equal(begin(271), false)
+})
+
+test('a fast low pass revisits the street while a clear high pass still reuses its guarded survey', t=>{
+  for(const clearance of [90,3600]){
+    const engine=new NullEngine(),scene=new Scene(engine)
+    t.after(()=>{scene.dispose();engine.dispose()})
+    const root=new TransformNode('city',scene)
+    scene.activeCamera=new FreeCamera('pilot',Vector3.Zero(),scene)
+    const streets=new Streets(root,{material:new StandardMaterial('street',scene)})
+    const begin=time=>{
+      const x=time*300
+      root.position.x=-x
+      trackFlight(scene,time,[300,0,0])
+      return streets.begin({x,y:0,z:0},true,false,time,clearance)
+    }
+    assert(begin(0))
+    assert(begin(.04))
+    assert(!begin(.10))
+    assert.equal(begin(.17),clearance===90)
+  }
+})
+
+test('visible walls outrank bounded reservations and only visible completions invalidate a held view',t=>{
+  const previous=globalThis.Worker,jobs=[]
+  const engine=new NullEngine(),scene=new Scene(engine)
+  const eye=new Vector3(0,22,24)
+  scene.activeCamera=new FreeCamera('pilot',eye,scene)
+  const root=new TransformNode('city',scene)
+  const streets=new Streets(root,{material:new StandardMaterial('street',scene)})
+  t.after(()=>{
+    scene.dispose();engine.dispose()
+    if(previous===undefined)delete globalThis.Worker
+    else globalThis.Worker=previous
+  })
+  globalThis.Worker=class{
+    postMessage(design){
+      const send=this.onmessage
+      jobs.push({design,reply:()=>{
+        const g=new Works()
+        drawStreet(g,design)
+        send({data:finish(prepareWorks(g,false,true))})
+      },fail:()=>this.onerror()})
+    }
+    terminate(){}
+  }
+  const walls=Array.from({length:9},(_,family)=>{
+    const model=streets.part('wall '+family,()=>assert.fail('speculation must never draw on the display thread'),true)
+    model.street={theme:'ice',family,level:1,variant:0,roof:roofStudy(family,0,...dimensions(family,0))}
+    return model
+  })
+  const reserve=()=>{
+    walls.forEach((model,i)=>{
+      streets.reserve(model,i)
+      streets.reserve(model,100-i)
+    })
+  }
+  const job=family=>{
+    for(let i=0;i<6&&!jobs.length;i++)streets.stream()
+    assert.equal(jobs.length,1)
+    const request=jobs.shift()
+    assert.equal(request.design.family,family)
+    return request
+  }
+  assert(streets.begin(eye))
+  reserve()
+  assert.equal(streets.request(walls[8],9000),false)
+  streets.reserve(walls[8],0)
+  streets.end()
+  job(8).reply()
+  streets.stream()
+  assert(streets.begin(eye))
+  assert(streets.request(walls[8],0))
+  streets.stand(walls[8],0,0,0,1,0)
+  reserve()
+  streets.end()
+  for(let i=0;i<6;i++){
+    job(i).reply()
+    streets.stream()
+    assert.equal(streets.begin(eye),false)
+    assert.equal(walls[i].mesh.isVisible,false)
+    assert.equal(walls[8].mesh.isVisible,true)
+  }
+  streets.stream()
+  assert.equal(jobs.length,0)
+  assert(streets.begin({x:23,y:22,z:24}))
+  reserve()
+  streets.end()
+  job(6).fail()
+  streets.stream()
+  assert.equal(walls[6].mesh,undefined)
 })
 
 test('a changing field of view uploads newly visible instances and reuses unchanged placements', t => {

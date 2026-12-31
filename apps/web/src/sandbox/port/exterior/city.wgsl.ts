@@ -59,15 +59,24 @@ fn roofFinish(paint: Finish, at: vec3f, st: vec2f, dx: vec2f, dy: vec2f, pixels:
   // The RGB roof and elevation pages are in the same square-root encoding
   // as the base attachment. Keep all colour mixing in that original space.
   var base = sqrt(saturate(s.base));
-  if (survey) {
-    base = top.rgb;
-    s.rough = mix(.68,.245,form.a);
-    s.metal = mix(.08,.61,form.a);
-  } else if (tier<.5) {
+  var distant = 1.;
+#ifndef CITY_SHAPES
+  if (!survey) {
+    // Only the exposed deck converges on the plan. An interior landing,
+    // canopy underside or small plant room retains its own material.
+    distant = valid*smoothstep(.16,.54,uniforms.cityPixel/max(.000001,fragmentInputs.position.w));
+  }
+#endif
+  if (!survey && tier<.5) {
     base = mix(base,top.rgb,valid*(.53+.32*form.a));
     s.rough = mix(s.rough,.245,valid*form.a);
     s.metal = mix(s.metal,.61,valid*form.a);
   }
+  base = mix(base,top.rgb,distant);
+  s.rough = mix(s.rough,mix(.68,.245,form.a),distant);
+  s.metal = mix(s.metal,mix(.08,.61,form.a),distant);
+  s.sky = mix(s.sky,1.,distant);
+  s.light *= 1.-distant;
   let slope = 1.-smoothstep(.6,2.9,pixels);
   var patina = 0.;
   if (slope>0.) {
@@ -88,12 +97,72 @@ fn roofFinish(paint: Finish, at: vec3f, st: vec2f, dx: vec2f, dy: vec2f, pixels:
   s.sky *= 1.-.49*edge;
   let beam = top.a*valid;
   if (beam>=.003) {
-    let glass = select(0.,smoothstep(.65,.99,form.a),tier<.5);
+    let glass = smoothstep(.65,.99,form.a)*select(distant,1.,tier<.5);
     let link = .19*s.base+.013+.103*glass;
-    s.light += windowLight(at.xz)*link*beam*select(.74,1.,tier<.5);
+    s.light += windowLight(at.xz)*link*beam*select(.74+.26*distant,1.,tier<.5);
   }
   return s;
 }
+
+// Both geometry levels converge on the same prefiltered glass, masonry
+// and room lighting. No per-mesh tint or local illumination can leak into
+// the far endpoint of the blend.
+fn surveyedWall(st: vec2f, dx: vec2f, dy: vec2f, broad: f32,
+                at: vec3f, n: vec3f, eye: vec3f) -> Finish {
+  var s = surface(vec3f(0.),n);
+  let elevation = textureSampleGrad(cityRoofs,cityRoofsSampler,st,dx,dy);
+  let pane = elevation.a;
+  let dusk = 1.-smoothstep(-.11,.24,uniforms.sun.y);
+  let street = noise(at.xz*.0057);
+  let circuit = vec2f(dot(at.xz,vec2f(.047,.054)),at.y*.139);
+  let load = noise(circuit+street*.53);
+  let live = mix(smoothstep(.242,.708,load),.557,smoothstep(7.,23.,broad));
+  let dayHue = mix(vec3f(1.,.67,.36),vec3f(.68,.86,1.),smoothstep(.16,.86,street));
+  let rim = 1.-saturate(abs(dot(n,eye)));
+  let hue = mix(dayHue,districtLamp(street),dusk);
+  var area = vec3f(pane);
+  if (dusk>.01 && pane<1.) {
+    // Mip two stays inside each elevation's duplicated two-texel gutter.
+    let adjacent = textureSampleLevel(cityRoofs,cityRoofsSampler,st,2.).a;
+    area += elevation.rgb*elevation.rgb*(.65*dusk*adjacent*(1.-pane));
+  }
+  s.light = hue*(.25+.68*live+.24*street)*(.016+.096*dusk)*(1.-rim*rim*rim*rim*.81)*area;
+  let c = elevation.rgb*(.9+.16*street);
+  s.base = c*c;
+  s.rough = mix(.68,.104,pane);
+  s.metal = mix(.086,.89,pane);
+  s.sky = .88+.12*pane;
+  return s;
+}
+
+#if defined(PORT_FACE) && !defined(CITY_SHAPES) && !defined(MOTOR_TRACTION)
+// Compare the camera's metre footprint to the elevation texel in metres.
+// Taking the ratio of the two projected areas cancels foreshortening and
+// render scale. Preserve the full room shader for large, resolved panes.
+fn wallShare(dx: vec3f, dy: vec3f, tx: vec2f, ty: vec2f) -> f32 {
+  let texels = abs(tx.x*ty.y-tx.y*ty.x);
+  let area = max(.000001,length(cross(dx,dy)));
+  let metres = uniforms.cityPixel/max(.000001,fragmentInputs.position.w);
+  return smoothstep(.20,.68,metres*sqrt(min(1.,texels/area)));
+}
+
+fn wallFinish(full: Finish, n: vec3f, eye: vec3f, dx: vec2f, dy: vec2f, broad: f32, amount: f32) -> Finish {
+  let keep = min(1.,5.8/max(.01,broad));
+  var s = surveyedWall(fragmentInputs.elevationUV,dx*keep,dy*keep,broad,fragmentInputs.site,n,eye);
+  if (amount<1.) {
+    let c = mix(sqrt(saturate(full.base)),sqrt(s.base),amount);
+    s.base = c*c;
+    s.light = mix(full.light,s.light,amount);
+    s.normal = normalize(mix(full.normal,n,amount));
+    s.rough = mix(full.rough,s.rough,amount);
+    s.metal = mix(full.metal,s.metal,amount);
+    s.sky = mix(full.sky,s.sky,amount);
+    s.sun = mix(full.sun,s.sun,amount);
+    s.kind = select(full.kind,s.kind,amount>.1);
+  }
+  return s;
+}
+#endif
 
 fn cityTop(paint: Finish, eye: vec3f, n: vec3f, panel: vec4f, level: f32,
            ux: vec2f, uy: vec2f, deckX: vec2f, deckY: vec2f, pixel: vec2f, sx: vec3f, sy: vec3f) -> Finish {
@@ -209,28 +278,7 @@ fn cityTop(paint: Finish, eye: vec3f, n: vec3f, panel: vec4f, level: f32,
   let broad = max(length(ux*scale*atlas),length(uy*scale*atlas));
   let shrink = scale*min(1.,5.8/max(.01,broad));
   if (uv.y< -33.99 && uv.y> -35.01 && uv.x<-.5) {
-    let elevation = textureSampleGrad(cityRoofs,cityRoofsSampler,st-vec2f(0.,2.),ux*shrink,uy*shrink);
-    let pane = elevation.a;
-    let dusk = 1.-smoothstep(-.11,.24,uniforms.sun.y);
-    let street = noise(at.xz*.0057);
-    let circuit = vec2f(dot(at.xz,vec2f(.047,.054)),at.y*.139);
-    let load = noise(circuit+street*.53);
-    let live = mix(smoothstep(.242,.708,load),.557,smoothstep(7.,23.,broad));
-    let dayHue = mix(vec3f(1.,.67,.36),vec3f(.68,.86,1.),smoothstep(.16,.86,street));
-    let rim = 1.-saturate(abs(dot(n,eye)));
-    let hue = mix(dayHue,districtLamp(street),dusk);
-    var area = vec3f(pane);
-    if (dusk>.01 && pane<1.) {
-      // Mip two stays inside each elevation's duplicated two-texel gutter.
-      let adjacent = textureSampleLevel(cityRoofs,cityRoofsSampler,st-vec2f(0.,2.),2.).a;
-      area += elevation.rgb*elevation.rgb*(.65*dusk*adjacent*(1.-pane));
-    }
-    s.light += hue*(.25+.68*live+.24*street)*(.016+.096*dusk)*(1.-rim*rim*rim*rim*.81)*area;
-    let c = mix(elevation.rgb,sqrt(saturate(s.base)),.095)*(.9+.16*street);
-    s.base = c*c;
-    s.rough = mix(.68,.104,pane);
-    s.metal = mix(.086,.89,pane);
-    s.sky *= .88+.12*pane;
+    return surveyedWall(st-vec2f(0.,2.),ux*shrink,uy*shrink,broad,at,n,eye);
   } else if (uv.y< -31.99 && uv.y> -33.01 && uv.x<-.5) {
     return roofFinish(s,at,st,ux*shrink,uy*shrink,broad,level,0.,true);
   }

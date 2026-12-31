@@ -89,7 +89,7 @@ export function* prepareWorks(works: Works, pavement = false, transferable = fal
         if (works.g.norm[3 * v + 1] > 0.7 && panel[4 * v] === 0) panel[4 * v] = -1
   }
   if (optical && optical * 4 !== paint.length) throw Error('Glazing must have its own draw order')
-  if (panel) works.chartStock?.(local, panel)
+  if (panel) works.chartStock?.(local, panel, paint)
   const parts = works.fittings && !optical
     ? orderFittings(data.position.length / 3, data.indices, works.fittings)
     : undefined

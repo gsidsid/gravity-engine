@@ -12,6 +12,10 @@ import { raiseAtOnce } from '../src/sandbox/port/raise.ts'
 import { Works, tile } from '../src/sandbox/port/kit.ts'
 import { sheets } from '../src/sandbox/port/sheets.ts'
 import { uploadWorks } from '../src/sandbox/port/upload.ts'
+import { elevationFace } from '../src/sandbox/urban/daylight/elevations.ts'
+import { mapRoofs, roofStudy } from '../src/sandbox/urban/daylight/relief.ts'
+import { album, pages, size as widthOfPlan, survey as measure } from '../src/sandbox/urban/daylight/roofs.ts'
+import { flightSharpness } from '../src/sandbox/view/detail.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
 
 export async function terminal(fixture, { size = 96, preview } = {}) {
@@ -81,10 +85,10 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
       const m = root.getWorldMatrix().m
       e.setFloat4('cityFrame', m[0], m[2], m[8], m[10])
       e.setFloat('cityGain', 1)
-      if (!skyline) e.setFloat('cityPixel', 1/1012)
+      if (!skyline) e.setFloat('cityPixel', this.plan ? 2*Math.tan(camera.fov/2)/(size*flightSharpness) : 1/1012)
       e.setFloat4('canopyNear', 0, 0, this.near ? 1 / 96 : this.closed ? 0.0001 : 0, 3)
       e.setTexture('citySurvey', this.near ?? wells)
-      e.setTexture('cityRoofs', kit.map)
+      e.setTexture('cityRoofs', this.plan ?? kit.map)
       if (!skyline) e.setTexture('cityPosters', kit.map)
     },
   }
@@ -269,6 +273,51 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
   horizon.thinInstanceSetBuffer('cityDrawing', new Float32Array([0]), 1, true)
   samples.skyline = await shot(horizon, 7.2)
   samples.dusk = await shot(horizon, 7.2, { night: true })
+  // Measure an actual window sheet and force each side of the skyline
+  // handoff through the same camera. A zoom at the same distance must
+  // still resolve the original bays rather than enlarging their survey.
+  const study = roofStudy(3,0,12,6,24)
+  const corners = [[-12,24,-6],[12,24,-6],[12,0,-6],[-12,0,-6]]
+  const sheet = () => {
+    const g = new Works()
+    g.sheet(tile.windows,0xd6deda,corners,[0,0,-1])
+    return g
+  }
+  const paper = album()
+  const windowsOnStreet = sheet()
+  measure(paper,windowsOnStreet,study)
+  survey.plan = RawTexture.CreateRGBATexture(paper,widthOfPlan,widthOfPlan*pages,scene,true,false,3)
+  mapRoofs(windowsOnStreet,study,1)
+  const wallMesh = (g) => {
+    const mesh = uploadWorks(g,material,root,'Urban • profile 1')
+    mesh.metadata = { streetInstances:true, daylight:survey }
+    mesh.thinInstanceSetBuffer('matrix',Float32Array.from(Matrix.Translation(0,-12,6).m),16,true)
+    return mesh
+  }
+  const measured = wallMesh(windowsOnStreet), untouched = wallMesh(sheet())
+  const drawing = new Works()
+  elevationFace(drawing,corners,[0,0,-1],0,[0xb04b14,.6,74],study)
+  const farFace = wallMesh(drawing)
+  const points = farFace.getVerticesData('position')
+  const uv = farFace.getVerticesData('uv')
+  const shape = new Float32Array(180*4)
+  for (let i=0; i<4; i++) {
+    shape.set(points.slice(3*i,3*i+3),8*i)
+    shape.set([uv[2*i],.85,.2,.12,uv[2*i+1]],8*i+3)
+  }
+  const image = new RawTexture(shape,180,1,Constants.TEXTUREFORMAT_RGBA,scene,false,false,1,Constants.TEXTURETYPE_FLOAT)
+  farFace.metadata.cityShapes = image
+  farFace.thinInstanceSetBuffer('cityDrawing',new Float32Array([0]),1,true)
+  for (const [name,view] of [['Day',{}],['Night',{ night:true,x:29 }]]) {
+    samples['survey'+name] = await shot(farFace,96,view)
+    samples['street'+name] = await shot(measured,96,view)
+  }
+  samples.streetZoom = await shot(measured,96,{ zoom:6 })
+  samples.originalZoom = await shot(untouched,96,{ zoom:6 })
+  for (const mesh of [measured,untouched,farFace]) mesh.dispose()
+  image.dispose()
+  survey.plan.dispose()
+  delete survey.plan
   // Two different prototypes use one view and material. The second
   // receives a camera-selected list with shared and close-only indices.
   const left = wall(tile.metal, .52, 1.2), right = wall(tile.metal, .51, 1)
@@ -436,11 +485,26 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
       b = samples[second].emission
     return a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length
   }
+  function wallDifference(name) {
+    const a = samples['street'+name], b = samples['survey'+name]
+    const errors = {}
+    for (const key of ['base','emission','meta']) {
+      let sum = 0, pixels = 0
+      for (let i=0; i<a.meta.length; i+=4) {
+        if (!a.meta[i+3] && !b.meta[i+3]) continue
+        for (let j=i;j<i+4;j++) sum += Math.abs(a[key][j]-b[key][j])
+        pixels++
+      }
+      errors[key] = sum/(4*pixels)
+    }
+    return errors
+  }
 
   return {
     engineState,
     programs,
     stats,
+    walls: [wallDifference('Day'),wallDifference('Night')],
     shift: difference('near', 'rebased'),
     turn: difference('near', 'angled'),
     frames: preview?.(samples, size),

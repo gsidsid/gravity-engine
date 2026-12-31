@@ -36,6 +36,8 @@ const { grand }=await import('../src/sandbox/urban/roofline/grand.ts')
 const { commissionsForStreet, drawing }=await import('../src/sandbox/urban/commons/commission.ts')
 const { commons: issue }=await import('../src/sandbox/urban/commons.ts')
 const { familyLimit }=await import('../src/sandbox/urban/estates/ledger.ts')
+const { dimensions }=await import('../src/sandbox/urban/chart.ts')
+const { drawStreet }=await import('../src/sandbox/view/streetModels.ts')
 hooks.deregister()
 
 test('retained motorway spans keep bends, lamp approaches and orbital openings live without duplicating a route',()=>{
@@ -98,6 +100,11 @@ test('well-fitted walls hand over by projected error without losing the near bui
   }
   look(.24,720)
   assert.ok(streetLens()(60,1.7,9,true)>2*lens(60,1.7,9,true))
+  const fast=lens(60,1.7,9,true,true)
+  assert.ok(fast<lens(60,1.7,9,false,true))
+  assert.notEqual(fast,lens(60,1.7,10,true,true))
+  const fastZoom=streetLens()(60,1.7,9,true,true)
+  assert.ok(fastZoom>fast&&fastZoom<=1.4*fast)
 })
 
 test('distant spans follow the actual parabola through bends and reverse without alternating levels',()=>{
@@ -254,6 +261,56 @@ test('short house approaches keep the wall chart off optics, glazing and clear d
       if(stock===74)assert.equal(Math.floor(-data.uv[2*i+1]),34)
       else assert.equal(data.uv[2*i+1],original[2*i+1])
     }
+  }
+})
+
+test('the four profile elevations address the same measured cells as the skyline, retaining room UVs',()=>{
+  for(const [width,depth,height,slot] of [[20,12,15,1],[23,28,130,255]]){
+    const study={width,depth,height,slot}
+    const full=new Works(),far=new Works()
+    for(const [i,n] of [[0,[0,0,-1]],[1,[1,0,0]],[2,[0,0,1]],[3,[-1,0,0]]]){
+      const wall=[[-.82,.91],[.73,.91],[.73,.07],[-.82,.07]].map(([x,y])=>
+        [(n[0]||x)*width,y*height,(n[2]||x)*depth])
+      if(i%2)full.g.face(wall,metal.grit(),n)
+      else full.sheet(tile.offices,0xffffff,wall,n)
+      elevationFace(far,wall,n,i,metal.grit(),study)
+    }
+    const original=Float32Array.from(full.g.content().uv)
+    mapRoofs(full,study,1)
+    const {data,panel}=finish(prepareWorks(full))
+    const uv=far.g.content().uv
+    assert.deepEqual(data.uv,original)
+    for(let i=0;i<16;i++){
+      const tag=-data.color[4*i+3]
+      assert.ok(Number.isInteger(tag)&&tag>0&&tag<2**24)
+      const u=tag/4096%1,v=.25+Math.floor(tag/4096)/8192
+      assert.ok(Math.abs(u-(uv[2*i]+1.46)/.43)*size<=.125001)
+      assert.ok(Math.abs(v+uv[2*i+1]+34)*size*pages<=.250001)
+      assert.equal(panel[4*i+2],i%8<4?tile.offices:74)
+    }
+  }
+})
+
+test('real houses, towers and shared estate walls carry measured coverage without additional triangles',()=>{
+  for(const family of [0,7,16,52,64,83])for(const level of [0,1]){
+    const roof=roofStudy(family,0,...dimensions(family,0))
+    const model=new Works()
+    drawStreet(model,{theme:'ice',family,variant:0,level,roof})
+    const count=model.g.idx.length
+    const {data}=finish(prepareWorks(model))
+    const {indices,position:p,normal,uv,color}=data
+    assert.equal(indices.length,count)
+    let visible=0,charted=0
+    for(let j=0;j<count;j+=3){
+      const a=indices[j]*3,b=indices[j+1]*3,c=indices[j+2]*3
+      const i=Math.abs(normal[a])>Math.abs(normal[a+2])?0:2,t=2-i
+      if(Math.abs(normal[a+i])<.65||p[a+i]*normal[a+i]<(i?roof.depth:roof.width)*.32)continue
+      const area=Math.abs((p[b+t]-p[a+t])*(p[c+1]-p[a+1])-(p[c+t]-p[a+t])*(p[b+1]-p[a+1]))
+      visible+=area
+      const v=uv[2*indices[j]+1]
+      if(color[4*indices[j]+3]<0 || v< -33.99&&v> -35.01)charted+=area
+    }
+    assert.ok(visible>100&&charted/visible>(level ? .30 : .55),family+'/'+level+' projected wall share '+charted/visible)
   }
 })
 

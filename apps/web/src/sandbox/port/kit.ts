@@ -85,7 +85,7 @@ export class Works {
   /** Optional secondary mapping for ordinary stock. Called once with the
    * finished vertex positions in metres and the four portFace channels.
    * The first two channels of raw material have no sheet coordinates. */
-  chartStock?: (positions: ArrayLike<number>, faces: Float32Array) => void
+  chartStock?: (positions: ArrayLike<number>, faces: Float32Array, paint?: Float32Array) => void
   /** Local to the lift or landing inlay, so motion and instancing carry the
    * melt system along with the paving, its paint and inset guidance lamps. */
   heatedFloor(create: () => void) {

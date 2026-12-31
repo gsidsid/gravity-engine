@@ -4,7 +4,7 @@ import { faceColumns, faceRows, size } from './daylight/elevations'
 import { count, heightOffset, margin, n, side } from './daylight/relief'
 import { reach } from '../view/detail'
 import { forms } from '../view/forms'
-import { wallReach } from './wallDemand.ts'
+import { wallPhase, wallReach } from './wallDemand.ts'
 
 /** Estimate the change in outline, in metres, once per design. Compare its
  * fitted terrace boxes to the same height atlas the roof shader samples.
@@ -55,9 +55,15 @@ export function profileError(paper: Uint8Array, study: Study, profile: Profile) 
  * six percent more projected error before replacing a settled drawing. */
 export function streetLens() {
   const focus = reach(1, 1), full = reach(1, forms.ward.forms[0].until) + 1
-  return (size: number, error: number, address: number, surveyed: boolean) => {
+  return (size: number, error: number, address: number, surveyed: boolean, flyby = false) => {
+    const phase = wallPhase(address)
+    if (flyby) {
+      // A fast pass still needs a stable handoff, particularly when a
+      // narrow lens resolves setbacks. Keep its travel budget bounded.
+      const zoom = Math.min(.4, Math.max(0, (focus-960)/3600))
+      return Math.max(480,3*size)*(1+zoom)*(.965+.125*phase+(surveyed?0:.1))
+    }
     const limit = Math.max(1640, size * full)
-    const phase = (Math.imul(address, 0x9e3779b1) >>> 0) / 4294967296
     // Well-fitted elevations already carry windows, paint and roof shadows.
     // Their mean outline can move by 1½ detail pixels. Preserve the earlier
     // limit for distinctive setbacks and every unmeasured design.

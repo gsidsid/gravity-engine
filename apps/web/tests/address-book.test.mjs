@@ -11,7 +11,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { finish } from '../src/sandbox/view/slices.ts'
 import { address, building, dimensions } from '../src/sandbox/urban/chart.ts'
 import { addressBook, bases } from '../src/sandbox/urban/addressBook.ts'
-import { sharedWall, wallApproach, wallDistance, wallReach } from '../src/sandbox/urban/wallDemand.ts'
+import { sharedWall, wallApproach, wallCourse, wallDistance, wallLevel, wallReach } from '../src/sandbox/urban/wallDemand.ts'
 import { Placements, place } from '../src/sandbox/urban/placements.ts'
 
 const hooks = registerHooks({
@@ -91,6 +91,42 @@ test('an approaching camera reserves a shared wall without moving its presentati
   assert.equal(approach(at(920), 1.4, true), undefined, 'camera cut')
   assert.equal(approach(at(2), 1.5), undefined, 'teleport')
   assert.equal(approach(at(4), 1), undefined, 'rewind')
+})
+
+test('an approach covers the crossed wall, even when both endpoints miss it',()=>{
+  const book=addressBook(1)
+  book.record(0,[0,0,12,22,0,20,0,1])
+  const advance=wallApproach(2,1080)
+  const start={ x:-520, y:120, z:0 }
+  advance({ x:-580, y:132, z:0 },0)
+  const end=advance(start,.1)
+  const flight=wallCourse(start,end)
+  assert.ok(Math.hypot(end.x-start.x,end.y-start.y)<=1080.001)
+  assert.ok(flight.halfTravel<=540)
+  for(const at of [start,end])assert.ok(wallDistance(book.rows,0,at,12,22,20)>wallReach(20))
+  assert.equal(flight.distance(book.rows,0,12,22,20),0)
+  const climb=wallCourse(start,{x:-530,y:300,z:0})
+  assert.ok(climb.distance(book.rows,0,12,22,20)>wallReach(20))
+  const stopped=wallCourse(start,start)
+  assert.equal(stopped.distance(book.rows,0,12,22,20),wallDistance(book.rows,0,start,12,22,20))
+})
+
+test('walls and close fittings change by lease, with no chatter during six-metre reversals',()=>{
+  for(const [level,distance,commission] of [[1,wallReach(48),false],[2,96,false],[2,260,true]]){
+    let changed=0
+    for(let address=0;address<100;address++){
+      const prior=commission?0:level-1
+      const levelAt=(range,last)=>wallLevel(address,range,48,last,commission)
+      const entered=levelAt(distance,prior)
+      if(entered===level){
+        changed++
+        assert.equal(levelAt(distance+6,entered),level)
+      } else assert.equal(entered,prior)
+      assert.equal(levelAt(distance*.9,prior),level)
+      assert.equal(levelAt(distance*1.25,level),prior)
+    }
+    assert.ok(changed>25&&changed<75)
+  }
 })
 
 test('a fresh skyline slot and a nearer street retain the same pose, even for lamps behind the camera', t => {

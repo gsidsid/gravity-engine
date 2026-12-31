@@ -44,7 +44,7 @@ import { Streets,type Prototype,place } from './batches'
 import { Placements, residency } from './placements'
 import { facades } from './facades'
 import { profileError, streetLens } from './profileError'
-import { sharedWall, wallApproach, wallDistance, wallReach } from './wallDemand'
+import { sharedWall, wallApproach, wallCourse, wallDistance, wallLevel, wallReach } from './wallDemand'
 import { drawStreet, secondHouse } from '../view/streetModels'
 import { bayCover, streetMotion } from '../view/citySight'
 import { docks } from './docks'
@@ -104,6 +104,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const horizon:(Placements|undefined)[]=[]
   const sizes:number[]=[]
   const slots=new Uint32Array(count)
+  const drawn=new Uint8Array(count)
   const landmarks=new Uint8Array(wards.length)
   const {previous,seen,finish}=residency(wards.length)
   const distant=new Set<Sector>(),settled=new Uint8Array(wards.length)
@@ -176,7 +177,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(!horizon[type])landmarks[j]=1
       book.record(i,lot)
       if(arrival&&nearby&&sharedWall(f,k)&&!occupied.has(type)&&
-        wallDistance(stakes,i,arrival,width,depth,h)<wallReach(h)+streetMotion)occupied.add(type)
+        wallLevel(i,wallDistance(stakes,i,arrival,width,depth,h)-streetMotion,h,0,false))occupied.add(type)
     }
     heights[j]=total
     const sector=sectors.at(x,y,z,d,tallest[j])
@@ -259,6 +260,9 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   }
   const near=(i:number,distance:number,h:number,w:Ward,tier:DetailTier)=>{
     const type=templates[i],f=type>>2,k=type&3
+    const commission=f>=9&&f<=15&&!hallFor(f,k)
+    const wanted=wallLevel(i,distance,h,drawn[i],commission)
+    if(!wanted)return false
     const use=(level:number)=>{
       const mesh=level===1&&sharedWall(f,k)?wallFor(type):asset(f,k,level,true,f<3&&secondHouse(w,i))
       const priority=level===1&&sharedWall(f,k)?distance-1024:distance+(level===2?3:0)
@@ -266,6 +270,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       // must not put new close orders ahead of the active flight band.
       if(tier<streets.tier&&!mesh.mesh)return false
       if(!streets.request(mesh,priority))return false
+      drawn[i]=level
       stand(mesh,i)
       if(f===86&&k===3)post(i,book.matrix,distance,level,glazing)
       if(!tier&&distance<260){
@@ -287,8 +292,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     // Cruise can use the shared middle stock without ordering a close
     // interior for every address that briefly passes beneath the camera.
     if(tier)return use(1)
-    const commission=f>=9&&f<=15&&!hallFor(f,k)
-    return (distance<(commission?260:Math.max(96,h*.47))&&use(2))||(!commission&&use(1))
+    return (wanted===2&&use(2))||(!commission&&use(1))
   }
   // Keep the immediate return to the ship warm during a camera pullback.
   // The worker uses spare slots between current orders. These reservations
@@ -296,21 +300,34 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   function reserve(time:number){
     const ship=streets.vessel,next=approach(ship,time)
     if(streets.preparing===2)return
-    const target=next??ship
     const braking=streets.tier>0&&streets.preparing===0
-    for(const zone of sectors.around(target,1640))for(const i of zone.streets){
+    const warm=streets.preparing===0&&(!!next||braking)
+    const course=wallCourse(ship,next??ship)
+    const {centre,halfTravel}=course,radius=1640+halfTravel
+    for(const zone of sectors.around(centre,radius))for(const i of zone.streets){
       const w=wards[i],x=w[0],z=w[1]
-      if((target.x-x)**2+(target.z-z)**2>1640**2)continue
+      if((centre.x-x)**2+(centre.z-z)**2>radius*radius)continue
       const end=w[8]+w[9],plaza=plazas.at.get(w)
       for(let j=w[8];j<end;j++){
         const type=templates[j],f=type>>2,k=type&3
-        const missing=sharedWall(f,k)&&!middle[type]?.mesh
-        if((!braking&&!missing)||plaza&&retired(plaza,j))continue
+        const common=sharedWall(f,k), missing=common&&!middle[type]?.mesh
+        if((!warm&&!missing)||plaza&&retired(plaza,j))continue
+        // Reject distant lots from the packed book before resolving the
+        // signed address or constructing a transient model key.
+        const p=j*stride,size=sizes[type]
+        const limit=wallReach(size)*1.125+1.25*size+24+halfTravel
+        if((centre.x-stakes[p])**2+(centre.z-stakes[p+2])**2>limit*limit)continue
         const [,,u,v,h]=address(city,j,frontageRow)
-        const distance=wallDistance(stakes,j,target,u,v,h)
-        if(missing&&distance<wallReach(h))streets.request(wallFor(type),distance*.3+64)
-        if(braking&&distance<Math.max(170,h*.47))
-          streets.request(asset(f,k,2,true,f<3&&secondHouse(w,j)),1640+distance)
+        const distance=course.distance(stakes,j,u,v,h)
+        const commission=f>=9&&f<=15&&!hallFor(f,k)
+        const wanted=wallLevel(j,distance-24,h,drawn[j],commission)
+        if(missing&&wanted)streets.reserve(wallFor(type),distance*.3+64)
+        if(!warm||!wanted)continue
+        const alternate=f<3&&secondHouse(w,j)
+        if(!common&&!commission&&!drawn[j])
+          streets.reserve(asset(f,k,1,true,alternate),distance+48)
+        if(drawn[j]!==2&&(wanted===2||braking&&distance<Math.max(170,h*.47)))
+          streets.reserve(asset(f,k,2,true,alternate),distance)
       }
     }
   }
@@ -339,6 +356,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   function populate(eye:Eye,covered?:ReturnType<typeof bayCover>,ahead?:Eye){
     if(streets.newView){
       previous.fill(0)
+      drawn.fill(0)
       horizonBase.clear()
       for(const model of distantModels)model?.clear()
       lower.clear()
@@ -396,11 +414,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
           if(far){
             // Keep every footprint, even below two pixels. A projected-size
             // transition replaces just the wall model with its surveyed roof.
-            const range=tier===2
-              ? Math.max(480,3*sizes[type])*(slots[j]?1:1.15)
-              : wall(sizes[type],errors[type]??Infinity,j,!!slots[j])
+            const range=wall(sizes[type],errors[type]??Infinity,j,!!slots[j],tier===2)
             distant=(eye.x-stakes[p])**2+(eye.z-stakes[p+2])**2+(eye.y-stakes[p+1])**2>range*range
             far.set(j,distant)
+            if(distant&&drawn[j])drawn[j]=0
           }
           if(tier<2&&r2<1640**2&&(!tier||sharedWall(type>>2,type&3))){
             const arriving=ahead&&sharedWall(type>>2,type&3)&&!middle[type]?.mesh
@@ -408,7 +425,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
             const [,,u,v,h]=address(city,j,frontageRow),reach=wallReach(h)
             if(!distant){
               const dist=wallDistance(stakes,j,eye,u,v,h)
-              if(dist<reach&&near(j,dist,h,ward,tier))continue
+              if(dist<reach*1.125&&near(j,dist,h,ward,tier))continue
               // Even the resident shell contains the complete display stages.
               // Use their ordinary fleet while both new walls are in flight.
               // A successful near() above has already offered the lot once.
@@ -421,10 +438,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
             if(arriving&&ahead){
               const next=wallDistance(stakes,j,ahead,u,v,h)
               // An approaching wall never outranks a current close drawing.
-              if(next<reach)streets.request(wallFor(type),1640+next)
+              if(next<reach*1.05)streets.reserve(wallFor(type),next)
             }
           }
           if(!distant){
+            drawn[j]=0
             const profile=type<12&&secondHouse(ward,j)?paired[type]:mass[type]
             stand(profile,j)
           }
@@ -458,7 +476,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     finish((i,level)=>{
       if(level===street.skyline)horizonBase.set(i,false)
       const w=wards[i],end=w[8]+w[9]
-      for(let j=w[8];j<end;j++)if(slots[j])horizon[templates[j]]!.set(j,false)
+      for(let j=w[8];j<end;j++){
+        drawn[j]=0
+        if(slots[j])horizon[templates[j]]!.set(j,false)
+      }
     },(i,level)=>{
       if(level!==street.skyline)return
       horizonBase.set(i,true)

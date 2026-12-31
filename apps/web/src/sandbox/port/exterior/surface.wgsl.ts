@@ -76,6 +76,19 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let sy = -dpdy(input.eye);
   let level = input.local.y;
   let pixel = abs(dx.xz)+abs(dy.xz);
+#if defined(CITY_COVER) && defined(PORT_FACE) && !defined(MOTOR_TRACTION)
+  let wallX = dpdx(input.elevationUV);
+  let wallY = dpdy(input.elevationUV);
+  let atlas = vec2f(textureDimensions(cityRoofs));
+  let tx = wallX*atlas;
+  let ty = wallY*atlas;
+  var measured = 0.;
+  if (input.elevationUV.y>.25 && atlas.x>1.) {
+    measured = wallShare(dx,dy,tx,ty);
+  }
+#else
+  let measured = 0.;
+#endif
 #endif
 #ifndef CITY_OPAQUE
   if (!portAt(input.position.xy,uniforms.portShare)) { discard; }
@@ -83,24 +96,30 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #ifdef CITY_SHAPES
   var s = surface(pow(max(input.paint,vec3f(0.)),vec3f(2.2)),n);
 #else
-  var s = detail(eye,n,panel,dx,dy,sx,sy,ux,uy);
+  var s: Finish;
+  if (measured<1.) {
+    s = detail(eye,n,panel,dx,dy,sx,sy,ux,uy);
 #ifdef MOTOR_TRACTION
-  // The road lot and brake share y. Outside the signed indicator range
-  // x=3 means parked, x=4 indoors. Isolate electrical light before
-  // adding the street's spill, retaining the glass and reflective lenses.
-  if (input.motorLights.y<0. && input.motorLights.x>2.5 && s.kind!=2.) { s.light = vec3f(0.); }
+    // The road lot and brake share y. Outside the signed indicator range
+    // x=3 means parked, x=4 indoors. Isolate electrical light before
+    // adding the street's spill, retaining the glass and reflective lenses.
+    if (input.motorLights.y<0. && input.motorLights.x>2.5 && s.kind!=2.) { s.light = vec3f(0.); }
 #endif
-  let local = (input.site-uniforms.fluxOrigin)*uniforms.fluxScale;
-  let energy = textureSampleLevel(portFlux,portFluxSampler,local,0.).rg;
-  s.light += s.base*(vec3f(1.,.52,.2)*energy.x+vec3f(.42,.72,1.)*energy.y)*.55;
-  if (s.kind==1. || s.kind==7.) {
-    let luma = dot(s.base,vec3f(.3,.6,.1));
-    s.base += (1.-s.metal)*max(0.,.025-luma)*mix(vec3f(1.),s.base/max(.002,luma),.5);
+    let local = (input.site-uniforms.fluxOrigin)*uniforms.fluxScale;
+    let energy = textureSampleLevel(portFlux,portFluxSampler,local,0.).rg;
+    s.light += s.base*(vec3f(1.,.52,.2)*energy.x+vec3f(.42,.72,1.)*energy.y)*.55;
+    if (s.kind==1. || s.kind==7.) {
+      let luma = dot(s.base,vec3f(.3,.6,.1));
+      s.base += (1.-s.metal)*max(0.,.025-luma)*mix(vec3f(1.),s.base/max(.002,luma),.5);
+    }
   }
 #endif
 #ifdef CITY_COVER
   s = cityTop(s,eye,n,panel,level,ux,uy,deckX,deckY,pixel,sx,sy);
 #if defined(PORT_FACE) && !defined(CITY_SHAPES) && !defined(MOTOR_TRACTION)
+  if (measured>0.) {
+    s = wallFinish(s,n,eye,wallX,wallY,max(length(tx),length(ty)),measured);
+  }
   s = kerbLight(s,panel,n,eye);
 #endif
   let cityNormal = toCity(n);

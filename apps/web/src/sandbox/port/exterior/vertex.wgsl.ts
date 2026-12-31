@@ -36,6 +36,9 @@ varying local: vec3f;
 varying body: vec3f;
 #ifdef PORT_FACE
 varying fitted: vec4f;
+#if defined(CITY_COVER) && !defined(MOTOR_TRACTION)
+varying elevationUV: vec2f;
+#endif
 #endif
 #ifdef MOTOR_TRACTION
 flat varying motorLights: vec3f;
@@ -238,6 +241,13 @@ fn main(input: VertexInputs) -> FragmentInputs {
   vertexOutputs.paint = input.color.rgb;
 #ifdef PORT_FACE
   var panel = input.portFace;
+#if defined(CITY_COVER) && !defined(MOTOR_TRACTION)
+  // chartWalls stores two atlas coordinates in the spare opaque alpha.
+  // Decode before interpolation. Ordinary and optical alpha stay positive.
+  let tag = -input.color.a;
+  let wall = vec2f(fract(tag/4096.),.25+floor(tag/4096.)/8192.);
+  vertexOutputs.elevationUV = select(vec2f(0.),wall,tag>0.);
+#endif
 #ifdef MOTOR_TRACTION
   if (demand.w<0. && phase.z>.5 && panel.z==69. && uv.y> -1.5) {
     const gain = array<vec3f,${adjustments.length}>(${adjustments.join(',')});

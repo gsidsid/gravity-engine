@@ -51,6 +51,7 @@ export type Prototype = {
   prefix?:number
   used:number
   distance:number
+  reserved?:boolean
   built:boolean
   firstDirty?:number
   transient:boolean
@@ -125,6 +126,7 @@ export class Streets {
   private retained?:ReturnType<typeof streetView>
   get reusing(){return !!this.retained}
   private backlog:Prototype[]=[]
+  private ahead:Prototype[]=[]
   private refresh=false
   private readonly lights: ReturnType<typeof streetLighting>
   private readonly utility=roadSwitch()
@@ -184,7 +186,10 @@ export class Streets {
     // also handles walls and individual courts requested during flight.
     const order=model.drawing??(this.loading===model?model.street??(model.court&&{paving:model.court}):undefined)
     const built=assembly??(!prepared&&order?yield* this.terminal.build(order):undefined)
-    if(this.root.isDisposed())return
+    // A speculative order must never fall back to synchronous modelling
+    // when workers are absent, cancelled or fail. The current draw remains
+    // complete and can request the ordinary fallback once it needs it.
+    if(this.root.isDisposed()||!built&&model.reserved)return
     const name='Urban • '+model.key
     const part=built??(yield* prepareWorks(prepared??(yield* this.shape(model)),false,model.transient))
     const surveyed=!!model.combine
@@ -274,14 +279,29 @@ export class Streets {
     if(part.mesh){
       // Requested fallbacks may be covered by finer detail this survey.
       part.used=this.tick
+      part.reserved=false
       return true
     }
-    if(part.used!==this.tick){
+    if(part.used!==this.tick||part.reserved){
       this.backlog.push(part)
+      part.reserved=false
       part.distance=distance
       part.used=this.tick
     }else part.distance=Math.min(part.distance,distance)
     return false
+  }
+  /** Missing wall behind the pilot or ahead on the approach. A visible
+   * request always owns its rank and the subsequent survey invalidation. */
+  reserve(part:Prototype,distance:number){
+    if(!part.street||part.mesh||typeof Worker==='undefined')return
+    if(part.used===this.tick){
+      if(part.reserved)part.distance=Math.min(part.distance,distance)
+      return
+    }
+    part.reserved=true
+    part.distance=distance
+    part.used=this.tick
+    this.ahead.push(part)
   }
   add(part:Prototype,source:Float32Array,offset=0){
     if(this.accepts(part,source,offset))put(part,source,offset)
@@ -443,15 +463,15 @@ export class Streets {
     this.last.x=eye.x;this.last.y=eye.y;this.last.z=eye.z
     b.set(a)
     if(this.aligned&&flying&&!this.cut){
-      // Leave room for the longest wall approach (954 m) plus the
-      // entire 120 m sweep. At one metre per detail pixel beyond
-      // that allowance the full travel budget is available.
-      const spare=tier===2?1:Math.min(1,Math.max(0,clearance-1100)*this.pixel)
+      // Passing a nearby wall should refresh before the entire next
+      // block joins the view. Keep long reuse for open high overflights.
+      const spare=Math.min(1,Math.max(tier===2 ? .25 : 0,(clearance-1100)*this.pixel))
       this.flyby=streetView(eye,this.vessel,a,this.pixel,this.curve,48+72*spare)
       this.expires=flightTime+.09+.12*spare
     }
     this.tick++
     this.backlog.length=0
+    this.ahead.length=0
     for(const part of this.models.values()){
       if(!part.placements)part.count=this.retained?part.prefix??0:0
       if(part.lightPlacements)part.lightPlacements.offsets.length=0
@@ -525,6 +545,9 @@ export class Streets {
     // A shared mesh may be ordered by a hundred windows. Its closest
     // instance wins, independent of which neighbourhood was surveyed last.
     this.backlog.sort((a,b)=>b.distance-a.distance)
+    // At most six different designs per survey, after all visible orders.
+    this.ahead.sort((a,b)=>b.distance-a.distance)
+    if(this.ahead.length>6)this.ahead.splice(0,this.ahead.length-6)
     for(const part of this.models.values()){
       const {mesh,data,count}=part
       if(!mesh)continue
@@ -572,8 +595,8 @@ export class Streets {
     this.loading=undefined
     this.pending=undefined
   }
-  /** Generation itself yields between the same small steps used by port
-   * fabrication. No high-resolution model for an unseen street is built. */
+  /** Generation yields between the same small steps as port fabrication.
+   * A spare slot can prepare one more design without invalidating the view. */
   stream(){
     const start=performance.now(),inspection=this.inspection
     this.inspection=false
@@ -583,17 +606,20 @@ export class Streets {
     while(performance.now()-start<2.1){
       if(!this.pending){
         if(inspection)break
-        const p=this.backlog.pop()
+        const visible=this.backlog.pop()
+        const p=visible??this.ahead.pop()
         if(!p)break
-        if(p.mesh)continue
+        if(p.mesh||!visible&&!p.reserved)continue
         this.loading=p
         this.pending=this.load(p)
       }
       // Keep the same worker-enabled execution context used at arrival.
       // A direct .next() would bake all close-up lighting on this thread.
       if(!advance(this.pending,2.1-(performance.now()-start)))break
+      const reserve=this.loading?.reserved
       this.loading=undefined
       this.pending=undefined
+      if(reserve)break
       this.arrived=true
     }
   }

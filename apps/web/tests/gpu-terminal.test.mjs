@@ -8,6 +8,7 @@ if (process.argv.includes('--gpu'))
       stats: s,
       turn,
       shift,
+      walls,
       programs,
       engineState,
       wgsl,
@@ -15,7 +16,7 @@ if (process.argv.includes('--gpu'))
       const { terminal } = await import('/tests/gpu-terminal-browser.mjs')
       return { ...(await terminal(window.fixture)), wgsl: window.fixture.ShaderLanguage.WGSL }
     })
-    t.diagnostic(JSON.stringify({ programs, turn, shift, stats: s }))
+    t.diagnostic(JSON.stringify({ programs, turn, shift, walls, stats: s }))
     assert.equal(engineState.language, wgsl)
     assert.equal(engineState.direct, 4, 'split stream, rigid stand-in and two terminal levels')
     for (const [defines, [order]] of Object.entries(programs)) {
@@ -67,4 +68,12 @@ if (process.argv.includes('--gpu'))
     assert.deepEqual(s.skyline.codes, [1])
     assert.equal(s.skyline.colour, s.dusk.colour)
     assert.ok(s.dusk.glow > s.skyline.glow * 1.25)
+    for (const [i,name] of ['Day','Night'].entries()) {
+      const both = [s['street'+name],s['survey'+name]]
+      for (const f of both) assert.ok(f.solid > 850 && f.paints>3 && f.glow>0)
+      assert.equal(count(both[0]),count(both[1]))
+      assert.ok(walls[i].base<1 && walls[i].meta<1 && walls[i].emission<.004, 'same wall across the skyline ring')
+    }
+    assert.ok(s.streetNight.glow>s.streetDay.glow && s.streetZoom.glass>1800)
+    assert.deepEqual(s.streetZoom,s.originalZoom,'zoom retains the original rooms and paint')
   })
