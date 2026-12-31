@@ -95,8 +95,14 @@ test('snow, blowing grit, rain and spray respond to local weather, altitude and 
   water.craft.thrust_n = 175000
   const close = listen(water, true)
   assert.ok(layers(close, false).water.gain > layers(storm, false).water.gain * 2)
-  water.craft.altitude_m = 7000
+  // Still in the atmospheric mixing layer, but above the cloud.
+  water.air.environment.cloud_base_m = 800
+  water.air.environment.cloud_top_m = 1520
+  water.craft.altitude_m = 1600
   assert.equal(listen(water, true).rain, 0)
+  snow.craft.altitude_m = dust.craft.altitude_m = 7000
+  assert.equal(listen(snow, true).snow, 0)
+  assert.equal(listen(dust, true).grit, 0)
 })
 
 test('plasma, dynamic pressure and transonic buffet peak independently', () => {

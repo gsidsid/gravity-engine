@@ -23,6 +23,28 @@ const { stillSky } = await import('../src/sandbox/light/flakes.ts')
 const { SnowSheets } = await import('../src/sandbox/light/snow.ts')
 const { Pipeline } = await import('../src/sandbox/light/pipeline.ts').finally(() => hooks.deregister())
 
+test('a raised camera leaves falling rain and snow at the bank, and windblown particles at the ground', () => {
+  const airborne = stillSky()
+  const fallout = createFallout({ airborne })
+  const sky = { theme: 'ice', seconds: 0, wind_m_s: [15, 0, 10], precipitation: .7, base_m: 2400, top_m: 3000 }
+  const see = (height, temperature, above = height - 2080, weather = sky) => {
+    fallout.update(weather, temperature, new Vector3(55, height, -50), [20, 0, 0], 1, above)
+    return [airborne.amount, airborne.rain, airborne.snow, airborne.drift]
+  }
+  assert.ok(see(2081, 245)[3] > 0)
+  assert.deepEqual(see(2300, 245), [1, 0, .7, 0])
+  assert.deepEqual(see(2300, 288), [1, .7, 0, 0])
+  assert.ok(see(2960, 288)[1] > see(2990, 288)[1])
+  for (const k of [245, 288]) {
+    assert.deepEqual(see(3000, k), [0, 0, 0, 0])
+    assert.deepEqual(see(3200, k), [0, 0, 0, 0])
+  }
+  const sand = { ...sky, theme: 'dune', precipitation: 0 }
+  assert.ok(see(2081, 300, 1, sand)[3] > 0)
+  assert.deepEqual(see(2280, 300, 200, sand), [0, 0, 0, 0])
+  assert.deepEqual(see(10401, 288, 8321, { ...sky, top_m: 15200 }), [0, 0, 0, 0])
+})
+
 test('an accepted restart clears wind, snow and ground marks at the same instant, camera cuts retain them', () => {
   // Keep the real simulation-facing state without allocating GPU targets.
   const p = Object.create(Pipeline.prototype)

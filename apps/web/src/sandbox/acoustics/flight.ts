@@ -1,6 +1,6 @@
 import { body, dot, local, mag, surfaceVelocity, unit, zero } from '../simulation/frames.ts'
 import { airAt, type Tick, type Triple } from '../simulation/schema.ts'
-import { hydrometeors } from '../simulation/weather.ts'
+import { falloutAt, hydrometeors } from '../simulation/weather.ts'
 import { worldFor } from '../simulation/worlds.ts'
 
 /** Nearest assigned berth. Fractions are positions, including a stopped lift. */
@@ -64,9 +64,11 @@ export function listen(t: Tick, cockpit: boolean, bay?: BayAudio) {
   const inside = !!(air && bay?.inside)
   const open = limit(bay?.open ?? 0)
   const exposure = mixingLayer * (inside ? 0.04 + 0.23 * open : 1)
-  const rain = limit(weather.rain * exposure)
-  const snow = limit(weather.snow * exposure)
-  const grit = limit(weather.drift * exposure)
+  const { falling, blown, suspended } = falloutAt(altitude, height, env?.cloud_base_m, env?.cloud_top_m)
+  const lifted = Math.max(0, weather.snow + weather.rain - (env?.precipitation ?? 0))
+  const rain = limit(weather.rain * exposure * falling)
+  const snow = limit(((weather.snow - lifted) * falling + lifted * blown) * exposure)
+  const grit = limit(weather.drift * exposure * (world?.globe ? suspended : blown))
 
   // Heating peaks before maximum dynamic pressure. Plasma noise fades as
   // heating falls, while the pressure load and thermal contraction persist.

@@ -213,6 +213,38 @@ fn inclemency_has_levels_and_each_kind_differs() {
 }
 
 #[test]
+fn rain_and_snow_end_inside_the_cloud_even_in_the_mixing_layer() {
+    // A humid climate produces showers even without a named storm. Sample
+    // from the reference sphere, independently of the local ground height.
+    for kelvin in [308., 260.] {
+        let mut d = recipe(None);
+        d.climate.equator_k = kelvin;
+        d.climate.pole_k = kelvin;
+        d.climate.humidity = 1.;
+        let p = d.build().unwrap();
+        let up = directions(120)
+            .find(|&v| {
+                let w = p.observe(turn(v * (R + 100.), NOON), NOON).unwrap().1;
+                w.precipitation > 0.35 && w.cloud_top_m < 7000.
+            })
+            .expect("rain-bearing column");
+        let sample = |h| p.observe(turn(up * (R + h), NOON), NOON).unwrap().1;
+        let ground = sample(100.);
+        let top = ground.cloud_top_m;
+        let below = sample(top - 450.);
+        let crest = sample(top - 5.);
+        let clear = sample(top + 25.);
+        assert!(ground.rain_mm_h + ground.snow_mm_h > 0.);
+        assert!(below.precipitation > crest.precipitation && crest.precipitation > 0.);
+        assert!(crest.precipitation < 0.01 * below.precipitation);
+        assert!(clear.cloud > 0. && clear.cloud_top_m < top + 25.);
+        assert_eq!(clear.rain_mm_h + clear.snow_mm_h + clear.precipitation, 0.);
+        assert_eq!(clear.water_kg_m3 + clear.snow_kg_m3, 0.);
+        assert!(clear.visibility_m > below.visibility_m);
+    }
+}
+
+#[test]
 fn weather_follows_the_atmosphere() {
     let mut d = recipe(Some(only(Kind::Dust, 1.)));
     d.air.layers.clear();

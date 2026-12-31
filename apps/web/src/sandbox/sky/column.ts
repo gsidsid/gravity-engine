@@ -1,4 +1,5 @@
 import { RADIUS } from '../simulation/body.ts'
+import { cloudDepth } from '../simulation/weather.ts'
 
 // Local weather uses the same tangent chart as World::support. The camera
 // moves in the ship's rebased frame, but a cloud stays fixed in the chart.
@@ -38,7 +39,7 @@ export function opticalColumn(heightKm: number, visibilityKm: number, sunUp: num
  * through a bank should change the haze in between, never the light on the bank. */
 export function cloudLayer(baseKm: number, topKm: number, visibilityKm: number, sunUp: number) {
   // The layer is drawn through at most eight kilometres.
-  const thickness = Math.min(8, Math.max(0.3, topKm - baseKm))
+  const thickness = cloudDepth(baseKm * 1000, topKm * 1000) / 1000
   const [, , air, mist] = opticalColumn(baseKm + 0.57 * thickness, visibilityKm, sunUp)
   return [baseKm, thickness, air, mist] as const
 }
