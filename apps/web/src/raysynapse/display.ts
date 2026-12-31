@@ -47,11 +47,44 @@ function temporalResolve(source: string) {
   // already succeeded. Leave the spatial kernel and memory cap intact.
   const clip = 'var aC:vec3<f32>;if(aH){aC=bU;}else{aC=bk;}'
   const trust = 'var gC:f32=b.bt.x*min(1.0f,2.0f*bg)*(1.0f-iD);'
-  const sites = ['fn nW(nX:vec2<f32>,gf:vec2<i32>,ef:vec3<f32>,ac:vec4<f32>)', 't.lY=bk;t.lZ=cc;', clip, trust]
+  const reconstruct = 'fn nW(nX:vec2<f32>,gf:vec2<i32>,ef:vec3<f32>,ac:vec4<f32>)'
+  const centre = 'nW(a,H,aB,ac)'
+  const colour = 'if(aA==i32(4)){aQ=ef;}else{aQ=ei(n);}'
+  const motion = 'var l:vec4<f32> =jf(n);'
+  const alpha = 'rf(n)'
+  // Both prepare() and selectFlightView() request TemporalHistory.output.
+  // That profile never allocates the finer grid read by supersample().
+  const fine = 'if(((b.ak.w)>=12.0f)){var aN:vec3<f32> =og(ez,a);aB=aN;}else{aB=ez.bu;}'
+  const sites = [reconstruct, centre, colour, motion, alpha, fine, 't.lY=bk;t.lZ=cc;', clip, trust]
   if (source.includes('flightCoverage') || sites.some(site =>
     !source.includes(site) || source.indexOf(site) !== source.lastIndexOf(site)))
     throw Error('Review the RaySynapse physical temporal resolve shader')
-  return coverage + source.replace(clip, clip + /* wgsl */ `
+
+  // psResolve already loaded centre colour, opacity and motion. For the
+  // other eight taps, share the two loads across colour, clear coverage
+  // and depth tests. A zero depth can carry a translucent navigation light.
+  const paired = source
+    .replace(reconstruct, reconstruct.slice(0, -1) + ',centreAlpha:f32)')
+    .replace(centre, 'nW(a,H,aB,ac,j.w)')
+    .replace(motion, '')
+    .replace(alpha, 'tapAlpha')
+    .replace(fine, 'aB=ez.bu;')
+    .replace(colour, /* wgsl */ `
+      var l: vec4f;
+      var tapAlpha: f32;
+      if (aA == 4) {
+        aQ = ef;
+        l = ac;
+        tapAlpha = centreAlpha;
+      } else {
+        let rgba = textureLoad(eN, n, 0);
+        l = jf(n);
+        tapAlpha = rgba.w;
+        aQ = gM(rgba.xyz);
+        if (tapAlpha < 1. && l.w == 0.) { aQ += b.fg.xyz * (1. - tapAlpha); }
+      }
+    `)
+  return coverage + paired.replace(clip, clip + /* wgsl */ `
     let stillCoverage = flightCoverage(b.aa.xy, U, b.bt.xw, ac.zw, aP && !m && !bq,
                                        bg, bM, bn, t.lY.x, cc.x);
     if (stillCoverage) { aC = mix(aC, bU, .95); }

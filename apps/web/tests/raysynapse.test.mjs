@@ -10,6 +10,7 @@ import { AdaptiveScale, LightingHistory, readLens, Recovery, selectScale } from 
 import { frameBudget } from '../src/sandbox/optics/budget.ts'
 import { lensMesh } from '../src/raysynapse/navigation.ts'
 import { withGPU } from './gpu-fixture.mjs'
+import { compareResolve } from './raysynapse-resolve-browser.mjs'
 
 const require = createRequire(import.meta.url)
 const sdk = name => readFileSync(require.resolve('raysynapse/dist/' + name), 'utf8')
@@ -20,6 +21,8 @@ test('the pinned port recognises the Wasm bridge and the output pack and refuses
     const original = sdk(file)
     const source = flightSource(file, original)
     assert.notEqual(source, original)
+    if (file === 'renderer.js')
+      assert.ok(source.includes("index('TemporalHistory', this.gravity ? 'output' : preset.history)"))
     assert.throws(() => flightSource(file, original + ' '), /Review the RaySynapse port/)
     assert.throws(() => flightSource(file, source), /Review the RaySynapse port/)
   }
@@ -35,6 +38,9 @@ test('the pinned port recognises the Wasm bridge and the output pack and refuses
           '488e97d8250885e9dcf892376ae55ae69c631a0fa12347970e34bdcb78561512')
         assert.ok(result.includes('if (stillCoverage) { aC = mix(aC, bU, .95); }'))
         assert.ok(result.includes('if (stillCoverage) { iD *= .05; }'))
+        assert.ok(result.includes('nW(a,H,aB,ac,j.w)'))
+        assert.ok(!result.includes('og(ez,a)'))
+        assert.throws(() => flightShader(key, source.replace('rf(n)', 'rf(k)')), /Review the RaySynapse/)
         assert.throws(() => flightShader(key, result), /Review the RaySynapse/)
         assert.throws(() => flightShader(key, source.replace('t.lY=bk;', '')), /Review the RaySynapse/)
         assert.throws(() => flightShader(key, source + source), /Review the RaySynapse/)
@@ -271,6 +277,13 @@ test('navigation light geometry uses finite connected rings and a single shared 
 })
 
 if (process.argv.includes('--gpu')) {
+  test('paired camera samples match the SDK for translucent lights, cut frames and moving edges', async () => {
+    const base = JSON.parse(sdk('shaders/base.json'))
+    const original = new Map(unpack(base, base)).get(physical)
+    const cases = await withGPU(compareResolve, [original, flightShader(physical, original)])
+    assert.deepEqual(cases, ['native', 'reduced', 'cut', 'moving', 'recovery', 'single'])
+  })
+
   test('only steady supported detail on a reduced physical camera relaxes history clipping', async () => {
     const base = JSON.parse(sdk('shaders/base.json'))
     const source = flightShader(physical, new Map(unpack(base, base)).get(physical))
