@@ -94,8 +94,12 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
         effect.setFloat4('ladenTone',.8,.82,.85,.85)
       }, {clear: [0,0,0,0]})
       const emission = await program.read(0)
-      if (emission.some(n => n !== 0)) throw Error(id+' emitted light')
       const normal = await program.read(1), base = await program.read(2), meta = await program.read(3)
+      for (let i = 0; i < emission.length; i += 4) {
+        if (emission[i] || emission[i+1] || emission[i+2]) throw Error(id+' emitted light')
+        const stamp = id !== 'reed' && meta[i+3] ? .375 : 0
+        if (emission[i+3] !== stamp) throw Error(id+' lost the tree/ground distinction')
+      }
       return [normal,base,meta]
     }
     if (profiles) {

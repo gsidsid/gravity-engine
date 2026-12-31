@@ -12,7 +12,8 @@ if (process.argv.includes('--gpu')) test('only dry ground behind opaque air lose
   const kind = id => Math.round(255 * tile(id).meta[3])
   for (const id of Object.keys(rows)) {
     assert.ok(rows[id].base.some(x => x > 0),id)
-    assert.equal(rows[id].light[3],0,id)
+    const wet = /\.(bank|bankClear|lake|lakeClear|deepForest|ice|frozen)$/.test(id)
+    assert.deepEqual(rows[id].light,[0,0,0,wet ? 0 : .125],id)
   }
   assert.notDeepEqual(tile('dry').base,tile('sand').base)
   assert.notDeepEqual(tile('dry').base,tile('hidden').base)

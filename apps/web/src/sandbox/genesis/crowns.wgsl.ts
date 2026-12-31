@@ -628,6 +628,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   }
 #endif
   leafSurface(plant.normal,plant.tone,plant.roughness,plant.light,plant.thin,plant.exposed);
+  // A distant crown alternates between needles, snowy limbs and terrain
+  // as the sample moves. Tag bark as well as leaves for the camera.
+  if (tree) { fragmentOutputs.fragData0.a = .375; }
 }
 `
 

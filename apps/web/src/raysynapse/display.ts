@@ -82,7 +82,14 @@ function temporalResolve(source: string) {
   const fine = 'if(((b.ak.w)>=12.0f)){var aN:vec3<f32> =og(ez,a);aB=aN;}else{aB=ez.bu;}'
 
   const previous = 'var bU:vec3<f32> =dG(A/vec3<f32>(bg)*vec3<f32>(abs(b.bt.w)));'
-  const sites = [reconstruct, centre, colour, motion, alpha, fine, 't.lY=bk;t.lZ=cc;', previous, clip, trust]
+  const native = 'var s:vec2<f32> =ac.xy;'
+  const neighbour = 'var l:vec4<f32> =(textureLoad((ag),((e)).xy,((e)).z));'
+  const edge = 'm=re(a,H,ac.w);'
+  const pixel = 'var P:vec2<f32> =N*b.aa.xy-vec2<f32>(0.5f);'
+  const weight = 'var ko:f32=aF*saturate(cG.w)/(1.0f+0.05000000074505806f*length(s*b.aa.xy))*bC;'
+  const limited = 'hC(clamp(dG(ev.xyz/vec3<f32>(dB)*vec3<f32>(abs(b.bt.w))),max(bf.kl,bL-cl),min(bf.jS,bL+cl)))'
+  const sites = [reconstruct, centre, colour, motion, alpha, fine, 't.lY=bk;t.lZ=cc;', previous, clip, trust,
+    native, neighbour, edge, pixel, weight, limited]
   if (/flight(Coverage|Tracked|Detail)/.test(source) || sites.some(site =>
     !source.includes(site) || source.indexOf(site) !== source.lastIndexOf(site)))
     throw Error('Review the RaySynapse physical temporal resolve shader')
@@ -138,7 +145,30 @@ function temporalResolve(source: string) {
     if (observed) { iD *= .14; }
   ` + trust)
 
-  return tracking + coverage + reduced
+  // At native size a narrow canopy repeatedly exposes its background.
+  // The edge resolver would select a different nearby surface at each
+  // sample. Decode the signed previous depth from crownMotion for both
+  // the centre and any neighbours that see it. The SDK's own -2 marker
+  // remains untouched. Only a frozen overlap can take the centre path.
+  const resolved = reduced
+    .replace(neighbour, neighbour + 'if (l.z <= -128.) { l.z = -l.z; }')
+    .replace(native, /* wgsl */ `
+      let crown = ac.z <= -128. && !im;
+      if (crown) { ac.z = -ac.z; }
+      let frozen = crown && all(ac.xy == vec2f(0.)) && cG.w > .995 &&
+        b.bt.x >= .82 && abs(abs(b.bt.w) - 1.) < .01;
+    ` + native)
+    // re uses derivatives. Evaluate it even on a frozen pixel.
+    .replace(edge, 'm=re(a,H,ac.w) && !frozen;')
+    // A UV round trip can shift an exact centre just far enough into
+    // a neighbouring depth to fail the four-tap disocclusion threshold.
+    .replace(pixel, pixel + 'if (frozen) { P = vec2f(H); }')
+    .replace(weight, weight + /* wgsl */ `
+      let hold = frozen && bC > .99;
+      if (hold) { ko = max(ko, .95); }
+    `)
+    .replace(limited, `mix(${limited}, ev.xyz / dB * abs(b.bt.w), select(0., .96, hold))`)
+  return tracking + coverage + resolved
 }
 
 // output.slang (OutputFrame.view.yz is size, .frame.x is frame index).

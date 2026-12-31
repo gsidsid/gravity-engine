@@ -375,11 +375,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let plane = normalize(mix(n,vec3f(0.,1.,0.),surface.water));
   let perturbed = normalize(plane + surface.slope - dot(plane,surface.slope) * plane);
   let world = normalize((uniforms.world * vec4f(perturbed,0.)).xyz);
-  // Only local porous soil can share a stationary pixel with a leaf.
-  // Roads, rock, snow and water are outside this mask. Negative alpha
-  // still carries distant depth and values above .5 are self-lit.
-  let soil = range < 128. && surface.soil > .5 && pooled <= -.09 && soilByte == 0.;
-  var mark = vec4f(0., 0., 0., select(0., .25, soil));
+  // Near blades can share a sample with porous soil only. Distant
+  // crowns can also stand in front of snowy ground. Keep water and
+  // puddles out of both sets. Values above .5 are self-lit.
+  let dry = pooled <= -.09 && soilByte == 0.;
+  let soil = range < 128. && surface.soil > .5 && dry;
+  let land = range >= 128. && surface.water < .01 && dry;
+  var mark = vec4f(0., 0., 0., select(select(0., .125, land), .25, soil));
 #ifdef TILED
   // Reciprocal W outlasts depth precision through cockpit glass.
   if (fragmentInputs.position.z > .999996) { mark.a = -.0625 / max(fragmentInputs.position.w,1e-6); }

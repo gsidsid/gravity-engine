@@ -17,7 +17,7 @@ if (process.argv.includes('--gpu')) test('both terrain grids shade local climate
     const damp = id.endsWith('.damp')
     const soil = /\.(soil|globe|older|grass|sideGrass|dimGrass|valley|sand|covered|wash|frozen)$/.test(id)
     if (id.endsWith('.probe')) assert.equal(row.light[3], 1, id)
-    else assert.deepEqual(row.light, [0, 0, 0, soil ? .25 : 0], id)
+    else assert.deepEqual(row.light, [0, 0, 0, soil ? .25 : id.endsWith('.forest') ? .125 : 0], id)
     assert.equal(Math.round(255 * row.meta[3]),water ? 5 : damp ? 3 : 1,id + ' lost material kind')
     if (!water) assert.equal(Math.round(255 * row.meta[0]),damp ? 191 : 0,id + ' incorrect receiver')
     if (id.startsWith('tile.') && !water) {

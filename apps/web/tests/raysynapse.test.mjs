@@ -329,7 +329,7 @@ if (process.argv.includes('--gpu')) {
     const base = JSON.parse(sdk('shaders/base.json'))
     const original = new Map(unpack(base, base)).get(physical)
     const cases = await withGPU(compareResolve, [original, flightShader(physical, original)])
-    assert.deepEqual(cases, ['native', 'reduced', 'cut', 'moving', 'recovery', 'single'])
+    assert.deepEqual(cases, ['native', 'reduced', 'cut', 'moving', 'recovery', 'single', 'crown'])
   })
 
   test('only steady supported detail on a reduced physical camera relaxes history clipping', async () => {

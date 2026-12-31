@@ -252,6 +252,21 @@ if (process.argv.includes('--gpu')) test('native motion carries each receiver ac
     close(tap(frames[name],0)[2],16,.01)
   assert.equal(tap(frames.jump,0)[2],0)
   assert.deepEqual(tap(frames.steady,0),[0,0,16,18])
+  // Only a frozen tree/land overlap requests the native coverage
+  // path. Its sign marks the previous depth and never changes D32.
+  for (const x of [0,1,8]) {
+    const tree = tap(frames.crown,x)[3], slope = tap(frames.slope,x)[3]
+    close(tree, 512, .52)
+    close(slope, 600, .6)
+    assert.equal(tap(frames.slope,x)[2], -tree)
+    assert.equal(tap(frames.bare12,x)[2], -slope)
+    assert.equal(tap(frames.bare13,x)[2], slope)
+    assert.equal(tap(frames.canopy,x)[2], -slope)
+  }
+  close(frames.slope.depth, (1 - .25/600) / (1 - .25/50000), .000001)
+  for (const x of [2,3,4,5,6,7,9]) assert(tap(frames.slope,x)[2] >= 0, 'invalid crown support ' + x)
+  for (const name of ['crown','resume','frozen','sweep','stop','newShot'])
+    assert(tap(frames[name],0)[2] >= 0, name)
   const h = 500000, radius = 6371000
   const a = 1 + .1 ** 2 + .125 ** 2, b = radius + h, c = h * (2*radius + h)
   const depth = c / (b + Math.sqrt(b*b - a*c))

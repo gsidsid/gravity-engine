@@ -114,6 +114,23 @@ fn rangeKey(z: f32) -> f32 {
   return min(62000., 32000. + 2500. * log2(z / 32000.));
 }
 
+// Store the previous depth and the number of samples since a crown
+// last covered this pixel in the same word as nearby grass. A 16 km
+// stride leaves the range unambiguous and at least 1/64 m precision
+// even when all twelve samples remain. The key is always the real
+// prior depth. The sign requests a still resolve in display.ts.
+fn crownMotion(index: u32, z: f32, tree: bool, motion: vec4f) -> vec4f {
+  var last = 0.f;
+  if (camera.foliage > 1.) { last = blades[index]; }
+  let frames = floor(max(0., last) / 16384.);
+  let before = last - 16384. * frames;
+  let overlap = before >= 128. && abs(before - z) <= min(2500., .5 * min(before, z));
+  let remaining = select(0., max(0., frames - 1.), overlap);
+  blades[index] = z + 16384. * select(remaining, 12., tree);
+  if (overlap && (tree || frames > 0.)) { return vec4f(0., 0., -before, motion.w); }
+  return motion;
+}
+
 // Jitter can exchange a blade with the soil behind it while the camera
 // and both surfaces stand still. Predict the actual depth of the last
 // sample only for that overlap. The ordinary native depth test, current
@@ -124,10 +141,18 @@ fn foliageMotion(index: u32, p: vec2i, hit: Receiver, prior: f32, alpha: f32, mo
   var here = 0.f;
   let z = hit.depth;
   if ((hit.code == 3 || hit.code == 1) && !hit.ship && !hit.cloud && alpha > .995 &&
-      z >= 2. && z < 96. && motion.z > 0. && abs(prior - z) < .0001 * z &&
+      z >= 2. && z < 8500. && motion.z > 0. && abs(prior - z) < .0001 * z &&
       all(abs(motion.xy * camera.display) < vec2f(.003))) {
-    if (hit.code == 3) { here = z; }
-    else if (textureLoad(emission, p, 0).a == .25) { here = -z; }
+    if (z < 96. && camera.gale < 2.) {
+      if (hit.code == 3) { here = z; }
+      else if (textureLoad(emission, p, 0).a == .25) { here = -z; }
+    } else if (camera.stationary > .5 && z >= 128.) {
+      let mark = textureLoad(emission, p, 0).a;
+      let tree = mark == .375;
+      if (tree || (hit.code == 1 && (mark == .125 || mark < 0.))) {
+        return crownMotion(index, z, tree, motion);
+      }
+    }
   }
   var last = 0.f;
   if (here != 0. && camera.foliage > 1.) { last = blades[index]; }

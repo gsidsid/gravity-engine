@@ -56,11 +56,14 @@ export async function compareResolve(sources) {
     for (const [name, w, h, flags] of [
       ['native', W, H, 0], ['reduced', 21, 13, 4], ['cut', 21, 13, 4],
       ['moving', 21, 13, 4], ['recovery', 21, 13, 8], ['single', 1, 1, 4],
+      ['crown', W, H, 0],
     ]) {
-      const light = texture(w, h, (x, y) => [
+      const crown = name === 'crown'
+      const light = texture(w, h, (x, y) => crown ? [.8, .8, .8, 1] : [
         x % 7 ? .07 : 4, y % 5 ? .1 : 12, .03, [0, .25, .7, 1][(x + y) % 4],
       ])
       const motion = texture(w, h, (x, y) => {
+        if (crown) return [0, 0, x < 16 ? -2400 : 2400, 2048]
         const id = (7 * x + 3 * y) % 13, depth = x % 5 ? 2400 : 90
         if (id < 3) return [0, 0, 0, 0] // Sky and translucent draws without a surface.
         const z = id === 5 ? 0 : id === 9 ? -2 : depth // Invalid, mirrored, ordinary.
@@ -69,7 +72,7 @@ export async function compareResolve(sources) {
       const frame = new Float32Array(256)
       frame[71] = 1 // Exposure.
       frame.set([w, h, 1 / w, 1 / h], 88)
-      frame.set([name === 'cut' ? 0 : .75, 17, 0, -1], 100)
+      frame.set([name === 'cut' ? 0 : crown ? .88 : .75, 17, 0, -1], 100)
       frame.set([.35, .12, .09, 1], 104) // Nonblack clear exposes lost alpha or zero-depth taps.
       frame.set([.38 / w, -.25 / h], 108)
       frame[119] = 1 // Attachment scale.
@@ -82,6 +85,7 @@ export async function compareResolve(sources) {
       })
       let expected
       for (const program of programs) {
+        if (crown && program !== programs.at(-1)) continue
         const encoder = device.createCommandEncoder()
         encoder.clearBuffer(next)
         const pass = encoder.beginRenderPass({
@@ -98,7 +102,19 @@ export async function compareResolve(sources) {
         device.queue.submit([encoder.finish()])
         await read.mapAsync(GPUMapMode.READ)
         const lanes = new Uint16Array(read.getMappedRange())
-        if (!expected) {
+        if (crown) {
+          // Uniform current colour leaves no neighbourhood support for
+          // the previous green (.12). Marked coverage keeps .95 × .96
+          // of it. Ordinary surfaces and every fourth row (wrong prior
+          // depth) must use the current .8. All depths stay current.
+          const history = new Float16Array(lanes.buffer, bytes, W * H * 4)
+          for (let k = 0; k < W * H; k++) {
+            const valid = k % W < 16 && Math.floor(k / W) % 4 !== 0
+            const target = valid ? .8 + (.12 - .8) * .95 * .96 : .8
+            if (!(Math.abs(history[4*k + 1] - target) < .002) || history[4*k + 3] !== 2048)
+              throw Error('Wrong canopy colour or depth at ' + k + ' (' + history[4*k + 1] + ')')
+          }
+        } else if (!expected) {
           expected = lanes.slice()
           if (!lanes[0] || !lanes[bytes / 2] || (flags && !lanes.subarray(bytes).some(Boolean)))
             throw Error('Empty physical resolve in ' + name)

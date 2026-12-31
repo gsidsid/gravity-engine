@@ -227,6 +227,41 @@ export async function camera() {
     lens.foliage = false
     await leaf('disabled', false)
 
+    // A crown with both woody and leafy samples, in front of tagged
+    // terrain. Include water, a road, an unrelated hillside, a slope
+    // too far behind the tree, a moving receiver and a close blade.
+    lens.foliage = true
+    f.stationary = true
+    f.gale = 13
+    async function canopy(name, tree) {
+      const marks = [.125,.125,0,.125,.125,.125,.125,.125,.125,.25]
+      const codes = [1,1,1,5,1,1,17,1,1,1]
+      meta.fill(x => [0,0,0,tree && x !== 4 ? (x%2 ? 3 : 1) : codes[x]])
+      depth.fill(x => [z(x === 9 ? (tree ? 16 : 18) : tree ? 512 : x === 5 ? 900 : 600)])
+      emission.fill(x => [0,0,0,tree && x !== 4 ? (x === 9 ? 0 : .375) : marks[x]])
+      lit.fill(x => [.15,.18,.21,!tree && x === 7 ? .95 : 1])
+      lens.phase++
+      foliage[name] = await frame(tree ? -.45 : .4, tree ? .25 : -.4, width, height, true)
+    }
+    await canopy('crown', true)
+    await canopy('slope', false)
+    for (let i = 2; i <= 13; i++) await canopy('bare' + i, false)
+    await canopy('canopy', true)
+    f.stationary = false
+    await canopy('resume', false)
+    f.stationary = true
+    await canopy('frozen', true)
+    f.siteBefore = previous(.1)
+    await canopy('sweep', false)
+    f.siteBefore = projection
+    await canopy('stop', true)
+    lens.feedback = 0
+    await canopy('newShot', false)
+    lens.feedback = .88
+    lens.foliage = false
+    f.stationary = false
+    f.gale = 0
+
     // Two optical distances, the scene eye limited to 14.5 km for
     // both. A planet of physical radius 6371 km rises under that eye.
     meta.fill(() => [0, 0, 0, 0])
