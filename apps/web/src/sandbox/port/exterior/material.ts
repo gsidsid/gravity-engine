@@ -45,7 +45,7 @@ const fitted = 32,
 
 /** A late survey or an arriving preview can change without dirtying the
  * mesh. Derive the variant directly from the published streams and state. */
-export function shellLayout(mesh: AbstractMesh, copies: boolean, inspect = false) {
+export function shellLayout(mesh: AbstractMesh, copies: boolean, inspect = false, portShare = 0) {
   const meta = mesh.metadata
   let key = copies ? instances | (mesh.hasThinInstances ? thin : 0) : 0
   if (inspect) {
@@ -56,6 +56,10 @@ export function shellLayout(mesh: AbstractMesh, copies: boolean, inspect = false
     if (meta.streetInstances && !meta.cityEntry) key |= opaque
     if (meta.cityShapes && copies) return key | skyline
   }
+  // A complete solid shell can take part in early depth rejection. Keep
+  // previews on the coverage program for their whole lifetime, including
+  // the independent city handover after the launch field has arrived.
+  if (!inspect && portShare >= 1 && !meta?.cityEntry) key |= opaque
   if (mesh.isVerticesDataPresent('portFace')) key |= fitted
   if (mesh.isVerticesDataPresent('motorPhase')) key |= traffic
   if (glaze(mesh).length) {
@@ -153,6 +157,7 @@ export class TerminalMaterial extends PushMaterial {
   private readonly grid: ReturnType<typeof lampGrid>
   private signs?: Print
   private readonly layouts = new WeakMap<Effect, number>()
+  private readonly pending = new Map<number, Effect>()
   private render = -1
   private lastSurvey?: Daylight
   private transform = -1
@@ -188,22 +193,25 @@ export class TerminalMaterial extends PushMaterial {
     this.onDisposeObservable.addOnce(() => {
       this.signs?.map.dispose()
       this.signs?.small.dispose()
+      for (const effect of this.pending.values()) if (!effect.isDisposed) effect.dispose()
+      this.pending.clear()
     })
   }
 
   matches(mesh: Mesh, effect: Effect, copies: boolean) {
-    return this.layouts.get(effect) === shellLayout(mesh, copies)
+    return this.layouts.get(effect) === shellLayout(mesh, copies, this.inspection, this.view?.portShare)
   }
 
   override isReadyForSubMesh(mesh: AbstractMesh, part: SubMesh, copies = false) {
-    const key = shellLayout(mesh, copies, this.inspection)
+    const key = shellLayout(mesh, copies, this.inspection, this.view?.portShare)
     let effect = part.effect
     if (!effect || effect.isDisposed || this.layouts.get(effect) !== key) {
       const scene = this.getScene(),
         engine = scene.getEngine()
       const spec = shellProgram(key)
       const previous = effect
-      effect = engine.createEffect(
+      const pending = this.pending.get(key)
+      effect = pending && !pending.isDisposed ? pending : engine.createEffect(
         exteriorSurface,
         {
           attributes: spec.attributes,
@@ -217,6 +225,15 @@ export class TerminalMaterial extends PushMaterial {
         },
         engine,
       )
+      // At the last frame of a reveal the coverage shader already paints
+      // every pixel. Keep that draw active while WebGPU compiles its solid
+      // replacement. Share one pending reference across all matching parts.
+      if (previous && !previous.isDisposed && (key & opaque) &&
+          this.layouts.get(previous) === (key & ~opaque) && !effect.isReady()) {
+        this.pending.set(key, effect)
+        return this.ready(part, previous, copies)
+      }
+      this.pending.delete(key)
       this.layouts.set(effect, key)
       part.setEffect(effect, spec.defines, this._materialContext)
       // setEffect resets the draw context but leaves the old engine
@@ -226,6 +243,10 @@ export class TerminalMaterial extends PushMaterial {
       this._notifyEffectCreated(effect, part)
       scene.resetCachedMaterial()
     }
+    return this.ready(part, effect, copies)
+  }
+
+  private ready(part: SubMesh, effect: Effect, copies: boolean) {
     const ready = effect.isReady() && this.sheets.map.isReady()
     part._drawWrapper._wasPreviouslyReady = ready
     part._drawWrapper._wasPreviouslyUsingInstances = copies

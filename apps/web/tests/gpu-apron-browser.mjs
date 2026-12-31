@@ -3,6 +3,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
 import { routeMapName } from '../src/sandbox/districts/streets.ts'
 import { surfaceOrder, surfaceTarget } from '../src/gpu/surfaces.ts'
 import { surfaceFixture, layers } from '../src/sandbox/light/substance.ts'
+import { pipelines } from '../src/sandbox/light/pipelineRegistry.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
 import { paving } from '../src/sandbox/port/paving.ts'
@@ -41,10 +42,11 @@ export async function aprons(fixture, { size = 112, preview } = {}) {
   engine.endFrame()
   scene.apronLibrary = { grain: maps[0], finish: maps[1] }
   const sunward = new Vector3(0, 1, 0)
-  const view = (scene.apronView = {
+  const view = {
     portShare: 1,
     frame: { sunward, weather: { time: 1, wet: 0, rain: 0 } },
-  })
+  }
+  pipelines.set(scene, view)
   const source = new RawTexture3D(
     new Uint8Array([125, 36, 0, 0]),
     1,

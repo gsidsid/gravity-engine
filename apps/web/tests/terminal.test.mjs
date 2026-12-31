@@ -10,6 +10,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { fall } from '../src/sandbox/land/curve.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
+import { terminalLevel } from '../src/sandbox/urban/admiralty/detail.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -32,8 +33,42 @@ const { TerminalMaterial, shellLayout, shellProgram } = await import('../src/san
 const { terminal } = await import('./terminal-fixture.mjs')
 const { reliefs } = await import('../src/sandbox/port/relief.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
+const { legend } = await import('../src/sandbox/citykit/fabric/armour.ts')
 const { uploadWorks } = await import('../src/sandbox/port/upload.ts')
 hooks.deregister()
+
+test('terminal levels use the live lens and hold the selected drawing through a shallow reversal', () => {
+  const pixel = 0.0015
+  assert.equal(terminalLevel(2500, pixel, 0), 0)
+  assert.equal(terminalLevel(2500, pixel / 3, 0), 1, 'telephoto')
+  assert.equal(terminalLevel(5000, pixel / 8, 0), 0, 'bounded streaming')
+  assert.equal(terminalLevel(990, 0.006, 0), 1, 'wide view of the undercroft')
+  let last = 0
+  assert.deepEqual([2100, 1990, 2015, 2250, 2310, 1990, 375, 382, 429, 441]
+    .map((d) => last = terminalLevel(d, pixel, last)), [0, 1, 1, 1, 0, 1, 2, 2, 2, 1])
+})
+
+test('large flight signs retain exactly their lit cap triangles in the approach drawing', () => {
+  function sign(standard, mid, height) {
+    const g = new Works()
+    legend({ g, standard, mid }, 'RANGE', -988, 394, -600.98, 257, height)
+    const { idx, pos } = g.g
+    const top = Math.max(...pos.filter((_, i) => i % 3 === 2))
+    const caps = []
+    for (let i = 0; i < idx.length; i += 3) {
+      const points = idx.slice(i, i + 3).map((j) => pos.slice(j * 3, j * 3 + 3))
+      if (points.every((p) => p[2] === top)) caps.push(points)
+    }
+    return { caps, count: idx.length / 3 }
+  }
+  const far = sign('flight', false, 21)
+  const near = sign('flight', true, 21)
+  assert.ok(far.count > 0 && far.count < near.count)
+  assert.equal(far.caps.length, far.count)
+  assert.deepEqual(far.caps, near.caps)
+  assert.equal(sign('flight', false, 7).count, 0)
+  assert.equal(sign('alpine', false, 21).count, 0)
+})
 
 function district(t) {
   const engine = new NullEngine({ renderWidth: 1920, renderHeight: 1080 })

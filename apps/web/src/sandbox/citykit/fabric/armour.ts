@@ -118,10 +118,13 @@ export function rooms(d:Yard,x:number,y:number,z:number,w:number,h:number,seed:n
 // Individual ceramic letterforms held by the mounting sheet. The block
 // identifier is large enough to be read from the reciprocal stand.
 export function legend(d:Yard,text:string,x:number,y:number,z:number,width:number,height:number,m=identity) {
-  if(!d.mid)return
+  // Approach drawings keep the face of large port identifiers at the
+  // exact depth of the raised letters. The subpixel sides can wait.
+  if(!d.mid && (d.standard!=='flight' || height<8))return
   // Express the letter depth at the scale of its host. Keep small type
   // tight to its tray and let a tower's cast caps read in raking light.
   const projection=Math.min(.63,Math.max(0,(height-1.25)*.038))
+  if(!d.mid)return inscription(d.g,text,[x,y,z+projection],width,height,m,false,true,0,d.standard)
   inscription(d.g,text,[x,y,z],width,height,m,true,true,projection,d.standard)
 }
 

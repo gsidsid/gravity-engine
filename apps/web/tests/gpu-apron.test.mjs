@@ -8,8 +8,6 @@ const plugin = {
   name: 'apron-fixture',
   enforce: 'pre',
   transform(source, id) {
-    if (id.endsWith('/light/pipeline.ts'))
-      return source.replace('=> pipelines.get(scene)', '=> scene.apronView ?? pipelines.get(scene)')
     if (id.endsWith('/light/substance.ts'))
       return source.replace(
         'return request(scene, 0)',

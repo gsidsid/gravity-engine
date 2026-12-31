@@ -85,3 +85,42 @@ test('new instances, live surveys, arrivals and silhouettes select their own lay
   mesh.metadata = null
   assert.doesNotMatch(phase(1).defines, /CITY_COVER/)
 })
+
+test('fully commissioned shells use solid surfaces and return to coverage during a reveal', (t) => {
+  const { mesh, part, check, bind, view, material } = terminal(t)
+  for (const share of [0, 0.45, 0.99999, 1, 1, 0.5, 0, 1]) {
+    view.portShare = share
+    assert.ok(check())
+    assert.ok(material.matches(mesh, part.effect, true))
+    assert.equal(surfaceOrder(part), share === 1 ? 0 : 1)
+    assert.deepEqual(bind().get('portShare'), share === 1 ? undefined : [share])
+  }
+  const solid = part.effect
+  mesh.metadata = { cityEntry: { share: 0.25 } }
+  assert.equal(material.matches(mesh, solid, true), false)
+  assert.ok(check())
+  assert.equal(surfaceOrder(part), 1)
+  assert.deepEqual(bind().get('portShare'), [0.25])
+})
+
+test('the last preview frame stays drawn while its solid replacement compiles', (t) => {
+  const { wall, part, view, bind, check, programs } = terminal(t)
+  assert.ok(check())
+  const previous = part.effect
+  view.portShare = 1
+  const other = wall()
+  assert.ok(other.check())
+  const solid = other.part.effect
+  solid.ready = false
+  for (let i = 0; i < 3; i++) {
+    assert.ok(check())
+    assert.equal(part.effect, previous)
+    assert.deepEqual(bind().get('portShare'), [1])
+  }
+  assert.equal(programs.length, 3)
+  solid.ready = true
+  assert.ok(check())
+  assert.equal(part.effect, solid)
+  assert.equal(solid.references, 2)
+  assert.equal(surfaceOrder(part), 0)
+})
