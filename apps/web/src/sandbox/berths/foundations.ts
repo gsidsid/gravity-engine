@@ -1,6 +1,7 @@
 import { contactAttributes, contactStride } from '../renderer/contactStreams.ts'
 import { field, type PortTheme } from './reserve.ts'
 import { backing, formation } from './formation.ts'
+import { contactRows } from './contactRows.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 
 // Clip the render triangles, not the height survey. A z-bias flips under
@@ -83,9 +84,12 @@ function neighbourhood(all:Cut[]){
     return local
   }
 }
-export function excavate({vertices,indices}:Grid,all:Cut[]){
+export function excavate(grid:Grid,all:Cut[]){
+  return clip(grid,all)
+}
+function clip({vertices,indices}:Grid,all:Cut[],rows?:ReturnType<typeof contactRows>){
   if(!all.length||!indices.length)return
-  const nearby=all.length>24&&indices.length>3072 ? neighbourhood(all) : undefined
+  const nearby=!rows&&all.length>24&&indices.length>3072 ? neighbourhood(all) : undefined
   const points=vertices.position.data
   const N=points.length/3
   const xz:number[]=[]
@@ -112,6 +116,17 @@ export function excavate({vertices,indices}:Grid,all:Cut[]){
       let part=poly
       for(const [a,b,d] of cut.planes){
         if(part.length<3)return
+        if(rows){
+          // A residual polygon often passes many planes of a round pad
+          // unchanged. Only a crossing needs two new arrays of vertices.
+          const outside=a*x(part[0])+b*z(part[0])-d>0
+          let p=1
+          while(p<part.length&&(a*x(part[p])+b*z(part[p])-d>0)===outside)p++
+          if(p===part.length){
+            if(outside){keep(cuts,part,c+1,w,e,n,s);return}
+            continue
+          }
+        }
         const out:number[]=[],inside:number[]=[]
         let i=part[part.length-1],r=a*x(i)+b*z(i)-d
         for(const j of part){
@@ -136,8 +151,9 @@ export function excavate({vertices,indices}:Grid,all:Cut[]){
       if(Math.abs(area)>1e-7)draw.push(i,j,p)
     }
   }
-  let changed=false
-  for(let k=0;k<indices.length;k+=3){
+  const ordered=rows?.(all,draw,keep)
+  let changed=!!ordered
+  if(!ordered)for(let k=0;k<indices.length;k+=3){
     const i=indices[k],j=indices[k+1],l=indices[k+2]
     const w=Math.min(x(i),x(j),x(l)), e=Math.max(x(i),x(j),x(l))
     const n=Math.min(z(i),z(j),z(l)), s=Math.max(z(i),z(j),z(l))
@@ -167,7 +183,7 @@ export function excavate({vertices,indices}:Grid,all:Cut[]){
     }
     columns[key]=dest
   }
-  return {indices:Uint32Array.from(draw),columns,cutsAt}
+  return {indices:ordered??Uint32Array.from(draw),columns,cutsAt}
 }
 
 /** Excavate only the positional survey. Its ordered splits also describe
@@ -175,7 +191,7 @@ export function excavate({vertices,indices}:Grid,all:Cut[]){
 export function contactCut(position: Float32Array, indices: Uint32Array, cuts?: Cut[]) {
   const end = position.length - 3
   if (cuts?.some(c => meets(c,position[0],position[end],position[2],position[end+2])))
-    return excavate({ vertices: { position: { data: position, width: 3 } }, indices }, cuts)
+    return clip({ vertices: { position: { data: position, width: 3 } }, indices }, cuts, contactRows(position,indices))
 }
 
 /** A static chart has already been authored by the worker. Clip its
