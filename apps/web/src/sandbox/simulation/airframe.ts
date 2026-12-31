@@ -14,6 +14,7 @@ export type Frost={ice_m:number,snow_m:number,wet:number}
 export type Loads={
   /** Left and right elevon, then left and right rudder. */
   flaps_rad:number[],air_rad_s2:Triple,angle_rad:number[],lift_n:number,drag_n:number,
+  /** Full-stick moment per Pa at this Mach number, absent on older saves. */reach_m3?:Triple
   /** Absent until the surfaces were steered once. */stick?:Triple
   /** Lift and side force per radian and Pa while the surfaces hold the angle. */
   slope_m2?:[number,number]
@@ -102,16 +103,22 @@ export function surfaces(frame:Airframe,axes:Triple,assist:boolean,pose:Pose,pre
   if(!assist)return axes
   // Tail first the surfaces push the other way, and across the flow they stall.
   const along=headway(last)
-  if(Math.abs(along)<.3)return [0,0,0]
+  const reach=last?.reach_m3??frame.reach_m3
+  // Fade the rate loop through broadside and when the remaining
+  // acceleration falls below its usable trim resolution. In thin air
+  // the stick can still move a hinge but cannot make up lost torque.
+  const attached=clamp(Math.abs(along)/.3)
   // A share for the length of the step, so the frame rate does not matter.
   // A flight begins with an endless step and takes the whole trim at once, so
   // it does not begin with a jolt.
   const share=-Math.expm1(-dt/TRIM)
   return axes.map((axis,i)=>{
-    const power=pressure*frame.reach_m3[i]*along/inertia(mass)
-    if(Math.abs(power)<.02)return axis*Math.sign(along)
+    const power=pressure*reach[i]*along/inertia(mass)
+    const gain=clamp(Math.abs(power)/.02)
     const wanted=(axis*RATE-pose.omega_rad_s[i])/SETTLE
-    return clamp((last?.stick?.[i]??0)+share*(wanted-(last?.air_rad_s2[i]??0))/power,-1,1)
+    const direct=axis*Math.sign(along)
+    const rate=power===0?direct:clamp((last?.stick?.[i]??0)+share*(wanted-(last?.air_rad_s2[i]??0))/power,-1,1)
+    return attached*(direct+(rate-direct)*gain)
   }) as Triple
 }
 
@@ -126,13 +133,18 @@ export function pointed(pose:Pose,nose:Triple):Pose{
   return {...pose,attitude_xyzw,omega_rad_s:[0,0,0]}
 }
 
-/** Cosine of the angle of attack: 1 nose first, -1 tail first. */
-const headway=(last?:Loads)=>Math.cos(last?.angle_rad[0]??0)
+/** Both angles are measured from +X. A pure sideslip can stall
+ * the surfaces even when pitch is zero. */
+function headway(last?:Loads){
+  const [pitch=0,slip=0]=last?.angle_rad??[]
+  return Math.sign(Math.cos(pitch))/Math.hypot(1,Math.tan(pitch),Math.tan(slip))
+}
 
 /** Jets hand over to the surfaces in thick air, as long as the nose leads. */
 export function jetShare(frame:Airframe,pressure:number,mass:number,last?:Loads){
-  const authority=pressure*Math.min(...frame.reach_m3)/inertia(mass)
-  return 1-clamp(authority)*clamp((headway(last)-.7)/.2)
+  // Match the full jet acceleration in sandbox.rs (100 degrees/s²).
+  const authority=pressure*Math.min(...(last?.reach_m3??frame.reach_m3))/inertia(mass)
+  return 1-clamp(authority/(100*Math.PI/180))*clamp((headway(last)-.7)/.2)
 }
 
 /** Patches of the outer skin that heat, ice and water are worked out for. */
