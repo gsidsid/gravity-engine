@@ -1,0 +1,8 @@
+{
+  "name": "gravity-flight",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "electron": "45.8.3"
+  }
+}
