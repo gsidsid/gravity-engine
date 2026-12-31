@@ -33,3 +33,21 @@ test('clip snow patches before drawing and keep contiguous placements instanced'
   coverPiece(pass, batch, boxes, 0, 0, 4)
   assert.deepEqual(calls, [[21, 2, 30, 12, 14], [21, 1, 30, 12, 17], [21, 1, 30, 12, 19]])
 })
+
+test('every pattern of touching, disjoint and trailing placements emits one draw per run', () => {
+  const batch = { triangles: 3, index: 7, vertex: 13, pose: 29 }
+  const edges = [[-1, 0, 0, 1], [4, 1, 5, 2], [0, -2, 1, 0], [1, 4, 2, 5]]
+  const outside = [[-2, 0, -1, 1], [5, 1, 6, 2], [0, -2, 1, -1], [1, 5, 2, 6]]
+  for (let mask = 0; mask < 256; mask++) {
+    const boxes = new Float32Array(8 * 4), expected = [], calls = []
+    for (let i = 0; i < 8; i++) {
+      const hit = mask & (1 << i)
+      boxes.set((hit ? edges : outside)[i % 4], i * 4)
+      if (!hit) continue
+      if (i && (mask & (1 << (i - 1)))) expected.at(-1)[1]++
+      else expected.push([9, 1, 7, 13, 29 + i])
+    }
+    coverPiece({ drawIndexed: (...args) => calls.push(args) }, batch, boxes, 0, 0, 4)
+    assert.deepEqual(calls, expected)
+  }
+})

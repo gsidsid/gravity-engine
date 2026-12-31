@@ -10,6 +10,8 @@ export type Silhouette = {
   position: ArrayLike<number>
   index: ArrayLike<number>
   matrices: Float32Array
+  /** Unplaced prototype extrema, before any pose or site transform. */
+  limits?: readonly [x0: number, y0: number, z0: number, x1: number, y1: number, z1: number]
 }
 type Batch = { first: number; last: number; triangles: number; vertex: number; index: number; pose: number }
 type Projection = { kind: 'roof'; plan: readonly number[] } | { kind: 'sun'; plane: SunPlane }

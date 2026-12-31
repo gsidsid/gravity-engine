@@ -3,8 +3,12 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Vector2 } from '@babylonjs/core/Maths/math.vector.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { footprints } from '../src/sandbox/light/footprints.ts'
 
 const loader = registerHooks({
   resolve(name, context, next) {
@@ -428,6 +432,65 @@ test('parallel charts retain static poses, exclude cutouts and keep haze without
   mesh.dispose()
   assert(web.update(Infinity) && !web.hasStatic && !web.usable)
   assert.equal(calls.uploads + calls.writes.length + web.triangles, 0)
+})
+
+test('fixed snow limits follow the original vertex stream through transformed instances and replacements', t => {
+  const { web, scene, node } = rig(t, 'survey')
+  const root = node('street'), mesh = new Mesh('plinth', scene)
+  mesh.parent = root
+  root.position.set(3000, 70, -9000)
+  mesh.rotation.y = 1.13
+  mesh.scaling.set(1.5, 2, .7)
+  web.aboveSeaLevel(root, 70)
+  const positions = Float32Array.of(-17, 2, 4, 12, 4, -6, 3, 8, 8, 5, 33, -10)
+  mesh.setVerticesData('position', positions)
+  mesh.setIndices([0, 1, 2]) // include even the unused fourth vertex in the box
+  mesh.thinInstanceSetBuffer('matrix', pose(2500), 16, true)
+  mesh.computeWorldMatrix(true)
+  const placements = Float32Array.of(
+    0, 0, -2, 0, 0, 3, 0, 0, -1, 0, 0, 0, 412, 67, 190, 1,
+    -4, 2, 1, 0, .2, 2, 1, 0, -2, 1, 3, 0, -650, 3, -20, 1,
+  )
+  web.fix(mesh, placements, paint)
+  assert(web.update(Infinity))
+  const [first] = web.surveySource().drawings
+  assert.deepEqual(first.limits, [-17, 2, -10, 12, 33, 8])
+  assert.equal(first.matrices[13], -3)
+  const reference = footprints({ ...first, limits: undefined })
+  assert.deepEqual(footprints(first), reference)
+  // Replacing the position buffer must not move a published drawing.
+  mesh.setVerticesData('position', positions.map(x => 2 * x))
+  web.fix(mesh, placements, paint)
+  assert(web.update(Infinity))
+  const [, second] = web.surveySource().drawings
+  assert.deepEqual(second.limits, [-34, 4, -20, 24, 66, 16])
+  assert.deepEqual(footprints(second), footprints({ ...second, limits: undefined }))
+  assert.deepEqual(footprints(first), reference)
+  mesh.dispose()
+  assert(web.update(Infinity) && !web.hasStatic)
+})
+
+test('mutable, padded, manual and substituted survey streams still measure their actual positions', t => {
+  const { web, scene } = rig(t, 'survey')
+  for (const kind of ['mutable', 'padded', 'manual', 'substituted']) {
+    const mesh = new Mesh(kind, scene)
+    mesh.setVerticesData('position', Float32Array.from(geom.position), kind === 'mutable')
+    mesh.setIndices(geom.index)
+    if (kind === 'padded') mesh.geometry.boundingBias = new Vector2(.25, 30)
+    if (kind === 'manual') mesh.geometry.useBoundingInfoFromGeometry = true
+    if (kind === 'substituted') mesh.getVerticesData = () => geom.position.map(x => x + 40)
+    web.fix(mesh, pose(), paint)
+    assert(web.update(Infinity))
+    const [shape] = web.surveySource().drawings
+    assert.equal(shape.limits, undefined, kind)
+    const before = footprints(shape)
+    if (kind === 'mutable') {
+      shape.position[0] = -500
+      assert.notDeepEqual(footprints(shape), before)
+    }
+    mesh.dispose()
+    web.update(Infinity)
+  }
 })
 
 test('an approaching snowy site reuses the roof and sunlight draws without waking parked craft', t => {

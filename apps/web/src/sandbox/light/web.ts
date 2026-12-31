@@ -55,6 +55,22 @@ type Placement = {
 type Job = { work: Slices<() => void>; enter?: () => void }
 type Drawing = Silhouette & { embers: Float32Array; count: () => number }
 
+// Babylon already measured the complete position stream on upload. Keep
+// those local extrema with the fixed drawing so the first snow patch
+// needn't scan every vertex again. A mesh's own box may include instances.
+function fixedLimits(mesh: AbstractMesh, position: ArrayLike<number>): Silhouette['limits'] {
+  const geometry = mesh.geometry
+  if (!geometry || geometry.boundingBias || geometry.useBoundingInfoFromGeometry ||
+      !position.length || geometry.getTotalVertices() * 3 !== position.length) return
+  const buffer = geometry.getVertexBuffer('position')
+  if (!buffer || buffer.isUpdatable() || buffer.getData() !== position ||
+      buffer.byteOffset || buffer.byteStride !== 12 || buffer.getSize() !== 3) return
+  const { minimum: lo, maximum: hi } = geometry.extend
+  if (hi.x < lo.x || hi.y < lo.y || hi.z < lo.z ||
+      !Number.isFinite((hi.x - lo.x) + (hi.y - lo.y) + (hi.z - lo.z))) return
+  return [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z]
+}
+
 // A parallel map needs only occupied faces. Keep luminous faces for haze
 // even when the painter omits a label's transparent support from the map.
 function* silhouette(position: ArrayLike<number>, index: ArrayLike<number>, paint: Painter) {
@@ -213,13 +229,14 @@ export class Web {
       index = solid?.index ?? mesh.getIndices()
     if (!position || !index?.length) return () => {}
     const entries = placement.mesh ? this.movers : this.still
+    const limits = !placement.mesh && this.use === 'survey' ? fixedLimits(mesh, position) : undefined
     let entry: Placement | undefined
     let drawing: Drawing | undefined
     const build = function* (this: Web): Slices<() => void> {
       if (!placement.mesh && this.use === 'survey') {
         const sheet = yield* silhouette(position, index, paint)
         return () => {
-          drawing = { ...sheet, matrices: placement.matrices, count: placement.count }
+          drawing = { ...sheet, matrices: placement.matrices, count: placement.count, limits }
           this.drawings.add(drawing)
           this.triangles += index.length / 3
           this.changedRoof = this.stale = true
