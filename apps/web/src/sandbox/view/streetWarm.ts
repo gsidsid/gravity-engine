@@ -78,6 +78,7 @@ export function primeWalls(theme: PortTheme, preparing = false) {
   try {
     for (const [id, design] of plans.entries()) worker.postMessage({ id, design, limit: wallBytes })
   } catch { close() }
+  return () => { if (pending?.ready === ready) close() }
 }
 
 export function takeWalls() {

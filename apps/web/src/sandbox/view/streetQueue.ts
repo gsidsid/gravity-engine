@@ -11,7 +11,7 @@ let busy = false
 const ahead = 8
 
 export function primeStreets(theme: StreetModel['theme'], preparing = false) {
-  if (!busy) primeWalls(theme, preparing)
+  if (!busy) return primeWalls(theme, preparing)
 }
 
 export class StreetQueue {

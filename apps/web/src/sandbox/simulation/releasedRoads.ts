@@ -39,12 +39,19 @@ export async function prepareRelease(entry: Preparation, signal: AbortSignal): P
  * waits only briefly once `ready` is through, as planning takes a second.
  * Contact uses this plan, so the decoded doubles are checked against the exact
  * output of the release's own planner. */
-export async function releasedRoads(key:string,ready:Promise<unknown>,cancel?:AbortSignal,entry=plans?.[key]){
+export async function releasedRoads(key:string,ready:Promise<unknown>,cancel?:AbortSignal,entry=plans?.[key],needed?:Promise<void>){
  if(!entry||'prepare' in entry||!globalThis.crypto?.subtle||typeof DecompressionStream==='undefined')return
  const controller=transfer(cancel)
  const pending=fetch(entry.url,{redirect:'error',signal:controller.signal})
    .then(r=>r.ok?r.arrayBuffer():undefined).catch(()=>undefined)
  await ready
+ // A prediction can have many seconds of travel left. Verify as soon as
+ // bytes arrive. The short wait starts only when the pilot needs the plan.
+ if(needed){
+   const limit=setTimeout(()=>controller.abort(),30_000)
+   try{await Promise.race([pending,needed])}
+   finally{clearTimeout(limit)}
+ }
  // A slow asset can overlap WASM startup. Allow little extra wait after it.
  const timer=setTimeout(()=>controller.abort(),180)
  try{
@@ -53,7 +60,7 @@ export async function releasedRoads(key:string,ready:Promise<unknown>,cancel?:Ab
    const stream=new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'))
    const data=unpackRoads(new Uint8Array(await new Response(stream).arrayBuffer()))
    const hash=await crypto.subtle.digest('SHA-256',data)
-   if(btoa(String.fromCharCode(...new Uint8Array(hash)))===entry.digest)return data
+   if(!cancel?.aborted&&btoa(String.fromCharCode(...new Uint8Array(hash)))===entry.digest)return data
  }catch{/* The ordinary planner reconstructs the same world from its seed. */}
  finally{clearTimeout(timer)}
 }
