@@ -130,6 +130,7 @@ const optics = 'Apron • approach optics',
   finishes = 'Industrial finishes'
 
 type Table = { texture: RawTexture; data: Float32Array; count: number; limit: number; from: Vector3 }
+type MovingMarkers = { mesh: AbstractMesh; toSite: Matrix; profile?: Float64Array }
 
 /** Finds the light sources of a site and draws the light they leave in the air. */
 export class Haze {
@@ -153,7 +154,7 @@ export class Haze {
   private place?: number
   private search?: Slices<void>
   private last = performance.now()
-  private moving: { mesh: AbstractMesh; toSite: Matrix }[] = []
+  private moving: MovingMarkers[] = []
   private hidden: AbstractMesh[] = []
   private readonly site = Matrix.Identity()
   private readonly inverse = Matrix.Identity()
@@ -219,7 +220,7 @@ export class Haze {
   private *survey(meshes: AbstractMesh[]): Slices<void> {
     const list: number[] = [],
       hidden: AbstractMesh[] = [],
-      moving: { mesh: AbstractMesh; toSite: Matrix }[] = []
+      moving: MovingMarkers[] = []
     for (const mesh of meshes) {
       // A departing settlement can stay resident while the new one opens.
       // Keep the buildings that are individually culled by their detail level.
@@ -243,17 +244,40 @@ export class Haze {
     this.still.halo.from.x = this.still.core.from.x = Infinity
   }
   /** Marker lamps are drawn as four corners around one place. */
-  private lamps(mesh: AbstractMesh, toSite: Matrix, add: (v: number[]) => void) {
+  private lamps(mesh: AbstractMesh, toSite: Matrix, add: (v: number[]) => void,
+    source?: MovingMarkers, room = Infinity) {
     const p = mesh.getVerticesData('position'), rgb = mesh.getVerticesData('color'), uv = mesh.getVerticesData('uv')
     if (!p || !rgb || !uv) return
-    const at = new Vector3()
-    for (let i = 0; i < p.length / 3; i += 4) {
-      Vector3.TransformCoordinatesFromFloatsToRef(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], toSite, at)
-      const [r, g, b] = [0, 1, 2].map((j) => Math.pow(rgb[i * 3 + j], 2.2)), k = 1 / Math.max(1e-3, 0.2126 * r + 0.7152 * g + 0.0722 * b)
-      // Red warning lights on towers and cranes have 2000 candela at most.
-      const power = Math.min(candelaOf(uv[i * 4 + 2]), g + b < 0.25 * r ? 2000 : Infinity)
-      // Four times the candela: a source without an axis sends a quarter each way.
-      add([at.x, at.y, at.z, 4 * power, r * k, g * k, b * k, 0.12, 0, 0, 0, uv[i * 4 + 3]])
+    const count = Math.min(room, Math.floor(p.length / 12))
+    // Moving signals publish fresh coordinates every frame. Keep their
+    // photometry with the surveyed source, checking all four inputs in case
+    // the buffer is rewritten in place. The signal phase remains live.
+    if (source && (!source.profile || source.profile.length < count * 8))
+      source.profile = new Float64Array(count * 8)
+    const profile = source?.profile
+    const at = new Vector3(), row = [0, 0, 0, 0, 0, 0, 0, .12, 0, 0, 0, 0]
+    for (let i = 0; i < count; i++) {
+      const pos = i * 12, uvAt = i * 16, slot = i * 8
+      Vector3.TransformCoordinatesFromFloatsToRef(p[pos], p[pos + 1], p[pos + 2], toSite, at)
+      row[0] = at.x
+      row[1] = at.y
+      row[2] = at.z
+      row[11] = uv[uvAt + 3]
+      const x = rgb[pos], y = rgb[pos + 1], z = rgb[pos + 2], size = uv[uvAt + 2]
+      if (profile && profile[slot] === x && profile[slot + 1] === y && profile[slot + 2] === z && profile[slot + 3] === size) {
+        for (let c = 0; c < 4; c++) row[3 + c] = profile[slot + 4 + c]
+      } else {
+        const r = Math.pow(x, 2.2), g = Math.pow(y, 2.2), b = Math.pow(z, 2.2)
+        const k = 1 / Math.max(1e-3, 0.2126 * r + 0.7152 * g + 0.0722 * b)
+        // Red warning lights cap at 2000 cd. An unoriented source
+        // sends a quarter of the stored power each way.
+        row[3] = 4 * Math.min(candelaOf(size), g + b < 0.25 * r ? 2000 : Infinity)
+        row[4] = r * k
+        row[5] = g * k
+        row[6] = b * k
+        profile?.set([x, y, z, size, row[3], row[4], row[5], row[6]], slot)
+      }
+      add(row)
     }
   }
   /** District walls say in their finish which of them have windows. About a
@@ -311,8 +335,11 @@ export class Haze {
       writeTexels(t.texture, t.data, 0, t.count * EMBER / 4)
     }
     let n = 0
-    for (const { mesh, toSite } of this.moving)
-      if (mesh.isEnabled()) this.lamps(mesh, toSite, (v) => n < HALOS && this.live.data.set(v, n++ * EMBER))
+    for (const source of this.moving) {
+      if (n === HALOS) break
+      if (source.mesh.isEnabled())
+        this.lamps(source.mesh, source.toSite, (v) => this.live.data.set(v, n++ * EMBER), source, HALOS - n)
+    }
     if(this.local.size){
       for(const {root,data,count} of this.local){
         if(!count||!root.isEnabled())continue
