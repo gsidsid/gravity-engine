@@ -38,6 +38,7 @@ export interface Lens {
   height: number
   jx: number
   jy: number
+  feedback: number
   phase: number
   preExposure: number
   near?: number
@@ -159,7 +160,7 @@ export class SurfacePass {
   private blades: GPUBuffer
   private lastWidth = 0
   private lastHeight = 0
-  private lastPhase = 0
+  private lastPhase?: number
   private lastExposure = 0
   private readonly data = new Float32Array(bodyStart + bodyLimit * 16)
   private readonly groups = new WeakMap<RenderTargetWrapper, WeakMap<InternalTexture, Binding>>()
@@ -198,11 +199,11 @@ export class SurfacePass {
     const device = this.engine._device
     const { width, height, phase } = lens
     const size = 4 * width * height
-    const enabled = lens.foliage && !f.debug && !f.reset && f.gale < 2 && phase > 0 &&
+    const enabled = lens.foliage && !f.debug && !f.reset && f.gale < 2 &&
       (f.jitter[0] !== 0 || f.jitter[1] !== 0) && width === f.lit.width && height === f.lit.height &&
       size <= Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize) && stillGround(f)
     if (!enabled) {
-      this.lastPhase = 0
+      this.lastPhase = undefined
       return 0
     }
     if (this.blades.size < size) {
@@ -210,7 +211,9 @@ export class SurfacePass {
       this.blades = device.createBuffer({ label: 'RaySynapse • foliage', size, usage: GPUBufferUsage.STORAGE })
     }
     const exposure = f.gain * lens.preExposure
-    const reuse = this.lastPhase > 0 && phase === this.lastPhase + 1 &&
+    // transport.cpp packs view.sample % 1024. A real cut restarts at
+    // one with zero feedback, even if the previous sample was zero.
+    const reuse = lens.feedback > 0 && this.lastPhase !== undefined && phase === (this.lastPhase + 1) % 1024 &&
       width === this.lastWidth && height === this.lastHeight &&
       exposure > .8 * this.lastExposure && exposure < 1.25 * this.lastExposure
     this.lastWidth = width

@@ -78,12 +78,14 @@ export function readLens(lens: Lens, bytes: Uint8Array, offset: number, size: nu
   const f = new Float32Array(bytes.buffer, bytes.byteOffset + offset, 120)
   const width = f[88], height = f[89], jx = f[108], jy = -f[109]
   if (!(width >= 1 && height >= 1 && Number.isInteger(width) && Number.isInteger(height) &&
+      f[100] >= 0 && f[100] < 1 && Number.isInteger(f[101]) && f[101] >= 0 && f[101] < 1024 &&
       Math.abs(width * jx) <= .501 && Math.abs(height * jy) <= .501 && f[119] > 0 && Number.isFinite(f[119])))
     throw Error('Invalid RaySynapse camera constants')
   lens.width = width
   lens.height = height
   lens.jx = jx
   lens.jy = jy
+  lens.feedback = f[100]
   lens.phase = f[101]
   lens.preExposure = f[119]
 }

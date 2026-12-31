@@ -59,7 +59,7 @@ export async function camera() {
     return { shown: [...await read(t.signed.image)], prior: [...await read(t.audit.image)] }
   }
   const z = (d) => (1 - near / d) / (1 - near / far)
-  const lens = { foliage: false, phase: 0, preExposure: 1 }
+  const lens = { foliage: false, feedback: .88, phase: 0, preExposure: 1 }
   async function frame(jx, jy, w = width, h = height, depthCheck = false, nativeNear = near) {
     const target = (format) => texture(format, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC, w, h)
     const colour = target('rgba16float'), motion = target('rgba16float'), buffer = target('depth32float')
@@ -165,9 +165,12 @@ export async function camera() {
       emission.fill((x, y) => [0, 0, 0, y === 3 && ((back && !x) || x === 9) ? .25 : y === 2 && back && x === 7 ? 1 : 0])
       lit.fill((x, y) => [y === 2 && back && x === 6 ? Infinity : .1, .2, .3,
         y === 2 && back && x === 4 ? .4 : y === 2 && back && x === 5 ? .98 : 1])
-      lens.phase++
+      lens.phase = (lens.phase + 1) % 1024
       foliage[name] = await frame(back ? -.45 : .4, back ? .25 : -.4, w, h, true)
     }
+    // Straddle the native 1023 → 0 → 1 wrap in both directions of
+    // the grass/soil exchange while the previous depths remain valid.
+    lens.phase = 1022
     await leaf('blade', false)
     await leaf('soil', true)
     foliage.soil.record = await audit()
@@ -183,7 +186,9 @@ export async function camera() {
     lens.phase += 3
     await leaf('skip', true)
     lens.phase = 0
+    lens.feedback = 0
     await leaf('restart', false)
+    lens.feedback = .88
     lens.preExposure = 2
     await leaf('exposed', true)
     lens.preExposure = 1

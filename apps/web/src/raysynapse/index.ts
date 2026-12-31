@@ -20,7 +20,7 @@ export class RaySynapse {
   private readonly eye = new FlightShot()
   readonly device: GPUDevice
   readonly support = { quality: 'low' as const }
-  readonly lens: Lens = { width: 0, height: 0, jx: 0, jy: 0, phase: 0, preExposure: 1 }
+  readonly lens: Lens = { width: 0, height: 0, jx: 0, jy: 0, feedback: 0, phase: 0, preExposure: 1 }
   private scale: Scale = 'native'
   private recovery?: Recovery
   // Off disables the additional reconstruction surfaces, not temporal

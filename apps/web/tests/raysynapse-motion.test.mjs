@@ -2,7 +2,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { withGPU } from './gpu-fixture.mjs'
-import { FlightShot, SkyHistory, depthScale } from '../src/raysynapse/raster.ts'
+import { FlightShot, SkyHistory, SurfacePass, depthScale } from '../src/raysynapse/raster.ts'
+import { readLens } from '../src/raysynapse/view.ts'
 import { computeSource } from '../scripts/raysynapse-depth.mjs'
 import { bodyStart, flightReceiver, flightSurface, planetStart } from '../src/raysynapse/surface.wgsl.ts'
 
@@ -84,6 +85,40 @@ test('planetary motion tracks a fixed point through polar rotation and a missing
   record({ ...next, planet: { ...next.planet, x: 2e8 } })
   const moved = record({ ...next, planet: { ...next.planet, x: 2e8 + .25 } })
   assert(Math.abs(moved[12] + .4) < 1e-6)
+})
+
+test('a stationary view retains consecutive foliage through native phase wrap and rejects cuts at the same phase', () => {
+  const floats = new Float32Array(256), bytes = new Uint8Array(floats.buffer)
+  floats[88] = 10
+  floats[89] = 8
+  floats[108] = .01
+  floats[119] = 1
+  const lens = { foliage: true }
+  const screen = { m: new Float32Array(16) }
+  const fields = { screen, siteBefore: screen, lit: { width: 10, height: 8 }, jitter: [.1,0], gale: 0, gain: 1 }
+  // Exercise the actual field uniform selection with a resident buffer.
+  const limits = { maxStorageBufferBindingSize: 1024, maxBufferSize: 1024 }
+  const pass = Object.assign(Object.create(SurfacePass.prototype), {
+    engine: { _device: { limits } }, blades: { size: 320 },
+  })
+  function sample(phase, feedback = .88) {
+    floats[100] = feedback
+    floats[101] = phase
+    readLens(lens, bytes, 0, bytes.byteLength)
+    return pass.foliage(fields, lens)
+  }
+  assert.equal(sample(1022), 1)
+  for (let i = 1023; i <= 2048; i++) assert.equal(sample(i % 1024), 2, String(i))
+  // A reset by the native camera also reports phase 1 after a 0.
+  assert.equal(sample(1, 0), 1)
+  assert.equal(sample(2), 2)
+  assert.equal(sample(1023), 1)
+  assert.equal(sample(1), 1) // skipped phase 0
+  fields.reset = true
+  assert.equal(sample(1023), 0)
+  fields.reset = false
+  assert.equal(sample(0), 1)
+  assert.equal(sample(1), 2)
 })
 
 if (process.argv.includes('--gpu')) test('native motion carries each receiver across jitter, roll, occlusion, weather and odd view sizes', async () => {

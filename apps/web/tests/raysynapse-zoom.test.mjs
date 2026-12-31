@@ -34,16 +34,30 @@ function summarize(records) {
   assert(records.length > 2)
   let moves = 0, nearChanges = 0, resets = 0
   for (const [i, frame] of records.entries()) {
-    assert(frame && frame.age >= 1 && frame.near > 0, 'Missing flight camera')
-    assert.equal(frame.weight === 0, frame.age === 1, 'Unexpected native history weight')
-    if (!frame.weight) resets++
+    assert(frame && Number.isInteger(frame.age) && frame.age >= 0 && frame.age < 1024 && frame.near > 0,
+      'Missing flight camera')
+    assert(frame.weight >= 0 && frame.weight < 1, 'Unexpected native history weight')
+    if (!frame.weight) {
+      assert.equal(frame.age, 1, 'A new shot must start at sample one')
+      resets++
+    }
     if (!i) continue
     const previous = records[i-1]
+    if (frame.weight) assert.equal(frame.age, (previous.age + 1) % 1024, 'Skipped native sample')
     if (Math.hypot(...frame.eye.map((v, j) => v - previous.eye[j])) > .01) moves++
     if (frame.near !== previous.near) nearChanges++
   }
   return { frames: records.length, moves, nearChanges, resets }
 }
+
+test('the zoom audit distinguishes a wrapped sample from a new shot', () => {
+  const record = (age, weight = .88) => ({ age, weight, near: .12, eye: [1,2,3] })
+  const sequence = [record(1023), record(0), record(1), record(2), record(1,0)]
+  assert.equal(summarize(sequence).resets, 1)
+  assert.throws(() => summarize(sequence.slice(2).concat(record(4,0))))
+  assert.throws(() => summarize(sequence.slice(2).concat(record(1))))
+  assert.throws(() => summarize(sequence.slice(2).concat(record(1024))))
+})
 
 const production = process.argv.indexOf('--production')
 if (production >= 0) test('history follows the active flight rig through drag, cockpit and orbital zoom', { timeout: 240000 }, async t => {

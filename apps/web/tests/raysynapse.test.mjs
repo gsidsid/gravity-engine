@@ -56,13 +56,20 @@ test('native camera uploads are borrowed, upper-left, subpixel and exact-size', 
   const f = new Float32Array(bytes.buffer, 80, 256)
   f[88] = 1280
   f[89] = 720
+  f[100] = .88
   f[101] = 6
   f[108] = -.25 / f[88]
   f[109] = .5 / f[89]
   f[119] = 1
   const lens = {}
   readLens(lens, bytes.subarray(24), 56, 1024)
-  assert.deepEqual(lens, { width: 1280, height: 720, phase: 6, jx: f[108], jy: -f[109], preExposure: 1 })
+  assert.deepEqual(lens, { width: 1280, height: 720, phase: 6, feedback: f[100], jx: f[108], jy: -f[109], preExposure: 1 })
+  for (const [index, invalid] of [[100,-.1],[100,1],[101,.5],[101,-1],[101,1024]]) {
+    const saved = f[index]
+    f[index] = invalid
+    assert.throws(() => readLens(lens, bytes, 80, 1024), /Invalid/)
+    f[index] = saved
+  }
   f[108] = NaN
   assert.ok(Number.isFinite(lens.jx))
   assert.throws(() => readLens(lens, bytes, 80, 1024), /Invalid/)
