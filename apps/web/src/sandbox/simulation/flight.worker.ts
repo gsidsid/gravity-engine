@@ -49,11 +49,9 @@ type Rig={pose:Pose,stick:Triple,flaps_rad?:number[]}
 const gone=(parts?:Hardware)=>parts?.parts?.flatMap((p,i)=>p.away?[i]:[])??[]
 // Longest piece of flight that the assist answers at once, in seconds.
 const ASSIST=1/60
-/** Airspeed in m/s below which the wings carry the ship. */
-const ENTRY=900
 function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,prior?:Air,rig?:Rig,kit?:Propulsion,worn?:Hardware){
  return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
-  airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
+  airframe:rig?{entry_panel:true,attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
    lost:gone(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
   shield_kg:setup.shield??0,thermal:prior?.thermal,weather:setup.weather,world:worldFor(setup.place?setup:reseat(setup,craft,0)),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
 }
@@ -627,10 +625,10 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   const mass=dryOf(setup,parts)+initial.fuel_kg
   const gone=PODS[setup.pod].dry-dryOf(setup,parts)
   const tail=!!setup.vehicle&&!fit.airControl||!setup.vehicle&&(setup.mission==='landing'||!!setup.stand)
-  // Fast entry keeps the drag of the blunt heat shield, and the jets hold the
-  // nose. The parts are not stable nose first at those speeds, and the shield
-  // only covers a ship that flies that way.
-  const flying=pressure>.5&&left>0&&!tail&&mag(surfaceVelocity(initial))<ENTRY
+  // The hull solver blends the neutral forebody into the entry panel by
+  // local Mach and incidence. Hinges retain their actual pressure loads
+  // through that transition and lose their moment continuously in vacuum.
+  const flying=pressure>0&&left>0&&!tail
   // Before the first steered step, read the push with the surfaces at rest and
   // again with a first guess, so that the assist starts with the whole trim.
   const begins=flying&&!air?.airframe
@@ -920,8 +918,10 @@ self.onmessage=({data:q}:MessageEvent<Request|{kind:'cancel-load'}>)=>{
    const reply=await apply(q)
    if(reply.kind==='tick'&&reply.roads)void storeRoads(reply.roads.world,reply.roads.numbers)
    self.postMessage(reply)
-   if(reply.kind==='tick'&&!aboveSite(reply.tick.setup,reply.tick.air)){
-     watchAhead()
+   if(reply.kind==='tick'){
+     if(!aboveSite(reply.tick.setup,reply.tick.air))watchAhead()
+     // A port can arrive on the first tick with air. Fetch and verify
+     // only the forecast package before then, without touching WASM.
      void incoming.watch(reply.tick)
    }
  }).catch(e=>{self.postMessage({kind:'error',message:String(e)} satisfies Reply)})

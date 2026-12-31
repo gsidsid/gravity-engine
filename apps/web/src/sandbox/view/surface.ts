@@ -1,4 +1,5 @@
 import {needsSurface,samePlanet} from '../simulation/chartTransfer'
+import {cityApproach} from './cityApproach'
 import {designSeed} from '../simulation/home.ts'
 import type {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
 import type {approachLights} from '../approachLights'
@@ -695,11 +696,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(data&&active)airlight??=valleyAir(scene,camera,data,chart.theme,sun)
    const lumen=pipelineOf(scene)
    if(data&&active&&a&&lumen)fallout??=createFallout(lumen.frame)
+   const [ex,ez]=[eye.x+east,eye.z+south]
+   const aboveBed=active&&a&&data&&sheltered<1?eye.y+craft.altitude_m+foot-elevation(data,ex,ez):Infinity
    if(fallout){
-     observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
+     observer.set(ex,eye.y+craft.altitude_m+foot,ez)
      const speed=a?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
-     fallout.update(weather,temperature,observer,speed,amount*(1-sheltered))
+     fallout.update(weather,temperature,observer,speed,amount*(1-sheltered),aboveBed)
    }
    const dusty=lumen?.frame.dust
    if(dusty){
@@ -709,8 +712,6 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      else dusty.loss_per_km=dusty.fog_per_km=0
      const {creep,airborne,weather:lies}=lumen!.frame
      creep.dry=0
-     const [ex,ez]=[eye.x+east,eye.z+south]
-     const aboveBed=active&&a&&data&&sheltered<1?eye.y+craft.altitude_m+foot-elevation(data,ex,ez):Infinity
      if(a&&data&&aboveBed<highest_m){
        creep.clearance=aboveBed
        const high=a.steady_m_s??a.wind_m_s,lift=-craft.altitude_m-foot,soil=world.globe?soilsOf(data):undefined,ground=data
@@ -830,7 +831,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
 }
 export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void){
  let current:ReturnType<typeof region>|undefined
- const dispose=()=>{current?.dispose();current=undefined}
+ const incoming=cityApproach()
+ const dispose=()=>{incoming.clear();current?.dispose();current=undefined}
  const canReuse=(setup:Tick['setup'],previous?:Tick['setup'])=>{
    if(!current||!previous||!sameChart(setup.place,previous.place)||
      !sameChart(setup.startPlace,previous.startPlace))return false
@@ -838,6 +840,7 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
    return !!world&&current.canReuse(world)
  }
  const restart=(t:Tick,previous?:Tick['setup'])=>{
+   incoming.clear()
    if(!current)return
    if(!needsSurface(t)||!canReuse(t.setup,previous))return dispose()
    // Only the accepted reset can release a speculative crew. During a
@@ -846,6 +849,7 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
    current.restart(t)
  }
  const set=(t:Tick)=>{
+   incoming.watch(t)
    if(!needsSurface(t)){
      // The orbital atlas already covers the whole body. Never queue a
      // city or grow a stand of trees below a distant spacecraft.
