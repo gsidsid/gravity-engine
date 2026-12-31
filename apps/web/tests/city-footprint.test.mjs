@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { footprint, districtPixels, districtMip } from '../scripts/cityFootprint.ts'
 
@@ -42,6 +43,28 @@ test('a corrupt or incomplete city must never produce a plausible survey',()=>{
   assert.throws(()=>footprint(empty,new Float64Array(8)),/survey/)
   assert.throws(()=>districtPixels(gzipSync(Buffer.alloc(4)),Buffer.alloc(0)),/header/)
   assert.throws(()=>footprint(empty,new Float64Array(),0,1,1),/survey/)
+})
+
+test('orbital coverage reads the current worker header and the original city layout', () => {
+  // CI can skip the expensive production bakes. Keep this fixture tied to
+  // the writer even when a local city cache or Wasm build is unavailable.
+  const writer = new URL('../../worker/src/planet/settlement/boroughs/package.rs', import.meta.url)
+  const version = Number(readFileSync(writer, 'utf8').match(/const FORMAT:\s*u8\s*=\s*(\d+);/)?.[1])
+  assert.ok(Number.isSafeInteger(version))
+  const town = { capital: { wards: [[0,0,60,28,50,0,1,0,0,1]], houses: [[0,0,12,12,90,2,0,0]] } }
+  const roads = gzipSync(Buffer.alloc(0))
+  const read = (format, place = town) => {
+    const header = Buffer.from(JSON.stringify([format, {}, [], [], place]))
+    const archive = Buffer.alloc(4 + header.length + 56)
+    archive.writeUInt32LE(4 + header.length)
+    header.copy(archive, 4)
+    return districtPixels(gzipSync(archive), roads)
+  }
+  const current = read(version)
+  assert.ok(current.some((v, i) => i % 2 && v > 0))
+  assert.deepEqual(read(1), current)
+  assert.throws(() => read(version + 1), /Unsupported city survey/)
+  assert.throws(() => read(version, empty), /Unsupported city survey/)
 })
 
 test('overview uses the same coverage and roof height as the corresponding detailed mip',()=>{

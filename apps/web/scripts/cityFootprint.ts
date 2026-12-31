@@ -99,7 +99,10 @@ export function districtPixels(archive: Buffer, streets: Buffer) {
   const end = bytes.readUInt32LE(0)
   if(end<4||end>bytes.length)throw Error('Missing city header')
   const [format,,,,town] = JSON.parse(bytes.toString('utf8',4,end))
-  if(format!==1||!town?.capital?.wards?.length)throw Error('Unsupported city survey')
+  // Regional transfers changed the worker's placement rules in format 2.
+  // Both headers store the same surface parcels in their fifth field.
+  if ((format !== 1 && format !== 2) || !town?.capital?.wards?.length)
+    throw Error('Unsupported city survey')
   return footprint(town,unpackRoads(gunzipSync(streets)))
 }
 
