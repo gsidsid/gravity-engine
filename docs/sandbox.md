@@ -1,6 +1,6 @@
 # Flight sandbox
 
-Run `./gravity sandbox --open` after [client setup](../CONTRIBUTING.md). The first run builds Rust to WebAssembly and bundles the client. Open the [flight deck](http://127.0.0.1:5188/sandbox.html) in a [WebGPU-capable browser](../apps/web/README.md#graphics-requirements). Use HTTP on loopback or HTTPS from another machine. Append `--dev` to enable hot reload.
+Run `./gravity sandbox --open` after [client setup](../CONTRIBUTING.md). The first run builds Rust to WebAssembly and bundles the client. Open the [flight deck](http://127.0.0.1:5188/sandbox.html) in a [WebGPU-capable browser](../apps/web/README.md#graphics-requirements). Use HTTP on loopback or HTTPS from another machine. Append `--dev` to enable hot reload. On `work/raysynapse-sandbox` every sandbox camera uses [RaySynapse](raysynapse.md). Use a release build to evaluate flight performance.
 
 ![Kestrel approaching Meridian](../evidence/sandbox/flight.jpg)
 

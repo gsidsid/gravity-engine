@@ -1,0 +1,79 @@
+# RaySynapse flight renderer
+
+The `work/raysynapse-sandbox` checkout uses WebGPU throughout the flight sandbox. Its simulation is still the Gravity Rust worker. The evaluation starts from the WebGPU port through `8ee5ae559` and includes the committed main artwork through `167f5949e`. It leaves the main checkout, in-progress art and older cached previews alone.
+
+## Play this checkout
+
+Run `./gravity sandbox --open` at the repository root. The [desktop and alternate port options](webgpu-preview.md) use the same client. Use a recent browser with hardware WebGPU enabled. There is no WebGL fallback. The failure screen offers recovery if access to WebGPU, the native module or the device fails. When switching branches inside a previously installed checkout, refresh the web dependencies with `npm ci --prefix apps/web`.
+
+Once a flight is visible, inspect `#space` in DevTools. Its `data-graphics` is `webgpu` and `data-renderer` is `raysynapse`. The canvas dimensions are the display size. `data-render-size` is the material grid used for the current image. A change of the latter during a heavy scene is expected. Use a release build for comparisons. Development builds generate some assets on demand.
+
+## What draws a frame
+
+1. Gravity advances the mission, weather, vehicles, vessel systems and camera. The WebGPU adapter owns the browser device, bounded frame queue and device recovery. A new device gets a new renderer.
+2. [RaySynapse](../apps/web/src/raysynapse/index.ts) opens its camera on that device. Its native frame constants supply the actual sample dimensions, jitter and pre-exposure. The planetary view and the native draws use the same projection, even at odd sizes.
+3. The [flight material pass](../apps/web/src/sandbox/light/pipeline.ts) uses Babylon's WebGPU scene and resource APIs to encode the existing procedural ground, water, air, vehicles, glass, weather and lights. The custom [surface shader](../apps/web/src/raysynapse/surface.wgsl.ts) writes HDR radiance, depth and motion into the native camera. [Navigation lenses](../apps/web/src/raysynapse/navigation.ts) are RaySynapse stage objects, so a wing, station hull or nearer terrain can occlude them.
+4. The [device adapter](../apps/web/src/gpu/device.ts) submits the planetary work before the native draw on the same queue. No frame is copied through the CPU. RaySynapse handles temporal sampling and reconstruction, exposure, bloom, sharpening and presentation. The [SDR finish](../apps/web/src/raysynapse/display.ts) matches the inverse response used by the art. Indicators and near-camera weather draw at display resolution outside the temporal history.
+
+The native base quality setting is intentionally low. Gravity supplies the moving planet, contact shadows, sunlight, reflections and local illumination. A second sky, diffuse grid, shadow page cache and focus blur would consume memory and can double-light the same material. The flight deck and orbit have fixed exposure to preserve dark interiors and the black of space. Daylight uses a bounded histogram response.
+
+## Geometry and visibility
+
+The upstream automatic detail, virtual geometry and shadow-page selectors are designed for packed models. A runtime mesh by itself does not acquire a simplification chain. The sandbox has dynamically generated, deforming and curved-world geometry. This branch uses the following paths.
+
+| Work | Implementation |
+| --- | --- |
+| Kestrel and station | [Release packing](../apps/web/scripts/releaseDetail.ts) uses RaySynapse's asset preparation code and meshoptimizer. A 0.75 display pixel error budget and hysteresis select detail. Glass, markings, lighting and flexing wings keep their protected faces. The full hull stays available for damage, shadows, picking and refits. |
+| Vegetation | The GPU classifies and compacts plant IDs in stable order, then issues an indirect draw. [Projected detail](../apps/web/src/raysynapse/foliage.wgsl.ts) uses measured profiles before distant closed crowns join the seasonal forest surface. Close branches keep the current tree's atlas and merge leaf sprays at small angular sizes. Open forms, reeds and shoreline cover retain their own ranges. |
+| Districts | The [depth pyramid](../apps/web/src/raysynapse/occlusion.ts) runs the pinned RaySynapse reduction kernels on the current opaque depth. The adapted box test includes curvature, clipped edges and a depth margin. Equal-depth, uncovered and uncertain samples remain visible. |
+| Procedural work | Releases carry the stock species profiles. Workers can return only a crown or only branches. Planting, growth, snow, seasonal colour and damage continue to respond to the world. Water without active local effects uses a prewarmed material variant. Ice, impacts and wakes keep their full paths. |
+
+Stock Kestrel parts, baked ambient visibility and wheel bindings arrive in a separate binary archive. A workshop change can still build its geometry procedurally. A slow or invalid archive also uses that path. This saves startup work. Steady-state draw savings come from the separate, source-checked index sets.
+
+The generic packed-model cluster streamer and per-shadow-page LOD are not enabled for arbitrary procedural meshes. A generated tree has no matching authored cluster hierarchy. The flight surface also contains materials outside the native shadow-page system. At a 45 m test distance with a 780 pixel focal length, the upstream cluster selection retained 96,999 of 99,180 Kestrel chassis triangles. The whole-draw flight selector can use 60,498 triangles at that distance. Its distant level uses 31,375. Articulated landing gear retains its own open, coarse and retracted ranges.
+
+On adapters with `shader-f16`, the dense plant shaders use narrow interstage values for selected lighting and material fields. Position, derivatives, masks, seeds and branch transitions retain their existing precision. The shader tests compare coverage and lighting on the same adapter with these transfers enabled and disabled.
+
+## Motion and frame stability
+
+Camera cuts invalidate history. Ordinary rotation, continuous zoom, a changing sun and travel across a planetary coordinate frame can reuse it. Sky, cloud fronts, terrain and individual vessels have different previous positions. The stationary foliage filter accepts only compatible pairs at calm, almost motionless land pixels. It sacrifices a little grass contrast to reduce alternating bright pixels. Movement, water, hard surfaces, camera cuts and strong wind exclude that history.
+
+Sustained frame pressure can switch the material grid to RaySynapse's 67% reconstruction path. Larger displays can step down to 50% after another two slow measurement windows. Both grids need at least 360,000 pixels and a short dimension of 400 pixels. For example, a 1280×720 display can use 858×483. A 1919×1079 display can use either 1286×723 or 960×540. The renderer filters out isolated stalls and requires healthy frame intervals and queue headroom to increase resolution. Canvas aspect, controls and overlays stay at display size. Fine moving details can soften with a smaller input. Reconstruction cannot remove all geometry, CPU or simulation costs.
+
+## Run the checks
+
+The following commands start at the repository root after the first successful release launch. The GPU suites need one real WebGPU browser. Close other GPU-intensive work before collecting timing.
+
+```sh
+python3 -m unittest tools.test_sandbox
+cd apps/web
+npm run typecheck
+npm test
+export GRAVITY_BROWSER=chrome
+npm run test:webgpu
+npm run test:raysynapse:release
+npm run test:raysynapse:transitions -- --dist dist --out ../../.local/raysynapse-transitions
+npm run test:raysynapse -- --smoke
+```
+
+For a paired flight run, supply a release directory from the WebGPU port built with the same simulation and the same city packaging settings. The runner requires identical simulation Wasm and flight worker entry code, ignoring only the eight-character build hashes in JavaScript import paths. It records the original SHA-256 hashes and paths and flags differences in shared dependencies. Both builds run unmodified and alternate order. A run without `--baseline` measures only this checkout.
+
+```sh
+npm run test:raysynapse -- --baseline ../../.local/control-latest \
+  --width 1280 --height 720 --dpr 1 --seconds 8 --warm 3 --repeat 2 \
+  --checks --stability --out ../../.local/evaluation
+```
+
+Open the printed directory's `index.html` to compare HUD-free stills. The companion `report.json` includes the actual frame intervals, processing grid sizes, launch state, input response, errors and browser build. The runner counts distinct submitted canvas images. Browser animation callbacks alone do not count. A submission time does not measure display scanout. One percent low is the reciprocal of the average of the slowest one percent of frame intervals. At 60 FPS the budget is 16.67 ms. Review p95 and the counts over 25 and 50 ms alongside the mean.
+
+Most scenes use trusted thrust and turn inputs. The tanker camera follows a service vehicle while the simulation runs because manual thrust exits the tracking view. The separate recovery checks deliberately lose a device and exercise the unsupported-device and missing-module screens outside the timing window. For an individual case use `--scenes forest,marsh,spaceport`. Optional `--min-fps` and `--max-p95` gates apply to each candidate trial.
+
+The optional `--stability` check reads up to 15 consecutive canvas images at the same paused launch pose. It starts after 80 settling frames and releases all the readback buffers before the timing warmup. It measures adjacent luma changes and short reversals, counting a spike when a pixel is at least 12/255 brighter or darker than both neighbours. The images include changing effects such as snow, lights and blowing foliage. This is a way to find problem views for review. The metric alone cannot separate aliasing, legitimate animation and blur. The JSON includes sample dimensions, stride, observed material grids and the distribution tails.
+
+The separate transition run follows submitted images through launch, thrust and turn, cockpit, chase, orbit, returning to the ship, resizing, changing the pixel density alone and a night departure from Dustport. It checks the visible output and active viewport, detects stale and uniform pictures, and saves sample sheets. The extra readback work makes this run unsuitable for FPS timing.
+
+## Maintaining the fork
+
+The [browser fork](../apps/web/scripts/raysynapse.ts) is a set of checked Vite transforms against [RaySynapse v0.1.0-alpha.14](https://github.com/georgevibing/raysynapse/tree/db56dccc9d8d514c978564f415812d5e25173c87). It uses the released native WebAssembly and shader packs. The installed package stays untouched. Production contains no patch to browser WebGPU prototypes. The measurement runner installs observers on its own test page.
+
+For a version upgrade, review the pinned source, generated JavaScript hashes, WebGPU command layout, native frame offsets, motion and depth encoding, shaders and asset formats together. An unknown generated module or an ambiguous shader hook must fail the build or initialization. Update the lockfile and hashes only after reviewing the changed interface. Check the upstream and third-party notices in `dist/raysynapse-notices.txt`, run both GPU suites and compare representative release flights before adopting an upgrade.
