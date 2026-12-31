@@ -20,10 +20,49 @@ fn flightDisplay(input: vec3f, pixel: vec2f, size: vec2u, frame: u32) -> vec3f {
 }
 `
 
+// A thin terminal light or bevel can fall between all nine scene samples
+// on one jitter phase. Clipping display-resolution history to that phase
+// erases the feature, then the next phase has to reconstruct it again.
+// Extend temporal.slang's fixed-step treatment to opaque detail with
+// a fully supported, still footprint. Keep some colour rejection even
+// there, since a light can switch independently of its mounting surface.
+const coverage = /* wgsl */ `
+fn flightCoverage(scene: vec2f, display: vec2f, temporal: vec2f, depth: vec2f,
+                  opaque: bool, support: f32, spread: f32, travel: vec2f,
+                  low: f32, high: f32) -> bool {
+  // temporal carries frame.temporal.xw, the remaining memory after cuts
+  // and lighting changes, and the signed exposure ratio. Depth keys
+  // above 32 km are compressed and cannot establish this correspondence.
+  return scene.x < display.x && temporal.x >= .82 && abs(abs(temporal.y) - 1.) < .01 &&
+    opaque && support > .999 && depth.x > 0. && depth.y < 32000. &&
+    abs(depth.x - depth.y) < .001 * depth.y && max(spread, length(travel * display)) < .01 &&
+    high - low > .01 * high;
+}
+`
+
+function temporalResolve(source: string) {
+  // In the pinned physical resolve, nW is reconstruct(). At this point
+  // aP, m and bq denote coherent motion, a moving contour and open sky.
+  // The history lookup, disocclusion test and exposure correction have
+  // already succeeded. Leave the spatial kernel and memory cap intact.
+  const clip = 'var aC:vec3<f32>;if(aH){aC=bU;}else{aC=bk;}'
+  const trust = 'var gC:f32=b.bt.x*min(1.0f,2.0f*bg)*(1.0f-iD);'
+  const sites = ['fn nW(nX:vec2<f32>,gf:vec2<i32>,ef:vec3<f32>,ac:vec4<f32>)', 't.lY=bk;t.lZ=cc;', clip, trust]
+  if (source.includes('flightCoverage') || sites.some(site =>
+    !source.includes(site) || source.indexOf(site) !== source.lastIndexOf(site)))
+    throw Error('Review the RaySynapse physical temporal resolve shader')
+  return coverage + source.replace(clip, clip + /* wgsl */ `
+    let stillCoverage = flightCoverage(b.aa.xy, U, b.bt.xw, ac.zw, aP && !m && !bq,
+                                       bg, bM, bn, t.lY.x, cc.x);
+    if (stillCoverage) { aC = mix(aC, bU, .95); }
+  `).replace(trust, 'if (stillCoverage) { iD *= .05; }' + trust)
+}
+
 // output.slang (OutputFrame.view.yz is size, .frame.x is frame index).
 // The generated names are part of the pinned SDK. Check the call site
 // as well as the JS port so an incompatible shader upgrade fails loudly.
 export function flightShader(name: string, source: string) {
+  if (name === 'physical-temporal-linear-resolve-ps.wgsl') return temporalResolve(source)
   if (name !== 'output-ps.wgsl') return source
   const grade = 'qR(F,bo.rD)'
   // A flight inspection channel already contains display values. Only

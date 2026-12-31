@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { unpack } from 'raysynapse/dist/shaders.js'
@@ -12,6 +13,7 @@ import { withGPU } from './gpu-fixture.mjs'
 
 const require = createRequire(import.meta.url)
 const sdk = name => readFileSync(require.resolve('raysynapse/dist/' + name), 'utf8')
+const physical = 'physical-temporal-linear-resolve-ps.wgsl'
 
 test('the pinned port recognises the Wasm bridge and the output pack and refuses drift', () => {
   for (const file of ['native.js', 'renderer.js', 'raysynapse.js']) {
@@ -27,10 +29,19 @@ test('the pinned port recognises the Wasm bridge and the output pack and refuses
     const result = flightShader(key, source)
     if (source !== result) {
       changed.push(key)
-      assert.match(result, /flightDisplay\(F,a,bo.jv.yz,bo.b.x\)/)
+      if (key === physical) {
+        // Generated identifiers are part of this adapter's contract.
+        assert.equal(createHash('sha256').update(source).digest('hex'),
+          '488e97d8250885e9dcf892376ae55ae69c631a0fa12347970e34bdcb78561512')
+        assert.ok(result.includes('if (stillCoverage) { aC = mix(aC, bU, .95); }'))
+        assert.ok(result.includes('if (stillCoverage) { iD *= .05; }'))
+        assert.throws(() => flightShader(key, result), /Review the RaySynapse/)
+        assert.throws(() => flightShader(key, source.replace('t.lY=bk;', '')), /Review the RaySynapse/)
+        assert.throws(() => flightShader(key, source + source), /Review the RaySynapse/)
+      } else assert.match(result, /flightDisplay\(F,a,bo.jv.yz,bo.b.x\)/)
     }
   }
-  assert.deepEqual(changed, ['output-ps.wgsl'])
+  assert.deepEqual(changed.sort(), ['output-ps.wgsl', physical])
   assert.throws(() => flightShader('output-ps.wgsl', 'changed'), /Review the RaySynapse/)
 })
 
@@ -260,6 +271,62 @@ test('navigation light geometry uses finite connected rings and a single shared 
 })
 
 if (process.argv.includes('--gpu')) {
+  test('only steady supported detail on a reduced physical camera relaxes history clipping', async () => {
+    const base = JSON.parse(sdk('shaders/base.json'))
+    const source = flightShader(physical, new Map(unpack(base, base)).get(physical))
+    const defaults = {
+      scene: 'vec2f(858,483)', display: 'vec2f(1280,720)', temporal: 'vec2f(.88,1.)', depth: 'vec2f(2400,2400)',
+      opaque: 'true', support: '1.', spread: '0.', travel: 'vec2f(0.)', low: '.1', high: '.4',
+    }
+    const accepted = [
+      {}, { temporal: 'vec2f(.88,-1.)' }, { travel: 'vec2f(.000002,0.)' }, { low: '64.', high: '80.' },
+    ]
+    const rejected = [
+      { scene: defaults.display },
+      { temporal: 'vec2f(0.,1.)' }, { temporal: 'vec2f(.5,1.)' }, // cut, reduced lighting memory
+      { temporal: 'vec2f(.88,1.03)' }, { temporal: 'vec2f(.88,-.96)' }, // exposure adaptation
+      { depth: 'vec2f(0.,2400.)' }, { depth: 'vec2f(2500.,2400.)' }, { depth: 'vec2f(65000.)' },
+      { opaque: 'false' }, { support: '.98' }, { spread: '.02' },
+      { travel: 'vec2f(.00002,0.)' }, { travel: 'vec2f(0.,-.00002)' },
+      { low: '.399' }, { low: '0.', high: '0.' }, // smooth receiver, extinguished light
+    ]
+    const checks = [...accepted, ...rejected].map((change, i) => {
+      const args = Object.values({ ...defaults, ...change })
+      return `checks[${i}] = select(0u, 1u, flightCoverage(${args.join(',')}));`
+    })
+    const result = await withGPU(async ({ source, checks }) => {
+      const { device } = window.fixture
+      const module = device.createShaderModule({ code: source + `
+        @group(0) @binding(9) var<storage, read_write> checks: array<u32>;
+        @compute @workgroup_size(1) fn probeCoverage() { ${checks.join('\n')} }
+      ` })
+      const pipeline = await device.createComputePipelineAsync({
+        layout: 'auto', compute: { module, entryPoint: 'probeCoverage' },
+      })
+      const size = checks.length * 4
+      const storage = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC })
+      const read = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+      try {
+        const encoder = device.createCommandEncoder()
+        const pass = encoder.beginComputePass()
+        pass.setPipeline(pipeline)
+        pass.setBindGroup(0, device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 9, resource: { buffer: storage } }],
+        }))
+        pass.dispatchWorkgroups(1)
+        pass.end()
+        encoder.copyBufferToBuffer(storage, 0, read, 0, size)
+        device.queue.submit([encoder.finish()])
+        await read.mapAsync(GPUMapMode.READ)
+        return [...new Uint32Array(read.getMappedRange())]
+      } finally {
+        storage.destroy()
+        read.destroy()
+      }
+    }, { source, checks })
+    assert.deepEqual(result, [...accepted.map(() => 1), ...rejected.map(() => 0)])
+  })
+
   test('a real stage depth-tests wing lamps, follows flex and releases only its own resources', async () => {
     const run = await withGPU(async () => {
       const { panel } = await import('/tests/gpu-warmup-browser.mjs')
