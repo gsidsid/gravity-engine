@@ -15,6 +15,7 @@ import {unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/
 import {prepareContact} from '../land/contactPacket.ts'
 import {seatGrid} from './seating.ts'
 import {splitPlanting} from './seatTiles.ts'
+import {sendPaving,type PavingJob} from './paving.ts'
 
 const ready=init()
 // Both the engine and this file make the pieces, and both have the hash of what
@@ -81,7 +82,7 @@ async function pave(q:Extract<SurveyRequest,{kind:'roads'}>){
  const key=JSON.stringify(q.world)
  // The next town can be on a different coast from the first survey.
  // A moving crew sends a complete recipe before the new chart's jobs.
- if(province!==key||paved&&q.terrain&&!plans.has(key)){
+ if(province!==key||paved&&(q.plan===undefined||q.terrain)&&!plans.has(key)){
    province=key
    paved=false
    laid=new Promise<void>(done=>{settle=done})
@@ -107,7 +108,8 @@ async function pave(q:Extract<SurveyRequest,{kind:'roads'}>){
  * and each pauses to be kept. Without this line the next one would start in that
  * pause, and all of them would be sent only when the last is done. */
 let line=Promise.resolve()
-self.onmessage=async({data:q}:MessageEvent<SurveyRequest|{kind:'retire'}|{kind:'shelf',port?:MessagePort}>)=>{
+self.onmessage=async({data:q}:MessageEvent<SurveyRequest|PavingJob|{kind:'retire'}|{kind:'shelf',port?:MessagePort}>)=>{
+ if(q.kind==='paving'){sendPaving(q);return}
  if(q.kind==='shelf'){writer.connect(q.port);return}
  if(q.kind==='retire'){kept.retire(()=>self.close());return}
  let name:string|undefined

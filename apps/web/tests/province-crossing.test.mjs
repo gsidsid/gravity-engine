@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { crew } from '../src/sandbox/view/crew.ts'
-import { paving } from '../src/sandbox/view/paving.ts'
+import { paving, requestPaving, sendPaving } from '../src/sandbox/view/paving.ts'
 import { decodeSite, supplyPerimeter, urbanClearance } from '../src/sandbox/simulation/sites.ts'
 import { keepRoads, roadSite } from '../src/sandbox/simulation/roadPlan.ts'
 import { seating } from '../src/sandbox/simulation/survey.ts'
@@ -24,6 +24,105 @@ function largePlan(spacing) {
     urban:[[2100,1400,20,20,160,18,.6,.8,0,0,0,44,0,0]] }
   return { world:roadSite(ice), site:JSON.stringify(site), terrain:'cuts', numbers:new Float64Array() }
 }
+
+function flightPlan() {
+  const plan = largePlan(300)
+  const site = JSON.parse(plan.site)
+  const city = site.capital
+  city.wards = Array.from({length:10_240},(_,i) =>
+    [(i%128-64)*300, (Math.floor(i/128)-40)*300, 100, 63, 160, 45, .8, .6, i, 1, 0, 0])
+  city.houses = Array.from({length:1024},()=>[5,4,15,10,12,0,0,0])
+  city.frontage = Array(city.wards.length-city.houses.length).fill((172<<21)|(512<<9)|256)
+  city.motorways = [[[14.5,100,1,1,0],[32,100,108,0,0]], [[99,72,10,3,2],[120,72,80,2,1]]]
+  plan.site = JSON.stringify(site)
+  assert(plan.site.length>512*1024)
+  return plan
+}
+const transfer = q => structuredClone(q,{transfer:[q.port]})
+
+test('overlapping crews share one complete flight drawing, and a retiring owner hands off an unanswered request', async () => {
+  const plan = flightPlan(), expected = paving({...plan})
+  const first = Promise.withResolvers(), second = Promise.withResolvers(), done = Promise.withResolvers()
+  const cancel = requestPaving(plan,{send:q=>first.resolve(transfer(q)),ready:assert.fail,fail:assert.fail})
+  const answer = []
+  requestPaving(plan,{send:q=>second.resolve(transfer(q)),ready:q=>answer.push(q),fail:assert.fail})
+  requestPaving(plan,{send:assert.fail,ready:done.resolve,fail:assert.fail})
+  const stale = await first.promise
+  cancel()
+  const replacement = await second.promise
+  stale.port.postMessage({error:'obsolete'})
+  stale.port.close()
+  sendPaving(replacement)
+  const ready = await done.promise
+  assert.equal(answer[0],ready)
+  assert.equal(paving(plan),ready)
+  assert.deepEqual(ready,expected)
+  assert.equal(requestPaving(plan,{send:assert.fail,ready:assert.fail,fail:assert.fail}),undefined)
+  const original = urbanClearance(expected.site), restored = urbanClearance(ready.site)
+  for (const x of [-19000,-16,0,404,7623]) assert.equal(restored(x,-x),original(x,-x))
+})
+
+test('a discarded crew cannot publish after transfer or spend a second unpack slice',async t=>{
+  const plan = flightPlan()
+  const firstSlice = Promise.withResolvers()
+  let time = 0
+  t.mock.method(performance,'now',()=>{ firstSlice.resolve(); return time+=5 })
+  const cancel = requestPaving(plan,{send:q=>sendPaving(transfer(q)),ready:assert.fail,fail:assert.fail})
+  await firstSlice.promise
+  cancel()
+  const stopped = time
+  await new Promise(done=>setTimeout(done,10))
+  assert.equal(time,stopped)
+  const again = requestPaving(plan,{send:assert.fail,ready:assert.fail,fail:assert.fail})
+  assert.equal(typeof again,'function')
+  again()
+})
+
+test('an invalid authoritative city fails, while an unavailable worker retains the validated fallback',async ()=>{
+  const plan = flightPlan()
+  const invalid = {...plan,site:plan.site.replace('"version":2','"version":9')}
+  const error = Promise.withResolvers(), ready = Promise.withResolvers()
+  requestPaving(invalid,{send:q=>sendPaving(transfer(q)),ready:assert.fail,fail:error.resolve})
+  assert.match(await error.promise,/Unsupported settlement chart/)
+  requestPaving(plan,{send(){throw Error('worker unavailable')},ready:ready.resolve,fail:assert.fail})
+  assert.equal(await ready.promise,paving(plan))
+})
+
+test('each terrain hand waits behind the flight survey gate before taking the compact recipe',async t=>{
+  const previous = globalThis.Worker, workers = [], complete = Promise.withResolvers()
+  const plan = flightPlan()
+  keepRoads(plan)
+  let jobs = 0
+  globalThis.Worker = class {
+    plans = []
+    constructor(){ workers.push(this) }
+    postMessage(q) {
+      if (q.kind==='roads') {
+        this.plans.push(q)
+        if (workers.every(w=>w.plans.length===2)) complete.resolve()
+      }
+      if (q.kind==='paving') {
+        jobs++
+        sendPaving(transfer(q))
+      }
+    }
+    terminate(){}
+  }
+  const team = crew(ice,assert.fail,assert.fail)
+  t.after(()=>{team.dispose(); globalThis.Worker = previous})
+  assert(workers.length>=3)
+  assert(workers.every(w=>w.plans.length===1 && w.plans[0].plan===undefined))
+  await complete.promise
+  assert.equal(jobs,1)
+  const drawing = paving(plan)
+  for (const worker of workers) {
+    const recipe = worker.plans[1]
+    assert.equal(recipe.plan,null)
+    assert.equal(recipe.terrain,plan.terrain)
+    assert.equal(recipe.perimeter,drawing.perimeter)
+    assert.equal(JSON.parse(recipe.blocks).capital,undefined)
+  }
+})
 
 test('packed footprints keep exact curb, walkway and verge distances on both sides of a cell boundary', () => {
   const plan = largePlan(300)

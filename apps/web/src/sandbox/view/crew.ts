@@ -1,5 +1,5 @@
 import {designSeed} from '../simulation/home.ts'
-import {paving as drawingOf} from './paving.ts'
+import {paving as drawingOf,requestPaving} from './paving.ts'
 import {planAirTraffic} from '../simulation/aviation.ts'
 import {emptySeat,soilBytes,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import {putSeat,seatBands} from './seating.ts'
@@ -318,15 +318,44 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    return !!source&&!!port&&source.theme===port.theme&&source.seed===port.seed&&
      source.globe===port.globe&&source.day===port.day&&sameChart(source.place,port.place)
  }
- // Only the flight worker needs the lease book and every tower. Terrain
- // workers need the surveyed perimeter of each block for foliage and rubble.
+ // The renderer needs the exact flight lease book. Terrain workers only
+ // need the surveyed perimeter of each block for foliage and rubble.
  let drawing:ReturnType<typeof drawingOf>
+ let releasePaving:(()=>void)|undefined
+ function sendPaving(){
+   // A retiring worker may still be waiting for a cache miss.
+   for(const worker of [...hands.map(h=>h.worker),...leaving])worker.postMessage(paving)
+ }
  function pavingFor(plan:ReturnType<typeof roadsOf>|null):SurveyRequest{
-   drawing=plan?drawingOf(plan):undefined
-   // A complete cut already carries every road. Keep the independent
-   // numbers only for older flight workers which lack the recipe.
-   return {world:source??world,kind:'roads',plan:drawing?null:plan?plan.numbers:plan,terrain:plan?.terrain,
-     blocks:drawing?.blocks,perimeter:drawing?.perimeter}
+   releasePaving?.()
+   releasePaving=undefined
+   drawing=undefined
+   const chart=source??world
+   // A complete cut carries every road. Only older flight workers need
+   // the independent numbers when no terrain recipe is present.
+   const packed=():SurveyRequest=>({world:chart,kind:'roads',plan:drawing?null:plan?plan.numbers:plan,
+     terrain:plan?.terrain,blocks:drawing?.blocks,perimeter:drawing?.perimeter})
+   if(plan){
+     const cancel:(()=>void)|undefined=requestPaving(plan,{
+       // The first hand is reserved for contact and opening paint.
+       send:q=>(hands[1]??hands[0]).worker.postMessage(q,[q.port]),
+       ready:result=>{
+         if(closed||releasePaving!==cancel)return
+         releasePaving=undefined
+         drawing=result
+         paving=packed()
+         sendPaving()
+       },
+       fail:message=>{if(!closed&&releasePaving===cancel){releasePaving=undefined;fail(message)}},
+     })
+     if(cancel){
+       releasePaving=cancel
+       // The usual blind-survey gate. No worker may grade its own city.
+       return {world:chart,kind:'roads',plan:undefined}
+     }
+     drawing=drawingOf(plan)
+   }
+   return packed()
  }
  let paving=source&&(roads||blind)?pavingFor(roads):undefined
  // An IndexedDB write stays open until its byte count callback runs.
@@ -434,9 +463,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     blind=false
     if(source&&waiting){
       paving=pavingFor(roadsOf(source)??null)
-      // A retiring worker may still be waiting for the road plan of a cache miss.
-      for(const worker of [...hands.map(h=>h.worker),...leaving])
-        worker.postMessage(paving)
+      sendPaving()
     }
   },
   /** Another survey, around a new place, maybe on another chart of the same
@@ -470,7 +497,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
         previous=undefined
         source=port
         paving=pavingFor(plan)
-        for(const h of hands)h.worker.postMessage(paving)
+        sendPaving()
       }
     }
     moved=true;region=undefined;missing=bands
@@ -505,6 +532,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   },
   dispose(){
     closed=true
+    releasePaving?.()
+    releasePaving=undefined
+    drawing=undefined
+    paving=undefined
     clearTimeout(idle)
     clearTimeout(timer)
     pending.clear()
