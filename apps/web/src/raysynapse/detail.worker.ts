@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import type { DetailLevel, DetailSource } from './detailGeometry.ts'
-import { fingerprint, unpackDetail, type DetailAsset } from './detailStock.ts'
+import { unpackDetail } from './detailDecode.ts'
+import { fingerprint, type DetailAsset } from './detailStock.ts'
 
 type Job = { id: number; source: DetailSource; station: boolean; stock?: DetailAsset }
 async function load({ source, station, stock }: Job): Promise<{ levels: DetailLevel[]; packaged: boolean }> {

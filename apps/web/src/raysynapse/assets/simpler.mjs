@@ -11,8 +11,10 @@ const MOST = 0.05; // The largest error of one step, in parts of the size of the
 // or a seam lasts longer than a flat part. `vertex` is interleaved as in geometry.mjs.
 // skinned.mjs also gives `moves`, more numbers a vertex that count as distance, `held`, a flag for each vertex that has
 // to stay, and `judge`, which measures how far some triangles stray where the simplifier cannot tell.
-// Gravity allows hard-edged station batches a smaller reduction per step across unlocked seams.
-export function simplerLevels(vertex, indices, first = 0, { moves = null, held = null, judge = null, flags = [], ratio = .5 } = {}) {
+// Gravity tunes surface weights and the first step independently on the flight chassis.
+export function simplerLevels(vertex, indices, first = 0, {
+  moves = null, held = null, judge = null, flags = [], ratio = .5, firstRatio = ratio, weight = .5,
+} = {}) {
   if (indices.length < 6 * FEWEST) return [];
   const wide = 9 + (moves?.wide ?? 0), count = vertex.length / 16, positions = new Float32Array(count * 3), extra = new Float32Array(count * wide);
   for (let i = 0; i < count; ++i) {
@@ -22,12 +24,13 @@ export function simplerLevels(vertex, indices, first = 0, { moves = null, held =
     extra.set(v.subarray(12, 16), i * wide + 5);
     if (moves) extra.set(moves.values.subarray(i * moves.wide, (i + 1) * moves.wide), i * wide + 9);
   }
-  const scale = MeshoptSimplifier.getScale(positions, 3), levels = [], weights = Array(9).fill(0.5);
+  const scale = MeshoptSimplifier.getScale(positions, 3), levels = [], weights = Array(9).fill(weight);
   if (moves) weights.push(...Array(moves.wide).fill(moves.weight / scale));
   let from = Uint32Array.from(indices, (i) => i - first), error = 0;
   while (levels.length < LEVEL_LIMIT && from.length >= 6 * FEWEST) {
+    const fraction = levels.length ? ratio : firstRatio;
     const [next, stray] = MeshoptSimplifier.simplifyWithAttributes(
-      from, positions, 3, extra, wide, weights, held, Math.floor(from.length / 3 * ratio) * 3, judge ? 1e30 : MOST, flags);
+      from, positions, 3, extra, wide, weights, held, Math.floor(from.length / 3 * fraction) * 3, judge ? 1e30 : MOST, flags);
     if (!next.length || next.length > 0.85 * from.length) break;
     error += stray * scale; // Each step measures from the version before it.
     if (judge) error = Math.max(error, judge(next));

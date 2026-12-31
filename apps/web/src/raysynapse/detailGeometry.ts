@@ -96,8 +96,11 @@ export async function detailGeometry(v: DetailSource, station: boolean): Promise
   // The station has split face normals on every quad. Allow the importer
   // to simplify across those seams, never to prune an isolated component.
   // Targeting half the station at once only fits beyond ten kilometres.
-  // With the wings held, a second exact halving yields over a metre
-  // of accumulated error. Slightly smaller steps keep it below 23 cm.
-  return simplerLevels(vertex, v.indices, 0,
-    station ? { held, flags: ['Permissive'], ratio: .8 } : { held, ratio: sprung ? .56 : .5 })
+  if (station) return simplerLevels(vertex, v.indices, 0, { held, flags: ['Permissive'], ratio: .8 })
+  // On the plated hull a unit UV spans a small service panel. Treating
+  // that as half a wingspan pushes collapses onto the silhouette. The
+  // larger first step preserves baked sky gradients at chase distances.
+  // Keep the hinge pinned even at the far level.
+  return simplerLevels(vertex, v.indices, 0, sprung
+    ? { held, firstRatio: .61, ratio: .52, weight: .15 } : { held })
 }

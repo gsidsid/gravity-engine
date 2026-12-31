@@ -5,7 +5,8 @@ import { wingSpring } from '../src/sandbox/vessel/shape.ts'
 import { crownSurvey, habits } from '../src/sandbox/genesis/far.ts'
 import { stockHabits, stockLevels, stockModels } from '../scripts/raysynapse-detail.mjs'
 import { errorScale, selectDetail } from '../src/raysynapse/detail.ts'
-import { fingerprint, unpackDetail } from '../src/raysynapse/detailStock.ts'
+import { unpackDetail } from '../src/raysynapse/detailDecode.ts'
+import { fingerprint } from '../src/raysynapse/detailStock.ts'
 
 test('RaySynapse bounds screen error at the nearest depth for rigid, scaled and sheared parts', () => {
   const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
@@ -90,6 +91,14 @@ test('stock geometry survives the release encoder, including wing flex, letterin
       const levels = await unpackDetail(asset, bytes)
       let count = source.indices.length, prior = 0
       assert.ok(levels.length >= 2)
+      if (model.name.endsWith('flight chassis')) {
+        // Chase and wide views on the stock hull. Keep sufficient detail
+        // for baked shading while bounding both screen error and draw cost.
+        assert.equal(selectDetail(levels, 65), 1)
+        assert.ok(levels[0].index.length <= .62 * count)
+        assert.ok(selectDetail(levels, 5) >= 2)
+        assert.ok(levels[1].index.length <= .33 * count)
+      }
       for (const { index, error } of levels) {
         assert.ok(index.length > 0 && index.length % 3 === 0 && index.length < count)
         assert.ok(Number.isFinite(error) && error >= prior)
