@@ -7,6 +7,7 @@ import type {OrbitalView} from '../view/orbit'
 import {changeComponent,labels,limits,negative,positive,precision} from './controls'
 import {ahead,delayByAngle,latest,landmarks,plane,planeTurn,retime,tilt} from './elements'
 import {VectorMark} from './grips'
+import {coastFor,insertion} from './ascent'
 import './orbital.css'
 
 type Burn={value:NodeSpec,change:(v:NodeSpec)=>void}
@@ -137,6 +138,8 @@ export function OrbitalEditor({value,change,tick,preview,fresh,commit,reset,clos
  const after=total>0&&m&&mag(m.dv)>0?preview?.craft:undefined
  const mark=m?.point??craft.state
  const apses=landmarks(craft)
+ const coast=coastFor(tick)
+ const burn=coast&&insertion(tick,coast)
  const degrees=ahead(craft,mark)
  const delay=(s:number)=>change(retime(value,now,s))
  const period=craft.period_s
@@ -155,6 +158,11 @@ export function OrbitalEditor({value,change,tick,preview,fresh,commit,reset,clos
       <button aria-label="Clear burn" title="Reset burn" onClick={()=>{expand(false);reset()}}><Trash2/></button>
       <button aria-label="Close plot" title="Return to ship" onClick={close}><X/></button>
     </header>
+    {burn&&<div className="insertion">
+      <span>{burn.raise?'Raise orbit':'Circularize'} · {pretty(burn.total)} m/s ideal</span>
+      {burn.node?<button title="Preview a full-thrust burn centered on apoapsis" onClick={()=>change(burn.node!)}>Draft burn</button>:
+       <span>{burn.total>burn.available?'Low Δv':burn.raise?'Aim for 125 km':!coast?.apex?'Descending':'Check timing'}</span>}
+    </div>}
     <div className="burn-time">
      <div className="rail-label"><span>Ignition</span><time>{ignition<0?'T+':'T−'}{clock(Math.abs(ignition))}</time>
        {period&&degrees!==undefined&&<span>Arc ahead</span>}
@@ -217,7 +225,8 @@ export function OrbitalEditor({value,change,tick,preview,fresh,commit,reset,clos
    </section>
    <Solution actual={craft} tick={mark} preview={after} pending={!ready}/>
    {look&&<nav className="map-view-controls" aria-label="Orbit camera">
-    <button onClick={()=>look('overview')} aria-label="Orbital overview" title="Return to the default orbital view"><Compass/>Overview</button>
+    <button onClick={()=>look('ship')} aria-label="Center on Kestrel" title="Follow Kestrel"><Focus/>Kestrel</button>
+    <button onClick={()=>look('overview')} aria-label="Orbital overview" title="View the whole globe"><Compass/>Overview</button>
     <button onClick={()=>look('pole')} aria-label="View from orbit pole" title="Look down the orbital normal"><Orbit/>Pole</button>
     <button onClick={()=>look('node')} aria-label="Look along ignition radius" title="Face the ignition point to see the plane change"><Focus/>Node</button>
    </nav>}

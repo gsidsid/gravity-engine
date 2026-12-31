@@ -19,13 +19,14 @@ export function inFront(p:Point) {
  return p.z>=0&&p.z<1&&Number.isFinite(p.x+p.y)
 }
 
-export function projectArc(path:Triple[],project:Project,eye:Triple):Arc {
+// Depth follows the actual optical axis. A ship-centred orbit camera can
+// look nearly tangent to the body even when the eye is high above it.
+export function projectArc(path:Triple[],project:Project,eye:Triple,back=unit(eye)):Arc {
  const arcs:Arc=[]
- const forward=unit(eye)
  function vertex(p:Triple):Vertex {
    // Babylon's Vector3 exposes x/y/z through accessors, not own fields.
    const {x,y,z}=project(p)
-   return {x,y,z,world:p,depth:dot(sub(eye,p),forward)}
+   return {x,y,z,world:p,depth:dot(sub(eye,p),back)}
  }
  const visible=(v:Vertex)=>inFront(v)&&!occulted(eye,v.world)
  let previous:Vertex|undefined,run:Vertex[]=[]

@@ -59,7 +59,8 @@ try{
      const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)
      return [el.ariaLabel,r.width,r.height,hit&&el.contains(hit)]
    }))
-   assert.equal(result.length,10)
+   assert.equal(result.length,11)
+   assert(result.some(([name])=>name==='Center on Kestrel'))
    for(const [name,w,h,ok] of result)assert.ok(ok&&w>=24&&h>=22,'unreachable '+name+' '+JSON.stringify(result))
  }
  const pull=async(name,side,index,fine=false)=>{

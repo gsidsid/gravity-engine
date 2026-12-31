@@ -1,10 +1,9 @@
-// Camera input follows the player's wheel path. One large delta is clamped
-// before reaching a detent. Cross exactly one band with each burst.
+// Exercise the same wheel axis as a pilot, including the terrain handover.
 export const flightWheel = [
-  [1.5, -11], // exterior to cockpit
-  [3.75, 6], // cockpit to exterior
-  [5.5, 24], // traverse the full exterior zoom and open the orbital map
-  [10.5, -13], // beyond the orbit detent, back to the exterior
+  [1.5, -7], // exterior to cockpit
+  [3.75, 7], // cockpit to exterior
+  [5.5, 31], // continuous zoom through terrain and up to the globe
+  [10.5, -21], // return to the exterior
 ]
 
 const round = value => Number(value.toFixed(2))

@@ -80,7 +80,7 @@ test('chart cadence excludes 3D work and lapses in focus', () => {
     assert.throws(() => chartTiming({ ...sample, ...fault }, 25))
 })
 
-test('wheel timing crosses both flight detents and returns to the exterior', () => {
+test('wheel timing crosses the cabin and map boundaries and returns to the exterior', () => {
   for (const hz of [7, 10, 24, 30, 60, 90]) {
     const route = navigation(), stops = flightWheel.slice(), views = new Set()
     let final

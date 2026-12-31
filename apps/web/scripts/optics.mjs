@@ -228,18 +228,16 @@ async function run(build,flight,round,mode='flight'){
     }
     if(round===1)await capture('')
     if(mode==='switch'){
-      // Travel through the actual optical stops with the pointer over
-      // the world. The renderer must survive repeated descents and orbits.
+      // Traverse the full continuous wheel span in both directions, even
+      // if a slow renderer is still catching up with the pointer.
       await page.mouse.move(.43*viewport.width,.46*viewport.height)
       data.switches=[]
       async function move(direction,band,path){
-        const reached=([b,p])=>document.querySelector('main').dataset.band===b &&
-          document.querySelector('#space').dataset.optics===p
-        for(let i=0;i<27;i++){
-          await page.mouse.wheel(0,direction*170)
-          if(await page.evaluate(reached,[band,path]))break
-        }
-        await page.waitForFunction(reached,[band,path],{timeout:14000})
+        const reached=([b,p,level])=>document.querySelector('main').dataset.band===b &&
+          document.querySelector('#space').dataset.optics===p &&
+          Number(document.querySelector('main').dataset.navigation)===level
+        for(let i=0;i<31;i++)await page.mouse.wheel(0,direction*120)
+        await page.waitForFunction(reached,[band,path,direction>0?4:2],{timeout:14000})
         await page.waitForTimeout(550)
         data.switches.push(await page.evaluate(()=>{
           const c=document.querySelector('#space')

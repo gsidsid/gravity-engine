@@ -6,8 +6,9 @@ import {legible} from './reader'
 import {landmarks,latest,sameLap} from '../orbital/elements'
 import {inFront,occulted,pick,projectArc,type Arc,type Project} from '../orbital/project'
 import {place} from '../orbital/layout'
+import type {Coast} from '../orbital/ascent'
 
-export type OrbitalView='overview'|'node'|'pole'
+export type OrbitalView='ship'|'overview'|'node'|'pole'
 type Beacon={label:string,tag:string,p:Point,mark:SurfaceMark}
 const coast='#95ddfa',gold='#ffcf82',violet='#e3acfa',warn='#ff8c76'
 const distance=(a:Axis,b:Axis)=>Math.hypot(b.x-a.x,b.y-a.y)
@@ -23,7 +24,7 @@ const ports=([
  ['Borealis','relay',73,76],['Drake','site',-59,-67],['Calliope','port',-37,-97]
 ] as const).map(([label,tag,lat,lon])=>({label,tag,mark:landmark(label,lat,lon)}))
 
-export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:(a:number,b:number)=>void){
+export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:(a?:number,b?:number)=>void){
  const marker=gizmo(anchor),context=canvas.getContext('2d')!
  let arcs:Arc=[],source:Flight|undefined,ignition:State|undefined
  let beacons:Beacon[]=[],pointer={x:-1e4,y:-1e4}
@@ -36,6 +37,7 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
    pointer={x:-1e4,y:-1e4}
  }
  function look(which:OrbitalView){
+   if(which==='ship')return orient?.()
    if(which==='overview')return orient?.(1.025,.59)
    const at=ignition??source?.state
    if(!at)return
@@ -77,15 +79,15 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
  function select(x:number,y:number,ray:Triple){
     return closest(x,y)?.mark??(source&&markAt(source.state,eye,ray))
  }
- function draw(actual:Flight,port:Flight,forecast:Forecast|undefined,project:Project,scaledEye:Triple,surface:boolean,pin?:SurfaceMark){
+ function draw(actual:Flight,port:Flight,forecast:Forecast|undefined,project:Project,scaledEye:Triple,surface:boolean,pin?:SurfaceMark,back?:Triple,coasting?:Coast){
   const w=canvas.clientWidth,h=canvas.clientHeight
   if(!w||!h)return
-  const panels=Array.from(anchor.parentElement?.querySelectorAll<HTMLElement>('.orbital-editor,.orbital-effects,.map-view-controls,.dock,.instruments,.flight-readout,.flight-alerts,.waypoint')??[],
+  const panels=Array.from(anchor.parentElement?.querySelectorAll<HTMLElement>('.orbital-editor,.coast-guide,.orbital-effects,.map-view-controls,.dock,.instruments,.flight-readout,.flight-alerts,.waypoint')??[],
     el=>el.getBoundingClientRect()).filter(b=>b.width>0)
   // Paused planning often leaves the exact same inertial camera and
   // ephemerides on screen. Keep the finished plot across those frames.
   const stamp=[actual.state,actual.path_m,port.state,forecast,...scaledEye,w,h,devicePixelRatio,legible(12),
-    surface,pin,pointer,anchor.dataset.pulling,...panels.flatMap(r=>[r.left,r.top,r.width,r.height])]
+    surface,pin,coasting,...(back??[]),pointer,anchor.dataset.pulling,...panels.flatMap(r=>[r.left,r.top,r.width,r.height])]
   if(stamp.length===last.length&&stamp.every((value,i)=>value===last[i]))return
   last=stamp
   const {c}=fitCanvas(canvas)
@@ -94,7 +96,10 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
   const after=m&&mag(m.dv)>0?forecast?.craft:undefined
   const predicted=m?.enough?gold:warn
   source=actual;ignition=m?.point
-  arcs=surface?[]:projectArc(actual.path_m,project,eye)
+  // Keep the surface coast visible but out of orbital node picking. The
+  // pilot can still select a port or waypoint beneath the flight path.
+  const track=projectArc(coasting?.path??actual.path_m,project,eye,back)
+  arcs=surface?[]:track
   const ship=project(actual.state.position_m),target=project(port.state.position_m)
   const visible=(p:Point,world:Triple)=>inFront(p)&&p.x>=0&&p.x<=w&&p.y>=0&&p.y<=h&&!occulted(eye,world)
   const avoid=panels.map(b=>({left:b.left,right:b.right,top:b.top,bottom:b.bottom}))
@@ -132,7 +137,7 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
   const destination=pin&&groundPoint(pin,actual.state.time_s)
   if(destination){
     const route=groundArc(actual.state.position_m,destination)
-    line(projectArc(route,project,eye),gold,1.5,[3,5])
+    line(projectArc(route,project,eye,back),gold,1.5,[3,5])
   }
   beacons=[]
   for(const site of ports){
@@ -162,8 +167,8 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
     }else{c.beginPath();c.arc(0,0,1.2,0,tau);c.fill()}
     c.restore()
   }
-  line(arcs,coast,1.75)
-  if(after)line(projectArc(after.path_m,project,eye),predicted,2,[7,5])
+  line(track,coast,1.75)
+  if(after)line(projectArc(after.path_m,project,eye,back),predicted,2,[7,5])
   const shown=visible(ship,actual.state.position_m)
   if(!surface&&visible(target,port.state.position_m)&&distance(ship,target)>32)ring(target,4,'#ff91d4')
 
@@ -172,7 +177,8 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
     const node=m.point,p=nodePoint
     far=!visible(p,node.position_m)
     const direction=inFront(p)?p:{x:w/2,y:h/2}
-    const grip=place(direction,w,h,panels)
+    const keep=shown?{left:ship.x-8,right:ship.x+8,top:ship.y-8,bottom:ship.y+8}:undefined
+    const grip=(keep&&place(direction,w,h,[...panels,keep]))??place(direction,w,h,panels)
     if(grip){
       const {forward,radial,normal}=triad(node)
       const rays=[forward,radial,normal].map(v=>{
@@ -193,7 +199,7 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
       }
     }else marker.hide()
   }else marker.hide()
-  if(shown&&(!nodePoint||distance(ship,nodePoint)>13)){
+  if(shown){
     ring(ship,5,coast)
     c.fillStyle=coast;c.beginPath();c.arc(ship.x,ship.y,2,0,tau);c.fill()
     reserve(ship,6)
@@ -220,9 +226,22 @@ export function orbitalPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,orient?:
     type(hint,hint.delay<=latest?'T− '+clock(hint.delay):'Over 12 h',coast)
   }else if(hot&&hot.label!==pin?.name)type(hot.p,hot.label.toUpperCase(),gold)
 
+  if(coasting&&!after){
+    for(const point of [coasting.apex,coasting.impact]){
+      if(!point)continue
+      const p=project(point.point)
+      if(!visible(p,point.point)||shown&&distance(p,ship)<13)continue
+      const impact=point===coasting.impact
+      const color=impact?warn:gold
+      ring(p,3,color)
+      const name=impact?'IMPACT':'Ap '+(point.altitude/1000).toFixed(1)+' km'
+      type(p,name+' · +'+clock(point.seconds),color)
+    }
+  }
   if(surface)return
   const ellipse=after??actual
   for(const {code,point} of landmarks(ellipse)){
+    if(coasting&&!after&&code==='Ap')continue
     const p=project(point)
     if(!visible(p,point)||shown&&distance(p,ship)<14||nodePoint&&distance(p,nodePoint)<16)continue
     const axis=code==='AN'||code==='DN'

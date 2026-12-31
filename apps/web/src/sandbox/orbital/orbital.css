@@ -7,7 +7,7 @@
  --map-trim: clamp(12px, 1.45vw, 24px);
  --eclipse: #07121bea;
 }
-.orbital-editor, .orbital-effects, .map-view-controls {
+.orbital-editor, .coast-guide, .orbital-effects, .map-view-controls {
  position: absolute;
  z-index: 2;
  opacity: var(--orbit);
@@ -24,7 +24,7 @@
  border-radius: 4px;
  box-shadow: 0 15px 48px #0004;
 }
-:is(.orbital-editor,.map-view-controls) button {
+:is(.orbital-editor,.coast-guide,.map-view-controls) button {
  display: inline-flex;
  gap: .45rem;
  align-items: center;
@@ -35,17 +35,17 @@
  border-radius: 2px;
  white-space: nowrap;
 }
-:is(.orbital-editor,.map-view-controls) button:enabled:hover {
+:is(.orbital-editor,.coast-guide,.map-view-controls) button:enabled:hover {
  color: #efffff;
  background: #96edff1f;
 }
-:is(.orbital-editor,.map-view-controls) button:enabled:active {
+:is(.orbital-editor,.coast-guide,.map-view-controls) button:enabled:active {
  color: #b4fbff;
  background: #77d7fa35;
 }
-:is(.orbital-editor,.map-view-controls) button:disabled {opacity:.45}
-:is(.orbital-editor,.map-view-controls) :focus-visible {outline-offset:-1px}
-:is(.orbital-editor,.map-view-controls) svg {width:1rem;height:1rem;stroke-width:1.65}
+:is(.orbital-editor,.coast-guide,.map-view-controls) button:disabled {opacity:.45}
+:is(.orbital-editor,.coast-guide,.map-view-controls) :focus-visible {outline-offset:-1px}
+:is(.orbital-editor,.coast-guide,.map-view-controls) svg {width:1rem;height:1rem;stroke-width:1.65}
 .orbital-editor {
  left: var(--edge);
  top: var(--map-top);
@@ -334,4 +334,43 @@
 @media (forced-colors:active) {
  .orbital-editor header>svg {color:CanvasText}
  .burn-power input,.burn-power input::-webkit-slider-thumb {appearance:auto}
+}
+
+/* The instantaneous coast remains visible before the burn solver can
+   operate. Keep the reticle and bottom waypoint strip clear. */
+.coast-guide {
+ left:var(--map-trim);top:var(--map-top);width:19rem;
+ max-height:calc(100vh - var(--map-top) - var(--cap) - 3.5rem);
+ overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;
+ padding:0 1rem .9rem;border-top:2px solid #8ad4e8
+}
+.coast-guide[data-minimal=true] {padding-bottom:0}
+.coast-guide header,.coast-axis,.coast-row,.insertion {
+ display:flex;align-items:center;justify-content:space-between;gap:.4rem
+}
+.coast-guide header {height:2.8rem}
+.coast-guide header>svg {color:#98dbfb}
+.coast-guide h2 {font-size:.97rem;font-weight:550;flex:1;margin:0}
+.coast-guide header button {width:1.8rem}
+.coast-guide h3 {border-top:1px solid var(--ice-line);padding-top:.74rem;margin:.7rem 0 .4rem;color:#ffcf82;font-size:.86rem;font-weight:550}
+.coast-guide p {color:var(--frost-text);font-size:.74rem;line-height:1.4;margin:.4rem 0 0}
+.coast-guide svg.coast-graph {display:block;width:100%;height:auto;color:#95ddfa}
+.coast-axis {font:400 .67rem var(--mono);color:#b4dff5;padding:.3rem 0 .55rem}
+.coast-row {padding:.2rem 0}
+.coast-row b {font:400 .77rem var(--mono);color:#c4edff;white-space:nowrap}
+.coast-total {margin-top:.4rem;padding-top:.57rem;border-top:1px solid var(--ice-line)}
+.coast-total b {color:#ffda99}
+.coast-row[data-short=true] b,.coast-axis [data-impact=true] {color:#ffa58d}
+.insertion {font-size:.76rem;color:#ffda99;margin:.1rem 0 .4rem}
+.insertion button {color:#b0e5ff;padding:0 .45rem;border:1px solid var(--ice-line)}
+@media (max-width:51em){
+ .coast-guide {
+   top:auto;left:50%;translate:-50% 0;bottom:calc(var(--cap) + 3rem);
+   width:min(calc(100% - 2*var(--map-trim)),26rem);max-height:calc(50vh - var(--cap) - 4rem)
+ }
+ .coast-guide header {height:2.3rem}
+ .coast-guide svg.coast-graph {height:3.5rem}
+}
+@media (max-height:30em){
+ .coast-guide {left:var(--map-trim);translate:none;width:min(42vw,18rem);max-height:calc(100vh - var(--cap) - 8rem)}
 }

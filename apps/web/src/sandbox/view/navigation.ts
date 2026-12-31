@@ -35,75 +35,57 @@ export function wheelPixels(delta:number,unit:number,page:number){
  return delta*(unit===1?20:unit===2?page:1)
 }
 
-// Separate useful optical ranges from deliberate changes of camera. A
-// single high-resolution trackpad impulse can never skip a view. At an end
-// stop keep a short, signed overtravel budget. It expires without moving
-// the camera if the gesture ends, and is cancelled by any reversal.
-export const lenses={close:1.72,far:3,nearOrbit:3.74,farOrbit:4.64}
-const detent=610
-const speedScale={ship:2190,orbit:3200,cockpit:1,maneuver:1}
+// The named levels are shortcuts, never wheel stops. The camera moves in
+// log distance outside the hull. Give each e-fold about 320 CSS pixels of
+// travel, with a shorter physical move through the cabin and instruments.
+export const lenses={close:1.72,far:3,map:3.2,nearOrbit:3.74,farOrbit:4.64}
+const levels=[0,1,lenses.close,2,3,4,lenses.farOrbit]
+const pixels=[-1320,-840,-360,0,1560,3720,4560]
 const limit=(x:number)=>clamp(x,0,lenses.farOrbit)
+function interpolate(value:number,from:number[],to:number[]){
+ let i=1
+ while(i<from.length-1&&value>from[i])i++
+ const t=clamp((value-from[i-1])/(from[i]-from[i-1]))
+ return t<1e-12?to[i-1]:t>1-1e-12?to[i]:lerp(to[i-1],to[i],t)
+}
+
+// Babylon divides pointer deltas by angularSensibility, then multiplies by
+// movement.speed including the entire inertial tail. Express the net turn
+// per viewport height in CSS pixels so DPR and render scale have no effect.
+export function flightDrag(level:number,height:number,speed:number,planetHeight?:number){
+ const radians=lerp(2.45,1.4,smooth(2.35,lenses.map,level))
+ // On an explicitly globe-centred map an angle translates the ground by
+ // R*angle. At close range match the pointer to the visible terrain.
+ const grip=planetHeight===undefined?radians:clamp(.72*planetHeight,.075,radians)
+ return Math.max(320,height)*speed/grip
+}
+
 export function navigation(initial:number=stops.ship){
- let level=initial,destination=initial,speed=0,idle=0,pressure=0,latch=false
+ let level=initial,destination=initial,speed=0
  let band:Band=at(level)
  function at(x:number):Band{
    if(x<.105)return 'maneuver'
    if(x<1.48)return 'cockpit'
-   return x>=3.54?'orbit':'ship'
+   return x>=lenses.map?'orbit':'ship'
  }
  function go(value:number,instant=false){
    if(!Number.isFinite(value))return
-   destination=limit(value);idle=pressure=0;latch=false
-   // A reversal just short of a boundary must not coast into that view.
+   destination=limit(value)
    if((destination-level)*speed<=0)speed=0
    if(instant){level=destination;speed=0;band=at(level)}
  }
- function scroll(pixels:number){
-   if(!Number.isFinite(pixels)||Math.abs(pixels)<.001)return
-   const kind=at(destination)
-   const q=clamp(pixels,-174,174)
-   // A detent blocks repeated impulses in the same direction. The
-   // opposite gesture can always leave a pending or moving map.
-   if((kind==='orbit'&&band==='ship'||kind==='ship'&&band==='orbit')&&
-      (destination-level)*q<0&&Math.abs(q)>2.5){
-     speed=0
-     if(kind==='orbit')go(level>=lenses.far?lenses.far:clamp(level+q/speedScale.ship,lenses.close,lenses.far))
-     else go(level<=lenses.nearOrbit?lenses.nearOrbit:clamp(level+q/speedScale.orbit,lenses.nearOrbit,lenses.farOrbit))
-     return
-   }
-   if(latch&&idle>0||kind!==band)return
-   const min=kind==='ship'?lenses.close:kind==='orbit'?lenses.nearOrbit:stops[kind]
-   const max=kind==='ship'?lenses.far:kind==='orbit'?lenses.farOrbit:stops[kind]
-   if(q*pressure<0)pressure=0
-   if((destination-level)*q<0&&Math.abs(q)>2.5&&level>=min&&level<=max){
-     destination=level
-     speed*=.16
-   }
-   const k=speedScale[kind]
-   const z=clamp(destination+q/k,min,max)
-   const extra=q-(z-destination)*k
-   destination=z
-   idle=.39
-   if(Math.abs(extra)<1e-5||z===0&&extra<0||z===lenses.farOrbit&&extra>0){
-      pressure=0
-      return
-   }
-   pressure+=extra
-   if(Math.abs(pressure)<detent)return
-   const out=pressure>0
-   destination=kind==='ship'?(out?stops.orbit:stops.cockpit):
-     kind==='cockpit'?(out?stops.ship:stops.maneuver):
-     kind==='orbit'?stops.distant:stops.cockpit
-   pressure=0
-   latch=true
-   idle=.21
+ function scroll(pixelsMoved:number){
+   if(!Number.isFinite(pixelsMoved)||Math.abs(pixelsMoved)<.001)return
+   const step=clamp(pixelsMoved,-180,180)
+   // Reverse from the frame on screen, including during a key-driven
+   // trip or while a cold atlas is holding the old view at its limit.
+   const start=step*(destination-level)<0?level:destination
+   go(interpolate(interpolate(start,levels,pixels)+step,pixels,levels))
  }
  const reachable=(charted:boolean)=>!charted&&level<=lenses.far?Math.min(lenses.far,destination):destination
  function step(seconds:number,still=false,charted=true){
    // Preserve real time through 10 Hz, then limit any single stalled draw.
    const dt=Number.isFinite(seconds)?clamp(seconds,0,.1):0
-   idle=Math.max(0,idle-dt)
-   if(idle===0){pressure=0;latch=false}
    // Keep the last exterior view on a cold first map. The request is
    // still live, so its survey can run and a reversal takes effect now.
    const next=reachable(charted)
@@ -114,7 +96,7 @@ export function navigation(initial:number=stops.ship){
      speed=result.speed
    }
    band=at(level)
-   return {level,band,destination,pressure:pressure/detent}
+   return {level,band,destination}
  }
  // Project the real spring without changing where this frame draws. Stop
  // at the same boundary as the camera while the globe is still loading.
@@ -145,13 +127,13 @@ function advance(level:number,speed:number,next:number,dt:number){
      const accel=k*k*gap-2*k*speed
      // The first tenth of the map transition spans the entire change
      // from local terrain to the globe. Pace the lens in that interval
-     // so a wheel detent or a key press cannot skip all of its frames.
-     const wide=lerp(3.45,1.68,smooth(2.05,2.46,level))
-     const cross=lerp(wide,.19,smooth(2.70,2.99,level))
+     // so a wheel gesture or a key press cannot skip all of its frames.
+     const wide=lerp(3.45,1.86,smooth(2.05,2.46,level))
+     const cross=lerp(wide,.19,smooth(2.83,2.99,level))
      // Allow more frames where log height changes fastest on the way
      // to the full map. The derivative of smoothstep is 6t(1-t).
      const t=clamp((level-lenses.nearOrbit)/(stops.orbit-lenses.nearOrbit))
-     const orbit=lerp(.9,1.85,smooth(3.56,3.8,level))/(1+6*t*(1-t))
+     const orbit=lerp(.75,1.85,smooth(3.61,3.8,level))/(1+6*t*(1-t))
      const max=lerp(cross,orbit,smooth(3.125,3.305,level))
      speed=clamp(speed+accel*h,-max,max)
      const delta=speed*h
@@ -173,13 +155,13 @@ export function bindNavigation(root:HTMLElement,travel:(delta:number)=>boolean) 
    const panel=(e.target as Element).closest?.('.scrolls')
    if(panel&&panel.scrollHeight>panel.clientHeight+1)return
    const px=wheelPixels(e.deltaY,e.deltaMode,Math.max(490,root.clientHeight))
-   if(px&&travel(px*(e.ctrlKey?5:1)))e.preventDefault()
+   if(px&&travel(px*(e.ctrlKey?3.2:1)))e.preventDefault()
  }
  const fingers=(e:TouchEvent)=>{
    if(e.touches.length!==2){pinch=0;return}
    const [a,b]=Array.from(e.touches)
    const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)
-   if(d>4&&pinch>4&&travel(-640*Math.log(d/pinch)))e.preventDefault()
+   if(d>4&&pinch>4&&travel(-320*Math.log(d/pinch)))e.preventDefault()
    pinch=d
  }
  root.addEventListener('wheel',zoom,{passive:false})

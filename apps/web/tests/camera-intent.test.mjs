@@ -5,7 +5,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
-import { cycleCamera, navigation, stops, updateFlightCamera } from '../src/sandbox/view/navigation.ts'
+import { cycleCamera, flightDrag, lenses, navigation, stops, updateFlightCamera } from '../src/sandbox/view/navigation.ts'
 
 test('a pending drag moves the current lens and does not advance inertia twice', () => {
   const engine = new NullEngine()
@@ -79,9 +79,8 @@ test('double C keeps chase on either side of the cockpit crossing at slow and fa
 })
 
 test('a reversal before crossing into another mode never visits the cancelled mode', () => {
-  for (const [target, boundary] of [['cockpit', 1.48], ['orbit', 3.54]]) {
-    // The terrain-to-globe ramp deliberately spends more than two seconds
-    // approaching orbit. Reverse on the very last ship frame in each direction.
+  for (const [target, boundary] of [['cockpit', 1.48], ['orbit', lenses.map]]) {
+    // Reverse on the very last ship frame in each direction.
     const uninterrupted = navigation()
     uninterrupted.go(stops[target])
     let crossing = 0
@@ -105,7 +104,7 @@ test('a reversal before crossing into another mode never visits the cancelled mo
   }
 })
 
-test('wheel detents, immediate restoration and reduced motion share the requested destination', () => {
+test('wheel travel, immediate restoration and reduced motion share the requested destination', () => {
   const rig = navigation(stops.distant)
   for (let k = 0; k < 5; k++) rig.scroll(160)
   assert.equal(rig.targetBand, 'orbit')
@@ -185,6 +184,52 @@ test('small reversals leave both zoom and tilt limits on the next input frame', 
           assert.ok((radius - eye.radius) * sign > .9)
           assert.ok((beta - eye.beta) * sign > .02)
         }
+      }
+    }
+  } finally {
+    engine.dispose()
+  }
+})
+
+test('mouse ticks and subpixel trackpad deltas reach the same continuous zoom in either direction', () => {
+  for (const size of [120, 20, .5]) {
+    const rig = navigation(stops.cockpit)
+    for (const sign of [1, -1]) {
+      const travel = (840 + 1560 + 2160) / size
+      for (let i = 0; i < travel; i++) {
+        const previous = rig.level
+        rig.scroll(size * sign)
+        // Reduced motion removes the spring, making the wheel mapping directly observable.
+        const { level } = rig.step(1 / 60, true)
+        assert((level - previous) * sign > 0, String({ size, sign, previous, level }))
+        assert(Math.abs(level - previous) < .19)
+      }
+      assert(Math.abs(rig.level - (sign > 0 ? stops.orbit : stops.cockpit)) < 1e-8)
+    }
+  }
+})
+
+test('a 100 px map drag including its inertial tail moves a small fraction of a turn', () => {
+  const engine = new NullEngine()
+  try {
+    const scene = new Scene(engine)
+    const eye = new ArcRotateCamera('map', 2, 1, 45, Vector3.Zero(), scene)
+    const motion = cameraMotion(eye)
+    engine.getDeltaTime = () => 1000 / 60
+    for (const [level, height, ratio] of [[2, 720], [3.4, 800], [4, 1080], [3.74, 720, .152]]) {
+      const sensitivity = flightDrag(level, height, eye.movement.speed, ratio)
+      const start = eye.alpha
+      for (const sign of [1, -1]) {
+        eye.movement.rotationAccumulatedPixels.x = sign * 100 / sensitivity
+        for (let i = 0; i < 150; i++) {
+          motion.step(false)
+          updateFlightCamera(eye)
+        }
+        const distance = Math.abs(eye.alpha - start)
+        if (sign > 0) {
+          assert(distance < (level === 2 ? .36 : .2) && distance > .01, String(distance))
+          if (ratio) assert(Math.abs(distance / ratio * height / .72 - 100) < .05)
+        } else assert(distance < .00001)
       }
     }
   } finally {

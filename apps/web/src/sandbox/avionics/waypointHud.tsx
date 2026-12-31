@@ -6,7 +6,7 @@ import './waypoint.css'
 
 type Props = {
   tick: Tick, pin?: SurfaceMark, map: boolean, surface: boolean
-  center: (position: Triple) => void
+  center: (position?: Triple) => void
   clear: () => void
 }
 
@@ -29,7 +29,7 @@ export function WaypointHud({ tick, pin, map, surface, center, clear }: Props) {
   return <div className="waypoint" data-mode={!map?'flight':surface?'surface':'orbit'}
       role="group" aria-label="Surface waypoint">
     {map && surface && <button type="button" aria-label="Center on Kestrel" title="Center on Kestrel"
-      onClick={()=>center(state.position_m)}><LocateFixed size={16}/></button>}
+      onClick={()=>center()}><LocateFixed size={16}/></button>}
     {pin && route ? <>
       {map && <button type="button" aria-label="Center on waypoint" title="Center on waypoint"
         onClick={()=>center(groundPoint(pin,state.time_s))}><MapPin size={16}/></button>}

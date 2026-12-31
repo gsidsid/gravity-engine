@@ -141,7 +141,7 @@ try{
       await page.keyboard.up('Alt')
       await page.waitForFunction(x=>document.querySelector('[aria-label="Scan radius"]').innerText!==x,r0)
       assert.equal(await field('view'),'local')
-      for(let i=0;i<6;i++)await page.mouse.wheel(0,120)
+      for(let i=0;i<4;i++)await page.mouse.wheel(0,120)
       await wait('band','cockpit')
       await wait('view','flight')
       assert.equal(await field('clock'),'0.00000')

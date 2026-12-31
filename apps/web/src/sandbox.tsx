@@ -39,6 +39,7 @@ import {canStart,residual,suggestion,until} from './sandbox/maneuver/path'
 import {cycleCamera,stops,type Band} from './sandbox/view/navigation'
 import {reference,relativeFrame} from './sandbox/simulation/neighborhood'
 import {WorldPanel} from './sandbox/view/WorldPanel'
+import {CoastPanel} from './sandbox/orbital/coastPanel'
 import {shipLocation} from './sandbox/simulation/stations'
 import {Key,Workshop,Components,Result,emptyNode} from './sandbox/view/instruments'
 
@@ -400,7 +401,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    if(plans&&c.coupled){disconnect();pause(true)}
    // Retain the pilot's clock and a running burn while plotting.
    openSystems(undefined)
-   if(plans){liftKey.current=0;held.current.delete('KeyI');held.current.delete('KeyK')}
+   if(plans&&!(next==='map'&&latest.current&&reference(latest.current)==='surface')){liftKey.current=0;held.current.delete('KeyI');held.current.delete('KeyK')}
    c.view=next;c.local=detail;c.planning=plans
    setView(next);expand(detail)
    if(b==='cockpit'||detail){setCam('pilot');c.cam='pilot'}
@@ -696,7 +697,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
        return
      }
      // The orbital solver cannot start a burn in the atmosphere. The
-     // surface map supplies bearings without scheduling any burn trials.
+     // surface map instead shows the unpowered coast and ideal insertion.
      const orbital=c.view==='map'&&reference(live)!=='surface'
      if(predictor&&!predictor.busy()&&(c.view==='flight'||orbital)&&!stopped(live)&&stamp>=due.current&&
        !(c.program?.node.course&&(c.local||c.view==='flight'))){
@@ -735,7 +736,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      }
      const pulse=nextPulse(live,c,step,input,samples)
      const vertical=liftKey.current||Number(keys.has('KeyI'))-Number(keys.has('KeyK'))
-     if(vertical&&live.systems?.active&&!c.planning&&!pulse.request.instruments?.inhibit){
+     if(vertical&&live.systems?.active&&(!c.planning||c.view==='map'&&!orbital)&&!pulse.request.instruments?.inhibit){
        pulse.request.instruments={...pulse.request.instruments,vertical}
      }
      if(samples)lastSample=time
@@ -878,11 +879,11 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      return
    }
    if((!flight&&!map)||hit)return
-   if(planning&&(e.code.startsWith('Shift')||e.code.startsWith('Control')))return
+   if(planning&&!surfaceMap&&(e.code.startsWith('Shift')||e.code.startsWith('Control')))return
    if([...axes,'Space','ShiftLeft','ShiftRight','ControlLeft','ControlRight'].includes(e.code)){
     down(e.code);return
    }
-   if(!planning&&tick?.systems){
+   if((!planning||surfaceMap)&&tick?.systems){
      const s=requested.current??tick.systems.switches
      if(e.code==='KeyI'||e.code==='KeyK'){
        if(tick.systems.active){takeControl();speed(1);pause(false);held.current.add(e.code)}
@@ -901,7 +902,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
     case 'KeyP':abandonCheck();stop();pause(!paused);break
     case 'Comma':changeRate(-1);break
     case 'Period':changeRate(1);break
-    case 'Enter':if(!(e.target instanceof HTMLButtonElement)&&!planning)switchBurn();break
+    case 'Enter':if(!(e.target instanceof HTMLButtonElement)&&(!planning||surfaceMap))switchBurn();break
    }
   }
   const release=(e:KeyboardEvent)=>up(e.code)
@@ -963,7 +964,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    </div>
    {(flight||map)&&tick&&!hit&&!panel&&<FlightReadout data={deck.sample(tick)} alerts={alerts} local={local} silence={silence}/>}
    {(flying||map)&&tick&&!hit&&!panel&&<WaypointHud tick={tick} map={map} surface={surfaceMap} pin={surfacePin}
-      center={position=>ui.current?.plot.center(position)} clear={()=>placePin(undefined)}/>}
+      center={position=>position?ui.current?.plot.center(position):ui.current?.plot.look('ship')} clear={()=>placePin(undefined)}/>}
    {flying&&<Arrivals setup={restarting.current?setup:tick?.setup??setup} tick={tick} open={panel==='ports'} automatic={coupled}
      toggle={()=>popup('ports')} start={reset} land={autoLand} request={clearanceTo}/>}
    {flying&&tick?.systems&&!panel&&!hit&&<FlightSystems t={tick} stopped={hit} open={systemsPage} setOpen={openSystems}
@@ -1022,6 +1023,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
     <Key label="Cancel maneuver" onClick={cancel}><X/></Key>
    </div>}
    {local&&tick&&!hit&&<ScannerTools chart={()=>ui.current?.radar.chart()} tick={tick} path={spec.path}/>}
+   {surfaceMap&&tick&&!hit&&!panel&&<CoastPanel tick={tick} overview={()=>ui.current?.plot.look('overview')}/>}
    {planning&&tick&&!hit&&<Guard key={spec.path?'path':'burn'} failed={()=>{resetPlan();signal('fault')}}>{local&&spec.path?<Editor path={spec.path} tick={tick} focus={waypoint} select={selectPoint}
      chart={()=>ui.current?.radar.chart()} update={editPlan} forecast={course?route:forecast} current={!!course||fresh&&!!forecast?.maneuver?.course&&canStart(tick,forecast.maneuver.course)}
      live={active} checking={checkingNow} matched={fresh&&forecast?.revision===revision.current} engaged={!!course} execute={()=>commit(true)} reset={resetPlan}

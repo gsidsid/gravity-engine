@@ -82,11 +82,11 @@ await runBrowser(
     }
     const wheel = async (delta, level) => {
       await page.mouse.move(500, 350)
-      // Each band now has independent zoom travel plus a detent, and
-      // momentum from one crossing must not activate another one.
+      // Wheel coordinates in 120 px ticks on the continuous zoom path.
+      const distance = [0, 4, 11, 24, 42]
       const arrive = async stop => {
         const from = await number('navigation')
-        const clicks = from===2 ? (stop===1?11:20) : 6
+        const clicks = Math.abs(distance[stop] - distance[from])
         for(let i=0;i<clicks;i++)await page.mouse.wheel(0,Math.sign(delta)*120)
         await wait('navigation',stop.toFixed(4))
       }
