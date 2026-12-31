@@ -16,7 +16,7 @@ import type {WebGPUEngine} from '@babylonjs/core/Engines/webgpuEngine'
 import { renderFlight } from '../../gpu/flight'
 import { surfacesPending } from '../../gpu/surfaces'
 import { cameraMotion } from '../../presentation/cameraMotion.ts'
-import { device, startGPU } from '../../gpu/device'
+import { device, gpu, startGPU } from '../../gpu/device'
 import {climate} from '../light/climate'
 import {Scene} from '@babylonjs/core/scene'
 import {ArcRotateCamera} from '@babylonjs/core/Cameras/arcRotateCamera'
@@ -285,11 +285,6 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     }else route.scroll(pixels)
     return true
  })
- const resize=()=>{
-   const dpr=Math.min(2,devicePixelRatio||1,Math.sqrt(3340000/Math.max(1,canvas.clientWidth*canvas.clientHeight)))
-   engine.setHardwareScalingLevel(1/dpr);engine.resize()
- }
- const observer=new ResizeObserver(resize);observer.observe(canvas);resize()
  let clock=localTime()
  const render=()=>{
   if(ctrl.worldPanel||document.hidden){flightCadence.interrupt();return}
@@ -305,6 +300,8 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const map=band==='orbit'&&inFlight,flight=inFlight&&!map
   const gas=flight?delivered(sample,ctrl.power):undefined,power=gas?.main??0
   const w=canvas.clientWidth,h=Math.max(1,canvas.clientHeight)
+  const scaling=1/Math.min(2,devicePixelRatio||1,Math.sqrt(3340000/Math.max(1,w*h)))
+  const outputHeight=Math.floor(h/scaling)
   if(inFlight&&priorBand!==band){
      priorBand=band
      onBand?.(band)
@@ -456,7 +453,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
    camera.targetScreenOffset.set((hangar?-Math.min(w*.095,115):0)*measure,lab?.07*h*measure:0)
    camera.minZ=.1
   }
-  look(camera.fov,canvas.height)
+  look(camera.fov,outputHeight)
   vessel.root.position.setAll(0)
   vessel.root.rotationQuaternion=hangar?Quaternion.Identity():pose
   vessel.root.setEnabled(hangar||near&&lens.reveal>0)
@@ -745,6 +742,10 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   // Decide before entering the scene. Returning from a draw observer
   // would send every four-output material straight to the canvas.
   if(!lumen.ready(preparing))return
+  // Changing the backing size clears the browser's canvas. Keep the last
+  // picture until this task can replace it, including on a DPR-only change.
+  if(w&&(Math.floor(w/scaling)!==canvas.width||outputHeight!==canvas.height||scaling!==engine.getHardwareScalingLevel()))
+    gpu(engine).resizeFlight(scaling)
   lumen.fields.flush()
   effects.draw(near&&!stationView)
   const film=lumen.filmSubmissions
@@ -919,7 +920,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
    faces?.dispose();plate.dispose();ribbon.dispose()
    presentation.dispose()
    document.removeEventListener('visibilitychange',flightCadence.interrupt)
-   stopFlight();launch.reset();observer.disconnect()
+   stopFlight();launch.reset()
    releaseVisibility();lumen.dispose();radiance?.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
   }
  }

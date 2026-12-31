@@ -53,6 +53,27 @@ class Renderer extends WebGPUEngine {
     try { this.flushFramebuffer() } finally { commands.length = 2 }
   }
 
+  /** WebGPUEngine 9.40 opens the swap image just to clear its new depth
+   * buffer in _initializeMainAttachments. A fresh swap image loads black.
+   * Keep Babylon's attachment allocation and depth initialization, but
+   * leave the first canvas pass at the new size to the native camera. */
+  resizeFlight(scale: number) {
+    const start = this['_startMainRenderPass']
+    this['_startMainRenderPass'] = (...args: unknown[]) => {
+      // Only the initialization pass suspends timestamps during resize.
+      if (!this['_timestampQuery'].framesSuspended) return start.apply(this, args)
+      const { depthStencilAttachment } = this['_mainRenderPassWrapper'].renderPassDescriptor
+      this._renderEncoder.beginRenderPass({
+        label: 'Flight resize depth',
+        colorAttachments: [],
+        depthStencilAttachment: { ...depthStencilAttachment,
+          depthClearValue: this.useReverseDepthBuffer ? this._clearReverseDepthValue : this._clearDepthValue },
+      }).end()
+    }
+    // setHardwareScalingLevel also calls resize when the scale is unchanged.
+    try { this.setHardwareScalingLevel(scale) } finally { this['_startMainRenderPass'] = start }
+  }
+
   override _releaseBuffer(buffer: Parameters<WebGPUEngine['_releaseBuffer']>[0]) {
     if (!(buffer instanceof DrawRange)) return super._releaseBuffer(buffer)
     if (--buffer.references) return false
