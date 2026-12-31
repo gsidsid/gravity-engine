@@ -19,9 +19,9 @@ export const reflector = metal.stripe(0xf1bf74)
 type Edge = [z: number, y: number, coat: Coating]
 
 // A course follows its cross-section in the outer half of the drawing.
-// Both ends are open. Matching the cuts and elevations in all three
+// Both ends are open. Matching the cuts and elevations in all
 // detail levels keeps the bearing planes continuous across a mitre.
-export function drawing(g: Works, theme: PortTheme, detail: number, side: number) {
+export function drawing(g: Works, theme: PortTheme, detail: number, side: number, outline = false) {
   const t = g.g
   function run(z: number, y: number, ...path: Edge[]) {
     for (const [v, h, coat] of path) {
@@ -46,7 +46,7 @@ export function drawing(g: Works, theme: PortTheme, detail: number, side: number
     ], center, [Z, Y, X])
   }
   return {
-    t, p: stock[theme], side, run, top, cheek, mid: detail > 0, fine: detail > 1,
+    t, p: stock[theme], side, run, top, cheek, outline, mid: detail > 0, fine: detail > 1,
     cold: theme === 'ice', dry: theme === 'badlands',
   }
 }

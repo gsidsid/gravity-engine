@@ -3,6 +3,8 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Capital } from '../../urban/chart'
 import type { Prototype, Streets } from '../../urban/batches'
 import type { Eye } from '../../metropolis/intercity'
+import { grain } from '../../view/detail'
+import { distantDecks } from '../../urban/motorways/section'
 import { eccentricity, orbits } from './survey'
 import { bearing, crank, shoe, shoulder, upright } from './steel'
 import { railBatch } from './railbatch'
@@ -29,6 +31,8 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
   const column=stem(Infinity)
   let waiting=true
   const cap=stock('orbital saddle',bearing)
+  const outline=loops.length?streets.part('Expressway distant orbital saddle',g=>bearing(g,theme,'outline')):undefined
+  const distant=distantDecks(1050+224)
   const knee=stock('orbital offset',crank)
   const seat=stock('orbital transfer shoe',shoe)
   const cross=stock('orbital diaphragm',diaphragm)
@@ -72,6 +76,7 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
       sight.show(i)
       floor[i](eye,d)
     }
+    const pixel=grain()
     for(const post of sight.posts){
       const {x,y,z,dx,dz,level,hand}=post
       const h=y-level
@@ -88,7 +93,9 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
         streets.stand(stem(d),x,base,z,c,s,1,rise/(100*n),1)
       }
       const a=x+hand*dz*eccentricity,b=z-hand*dx*eccentricity
-      streets.stand(cap(d),a,y,b,dx,-dz)
+      // Allow for the offset shoe and the full saddle below the deck.
+      const saddle=outline&&distant(post,d-Math.abs(hand)*eccentricity-20,pixel)?outline:cap(d)
+      streets.stand(saddle,a,y,b,dx,-dz)
       if(post.web)streets.stand(cross(d),a,y,b,dx,-dz)
       if(hand)streets.stand(tall?knee(d):seat(d),a,y,b,Math.sign(hand)*dx,-Math.sign(hand)*dz)
     }

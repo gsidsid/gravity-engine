@@ -274,15 +274,18 @@ export function upright(g:Works,theme:PortTheme,lod:number) {
       b.box(zinc,[u*.849,50,s*3.381],[.318,99.41,.104])
   }
 }
-export function bearing(g:Works,theme:PortTheme,lod:number) {
+export function bearing(g:Works,theme:PortTheme,lod:number|'outline') {
   const t=stock[theme],b=g.g
-  b.box(dark,[0,-12.872,0],[6.932,3.22,7.64],.29)
+  // Keep the stone seat bevel that shades the ribs. The two smaller
+  // chamfers can move a corner at most sqrt(2) * .29 m.
+  const square=lod==='outline'
+  b.box(dark,[0,-12.872,0],[6.932,3.22,7.64],square?0:.29)
   b.box(stone,[0,-10.894,0],[7.09,1.944,12.29],.34)
-  b.box(t.frame,[0,-9.53,0],[6.874,1.21,8.09],.24)
+  b.box(t.frame,[0,-9.53,0],[6.874,1.21,8.09],square?0:.24)
   for(const s of sides){
     b.beam(t.flank,[0,-13.11,2.65*s],[0,-10.59,5.17*s],1.29,5.417)
     b.box(t.rib,[0,-11.178,s*5.71],[6.32,.798,.92])
-    if(!lod)continue
+    if(!lod||square)continue
     b.box(black,[0,-10.577,s*6.102],[4.631,.711,.215])
     b.box(t.trim,[0,-10.588,s*6.224],[3.791,.287,.116])
     for(const j of sides)b.box(zinc,[s*3.364,-12.93,j*2.29],[.328,2.36,.642])

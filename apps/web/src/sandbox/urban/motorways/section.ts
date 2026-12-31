@@ -77,12 +77,13 @@ export function fall(panel: Panel, t: number) {
 
 /** Reserve a retained street survey's full 224 m of travel. At eight
  * metres per detail pixel, even the 1.34 m guard rail is under a fifth
- * of a pixel. Keep the drawing through minor zoom reversals and braking. */
-export function distantDecks() {
-  const active = new WeakSet<Panel>()
-  return (panel: Panel, nearest: number, pixel: number) => {
+ * of a pixel. Keep the drawing through minor zoom reversals and braking.
+ * Key the decision to each panel, graded chord or bearing in the survey. */
+export function distantDecks(minimum = 1070) {
+  const active = new WeakSet<object>()
+  return (panel: object, nearest: number, pixel: number) => {
     const held = active.has(panel)
-    if (nearest > 1070 && (nearest - 224) * pixel > (held ? 7 : 8)) {
+    if (nearest > minimum && (nearest - 224) * pixel > (held ? 7 : 8)) {
       if (!held) active.add(panel)
       return true
     }
