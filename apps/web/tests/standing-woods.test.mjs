@@ -209,8 +209,10 @@ test('a handoff retains actual body texels and live boughs after a cancelled tur
     view.update(0, 0, 0, { x: 0, y: 0, z: 1 }, .8)
     return { view, textures, canopy, grow: workers.get('far.worker.ts') }
   }
-  const trees = Float32Array.of(2, 0, 251, .9, .2, .3, .6, 7, 0, 0, 270, 16, .2, .3, .37, 1)
-  const old = [{ x: 0, z: 192, yMin: 0, yMax: 16, trees }]
+  // A 24 m spruce still shows individual boughs at 270 m in this view.
+  const height = 24
+  const trees = Float32Array.of(2, 0, 251, .9, .2, .3, .6, 7, 0, 0, 270, height, .2, .3, .37, 1)
+  const old = [{ x: 0, z: 192, yMin: 0, yMax: height, trees }]
   const a = create(old)
   const [{ tree, id }] = a.grow.jobs[0].trees
   assert.equal(id, 1)

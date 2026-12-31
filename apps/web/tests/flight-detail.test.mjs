@@ -8,6 +8,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { frameEdges, groups, order, passage, shrubSpan } from './canopy-reference.ts'
 import { pack } from '../src/sandbox/genesis/far.ts'
 import { passingGround } from '../src/sandbox/land/motionDetail.ts'
+import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
 
 const hook = registerHooks({
   resolve(name, context, next) {
@@ -58,8 +59,13 @@ test('braking reconsiders deferred trees on the same order and retains resident 
     postMessage(job) { if (job.trees?.length) this.jobs.push(job.trees) }
     terminate() {}
   }
-  const trees = Float32Array.from([165, -200, 235, -290].flatMap(z => [0, 0, z, 16, 0, 0, .3, 1]))
-  const stand = { x: 0, yMin: 0, yMax: 16, z: 0, trees }
+  // Keep the farthest spruce above the 66 px branch cutoff at the starting lens.
+  const originalLens = seen()
+  t.after(() => adopt(originalLens))
+  look(.8, 1080)
+  const height = 24
+  const trees = Float32Array.from([165, -200, 235, -290].flatMap(z => [0, 0, z, height, 0, 0, .3, 1]))
+  const stand = { x: 0, yMin: 0, yMax: height, z: 0, trees }
   const mat = { setTexture() { return this } }
   const forest = woods(scene, [stand], new Mesh('Trees', scene), mat, () => mat, 4101)
   t.after(() => {
@@ -97,6 +103,14 @@ test('braking reconsiders deferred trees on the same order and retains resident 
   forest.forecast(() => false)
   show()
   assert.equal(forest.stats.triangles, cost)
+  forest.update(0, 0, 0, { ...gaze, z: -1 }, .8)
+  assert.equal(forest.stats.branches, 2)
+  // A wider lens hands only the distant spruce to the crown. The closer
+  // lens should recover the same live boughs without another worker job.
+  look(1.15, 1080)
+  forest.update(0, 0, 0, { ...gaze, z: -1 }, 1.15)
+  assert.equal(forest.stats.branches, 1)
+  look(.8, 1080)
   forest.update(0, 0, 0, { ...gaze, z: -1 }, .8)
   assert.equal(forest.stats.branches, 2)
   assert.equal(growth.jobs.length, 0)
