@@ -278,6 +278,9 @@ export class SurfacePass {
     // RaySynapse submits before render() returns. There is never another
     // unsubmitted camera sharing this buffer, even for consecutive views.
     this.engine._device.queue.writeBuffer(this.buffer, 0, a.buffer, 0, (bodyStart + f.bodies * 16) * 4)
+    // Camera attachments stay at output size. The native pass sets its
+    // scene viewport only after our beginRenderPass hook returns.
+    pass.setViewport(0, 0, lens.width, lens.height, 0, 1)
     pass.setPipeline(program)
     pass.setBindGroup(0, this.bindings(f))
     pass.draw(3)

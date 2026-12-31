@@ -15,6 +15,29 @@ test('the recorder uses the same receiver as the flight camera, without a second
   assert.ok(!flightSurface.includes('texture_storage_2d'))
 })
 
+test('the flight triangle uses the current RaySynapse viewport on every scale change', () => {
+  const matrix = { m: new Float32Array(16) }
+  const fields = {
+    observer: matrix, siteBefore: matrix, shipBefore: matrix,
+    lit: { width: 1280, height: 720 }, lens: [1,1,0,0], jitter: [0,0],
+    near: .12, far: 30000, bodies: 0,
+  }
+  const surfaces = Object.assign(Object.create(SurfacePass.prototype), {
+    engine: { _device: { queue: { writeBuffer() {} } } }, data: new Float32Array(bodyStart),
+    sky: { write() {} }, bindings() {},
+  })
+  const events = []
+  const pass = {
+    setPipeline() {}, setBindGroup() {},
+    setViewport(...values) { events.push(values) },
+    draw(n) { events.push(n) },
+  }
+  for (const [width, height] of [[853,480], [1280,720], [855,483]]) {
+    surfaces.draw(pass, {}, fields, { width, height, preExposure: 1 })
+    assert.deepEqual(events.splice(0), [[0,0,width,height,0,1], 3])
+  }
+})
+
 test('a flight shot tolerates orbital travel, resets on a cut, and restores the exact cockpit clip', () => {
   const pose = (range, turn = 0, roll = 0) => [
     1,0,0,0, Math.sin(roll),Math.cos(roll),0,0,
@@ -123,7 +146,7 @@ test('a stationary view retains consecutive foliage through native phase wrap an
 
 if (process.argv.includes('--gpu')) test('native motion carries each receiver across jitter, roll, occlusion, weather and odd view sizes', async () => {
   // The same additional visibility as renderer-fixture.mjs --cover.
-  const frames = await withGPU(async () => {
+  const { grids, ...frames } = await withGPU(async () => {
     const { camera } = await import('/tests/raysynapse-motion-browser.mjs')
     return camera()
   }, undefined, { plugins: [{
@@ -138,6 +161,18 @@ if (process.argv.includes('--gpu')) test('native motion carries each receiver ac
   for (const frame of Object.values(frames)) {
     assert(frame.hdr.every(Number.isFinite))
     assert(frame.velocity.every(Number.isFinite))
+  }
+  // RaySynapse owns full-size attachments even at a reduced scene
+  // resolution. Colour, motion and D32 must stop at the same boundary.
+  const native = grids[1], clear = [0, 0, 0, 0]
+  for (const grid of grids) {
+    const [width, height] = grid.size
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const active = x < 10 && y < 8, i = y * width + x
+      assert.deepEqual(grid.hdr.slice(4*i, 4*i+4), active ? [x/16, (7-y)/16, .25, 1] : clear)
+      assert.deepEqual(grid.velocity.slice(4*i, 4*i+4), active ? tap(native, x, y) : clear)
+      assert.equal(grid.depths[i], active ? native.depths[y*10+x] : 1)
+    }
   }
   for (const frame of [frames.first, frames.next]) {
     for (const [x, tx, ty] of [[0,4,-.5], [1,-2,1], [2,0,2], [3,0,-3], [6,4,-.5], [7,4,-.5]]) {

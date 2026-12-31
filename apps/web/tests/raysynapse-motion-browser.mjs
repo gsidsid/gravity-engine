@@ -60,8 +60,8 @@ export async function camera() {
   }
   const z = (d) => (1 - near / d) / (1 - near / far)
   const lens = { foliage: false, feedback: .88, phase: 0, preExposure: 1 }
-  async function frame(jx, jy, w = width, h = height, depthCheck = false, nativeNear = near) {
-    const target = (format) => texture(format, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC, w, h)
+  async function frame(jx, jy, w = width, h = height, depthCheck = false, nativeNear = near, [tw, th] = [w, h]) {
+    const target = (format) => texture(format, GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC, tw, th)
     const colour = target('rgba16float'), motion = target('rgba16float'), buffer = target('depth32float')
     const passBuilder = device.createCommandEncoder()
     const pass = passBuilder.beginRenderPass({
@@ -74,15 +74,17 @@ export async function camera() {
     pass.end()
     let d32
     if (depthCheck) {
-      d32 = device.createBuffer({ size: h * 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+      d32 = device.createBuffer({ size: th * 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
       owned.push(d32)
-      passBuilder.copyTextureToBuffer({ texture: buffer, aspect: 'depth-only' }, { buffer: d32, bytesPerRow: 256 }, [w,h])
+      passBuilder.copyTextureToBuffer({ texture: buffer, aspect: 'depth-only' }, { buffer: d32, bytesPerRow: 256 }, [tw, th])
     }
     device.queue.submit([passBuilder.finish()])
     const out = { velocity: [...await read(motion)], hdr: [...await read(colour)] }
     if (d32) {
       await d32.mapAsync(GPUMapMode.READ)
-      out.depth = new Float32Array(d32.getMappedRange())[64 + 8]
+      const rows = new Float32Array(d32.getMappedRange())
+      out.depth = rows[64 + 8]
+      out.depths = [...rows].filter((_, i) => i % 64 < tw)
       d32.unmap()
     }
     return out
@@ -98,6 +100,16 @@ export async function camera() {
     lit.fill((x, y) => [.1, .2, .3, x === 8 ? .25 : 1])
     const first = await frame(.41, -.31), next = await frame(-.47, .45)
     first.record = await audit()
+    // Repeatedly change the output around a fixed input grid. Distinct
+    // texels expose an accidental stretch or a half-pixel shift.
+    f.debug = true
+    lit.fill((x, y) => [x / 16, y / 16, .25, 1])
+    const grids = []
+    for (const size of [[15, 13], [10, 8], [16, 12], [10, 8]]) {
+      grids.push({ size, ...await frame(.41, -.31, width, height, true, near, size) })
+    }
+    f.debug = false
+    lit.fill((x, y) => [.1, .2, .3, x === 8 ? .25 : 1])
     f.reset = true
     const cut = await frame(.3, .1)
     f.reset = false
@@ -226,7 +238,7 @@ export async function camera() {
     f.planet = undefined
     f.siteBefore = Matrix.RotationZ(Math.PI / 2).multiply(projection)
     const stars = await frame(0, 0)
-    return { first, next, cut, roll, clear, cloud, separated, still, ramp, bevel, remapped, ...foliage, cold, orbit, reset, stars }
+    return { first, next, grids, cut, roll, clear, cloud, separated, still, ramp, bevel, remapped, ...foliage, cold, orbit, reset, stars }
   } finally {
     for (const image of owned) image.destroy()
     surfaces.dispose()
