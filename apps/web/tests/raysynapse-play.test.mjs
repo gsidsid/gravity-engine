@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
-import { pairs, pageFor } from '../scripts/raysynapse-play-report.mjs'
+import { flightSummary, pairs, pageFor } from '../scripts/raysynapse-play-report.mjs'
 import { cadence, options, routes, schedule, workerEntry } from '../scripts/raysynapse-play.mjs'
 import { pixelChanges } from '../scripts/raysynapse-stability.mjs'
 
@@ -128,4 +128,29 @@ test('a failed launch still produces a review page without copying raw errors or
   ] })
   assert.match(html, /2 checks failed/)
   assert.doesNotMatch(html, /<intro>|private|cockpit.jpg/)
+})
+
+test('the scene overview pools real intervals and compares only matching rounds', () => {
+  const { run } = options(['--scenes', 'forest', '--repeat', '3'])
+  const sample = (build, round, ms) => ({ build, round, scene: 'forest', errors: [], timing: {
+    elapsedMs: ms.reduce((a, b) => a + b), intervalsMs: ms, sizes: {}, over25Ms: ms.filter(t => t > 25).length,
+  } })
+  const regular = Array(98).fill(10)
+  const results = [
+    sample('candidate', 1, regular), sample('baseline', 1, [20, 20]),
+    sample('baseline', 2, [20, 20]), sample('candidate', 2, [40, 80]),
+    sample('candidate', 3, [120, 120]),
+  ]
+  const trials = pairs(results)
+  const [stats] = flightSummary(trials, true)
+  assert.equal(stats.rounds, 2)
+  assert.equal(stats.baseline.fps, 50)
+  assert.deepEqual(stats.candidate, { fps: 100000 / 1100, low: 12.5, p95: 10, over25: 2 })
+  assert.equal(flightSummary(trials, false)[0].rounds, 3)
+  const html = pageFor({ run, results })
+  assert.match(html, /href="#flight-forest-1"/)
+  assert.match(html, /id="flight-forest-1"/)
+  assert.match(html, /\+40\.9/)
+  assert.equal(html.match(/<polyline /g).length, 5)
+  assert.doesNotMatch(html, /NaN|Infinity/)
 })

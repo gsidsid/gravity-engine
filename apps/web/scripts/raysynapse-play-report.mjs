@@ -24,6 +24,76 @@ const fmt = n => Number.isFinite(n) ? n.toFixed(1) : '—'
 const signed = n => (n > 0 ? '+' : '') + fmt(n)
 const label = row => row.build === 'baseline' ? 'Baseline' : 'RaySynapse'
 
+// Every submission contributes one interval. A slow run may span more
+// wall time than another, so averaging FPS or percentiles loses stalls.
+function combine(runs) {
+  const ms = runs.flatMap(t => t.intervalsMs).sort((a, b) => a - b)
+  const elapsed = runs.reduce((total, t) => total + t.elapsedMs, 0)
+  const low = ms.slice(-Math.ceil(ms.length * .01))
+  return {
+    fps: 1000 * ms.length / elapsed,
+    low: 1000 * low.length / low.reduce((total, dt) => total + dt, 0),
+    p95: ms[Math.ceil(ms.length * .95) - 1],
+    over25: 100 * runs.reduce((total, t) => total + t.over25Ms, 0) / ms.length,
+  }
+}
+
+export function flightSummary(trials, paired) {
+  const scenes = new Map()
+  for (const trial of trials) {
+    if (!scenes.has(trial.scene)) scenes.set(trial.scene, [])
+    scenes.get(trial.scene).push(trial)
+  }
+  const measured = row => row?.timing?.intervalsMs?.length && row.timing.elapsedMs > 0
+  return Array.from(scenes, ([scene, rows]) => {
+    const complete = rows.filter(row => measured(row.candidate) && (!paired || measured(row.baseline)))
+    const baseline = paired && complete.length ? combine(complete.map(row => row.baseline.timing)) : undefined
+    const candidate = complete.length ? combine(complete.map(row => row.candidate.timing)) : undefined
+    return { scene, baseline, candidate, rounds: complete.length, first: rows[0].round }
+  })
+}
+
+const anchor = (scene, round) => 'flight-' + encodeURIComponent(scene) + '-' + encodeURIComponent(round)
+
+function overview(trials, paired, repeat) {
+  if (!trials.length) return ''
+  const rows = flightSummary(trials, paired).map(({ scene, first, rounds, candidate: c, baseline: b }) => {
+    const gain = b && c ? c.fps - b.fps : undefined
+    return '<tr><td><a href="#' + anchor(scene, first) + '">' + esc(scene) + '</a></td>' +
+      '<td>' + rounds + ' / ' + esc(repeat) + '</td>' +
+      (paired ? '<td>' + fmt(b?.fps) + '</td>' : '') + '<td><b>' + fmt(c?.fps) + '</b></td>' +
+      (paired ? '<td class="' + (gain > 0 ? 'gain' : gain < 0 ? 'loss' : '') + '">' + signed(gain) + '</td>' : '') +
+      '<td>' + fmt(c?.low) + '</td><td>' + fmt(c?.p95) + '</td><td>' + (c ? fmt(c.over25) + '%' : '—') + '</td></tr>'
+  })
+  return '<section id="overview"><h2>Frame pacing</h2><p>At 60 FPS each picture has 16.67 ms. ' +
+    'Each row pools the intervals from completed ' + (paired ? 'pairs' : 'runs') +
+    '. The low, p95 and slow-frame share describe RaySynapse. Choose a scene for the individual flights.</p>' +
+    '<div class="scroll"><table><thead><tr><th>Scene</th><th>Rounds</th>' +
+    (paired ? '<th>Baseline FPS</th>' : '') + '<th>RaySynapse FPS</th>' + (paired ? '<th>Δ FPS</th>' : '') +
+    '<th>1% low</th><th>p95 ms</th><th>Over 25 ms</th></tr></thead><tbody>' + rows.join('') +
+    '</tbody></table></div><small><a href="report.json">View raw timings and build hashes</a></small></section>'
+}
+
+function intervals(rows) {
+  const measured = rows.filter(r => r.timing?.intervalsMs?.length && r.timing.elapsedMs > 0)
+  if (!measured.length) return ''
+  const width = 1000, height = 96, duration = Math.max(...measured.map(r => r.timing.elapsedMs))
+  const plots = measured.map(row => {
+    let at = 0
+    const line = row.timing.intervalsMs.map(ms => {
+      at += ms
+      return (width * at / duration).toFixed(2) + ',' + (height * (1 - Math.min(50, ms) / 50)).toFixed(2)
+    })
+    return '<polyline class="' + (row.build === 'baseline' ? 'loss' : 'gain') + '" points="' + line.join(' ') + '"/>'
+  })
+  return '<details><summary>Frame intervals over ' + fmt(duration / 1000) + ' s</summary>' +
+    '<svg role="img" aria-label="Frame times in milliseconds" viewBox="0 0 1000 96" preserveAspectRatio="none">' +
+    '<path stroke="#7d8da3" stroke-dasharray="4 4" d="M0 64H1000"/>' + plots.join('') + '</svg>' +
+    '<small><span class="gain">RaySynapse</span>' +
+    (measured.some(row => row.build === 'baseline') ? ' · <span class="loss">Baseline</span>' : '') +
+    ' · The dashed line marks 16.67 ms. Peaks above 50 ms stop at the top of the plot.</small></details>'
+}
+
 function timing(row) {
   const t = row.timing
   if (!t) return '<tr><td>' + label(row) + '</td><td colspan="7">Incomplete</td></tr>'
@@ -57,12 +127,12 @@ function trial({ baseline, candidate, scene, round, delta }) {
     const spikes = row.stability ? ' · ' + (100 * row.stability.reversal.over12).toFixed(3) + '% paused spikes' : ''
     return label(row) + ' ' + sizes + ' · ' + fmt(row.input?.clockRate) + '× clock' + spikes
   }).join('  /  ')
-  return '<section><h2>' + esc(title) + '</h2>' + (delta ?
+  return '<section id="' + anchor(scene, round) + '"><a class="back" href="#overview">All scenes ↑</a><h2>' + esc(title) + '</h2>' + (delta ?
     '<p>Change from baseline &nbsp; ' + signed(delta.fps) + ' FPS &nbsp; ' + signed(delta.low1Fps) +
     ' FPS at 1% low &nbsp; ' + signed(delta.p95Ms) + ' ms at p95</p>' : '') +
     '<div class="scroll"><table><thead><tr><th>Build</th><th>FPS</th><th>1% low</th><th>p50 ms</th>' +
     '<th>p95 ms</th><th>p99 ms</th><th>Max ms</th><th>Over 25 ms</th></tr></thead><tbody>' +
-    rows.map(timing).join('') + '</tbody></table></div><small>' + esc(summary) + '</small><div class="pair">' +
+    rows.map(timing).join('') + '</tbody></table></div><small>' + esc(summary) + '</small>' + intervals(rows) + '<div class="pair">' +
     illustration('initialImage', 'Paused start', 'paused') + illustration('image', scene === 'tanker' ? 'Following tanker' : 'After turn', 'end') + '</div></section>'
 }
 
@@ -80,6 +150,8 @@ function behavior(row) {
 
 export function pageFor(report) {
   const { run, results } = report, { width, height } = run.viewport
+  const trials = pairs(results)
+  const paired = !!report.assets?.baseline || trials.some(r => r.baseline)
   const failed = results.filter(r => r.errors.length).length
   return `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -89,6 +161,9 @@ export function pageFor(report) {
 h1,h2{line-height:1.15;font-weight:550;letter-spacing:-.03em}h1{font-size:clamp(32px,4vw,60px);margin:.35em 0}
 h2{font-size:26px;text-transform:capitalize}p,small,figcaption{color:#afbdcc}
 header p{max-width:86ch}section{border-top:1px solid #384757;margin:36px 0}
+a,.gain{color:#8ce1df}.loss{color:#f3bc82}a{text-underline-offset:3px}.back{float:right;font-size:14px;margin:24px 0 0}
+tbody tr+tr{border-top:1px solid #203143}details{margin:14px 0 0}summary{color:#afbdcc;cursor:pointer;font-size:14px}
+svg{display:block;width:100%;height:96px;background:#121c27;margin-top:8px}polyline{fill:none;stroke:currentColor;vector-effect:non-scaling-stroke}
 .scroll{overflow:auto}table{font-variant-numeric:tabular-nums;text-align:right;width:100%;white-space:nowrap;border-collapse:collapse}
 th,td{padding:8px 12px;background:#121c27}th{color:#94d6dc;font-weight:500;font-size:14px}td:first-child,th:first-child{text-align:left}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,540px),1fr));gap:2vw}
@@ -102,7 +177,8 @@ ${report.softwareRequested ? ' · software allowed' : ' · hardware required'}</
 <p>${esc(report.metrics)} Drag the slider or use its arrow keys. Captures use the same launch settings.
 Flight clocks and camera poses can differ after real inputs.</p>
 <p>${failed ? '* ' + failed + ' checks failed. See report.json for details.' : 'All recorded checks passed.'}</p></header>
-${pairs(results).map(trial).join('')}
+${overview(trials, paired, run.repeat)}
+${trials.map(trial).join('')}
 ${results.filter(r => r.check).map(behavior).join('')}
 <script>for (const slider of document.querySelectorAll('input')) {
   slider.addEventListener('input', () => slider.closest('figure').style.setProperty('--cut', slider.value + '%'))
