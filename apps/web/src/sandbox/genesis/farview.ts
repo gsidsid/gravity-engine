@@ -15,6 +15,22 @@ export const bunchesAt = (d: number) => Math.max(kept.least, kept.most * Math.mi
 /** Quads for the trunk, and for a tree from `d` metres on. */
 export const quadsFrom = (d: number) => 4 + (d < 190 ? 40 : 0) + Math.ceil(bunchesAt(d))
 
+// A spray is a small group of leaves. Once the spacing between leaves
+// falls below the projected pixel, widen the remaining sprays to keep
+// their combined area. The atlas, the boughs and the tree stay put.
+export const sprays = { fine: .024, coarse: .064, share: .34, floor: 18 } as const
+export function sprayCount(d: number, pixel: number) {
+  const t = smooth((d * pixel - sprays.fine) / (sprays.coarse - sprays.fine))
+  return Math.max(sprays.floor, bunchesAt(d) * (1 - t * (1 - sprays.share)))
+}
+
+/** Upper bound for the index prefix consumed by spray() at any distance
+ * from the nearest possible foot in a ring. The extra quad protects an
+ * integer boundary when the GPU evaluates pow and smoothstep in f32. */
+export function sprayQuads(d: number, pixel: number) {
+  return 4 + (d < 130 ? 40 : 0) + Math.ceil(sprayCount(d, pixel)) + 1
+}
+
 /** One quad per trunk segment, branch or spray. The first four are the
  * trunk. Each following group contains the bends of one measured piece. */
 export function limbMesh(quads: number, bends: number, per: number) {

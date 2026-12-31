@@ -6,7 +6,8 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { branchEnd, branchSurvey, handover } from '../src/sandbox/genesis/branchSurvey.ts'
 import { pack } from '../src/sandbox/genesis/far.ts'
-import { bunchesAt, quadsFrom } from '../src/sandbox/genesis/farview.ts'
+import { bunchesAt, quadsFrom, sprayCount, sprayQuads } from '../src/sandbox/genesis/farview.ts'
+import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -34,6 +35,28 @@ test('branch scale follows projected tree height, keeping the old near forms and
   for (const d of [200, 300, 600, 680]) {
     assert.ok(bunchesAt(d) >= 36)
     assert.equal(quadsFrom(193), 4 + Math.ceil(bunchesAt(d)))
+  }
+})
+
+test('sprays merge continuously as leaves fall below a pixel and the draw always covers the active prefix', () => {
+  assert.equal(sprayCount(13, pixel), bunchesAt(13))
+  assert.equal(sprayCount(50, pixel * .25), bunchesAt(50))
+  assert.ok(sprayQuads(46, pixel * 1.5) < .5 * quadsFrom(46))
+  assert.equal(sprayCount(900, pixel), 18)
+  for (const grain of [0, pixel * .25, pixel, 1.5 * pixel, .01]) {
+    let previous = Infinity
+    for (let i = 0; i <= 4000; i++) {
+      const d = i / 10
+      const count = sprayCount(d, grain)
+      assert.ok(count <= previous && count >= 18)
+      assert.ok(Math.abs(sprayCount(d + .0001, grain) - count) < .01)
+      const needed = 4 + (d < 130 ? 40 : 0) + Math.ceil(count)
+      assert.ok(sprayQuads(d, grain) >= needed)
+      // Move to the far edge of the cell along both axes. The vertical
+      // term in the foot can disappear with a new terrain sample.
+      assert.ok(sprayQuads(Math.max(0, d + 5 * Math.SQRT2 - 8), grain) >= needed)
+      previous = count
+    }
   }
 })
 
@@ -109,7 +132,17 @@ test('an asynchronous branch replaces its own crown only while drawn, including 
   face(1)
   assert.equal(arrival, 47)
   assert.equal(flag, 3)
-  assert.equal(forest.stats.triangles, 80)
+  assert.equal(forest.stats.triangles, 46)
+  const originalLens = seen()
+  try {
+    // A zoom without movement must restore the full branch prefix.
+    look(.03, 1080)
+    face(1)
+    assert.equal(forest.stats.triangles, 80)
+    assert.equal(flag, 3)
+  } finally { adopt(originalLens) }
+  face(1)
+  assert.equal(forest.stats.triangles, 46)
   face(-1)
   assert.equal(flag, 0)
   face(1)

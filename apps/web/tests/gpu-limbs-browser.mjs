@@ -1,7 +1,7 @@
 import { fall } from '../src/sandbox/land/curve.ts'
 import { plantKinds } from '../src/sandbox/genesis/species.ts'
 import { limbs as shader } from '../src/sandbox/genesis/limbs.wgsl.ts'
-import { grownBit, limbMesh, quadsFrom } from '../src/sandbox/genesis/farview.ts'
+import { grownBit, limbMesh, quadsFrom, sprayQuads } from '../src/sandbox/genesis/farview.ts'
 import { most, pack, fullness } from '../src/sandbox/genesis/far.ts'
 import { natives } from '../src/sandbox/genesis/natives.ts'
 import { draw, sprigmap } from '../src/sandbox/genesis/sprigmap.ts'
@@ -42,6 +42,10 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       const projection = Matrix.FromArray([k,0,0,0, 0,k*c,0,0, 0,-k*s,0,0, 0,-.48*c*zoom,.5,1])
       const bends = mode === 'exchange' ? 2 : 1, per = compact ? 1 : bends + 1
       const quads = compact ? quadsFrom(d - 14) : 4 + Math.max(0,data.count - 1)*per
+      // Compare the conservative production prefix with the full mixed
+      // table for all three material outputs, including snow and wind.
+      const pixel = .001
+      const submitted = boughsOnly ? Math.min(quads, sprayQuads(Math.max(0,d*c - 8),pixel)) : quads
       const shape = limbMesh(quads,bends,per)
       const index = engine.createIndexBuffer(shape.index)
       const corner = new VertexBuffer(engine,Float32Array.from(shape.corner),'corner',false,false,4)
@@ -65,7 +69,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
         effect.setFloat('plantFrame',mode === 'arriving' ? 3 : 21)
         effect.setFloat('sprigCover',mode === 'delayed' ? 1 : 0)
         effect.setFloat('treeDensity',1)
-        effect.setFloat('detailGrain',.001)
+        effect.setFloat('detailGrain',pixel)
         effect.setFloat('tick',3)
         effect.setFloat4('airWind',mode === 'wind' ? 16 : 0,0,0,0)
         effect.setFloat4('airPlace',31,2,5,0)
@@ -74,7 +78,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
         effect.setArray4('airJets',Array(jetLimit*12).fill(0))
         effect.setFloat4('laden',mode === 'snow' ? 1 : 0,0,0,0)
         effect.setFloat4('ladenTone',.8,.82,.85,.85)
-      }, {clear:[0,0,0,0],indexCount:shape.index.length})
+      }, {clear:[0,0,0,0],indexCount:submitted*6})
       const emission = await program.read(0)
       if (emission.some(n => n !== 0)) throw Error(id+' emitted light')
       const normal = await program.read(1), base = await program.read(2), meta = await program.read(3)
