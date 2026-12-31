@@ -18,7 +18,7 @@ use gravity_contact::Wrench;
 use gravity_environment::{Air, Atmosphere, wing::Wing};
 use gravity_spatial::{Motion, Rotation, Vec3};
 pub use hinge::{HINGES, Hinge};
-pub use law::{stagnation, weights};
+pub use law::{stagnation, weights, winged};
 use nalgebra::{Matrix3, Matrix3xX};
 use serde::{Deserialize, Serialize};
 use solid::{Solid, Spot, Tile};

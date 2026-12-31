@@ -7,7 +7,7 @@ use gravity_environment::Air;
 use gravity_spatial::{Point, Rotation, Vec3, rotation};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 pub(crate) const PARTS_LIMIT: usize = 32_768;
@@ -53,7 +53,13 @@ struct Summary {
     rest_m2: f64,
 }
 
+// The wing and pressure laws overlap most strongly between Mach 1.2 and 3.
+// A small table of measured control moments gives the pilot assist the
+// gain of this particular hull without six extra reads per flight step.
+const MACH: [f64; 11] = [1.2, 1.5, 1.8, 2.1, 2.4, 2.7, 3., 4., 6., 10., 25.];
+
 pub(crate) struct Design {
+    control: [OnceCell<Vec3>; MACH.len()],
     hull: Hull,
     pub frame: Frame,
     hinges: Vec<Hinge>,
@@ -158,6 +164,7 @@ impl Design {
             Vec3::new(middle.x, middle.y, out * far.fold(f64::MIN, f64::max))
         };
         let mut made = Self {
+            control: std::array::from_fn(|_| OnceCell::new()),
             probes: [rear, middle, front, side(-1.), side(1.)],
             hinges,
             frame: Frame::new(&hull, shapes),
@@ -233,6 +240,46 @@ impl Design {
         })
     }
 
+    /// Full-stick moment per Pa, nose first. This is used for control
+    /// allocation only. The actual moment always comes from the moving
+    /// parts in the local flow, including any loss or damage.
+    fn reach(&self, mach: f64) -> Result<Vec3, String> {
+        let node = |i: usize| {
+            if i == 0 {
+                return Ok::<_, String>(self.summary.reach_m3);
+            }
+            if let Some(&reach) = self.control[i].get() {
+                return Ok(reach);
+            }
+            let air = Air {
+                density_kg_m3: 1.2,
+                sound_m_s: 340.,
+                temperature_k: 288.,
+                velocity_m_s: Vec3::zeros(),
+                until_us: i64::MAX,
+            };
+            let moment = |stick: Vec3| {
+                let turns: Vec<_> = self.hinges.iter().map(|h| h.target(stick)).collect();
+                let speed = Vec3::x() * (air.sound_m_s * MACH[i]);
+                let r = self.read([air; 5], speed, Vec3::zeros(), &turns, None)?;
+                Ok::<_, String>(r.load.torque_nm / r.dynamic_pressure_pa)
+            };
+            let mut reach = Vec3::zeros();
+            for i in 0..3 {
+                let mut stick = Vec3::zeros();
+                stick[i] = 1.;
+                reach[i] = 0.5 * (moment(stick)? - moment(-stick)?)[i];
+            }
+            Ok(*self.control[i].get_or_init(|| reach))
+        };
+        if mach <= MACH[0] {
+            return Ok(self.summary.reach_m3);
+        }
+        let i = MACH.partition_point(|&m| m < mach).min(MACH.len() - 1);
+        let fraction = ((mach - MACH[i - 1]) / (MACH[i] - MACH[i - 1])).min(1.);
+        Ok(node(i - 1)?.lerp(&node(i)?, fraction))
+    }
+
     /// What the air finds without these parts.
     fn without(&self, lost: Vec<usize>) -> Result<Option<Rc<Loss>>, String> {
         if lost.is_empty() {
@@ -282,6 +329,10 @@ impl Design {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
+    /// Blend in the equivalent blunt forebody during entry. A general
+    /// airframe does not carry the Kestrel's entry panel.
+    #[serde(default)]
+    entry_panel: bool,
     attitude_xyzw: [f64; 4],
     omega_rad_s: [f64; 3],
     /// Requested torque about body +X nose, +Y up, +Z right, -1 to 1.
@@ -300,6 +351,8 @@ pub(crate) struct Input {
 #[derive(Serialize)]
 pub(crate) struct Loads {
     flaps_rad: Vec<f64>,
+    /// Nominal full-stick torque per Pa at the measured Mach number.
+    reach_m3: Vec3,
     /// Mean over the step, body axes. Pass it to `steer`.
     air_rad_s2: [f64; 3],
     /// Angle of attack and of slip. Both are zero nose first.
@@ -310,6 +363,7 @@ pub(crate) struct Loads {
 }
 
 pub(crate) struct Airframe {
+    pub entry_panel: bool,
     design: Rc<Design>,
     attitude: Rotation,
     omega: Vec3,
@@ -342,6 +396,7 @@ impl Airframe {
             }
         }
         Ok(Self {
+            entry_panel: q.entry_panel,
             attitude,
             omega: q.omega_rad_s.into(),
             stick,
@@ -380,6 +435,7 @@ impl Airframe {
         velocity: Vec3,
         elapsed: f64,
         air: [Air; 5],
+        entry: Option<(f64, Vec3)>,
     ) -> Result<(Vec3, Vec3), String> {
         let turn = self.attitude(elapsed);
         let air = air.map(|a| Air {
@@ -391,7 +447,18 @@ impl Airframe {
         let r = self
             .design
             .read(air, velocity, self.omega, &flaps, self.loss.as_deref())?;
-        let (force, torque) = (turn * r.load.force_n, r.load.torque_nm);
+        let (mut force, mut torque) = (turn * r.load.force_n, r.load.torque_nm);
+        if let Some((share, panel)) = entry {
+            // Replace only the *neutral* load. The correction is the
+            // difference made by the shield, not another layer of drag.
+            // The moving hinges, rotational damping, gusts and lost parts
+            // retain their own measured differences at every Mach number.
+            let neutral = self
+                .design
+                .read([air[1]; 5], velocity, Vec3::zeros(), &[], None)?;
+            force += (panel - turn * neutral.load.force_n) * share;
+            torque -= neutral.load.torque_nm * share;
+        }
         if !force.norm().is_finite() || !torque.norm().is_finite() {
             return Err("airframe load overflow".into());
         }
@@ -404,17 +471,25 @@ impl Airframe {
 
     /// `flow` is the velocity through the air and `torque` the mean in body
     /// axes.
-    pub fn loads(&self, elapsed: f64, flow: Vec3, force: Vec3, torque: Vec3) -> Loads {
+    pub fn loads(
+        &self,
+        elapsed: f64,
+        flow: Vec3,
+        sound_m_s: f64,
+        force: Vec3,
+        torque: Vec3,
+    ) -> Result<Loads, String> {
         let along = flow.try_normalize(1e-9).unwrap_or_else(Vec3::zeros);
         let drag = -force.dot(&along);
         let v = self.attitude(elapsed).inverse_transform_vector(&flow);
-        Loads {
+        Ok(Loads {
+            reach_m3: self.design.reach(flow.norm() / sound_m_s)?,
             flaps_rad: self.flaps(elapsed),
             air_rad_s2: (torque / self.inertia).into(),
             angle_rad: [(-v.y).atan2(v.x), v.z.atan2(v.x)],
             lift_n: (force + along * drag).norm(),
             drag_n: drag,
-        }
+        })
     }
 }
 

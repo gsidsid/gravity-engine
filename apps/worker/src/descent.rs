@@ -89,7 +89,7 @@ struct Input {
     weather: WeatherLevel,
     #[serde(default)]
     /// Parts of the craft. Their loads replace the drag of the equivalent
-    /// panel, which then only sets the heat.
+    /// panel unless the craft also carries the blunt entry panel.
     airframe: Option<airframe::Input>,
     /// Drag coefficient of a slender hull that flies nose first below the
     /// speed of sound. Leave it out for a blunt capsule.
@@ -494,7 +494,19 @@ impl Descent<'_> {
         let at = |offset: Vec3| self.air(b.r_m + offset, elapsed);
         let [rear, middle, front, left, right] = f.probes(elapsed);
         let air = [at(rear)?, at(middle)?, at(front)?, at(left)?, at(right)?];
-        f.read(b.v_m_s, elapsed, air)
+        let middle = air[1];
+        let flow = b.v_m_s - middle.velocity_m_s;
+        let pressure_share = 1. - gravity_aero::hull::winged(flow.norm() / middle.sound_m_s);
+        // The same pressure transition as the wing model, restricted to
+        // the forebody's projected coverage. A tail-first entry sees the
+        // full exposed hull. Thermal coverage is independent of the stick.
+        let entry = if f.entry_panel && pressure_share > 0. && flow.dot(&self.nose) > 0. {
+            let (panel, coverage) = self.exchange_in(middle, b, elapsed)?;
+            Some((pressure_share * coverage, panel.load.force_n))
+        } else {
+            None
+        };
+        f.read(b.v_m_s, elapsed, air, entry)
     }
 
     /// The same at the start and at the end of a trial. The solver takes a
@@ -693,6 +705,11 @@ impl Descent<'_> {
         let accel = force / self.dry;
         let speed = self.relative(s.body).norm() + (12. + accel) * dt;
         let push = match &self.frame {
+            // A panel replaces the neutral load, so the triangle bound
+            // includes the measured parts, the neutral parts and the disk.
+            Some(f) if f.entry_panel => {
+                2. * f.most_force_n(1.22, speed) + 0.5 * 1.22 * 36. * 1.35 * speed.powi(2)
+            }
             Some(f) => f.most_force_n(1.22, speed),
             None => 0.5 * 1.22 * 36. * 1.35 * speed.powi(2),
         };
@@ -809,8 +826,9 @@ impl Descent<'_> {
                 } else {
                     torque
                 };
-                let flow = s.body.v_m_s - self.air(s.body.r_m, s.elapsed)?.velocity_m_s;
-                Ok::<_, String>(f.loads(s.elapsed, flow, force, mean))
+                let air = self.air(s.body.r_m, s.elapsed)?;
+                let flow = s.body.v_m_s - air.velocity_m_s;
+                f.loads(s.elapsed, flow, air.sound_m_s, force, mean)
             })
             .transpose()?;
         let impact_speed = environment.map_or_else(|| w.norm(), |e| e.speed_m_s);
@@ -1106,6 +1124,39 @@ mod tests {
         let mut q = request(3000., [0., 600., 0.], 0., 0., east);
         q["slender_drag"] = json!(0.);
         assert!(run(&q.to_string()).is_err());
+    }
+
+    #[test]
+    fn entry_panel_keeps_the_real_flap_moment_through_the_shock_transition() {
+        let fly = |speed: f64, height: f64, panel: bool, stick: f64| {
+            let mut q = winged([0., 0., stick], true);
+            q["airframe"]["entry_panel"] = json!(panel);
+            q["airframe"].as_object_mut().unwrap().remove("flaps_rad");
+            let r = R + height;
+            q["state"]["position_m"] = json!([r, 0., 0.]);
+            q["state"]["velocity_m_s"] = json!([0., SPIN * r + speed, 0.]);
+            tick(&mut q, 0., 0.)
+        };
+        let pitch = |t: &Value| t["airframe"]["air_rad_s2"][2].as_f64().unwrap();
+        assert_eq!(fly(150., 3000., true, 1.), fly(150., 3000., false, 1.));
+        // The pressure on the neutral craft is the blunt disk. Deflecting
+        // the elevons still produces their own equal and opposite moments.
+        let rest = fly(1800., 40_000., true, 0.);
+        let area = rest["airframe"]["drag_n"].as_f64().unwrap()
+            / rest["dynamic_pressure_pa"].as_f64().unwrap();
+        assert!((area - 22. * 1.35).abs() < 0.01, "{area}");
+        for speed in [450., 700., 899., 900., 901., 1200., 1800., 3000.] {
+            let turn = |panel| {
+                pitch(&fly(speed, 40_000., panel, 1.)) - pitch(&fly(speed, 40_000., panel, -1.))
+            };
+            let actual = turn(true);
+            assert!(actual > 1e-5 && (actual - turn(false)).abs() < 1e-8);
+        }
+        let nominal = |t: &Value| t["airframe"]["reach_m3"][2].as_f64().unwrap();
+        assert!(nominal(&rest) < nominal(&fly(150., 3000., true, 0.)));
+        let thin = pitch(&fly(1800., 80_000., true, 1.));
+        assert!(thin > 0. && thin < pitch(&fly(1800., 40_000., true, 1.)));
+        assert_eq!(pitch(&fly(1800., 121_000., true, 1.)), 0.);
     }
 
     #[test]
@@ -1411,7 +1462,12 @@ mod tests {
             let r = Pull::GLOBE.r + 120_000.;
             q["state"]["position_m"] = json!([r - 500. * dt, 0., 0.]);
             q["world"] = json!({"theme":"dune","seed":2026,"port":false,"globe":true});
-            assert!(tick(&mut q, 0., 0.)["dynamic_pressure_pa"].as_f64().unwrap() > 0.);
+            assert!(
+                tick(&mut q, 0., 0.)["dynamic_pressure_pa"]
+                    .as_f64()
+                    .unwrap()
+                    > 0.
+            );
             let out = tick(&mut q, dt, 0.);
             assert!(out["state"]["position_m"][0].as_f64().unwrap() > r);
             assert_eq!(out["dynamic_pressure_pa"], 0.);

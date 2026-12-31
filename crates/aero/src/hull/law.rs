@@ -142,7 +142,7 @@ pub(super) fn lee(sine: f64) -> f64 {
 }
 
 /// Share of the wing model in the force of a lifting part.
-pub(super) fn winged(mach: f64) -> f64 {
+pub fn winged(mach: f64) -> f64 {
     1. - fade((mach - 1.2) / 1.8)
 }
 
