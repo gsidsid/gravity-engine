@@ -115,7 +115,7 @@ test('a stationary view retains consecutive foliage through native phase wrap an
   floats[88] = 10
   floats[89] = 8
   floats[108] = .01
-  floats[119] = 1
+  floats[116] = floats[119] = 1
   const lens = { foliage: true }
   const screen = { m: new Float32Array(16) }
   const fields = { screen, siteBefore: screen, lit: { width: 10, height: 8 }, jitter: [.1,0], gale: 0, gain: 1 }

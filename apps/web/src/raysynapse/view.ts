@@ -2,6 +2,15 @@ import type { Lens } from './raster.ts'
 import type { LightFrame } from '../sandbox/light/pipeline.ts'
 import type { frameBudget } from '../sandbox/optics/budget.ts'
 
+// RaySynapse meters EV100 = log2(8 * luminance) and uses 2^-EV / 1.2.
+// At the bright end the authored daylight response is already correct.
+// Open at most a little over one stop in shadow, tapering out at sunset.
+const compensation = -.18
+const maximum = compensation - Math.log2(1.2)
+const latitude = Math.log2(2.1)
+export const daylightExposure = { compensation, maximum, low: .1, high: .9, brighter: 4, darker: 2 }
+export const daylightMinimum = (day: number) => maximum - latitude * day
+
 /** The orbital sun and the colour of the atmosphere move every tick.
  * RaySynapse normally treats even a last-bit change as a new take.
  * Give it an explicit cut for discontinuities, including a new inspection
@@ -154,9 +163,15 @@ export function readLens(lens: Lens, bytes: Uint8Array, offset: number, size: nu
   if (size !== 1024) throw Error('Unexpected RaySynapse frame layout')
   const f = new Float32Array(bytes.buffer, bytes.byteOffset + offset, 120)
   const width = f[88], height = f[89], jx = f[108], jy = -f[109]
+  // configurePhotometry writes gain and attachment scale to reserved[1].
+  // Match transport.slang for all custom surfaces. Resolve removes scale
+  // before the histogram and display passes divide out the pre-exposure.
+  const gain = f[116], scale = f[119]
+  const preExposure = Math.fround(gain * scale)
   if (!(width >= 1 && height >= 1 && Number.isInteger(width) && Number.isInteger(height) &&
       f[100] >= 0 && f[100] < 1 && Number.isInteger(f[101]) && f[101] >= 0 && f[101] < 1024 &&
-      Math.abs(width * jx) <= .501 && Math.abs(height * jy) <= .501 && f[119] > 0 && Number.isFinite(f[119])))
+      Math.abs(width * jx) <= .501 && Math.abs(height * jy) <= .501 &&
+      gain > 0 && scale > 0 && preExposure > 0 && Number.isFinite(preExposure)))
     throw Error('Invalid RaySynapse camera constants')
   lens.width = width
   lens.height = height
@@ -164,5 +179,5 @@ export function readLens(lens: Lens, bytes: Uint8Array, offset: number, size: nu
   lens.jy = jy
   lens.feedback = f[100]
   lens.phase = f[101]
-  lens.preExposure = f[119]
+  lens.preExposure = preExposure
 }

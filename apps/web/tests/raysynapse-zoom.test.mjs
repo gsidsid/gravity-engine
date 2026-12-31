@@ -15,11 +15,13 @@ function observeHistory() {
     const [buffer, , data, start = 0] = args
     if (buffer.label === 'Frame constants') {
       // As in readLens(), Emdawn passes the Wasm heap as bytes.
-      const frame = new Float32Array(data.buffer, data.byteOffset + start, 102)
-      latest = { eye: [...frame.subarray(64,67)], weight: frame[100], age: frame[101] }
+      const frame = new Float32Array(data.buffer, data.byteOffset + start, 120)
+      latest = { eye: [...frame.subarray(64,67)], weight: frame[100], age: frame[101],
+        gain: frame[116], attachment: frame[119] }
     }
     if (latest && buffer.label === 'RaySynapse • planetary surfaces') {
-      camera = { ...latest, near: new Float32Array(data, start, 73)[72] }
+      const surface = new Float32Array(data, start, 88)
+      camera = { ...latest, near: surface[72], surfaceScale: surface[87] }
       latest = undefined
     }
     return write.apply(this, args)
@@ -37,6 +39,9 @@ function summarize(records) {
     assert(frame && Number.isInteger(frame.age) && frame.age >= 0 && frame.age < 1024 && frame.near > 0,
       'Missing flight camera')
     assert(frame.weight >= 0 && frame.weight < 1, 'Unexpected native history weight')
+    assert(frame.gain > 0 && frame.attachment > 0)
+    assert.equal(frame.surfaceScale, Math.fround(frame.gain * frame.attachment),
+      'The custom surface diverged from the native exposed radiance')
     if (!frame.weight) {
       assert.equal(frame.age, 1, 'A new shot must start at sample one')
       resets++
@@ -51,12 +56,14 @@ function summarize(records) {
 }
 
 test('the zoom audit distinguishes a wrapped sample from a new shot', () => {
-  const record = (age, weight = .88) => ({ age, weight, near: .12, eye: [1,2,3] })
+  const record = (age, weight = .88) => ({ age, weight, near: .12, eye: [1,2,3],
+    gain: 2, attachment: .25, surfaceScale: .5 })
   const sequence = [record(1023), record(0), record(1), record(2), record(1,0)]
   assert.equal(summarize(sequence).resets, 1)
   assert.throws(() => summarize(sequence.slice(2).concat(record(4,0))))
   assert.throws(() => summarize(sequence.slice(2).concat(record(1))))
   assert.throws(() => summarize(sequence.slice(2).concat(record(1024))))
+  assert.throws(() => summarize([{ ...sequence[0], surfaceScale: .25 }, ...sequence.slice(1)]), /radiance/)
 })
 
 const production = process.argv.indexOf('--production')
@@ -135,4 +142,18 @@ if (production >= 0) test('history follows the active flight rig through drag, c
     if (key === 'orbit' || key === 'return') assert(nearChanges > 3, 'The lens did not traverse the orbit ramp')
     assert(resets < .6 * moves, key + ' repeatedly lost history during a smooth move')
   }
+
+  // The orbital rig stays at unity. Also observe a dark ground view
+  // through several frames of native histogram feedback and motion.
+  await page.goto(new URL('/sandbox.html?flight=spaceport&follow=tanker', server.resolvedUrls.local[0]).href)
+  await page.waitForSelector('#space[data-renderer=raysynapse][data-state=ready]', { timeout: 120000 })
+  if (await button('Resume flight').count()) await page.keyboard.press('KeyP')
+  await button('Pause flight').waitFor()
+  await take('tanker', 72)
+  const gains = await page.evaluate(() => window.flightHistory.slice(-24).map(frame => frame.gain))
+  assert.equal(await page.locator('main.sandbox').getAttribute('data-follow'), 'tanker')
+  assert(gains.every(g => g >= .999 && g <= 2.101), 'Daylight exposure out of bounds')
+  assert(gains.some(g => g > 1.05), 'The exposure audit did not exercise a non-unity gain')
+  t.diagnostic('Tanker gain range ' + Math.min(...gains).toFixed(3) + ' to ' + Math.max(...gains).toFixed(3))
+  assert.deepEqual(errors, [])
 })

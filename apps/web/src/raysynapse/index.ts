@@ -6,7 +6,7 @@ import type { LightFrame } from '../sandbox/light/pipeline'
 import { Navigation } from './navigation.ts'
 import { flightShader } from './display.ts'
 import { FlightShot, SurfacePass, type Fields, type Lens } from './raster.ts'
-import { AdaptiveScale, LightingHistory, readLens } from './view.ts'
+import { AdaptiveScale, daylightExposure, daylightMinimum, LightingHistory, readLens } from './view.ts'
 import type { frameBudget } from '../sandbox/optics/budget.ts'
 
 type FlightRenderer = Renderer & { selectFlightView(): void }
@@ -75,12 +75,7 @@ export class RaySynapse {
       lighting: { clear: [0, 0, 0, 1] },
       effects: {
         feedback: .88, continuousLighting: true,
-        // Map the middle of the daylight histogram to .14. Ignore the
-        // brightest lights and deepest shadows. Gain is limited to 1–2.9.
-        exposure: {
-          mode: 'manual', compensation: .43, minimum: -1.36, maximum: .167,
-          low: .1, high: .9, brighter: 4, darker: 2,
-        },
+        exposure: { mode: 'manual', ...daylightExposure, minimum: daylightMinimum(1) },
         finish: { filmic: true, contrast: 1, saturation: 1, bloomFilter: 'pyramid', bloom: .14, sharpen: .3 },
       },
       onError: error => {
@@ -168,7 +163,7 @@ export class RaySynapse {
     const day = frame.haze[0] && !frame.cabin && !view ? Math.min(1, Math.max(0, frame.sunward.y * 8 - .2)) : 0
     const meter = r.effects.exposure
     meter.mode = day ? 'automatic' : 'manual'
-    if (day) meter.minimum = .167 - 1.527 * day
+    if (day) meter.minimum = daylightMinimum(day)
     const finish = r.effects.finish
     finish.filmic = !view
     finish.sharpen = view ? 0 : scale === 'native' ? .3 : .52

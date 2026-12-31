@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import { unpack } from 'raysynapse/dist/shaders.js'
 import { flightSource } from '../scripts/raysynapse.ts'
 import { flightShader } from '../src/raysynapse/display.ts'
-import { AdaptiveScale, LightingHistory, readLens, Recovery, selectScale } from '../src/raysynapse/view.ts'
+import { AdaptiveScale, daylightExposure, daylightMinimum, LightingHistory, readLens, Recovery, selectScale } from '../src/raysynapse/view.ts'
 import { frameBudget } from '../src/sandbox/optics/budget.ts'
 import { lensMesh } from '../src/raysynapse/navigation.ts'
 import { withGPU } from './gpu-fixture.mjs'
@@ -68,6 +68,19 @@ test('orbital sun drift keeps history, lighting jumps and inspection changes sta
   assert.equal(frame(1.5, .005), true)
 })
 
+test('the daylight meter leaves bright skies alone and eases shadow gain through sunset', () => {
+  const { compensation, maximum } = daylightExposure
+  const gain = (day, luminance) => {
+    const ev = Math.min(maximum, Math.max(daylightMinimum(day), Math.log2(8 * luminance)))
+    return 2 ** (compensation - ev) / 1.2
+  }
+  assert.ok(Math.abs(gain(1, .6) - 1) < 1e-6)
+  assert.ok(Math.abs(gain(0, .01) - 1) < 1e-6)
+  assert.ok(Math.abs(gain(.5, .01) - Math.sqrt(2.1)) < 1e-6)
+  assert.ok(Math.abs(gain(1, .01) - 2.1) < 1e-6)
+  assert.ok(gain(1, .07) > 1.25 && gain(1, .07) < 1.4)
+})
+
 test('native camera uploads are borrowed, upper-left, subpixel and exact-size', () => {
   const bytes = new Uint8Array(1200)
   const f = new Float32Array(bytes.buffer, 80, 256)
@@ -77,14 +90,17 @@ test('native camera uploads are borrowed, upper-left, subpixel and exact-size', 
   f[101] = 6
   f[108] = -.25 / f[88]
   f[109] = .5 / f[89]
-  f[119] = 1
+  f[116] = 2
+  f[119] = .25
   const lens = {}
   readLens(lens, bytes.subarray(24), 56, 1024)
-  assert.deepEqual(lens, { width: 1280, height: 720, phase: 6, feedback: f[100], jx: f[108], jy: -f[109], preExposure: 1 })
-  for (const [index, invalid] of [[100,-.1],[100,1],[101,.5],[101,-1],[101,1024]]) {
+  assert.deepEqual(lens, { width: 1280, height: 720, phase: 6, feedback: f[100], jx: f[108], jy: -f[109], preExposure: .5 })
+  for (const [index, invalid] of [[100,-.1],[100,1],[101,.5],[101,-1],[101,1024],
+    [116,0],[116,NaN],[116,Infinity],[119,0],[119,Infinity],[119,NaN],[119,2 ** 127]]) {
     const saved = f[index]
     f[index] = invalid
     assert.throws(() => readLens(lens, bytes, 80, 1024), /Invalid/)
+    assert.equal(lens.preExposure, .5)
     f[index] = saved
   }
   f[108] = NaN
