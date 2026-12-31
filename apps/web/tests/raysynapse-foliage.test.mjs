@@ -7,7 +7,7 @@ import { withGPU } from './gpu-fixture.mjs'
 
 test('an unresolved crown keeps its actual profile, stem, light and seasonal pigments', () => {
   const { vertexSource: v, fragmentSource: f } = crowns
-  assert.ok(v.includes('profileShare(centreW,bound,height,uniforms.detailGrain,abs(look.y))'))
+  assert.ok(v.includes('profileShare(centreW,bound,height,uniforms.detailGrain,abs(look.y),cone)'))
   assert.ok(v.includes('if (round > -.5 && fronds == 0.)'))
   assert.ok(f.indexOf('branchGrain(grain,form.z') < f.indexOf('return profile(grain,dx,dy)'))
   assert.ok(f.indexOf('return profile(grain,dx,dy)') < f.indexOf('let closest ='))
@@ -41,7 +41,7 @@ if (process.argv.includes('--gpu')) test('zoom preserves snow, open fronds and v
   let reductions = 0
   for (const name of Object.keys(samples).filter(n => n.endsWith('.0'))) {
     const [kind,mode] = name.split('.')
-    const levels = [0,1,2,3].map(i => samples[kind+'.'+mode+'.'+i])
+    const levels = Array.from({length:8},(_,i) => samples[kind+'.'+mode+'.'+i])
     if (kind === 'palm' || mode === 'overhead' || mode === 'snow') {
       for (const rows of levels.slice(1)) assert.deepEqual(rows, levels[0], name)
       continue
@@ -51,7 +51,7 @@ if (process.argv.includes('--gpu')) test('zoom preserves snow, open fronds and v
       if (mode === 'wet') assert.equal(s.wet,s.leaves*127,name)
     }
     if (mode !== 'side' && mode !== 'body') continue
-    assert.notDeepEqual(levels[0],levels[3],name)
+    assert.notDeepEqual(levels[0],levels.at(-1),name)
     reductions++
     const first = mean(levels[0],'area')
     const stats = levels.map(rows => [mean(rows,'area'),mean(rows,'y'),mean(rows,'lit')])

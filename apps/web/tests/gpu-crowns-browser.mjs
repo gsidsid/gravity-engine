@@ -124,7 +124,8 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       const modes = ['side','overhead','snow','wind','wet']
       if (id === 'oak') modes.push('winter','body')
       for (const mode of modes) {
-        for (const [step,grain] of [.0004,.0007,.00084,.001].entries()) {
+        // Span both conifer and broadleaf handovers with the same lens.
+        for (const [step,grain] of [.00017,.00024,.00028,.00034,.0004,.0007,.00084,.001].entries()) {
           const frames = mode === 'side' || mode === 'body' ? 8 : 1
           const summary = []
           for (let i = 0; i < frames; i++) {

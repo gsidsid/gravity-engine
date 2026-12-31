@@ -181,7 +181,7 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
   if (round > -.5 && fronds == 0.) {
     let bound = height*length(vec2f(halfHeight,broad));
     let centreW = (uniforms.worldViewProjection*vec4f(base + vec3f(0.,(centre - .022)*height,0.),1.)).w;
-    let share = profileShare(centreW,bound,height,uniforms.detailGrain,abs(look.y));
+    let share = profileShare(centreW,bound,height,uniforms.detailGrain,abs(look.y),cone);
     vertexOutputs.cardAt = vec3f(atan2(right.z,right.x)*.159154943,inverseSqrt(max(.3,1. - .85*look.y*look.y)),share);
   }
   vertexOutputs.view = look;
