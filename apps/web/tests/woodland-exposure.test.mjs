@@ -55,7 +55,8 @@ test('compact broadleaf sprays meet the card pigment without changing close tree
   // Factor out the individual-leaf gain once. Keep the sampled vein,
   // leaf hue, normal and sunlight on each branch through the transfer.
   assert.ok(crown.fragmentSource.includes('hue.rgb*select(select(1.04,.98,conifer),1.12,genes)*tone'))
-  assert.ok(limb.vertexSource.includes('mix(tint,leaf*(1.12/1.2)*tone,select(1. - bare,1.,genes)*smoothstep(47.,92.,d))'))
+  assert.ok(limb.vertexSource.includes('let pigment = select(.88,1.12/1.2,genes)'))
+  assert.ok(limb.vertexSource.includes('mix(tint,leaf*pigment*tone,select(1. - bare,1.,genes)*smoothstep(47.,92.,d))'))
   assert.ok(limb.fragmentSource.includes('skin*mix(1.,1.2,blade.share)'))
   assert.ok(limb.fragmentSource.includes('tone *= blade.hue;'))
   assert.ok(limb.fragmentSource.includes('Plant(normalize(normal),tone'))

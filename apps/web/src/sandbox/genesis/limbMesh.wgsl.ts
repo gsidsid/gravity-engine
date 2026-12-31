@@ -132,7 +132,7 @@ fn spray(row: i32, first: vec4u, c: i32, eye: vec3f, d: f32, height: f32, leaf: 
   let nth = c - sticks;
   let available = max(${kept.least}.,${kept.most}.*min(1.,pow(${kept.from}./d,${kept.power})));
   let merge = smoothstep(${sprays.fine},${sprays.coarse},d*uniforms.detailGrain);
-  let many = max(${sprays.floor}.,available*mix(1.,${sprays.share},merge));
+  let many = max(${kept.least}.,available*mix(1.,${sprays.share},merge));
   let open = select(saturate((many - f32(nth))/(.15*many)),1. - smoothstep(70. + 30.*bare,100. + 30.*bare,d),nth < 0);
   if (open <= 0.) { return Part(); }
   var w = textureLoad(limbs,vec2i(1 + select(nth%count,c,nth < 0),row),0);
@@ -179,7 +179,10 @@ fn spray(row: i32, first: vec4u, c: i32, eye: vec3f, d: f32, height: f32, leaf: 
   }
   var mid = branch + (out*.8 + way*.6)*reach*share;
   if (broad) { mid.y -= min(.3,.45*droop)*l*share*s; }
-  let radius = select(3.1,2.2,broad)*width/sqrt(many)*clamp(l/(select(.6,.8,broad)*width),.4,select(1.6,.95,broad));
+  // Larger sprays overlap less. Correct the extra silhouette measured
+  // on conifers and broadleaf trees, leaving fully resolved ones alone.
+  let overlap = 1. - select(.18,.1,broad)*(1. - many/available);
+  let radius = overlap*select(3.1,2.2,broad)*width/sqrt(many)*clamp(l/(select(.6,.8,broad)*width),.4,select(1.6,.95,broad));
   let one = max(select(droop,1.1*leaf,broad),.0013*d)/height;
   let breadth = max(.75,radius/one);
   let size = breadth*one*open*(1. - .6*bare)*mix(1.,select(.72,.82,broad) - .26*abs(eye.y),smoothstep(84.,194.,d));

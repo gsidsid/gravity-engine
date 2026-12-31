@@ -121,7 +121,10 @@ fn build() {
     if (broad && d > ${handover.near[1]}.) {
       let rim = saturate(length(blade.position.xz)/max(.02,width));
       let tone = crownToneAt(rim,0.,saturate(h));
-      tint = mix(tint,leaf*(1.12/1.2)*tone,select(1. - bare,1.,genes)*smoothstep(${handover.near[1]}.,${handover.far[0]}.,d));
+      // The original species pass through natural() in the fragment.
+      // Match that response to the surveyed crown as sprays broaden.
+      let pigment = select(.88,1.12/1.2,genes);
+      tint = mix(tint,leaf*pigment*tone,select(1. - bare,1.,genes)*smoothstep(${handover.near[1]}.,${handover.far[0]}.,d));
     }
   } else {
     if (open) { body = vec2f(1.,mix(1.,blade.profile.y*1.604,.6)); }

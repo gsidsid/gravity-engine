@@ -18,10 +18,10 @@ export const quadsFrom = (d: number) => 4 + (d < 190 ? 40 : 0) + Math.ceil(bunch
 // A spray is a small group of leaves. Once the spacing between leaves
 // falls below the projected pixel, widen the remaining sprays to keep
 // their combined area. The atlas, the boughs and the tree stay put.
-export const sprays = { fine: .024, coarse: .064, share: .34, floor: 18 } as const
+export const sprays = { fine: .024, coarse: .064, share: .34 } as const
 export function sprayCount(d: number, pixel: number) {
   const t = smooth((d * pixel - sprays.fine) / (sprays.coarse - sprays.fine))
-  return Math.max(sprays.floor, bunchesAt(d) * (1 - t * (1 - sprays.share)))
+  return Math.max(kept.least, bunchesAt(d) * (1 - t * (1 - sprays.share)))
 }
 
 /** Upper bound for the index prefix consumed by spray() at any distance

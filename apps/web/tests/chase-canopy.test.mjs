@@ -7,7 +7,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { branchEnd, branchSurvey, handover } from '../src/sandbox/genesis/branchSurvey.ts'
 import { pack } from '../src/sandbox/genesis/far.ts'
 import { bunchesAt, quadsFrom, sprayCount, sprayQuads } from '../src/sandbox/genesis/farview.ts'
-import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
+import { adopt, grain, look, seen } from '../src/sandbox/view/detail.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -42,13 +42,13 @@ test('sprays merge continuously as leaves fall below a pixel and the draw always
   assert.equal(sprayCount(13, pixel), bunchesAt(13))
   assert.equal(sprayCount(50, pixel * .25), bunchesAt(50))
   assert.ok(sprayQuads(46, pixel * 1.5) < .5 * quadsFrom(46))
-  assert.equal(sprayCount(900, pixel), 18)
+  assert.equal(sprayCount(900, pixel), 36)
   for (const grain of [0, pixel * .25, pixel, 1.5 * pixel, .01]) {
     let previous = Infinity
     for (let i = 0; i <= 4000; i++) {
       const d = i / 10
       const count = sprayCount(d, grain)
-      assert.ok(count <= previous && count >= 18)
+      assert.ok(count <= previous && count >= 36)
       assert.ok(Math.abs(sprayCount(d + .0001, grain) - count) < .01)
       const needed = 4 + (d < 130 ? 40 : 0) + Math.ceil(count)
       assert.ok(sprayQuads(d, grain) >= needed)
@@ -132,17 +132,21 @@ test('an asynchronous branch replaces its own crown only while drawn, including 
   face(1)
   assert.equal(arrival, 47)
   assert.equal(flag, 3)
-  assert.equal(forest.stats.triangles, 46)
+  assert.equal(forest.stats.triangles, 80)
+  const near = () => forest.update(0, 0, 195, gaze, eye.cone)
+  near()
+  const merged = forest.stats.triangles
+  assert.equal(merged, 2 * sprayQuads(67, grain()))
   const originalLens = seen()
   try {
     // A zoom without movement must restore the full branch prefix.
     look(.03, 1080)
-    face(1)
-    assert.equal(forest.stats.triangles, 80)
+    near()
+    assert.ok(forest.stats.triangles > 2 * merged)
     assert.equal(flag, 3)
   } finally { adopt(originalLens) }
-  face(1)
-  assert.equal(forest.stats.triangles, 46)
+  near()
+  assert.equal(forest.stats.triangles, merged)
   face(-1)
   assert.equal(flag, 0)
   face(1)
