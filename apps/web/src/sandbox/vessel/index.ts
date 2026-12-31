@@ -13,9 +13,10 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Shell } from './geometry'
-import { uploadShell } from './upload'
+import { uploadPlate } from './upload'
 import { finish } from './finish'
-import { chassis } from './hull'
+import { flightHull, hullParts } from './hull'
+import { stock } from './stock.ts'
 import { exhaust } from './plume'
 import { driveHeat, drivePower, registerDrive } from './driveHeat.ts'
 import { type Pod, moduleShell } from './pods'
@@ -52,19 +53,18 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   let surfaces: { mesh: Mesh; pivot: Vector3; axis: Vector3; angle: number; at?: Triple }[] = []
   let intact = true
   function createChassis() {
-    const body = new Shell(true)
-    const side = () => ({ elevon: new Shell(true), rudder: new Shell(true) })
-    const [left, right] = [side(), side()]
-    chassis(body, shape, [left, right])
+    const packed = stock.group(hullParts, shape)
+    const [body, ...moving] = packed ?? flightHull(shape)
+    const canvas = scene.getEngine().getRenderingCanvas()
+    if (canvas?.dataset) canvas.dataset.kestrel = packed ? 'stock' : 'generated'
     const lines = hingeLines(shape)
-    surfaces = [left.elevon, right.elevon, left.rudder, right.rudder].map((shell, i) => {
-      const name = (i % 2 ? 'right ' : 'left ') + (i < 2 ? 'elevon' : 'rudder')
-      const mesh = uploadShell(shell, 'Kestrel • ' + name, root, scene, coat.material, 'plates')
+    surfaces = moving.map((shell, i) => {
+      const mesh = uploadPlate(shell, hullParts[i + 1], root, scene, coat.material)
       const [from, to] = lines[i].map((p) => Vector3.FromArray(p))
       expose(mesh)
       return { mesh, pivot: from, axis: to.subtract(from).normalize(), angle: 0 }
     })
-    const mesh = uploadShell(body, 'Kestrel • flight chassis', root, scene, coat.material, 'plates', DetailMesh)
+    const mesh = uploadPlate(body, hullParts[0], root, scene, coat.material, DetailMesh)
     expose(mesh)
     return mesh
   }
@@ -216,9 +216,9 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   function fit(pod: Pod) {
     active = pod
     if (!modules.has(pod)) {
-      const shell = new Shell(true)
-      moduleShell(shell, pod, shape)
-      const mesh = uploadShell(shell, 'Kestrel • ' + pod, root, scene, coat.material, 'plates', DetailMesh)
+      const shell = stock.part(pod, shape) ?? new Shell(true)
+      if (shell instanceof Shell) moduleShell(shell, pod, shape)
+      const mesh = uploadPlate(shell, pod, root, scene, coat.material, DetailMesh)
       modules.set(pod, mesh)
       expose(mesh)
     }

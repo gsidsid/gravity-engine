@@ -6,12 +6,19 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Shell } from './geometry'
+import type { StockPart } from './stock.ts'
 
 // Apart from geometry.ts, so that a thread which only plans shapes does not
 // load the renderer.
 
 export function uploadShell(...input: Parameters<typeof shellMesh>) {
   return finish(shellMesh(...input))
+}
+
+export function uploadPlate(part: Shell | StockPart, name: string, parent: TransformNode,
+  scene: Scene, mat: Material, MeshType = Mesh) {
+  const data = 'position' in part ? part : finish(shellBuffers(part, 'plates'))
+  return installShell(data, 'Kestrel • ' + name, parent, scene, mat, true, MeshType)
 }
 
 /** The same, with pauses. */

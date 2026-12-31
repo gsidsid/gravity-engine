@@ -7,7 +7,8 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Shell, add, mul, along } from '../vessel/geometry'
-import { uploadShell } from '../vessel/upload'
+import { uploadPlate, uploadShell } from '../vessel/upload'
+import { stock } from '../vessel/stock.ts'
 import { vesselCoating } from '../vessel/environment'
 import { flightPaint as p } from '../vessel/finish'
 import { airflowOf } from '../particles/airflow'
@@ -72,23 +73,31 @@ function hardware(g: Shell, port: Port) {
   return at
 }
 
+export function jetShell(ports = layout()) {
+  const shell = new Shell(true)
+  for (const port of ports) hardware(shell, port)
+  return shell
+}
+
 function value(x: number) {
   return Number.isFinite(x) ? Math.max(-1, Math.min(1, x)) : 0
 }
 
 /** Render delivered, signed body torque. The actuator model owns valve timing. */
 export function createThrusters(scene: Scene, root: TransformNode) {
-  const shell = new Shell(true)
   const shared = vesselCoating(root)
   const casing = shared ?? new StandardMaterial('Kestrel • reaction clusters', scene)
   if (casing instanceof StandardMaterial) {
     casing.specularColor = new Color3(0.25, 0.32, 0.39)
     casing.specularPower = 48
   }
-  const nozzles = layout().map(port => {
-    return { at: hardware(shell, port), direction: port.direction, radius: .19, command: port.command }
+  const valves = layout()
+  const nozzles = valves.map(port => {
+    return { at: exitPoint(port), direction: port.direction, radius: .19, command: port.command }
   })
-  const ports = uploadShell(shell, 'Kestrel • attitude jets', root, scene, casing, shared ? 'plates' : 'plain')
+  const ports = shared
+    ? uploadPlate(stock.part('attitude jets') ?? jetShell(valves), 'attitude jets', root, scene, casing)
+    : uploadShell(jetShell(valves), 'Kestrel • attitude jets', root, scene, casing)
   mount(root, ports)
   const puffs = createExhaust(scene, root, 'Kestrel • attitude jets, gas', attitudeJet, nozzles, { recess: .2, small: true })
   mount(root, puffs.mesh, 'color')

@@ -1,5 +1,5 @@
 import { flightPaint as p } from './finish'
-import { type Shell, type Coating, type V, pi, add, mul, along, X } from './geometry'
+import { Shell, type Coating, type V, pi, add, mul, along, X } from './geometry'
 import { mix, ramp, pressureBody, resolveHull, defaultHull, type HullShape } from './shape'
 import { type Skin, skin, region, outward, pressure, recess, trace } from './skin'
 import { engines } from './drives'
@@ -238,6 +238,16 @@ function pressureSkin(g: Shell, s: number, shape: HullShape) {
   for (const t of [0.09, 0.21, 0.255, 0.684, 0.768, 0.922]) {
     trace(g, p.steel, (u) => tunnel(t + u * 0.015, 0.312, 0.019), 0.069, 2)
   }
+}
+
+// This order matches the flight model's hinge lines and detached parts.
+export const hullParts = ['flight chassis', 'left elevon', 'right elevon', 'left rudder', 'right rudder'] as const
+export function flightHull(shape: HullShape) {
+  const body = new Shell(true)
+  const side = () => ({ elevon: new Shell(true), rudder: new Shell(true) })
+  const left = side(), right = side()
+  chassis(body, shape, [left, right])
+  return [body, left.elevon, right.elevon, left.rudder, right.rudder]
 }
 
 /** `moving` takes the control surfaces of the left and the right side. */

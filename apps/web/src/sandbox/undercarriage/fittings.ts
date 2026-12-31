@@ -1,4 +1,4 @@
-import { type Shell, type V, type Axes, X, Y, Z, add, mul, unit, along, tau } from '../vessel/geometry'
+import { Shell, type V, type Axes, X, Y, Z, add, mul, unit, along, tau } from '../vessel/geometry'
 import { flightPaint as p } from '../vessel/finish'
 import { type Skin, pressure, skin, region, trace } from '../vessel/skin'
 import { pressureBody, defaultHull, ramp, mix } from '../vessel/shape'
@@ -7,6 +7,14 @@ import { landingGeometry, pin, shutter } from './layout'
 const sides = [-1, 1]
 const down: Axes = [[0, -1, 0], X, Z]
 const axle: Axes = [Z, X, Y]
+
+export function fittingShell(build: (shell: Shell, trim: boolean) => void) {
+  const shell = new Shell(true)
+  build(shell, false)
+  const coarse = shell.idx.length
+  build(shell, true)
+  return { shell, coarse }
+}
 
 // Follow the tangent of the bow before turning out to meet the wider
 // service rail. A return wraps the lower edge back into the pressure shell.

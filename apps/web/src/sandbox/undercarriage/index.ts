@@ -3,11 +3,12 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import { Shell } from '../vessel/geometry'
-import { uploadShell } from '../vessel/upload'
+import type { Shell } from '../vessel/geometry'
+import { stock, type StockPart } from '../vessel/stock.ts'
+import { uploadPlate } from '../vessel/upload'
 import { vesselCoating } from '../vessel/environment'
 import { visibility } from '../vessel/reveal'
-import { lamps, motors, wells } from './fittings'
+import { fittingShell, lamps, motors, wells } from './fittings'
 import { articulated } from './articulation'
 import { truck } from './trucks'
 import { fraction, wheels, wheelLayout } from './layout'
@@ -34,18 +35,18 @@ export function createUndercarriage(scene: Scene, root: TransformNode, profile =
   const coating = shared ?? new StandardMaterial('Kestrel • landing equipment', scene)
   const parts = new Map<AbstractMesh, LandingPart>()
   const batches: { mesh: AbstractMesh; coarse: number; fine: number; closed: number }[] = []
-  function upload(shell: Shell, part: LandingPart, name: string, coarse: number, closed = 0) {
-    const mesh = uploadShell(shell, 'Kestrel • ' + name, root, scene, coating, 'plates')
+  const prepared = (name: string) => shared && profile === wheels ? stock.part(name) : undefined
+  function upload(shell: Shell | StockPart, part: LandingPart, name: string, coarse: number, closed = 0) {
+    const mesh = uploadPlate(shell, name, root, scene, coating)
     parts.set(mesh, part)
     mount(root, mesh)
-    batches.push({ mesh, coarse, closed, fine: shell.idx.length })
+    batches.push({ mesh, coarse, closed, fine: mesh.getTotalIndices() })
     return mesh
   }
   function fixed(part: LandingPart, name: string, build: (g: Shell, trim: boolean) => void) {
-    const shell = new Shell(true)
-    build(shell, false)
-    const coarse = shell.idx.length
-    build(shell, true)
+    const packed = prepared(name)
+    if (packed) return upload(packed, part, name, packed.coarse)
+    const { shell, coarse } = fittingShell(build)
     upload(shell, part, name, coarse)
   }
   fixed('gear', 'landing bays', wells)
@@ -54,6 +55,7 @@ export function createUndercarriage(scene: Scene, root: TransformNode, profile =
   const move = articulated(
     (shell, joint, trim) => truck(shell, joint, trim, profile),
     (shell, coarse, closed) => upload(shell, 'gear', 'landing trucks', coarse, closed),
+    prepared('landing trucks'),
   )
   const jets = outflow(scene, root)
   const deck = deckWash(scene, root, profile)

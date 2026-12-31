@@ -23,6 +23,7 @@ import {recoverGraphics} from './sandbox/view/recovery'
 import {cabin} from './sandbox/view/sound'
 import {foresee} from './sandbox/view/crew'
 import {prepareTerrain} from './sandbox/view/reseat'
+import {stock} from './sandbox/vessel/stock'
 import {goTo} from './sandbox/simulation/body'
 import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
@@ -47,6 +48,7 @@ const {FlightReadout,WaypointHud,FlightSystems,Editor,ScannerTools,OrbitalEditor
 const address=launchParameters(window.location.search,deck.vehicle)
 const query=new URLSearchParams(window.location.search)
 function prepare(setup:Setup){
+ if(navigator.gpu)void stock.prepare()
  goTo(setup)
  // The globe map is sufficient until approach. Starting every worker for a
  // city under an orbit would finish long after the ship flew away from it.
@@ -757,6 +759,8 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
     async function start(recovering=false){
       const open=()=>flightEngine(screen)
       const engine=recovering?await recoverGraphics(lifetime.signal,open):await open()
+      const decoding=stock.finishLocal()
+      if(decoding)await decoding
       if(!present){engine.dispose();return}
       screen.dataset.state='loading'
       try{

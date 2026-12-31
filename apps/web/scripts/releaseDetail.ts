@@ -3,12 +3,14 @@ import { promisify } from 'node:util'
 import type { Plugin } from 'vite'
 import type { SpeciesStock } from '../src/sandbox/genesis/habitStock.ts'
 import type { DetailAsset } from '../src/raysynapse/detailStock.ts'
+import type { VesselAsset } from '../src/sandbox/vessel/stock.ts'
 
 /** Only small URLs and bounds enter the main bundle. A flight never
  * fetches distant station geometry just to load a surface environment. */
 export function releaseDetail(): Plugin {
   type Packed = Omit<DetailAsset, 'url'> & { name: string; data: string }
-  let stock: Promise<{ rows: Packed[]; species: SpeciesStock }> | undefined
+  type Vessel = Omit<VesselAsset, 'url'> & { data: string }
+  let stock: Promise<{ rows: Packed[]; species: SpeciesStock; vessel: Vessel }> | undefined
   return {
     name: 'flight:detail',
     enforce: 'pre',
@@ -26,6 +28,13 @@ export function releaseDetail(): Plugin {
       // incur no additional network request or synchronous decode.
       if (id.endsWith('/genesis/habitStock.ts'))
         return 'export const speciesStock = ' + JSON.stringify((await stock).species)
+      if (id.endsWith('/vessel/stockAsset.ts')) {
+        const { data, ...meta } = (await stock).vessel
+        // A binary MIME type keeps servers from treating the already
+        // compressed archive as text and gzipping it again at launch.
+        const ref = this.emitFile({ type: 'asset', name: 'kestrel.bin', source: Buffer.from(data, 'base64') })
+        return 'export const vesselAsset = {...' + JSON.stringify(meta) + ',url:import.meta.ROLLUP_FILE_URL_' + ref + '}'
+      }
       if (!id.endsWith('/raysynapse/detailAssets.ts')) return
       const { rows } = await stock
       const entries = rows.map(({ name, data, ...meta }) => {

@@ -1,6 +1,7 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { Shell, type V, type Axes } from '../vessel/geometry'
-import { landingGeometry, pin, shutter, linkage } from './layout'
+import { Shell, type V, type Axes } from '../vessel/geometry.ts'
+import type { StockPart } from '../vessel/stock.ts'
+import { landingGeometry, pin, shutter, linkage } from './layout.ts'
 
 type Stroke = ReturnType<typeof linkage>
 export type Joint = 'tie' | 'arm' | 'pad' | 'piston' | 'cylinder' | 'left' | 'right'
@@ -10,6 +11,8 @@ type Section = {
   origin: V
   joint: Joint
 }
+export type GearMotion = { pieces: Section[]; local: Float32Array; normals: Float32Array }
+type Builder = (shell: Shell, joint: Joint, trim: boolean) => void
 
 // Each part is built once at its pivot, with local X along the pin-to-pin
 // line. Moving both endpoints of an oleo would stretch its seals and bolts.
@@ -81,13 +84,18 @@ function rigid(src: Buffer, dest: Buffer, part: Section, axes: Axes, shift?: V) 
   }
 }
 
-/** Single draw for every moving link. Upload only on stroke changes.
- * The vertex stream seen by picking, sunlight and the colour pass is the
- * same. Bind coordinates are immutable so a replay can't accumulate drift. */
-export function articulated(
-  build: (shell: Shell, joint: Joint, trim: boolean) => void,
-  upload: (shell: Shell, coarse: number, closed: number) => Mesh,
-) {
+/** The release stores the immutable joint coordinates once. Recreate
+ * the fully extended pose with the very same transforms as the bake. */
+export function extendGear({ pieces, local, normals }: GearMotion, pos: Buffer, norm: Buffer) {
+  const extended = linkage(1)
+  for (const part of pieces) {
+    const [offset, axes] = place(part, extended)
+    rigid(local, pos, part, axes, offset)
+    rigid(normals, norm, part, axes)
+  }
+}
+
+export function truckShell(build: Builder) {
   const shell = new Shell(true)
   const pieces: Section[] = []
   // Keep the shutters first. With the latches home all of the following
@@ -109,17 +117,26 @@ export function articulated(
       if (parts === leaves && trim) closed = shell.idx.length
       if (parts === links && !trim) coarse = shell.idx.length
     }
-  const local = new Float32Array(shell.pos),
-    normals = new Float32Array(shell.norm)
-  const extended = linkage(1)
-  for (const part of pieces) {
-    const [offset, axes] = place(part, extended)
-    rigid(local, shell.pos, part, axes, offset)
-    rigid(normals, shell.norm, part, axes)
-  }
+  const motion = { pieces, local: new Float32Array(shell.pos), normals: new Float32Array(shell.norm) }
+  extendGear(motion, shell.pos, shell.norm)
+  return { shell, coarse, closed, motion }
+}
+
+/** Single draw for every moving link. Upload only on stroke changes.
+ * The vertex stream seen by picking, sunlight and the colour pass is the
+ * same. Bind coordinates are immutable so a replay can't accumulate drift. */
+export function articulated(
+  build: Builder,
+  upload: (shell: Shell | StockPart, coarse: number, closed: number) => Mesh,
+  packed?: StockPart,
+) {
+  const { shell, coarse, closed, motion } = packed?.motion
+    ? { shell: packed, coarse: packed.coarse, closed: packed.closed, motion: packed.motion }
+    : truckShell(build)
+  const { pieces, local, normals } = motion
   const mesh = upload(shell, coarse, closed)
-  const p = new Float32Array(shell.pos),
-    n = new Float32Array(shell.norm)
+  const p = 'position' in shell ? shell.position : new Float32Array(shell.pos)
+  const n = 'position' in shell ? shell.normal : new Float32Array(shell.norm)
   mesh.setVerticesData('position', p, true)
   mesh.setVerticesData('normal', n, true)
   let last = 1
