@@ -24,7 +24,7 @@ use gravity_environment::{
 };
 use gravity_spatial::{Motion, Rotation, Vec3};
 use serde::{Deserialize, Serialize};
-use std::cell::Cell;
+use std::cell::OnceCell;
 pub(crate) use support::{LIFT_EXHAUST, VENTRAL_N};
 
 const FULL: f64 = 200_000.;
@@ -334,7 +334,11 @@ struct Descent<'a> {
 
 /// Air on a straight line in time between two samples.
 fn between([a, b]: &[Air; 2], share: f64) -> Air {
-    let blend = |a: f64, b: f64| a + (b - a) * share;
+    // Stage time is integrated too. At the edge of the atmosphere even
+    // a few ulps of extrapolation past the last sample turn vacuum into
+    // negative density. Keep both endpoints exact and only interpolate.
+    let share = share.clamp(0., 1.);
+    let blend = |a: f64, b: f64| a * (1. - share) + b * share;
     Air {
         density_kg_m3: blend(a.density_kg_m3, b.density_kg_m3),
         sound_m_s: blend(a.sound_m_s, b.sound_m_s),
@@ -554,7 +558,7 @@ impl Descent<'_> {
             self.air(s.body.r_m, s.elapsed)?,
             self.air(s.body.r_m + s.body.v_m_s * dt, s.elapsed + dt)?,
         ];
-        let invalid = Cell::new(false);
+        let invalid = OnceCell::new();
         let field = |t: f64, b: &Body| {
             let gravity = PointMass(self.pull.mu).acceleration(t, b);
             if let Some([from, to]) = &load {
@@ -566,16 +570,20 @@ impl Descent<'_> {
             } else {
                 self.exchange(*b, at)
             };
-            let Ok((air, _)) = drag else {
-                invalid.set(true);
-                return gravity;
+            let air = match drag {
+                Ok((air, _)) => air,
+                Err(reason) => {
+                    invalid.get_or_init(|| reason);
+                    return gravity;
+                }
             };
             gravity + (air.load.force_n + jets) / mass(t)
         };
-        let mut body = integrate(s.body, &field, dt, None, 60)?;
-        if invalid.get() {
-            return Err("outside aerodynamic envelope".into());
+        let integrated = integrate(s.body, &field, dt, None, 60);
+        if let Some(reason) = invalid.into_inner() {
+            return Err(format!("outside aerodynamic envelope: {reason}"));
         }
+        let mut body = integrated?;
         let (end, final_coverage) = self.exchange(body, s.elapsed + dt)?;
         let thermal = advance_heat(
             s.thermal,
@@ -1392,6 +1400,23 @@ mod tests {
         for pad in [[0., 0., 1.], [1., 1., 0.]] {
             q["pad"] = json!(pad);
             assert!(run(&q.to_string()).is_err());
+        }
+    }
+
+    #[test]
+    fn climbs_out_of_the_air_on_short_and_fractional_steps() {
+        // The same crossing used to fail at 50 and 60 Hz but work at 20 Hz.
+        for dt in [0.02, 1. / 60., 0.05, 0.01, 0.001] {
+            let mut q = request(0., [1000., 0., 0.], 2500., 0., [1., 0., 0.]);
+            let r = Pull::GLOBE.r + 120_000.;
+            q["state"]["position_m"] = json!([r - 500. * dt, 0., 0.]);
+            q["world"] = json!({"theme":"dune","seed":2026,"port":false,"globe":true});
+            assert!(tick(&mut q, 0., 0.)["dynamic_pressure_pa"].as_f64().unwrap() > 0.);
+            let out = tick(&mut q, dt, 0.);
+            assert!(out["state"]["position_m"][0].as_f64().unwrap() > r);
+            assert_eq!(out["dynamic_pressure_pa"], 0.);
+            assert_eq!(out["heat_w"], 0.);
+            assert_eq!(out["failed"], false);
         }
     }
 
