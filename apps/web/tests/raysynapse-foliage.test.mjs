@@ -22,6 +22,22 @@ if (process.argv.includes('--gpu')) test('zoom preserves snow, open fronds and v
     return exercise(window.fixture,undefined,true)
   })
   const mean = (rows,key) => rows.reduce((sum,s) => sum + s[key],0) / rows.length
+  const group = samples['bank.group'], other = samples['bank.other']
+  const area = row => row.map(s => s.area)
+  assert.deepEqual(samples['bank.single'],Array(8).fill(other[0]),'ordinary cards keep their width')
+  assert.ok(other[0].area > 0 && other[5].area === 0)
+  for (const steps of [group,other]) {
+    assert.deepEqual(steps[0],steps[1])
+    assert.deepEqual(steps[5],steps[6])
+    assert.deepEqual(steps[0],steps[7])
+  }
+  assert.ok(group[5].area > 2.5*group[0].area)
+  for (let i=1; i<=6; i++) {
+    assert.ok(group[i].area >= group[i-1].area, area(group).join())
+    assert.ok(other[i].area <= other[i-1].area, area(other).join())
+    assert.equal(group[i].top,group[0].top)
+    assert.equal(group[i].bottom,group[0].bottom)
+  }
   let reductions = 0
   for (const name of Object.keys(samples).filter(n => n.endsWith('.0'))) {
     const [kind,mode] = name.split('.')

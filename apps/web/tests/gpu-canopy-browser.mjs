@@ -41,6 +41,14 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
   const info = new Float32Array(rows * 1024 * 8), ranges = new Uint8Array(count)
   for (const s of stands) {
     for (let i = s.start; i < s.end; i++) {
+      if (s.z === 1200 && i%8 < 4) {
+        // A distant reed group, its fading neighbour, a neighbour just
+        // inside the travel/zoom guard and one still fully resolved.
+        const height = [1,1,1.66,3.5][i%8]
+        info.set([i%10,0,s.z,height,.5,252.5,i%8 === 0 ? .01 : .1,7],8*i)
+        ranges[i] = reedSpan(126)
+        continue
+      }
       if (s.z === 2300) {
         // At this lens only the small closed trees have already given
         // way to the terrain. Keep open trees even at the same height.
@@ -115,6 +123,10 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
     for (const s of stands) {
       if (z || s.z * sign < 0) continue
       for (let i=s.start; i<s.end; i++) {
+        if (s.z === 1200 && i%8 < 4) {
+          if (i%8 !== 1 || pixel < .001) ids.push(i)
+          continue
+        }
         if (s.z === 2300 ? i%3 !== 1 || pixel < .001 : i%4 >= 2 || i%4 === 0 && pixel < .001) ids.push(i)
       }
     }

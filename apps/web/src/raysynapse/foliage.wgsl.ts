@@ -6,6 +6,14 @@ export const standDetail = /* wgsl */ `
 fn standEnd(heightInPixelsAtOneMetre: f32) -> f32 {
   return clamp(heightInPixelsAtOneMetre/3.5,1350.,3860.);
 }
+
+// Shoreline sedge is authored as dense, overlapping cards. At the
+// smallest size, one in four represents its neighbours. Use the
+// permanent scatter seed, never a draw index or a frame sample.
+const reedLimit = 1.4;
+fn reedGroup(seed: f32) -> bool {
+  return fract(seed * 113.913) < .25;
+}
 `
 
 // RaySynapse v0.1.0-alpha.14 engine/device/shaders/clusters.slang::fits,
@@ -15,6 +23,10 @@ fn standEnd(heightInPixelsAtOneMetre: f32) -> f32 {
 // new model, changes its depth plane or requires a worker round trip.
 export const crownDetail = /* wgsl */ `
 ${standDetail}
+fn reedShare(height: f32, grain: f32, d: f32) -> f32 {
+  return 1. - smoothstep(reedLimit,2.6,height/max(1e-7,grain*d));
+}
+
 fn standShare(tall: f32, grain: f32, d: f32) -> f32 {
   let pixels = tall/max(1e-7,grain);
   let begin = clamp(pixels/12.,720.,2900.);

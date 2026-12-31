@@ -36,6 +36,15 @@ fn visible(i: u32) -> bool {
       standEnd(tree.w*view.pixels),code == ${closedCrown}u);
     let radius = limit + view.travel + 1.;
     if (dot(p.xz,p.xz) > radius*radius) { return false; }
+    if (code >= ${firstReed}u) {
+      // This list can outlive the current pose. Bound the largest
+      // possible projected height across that travel and zoom first.
+      let end = tree.w*view.pixels/reedLimit + view.travel + 1.;
+      if (dot(p.xz,p.xz) > end*end) {
+        let seed = textureLoad(records,vec2u(i % width * 2u + 1u,i / width),0).z;
+        if (!reedGroup(seed)) { return false; }
+      }
+    }
   }
   let d = length(p);
   if (d > ${crownFar}. + view.travel) { return false; }

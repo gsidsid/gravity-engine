@@ -46,7 +46,7 @@ ${crownColor}
 ${branchHandover}
 ${crownDetail}
 
-fn understory(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, plot: vec2f, cover: f32, d: f32) {
+fn understory(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, plot: vec2f, cover: f32, d: f32, spread: f32) {
   let shape = PlantKinds.kindForm[i];
   let genes = i >= ${grown};
   var card = vec2f(-1.,cover);
@@ -77,7 +77,7 @@ fn understory(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i3
   }
   let lean = cardLean(seed);
   let across = side*corner.x*width;
-  let offset = base.xz - pitch + height*(across + bend + corner.y*lean);
+  let offset = base.xz - pitch + height*(across*spread + bend + corner.y*lean);
   let p = vec3f(offset.x,base.y + height*(corner.y - .027),offset.y);
   let variety = floor(4.*fract(seed*53.37));
   let uv = (corner + vec2f(.5,0.) + vec2f(select(f32(i),4.,genes),variety))*vec2f(.125,.25);
@@ -208,8 +208,19 @@ fn plant() {
   let i = clamp(i32(detail.w + .5),0,${natives.length-1});
   let genes = i >= ${grown};
   let tree = select(i < 4 && origin.w >= 4.5,PlantKinds.kindForm[i].w > .5,genes);
-  // Keep reeds, individual bushes and open fronds at their surveyed
-  // ranges. Only closed trees have a matching far canopy on the land.
+  // Keep the bank's original height and waterline, normal, wind and
+  // pitch. A threefold width matches the overlapping cutout coverage.
+  // A taller or square clump would cover too much of the water.
+  var spread = 1.f;
+  if (tag.y > 0. && i == 7) {
+    let share = reedShare(origin.w,uniforms.detailGrain,d);
+    if (reedGroup(seed)) { spread += 2.*share; }
+    else {
+      coverage *= 1. - share;
+      if (coverage <= 0.) { return; }
+    }
+  }
+  // Only closed trees have a matching far canopy on the land.
   if (tree && (!genes || PlantKinds.kindForm[i].y >= -.5)) {
     height = origin.w*(1. - standShare(origin.w,uniforms.detailGrain,d));
     if (height <= 0.) { return; }
@@ -227,7 +238,7 @@ fn plant() {
   vertexOutputs.lightAt = skylight(detail.xy - tag*2.);
   let plot = vec2f(textureLoad(plots,at,0).rg);
   if (tree) { crown(base,foot,origin.w,height,seed,i,plot,coverage,d); }
-  else { understory(base,foot,origin.w,height,seed,i,plot,coverage,d); }
+  else { understory(base,foot,origin.w,height,seed,i,plot,coverage,d,spread); }
 }
 
 @vertex

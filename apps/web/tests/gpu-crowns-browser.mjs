@@ -52,16 +52,17 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     if (id !== 'reed') modes.push('middle','far','branch','exchange')
     if (id === 'larch' || id === 'oak') modes.push('winter')
     if (id === 'oak') modes.push('body','arriving')
-    async function capture(mode,distance,slot,cruise = 0,fast = 0,grain = .001,tick = 3) {
+    async function capture(mode,distance,slot,cruise = 0,fast = 0,grain = .001,tick = 3,bank) {
       const tall = id === 'reed' ? 1.5 : 12
       const pitch = mode === 'overhead' ? 1.37 : .18
       const s = Math.sin(pitch), c = Math.cos(pitch)
-      const zoom = profiles ? .7 : mode === 'middle' ? .42 : mode === 'far' ? .16 : 1.5
+      const zoom = bank ? .22 : profiles ? .7 : mode === 'middle' ? .42 : mode === 'far' ? .16 : 1.5
       const k = zoom / tall
       // The profile probe holds the raster footprint fixed and restores
       // camera W so the same draw can cross the screen-error threshold.
       const projection = Matrix.FromArray([k,0,0,0, 0,k*c,0,0, 0,-k*s,0,0, 0,-.48*c*zoom,.5,1].map(x => profiles ? x*distance : x))
-      textures.records.update(Float32Array.of(0,0,0,tall,.45,.63,seed,kind(id)+(probe ? mode : mode === 'winter' ? .37 : 0)))
+      textures.records.update(Float32Array.of(0,0,0,tall,.45,.63+(bank?.tag ?? 0)*2,bank?.seed ?? seed,
+        bank ? 7 : kind(id)+(probe ? mode : mode === 'winter' ? .37 : 0)))
       textures.plots.update(Uint16Array.of(+(!!probe || mode === 'body'),slot))
       program.draw(effect => {
         engine.setState(false)
@@ -98,7 +99,28 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       return [normal,base,meta]
     }
     if (profiles) {
-      if (id === 'reed') continue
+      if (id === 'reed') {
+        // The original bank cards use atlas column seven. Living reeds
+        // with a genome have a different code and no retention tag.
+        for (const [name,bank] of Object.entries({
+          group: {tag:126,seed:.01}, other: {tag:126,seed:.1}, single: {tag:0,seed:.1},
+        })) {
+          const steps = []
+          for (const px of [3,2.6,2.3,2,1.7,1.4,1,3]) {
+            const [, ,meta] = await capture('side',600,0,0,0,1.5/(600*px),3,bank)
+            let area = 0, top = size, bottom = -1
+            for (let i = 0; i < meta.length; i+=4) if (meta[i+3]) {
+              const y = Math.floor(i/(4*size))
+              area++
+              top = Math.min(top,y)
+              bottom = Math.max(bottom,y)
+            }
+            steps.push({area,top,bottom})
+          }
+          rows['bank.'+name] = steps
+        }
+        continue
+      }
       const modes = ['side','overhead','snow','wind','wet']
       if (id === 'oak') modes.push('winter','body')
       for (const mode of modes) {
