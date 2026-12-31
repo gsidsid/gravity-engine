@@ -39,7 +39,7 @@ import {lay,paved} from '../particles/ground'
 import {landingRange,snowAt,soundingAt,type Sounding} from '../simulation/relief'
 import {sceneVisibility} from './visibility'
 import {Pipeline} from '../light/pipeline'
-import {luminousShock} from '../light/shroud'
+import {entryFlow,stillAir} from '../light/shroud'
 import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
 import {fogOf,sightWithout,withoutDust} from '../light/dust'
 import {guide} from '../simulation/guidance'
@@ -58,14 +58,15 @@ import {createPlanet} from './planet'
 import {atRest,ringSun} from '../aloft/ringed'
 import {createRadiance} from './radiance'
 import {calm} from './reader'
-import {bindNavigation,navigation,smooth,updateFlightCamera,type Band,type Camera} from './navigation'
+import {bindNavigation,flightDrag,navigation,smooth,updateFlightCamera,type Band,type Camera} from './navigation'
 import {pilotDepth} from './pilotDepth'
 import {trackside} from './trackside'
-import {daylitLens,dolly,frameAbove,mapLens,type Lens} from './dolly'
+import {dolly,frameAbove,mapLens,mapTilt,planetLens,type Lens} from './dolly'
 import {orbitArc} from './orbitalZoom'
 import {trajectory,type Cue} from './trajectory'
 import {dialVisible,hudVisible,retainedPaint} from './panel-paint'
 import {orbitalPlot} from './orbit'
+import {coastFor} from '../orbital/ascent'
 import type {SurfaceMark} from '../avionics/waypoint'
 import {reference} from '../simulation/neighborhood'
 import {downed} from '../simulation/burn'
@@ -143,8 +144,6 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  camera.attachControl(canvas,true)
  camera.inputs.removeByType('ArcRotateCameraKeyboardMoveInput')
  camera.inputs.removeByType('ArcRotateCameraMouseWheelInput')
- camera.angularSensibilityX=610
- camera.angularSensibilityY=610
  const still=calm(),motion=cameraMotion(camera)
  const host=canvas.parentElement!
  let route=navigation(),arc=orbitArc()
@@ -196,7 +195,12 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  let covered=false
  const radar=localPlot(chart,deck.plate,deck.palette,ship.scan)
  const plot=orbitalPlot(document.querySelector('#plot')!,document.getElementById('node')!,(a,b)=>{
-    globe.alpha=a;globe.beta=b;aimed=true;enter(globe);route.go(4)
+    const follow=a===undefined||b===undefined
+    globe=follow?mapLens(exterior.alpha):planetLens(a,b)
+    aimed=true
+    arc.reset()
+    enter(globe)
+    if(!follow)route.go(4)
  })
  const pin=document.getElementById('bearing')!,drift=document.getElementById('slip')!
  /** Gets the flight deck ready while the ship is seen from outside, a piece in
@@ -267,7 +271,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
    }[view]
    const [alpha,beta,radius,fov,roll]=lens
    exterior={alpha,beta,radius,roll,fov}
-   if(forceFocus){globe=mapLens();aimed=false;arc.reset()}
+   if(forceFocus){globe=mapLens(alpha);aimed=false;arc.reset()}
    mapInput=route.band==='orbit'&&view!=='hangar'&&view!=='entry'
    enter(mapInput?globe:exterior)
    camera.bank=roll
@@ -296,7 +300,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const atStation=sample.range<stationRange
   const {craft,air}=sample,{view,camera:cam,pod,running}=ctrl
   const hangar=view==='hangar',lab=view==='entry',inFlight=!hangar&&!lab
-  const {level,band,pressure}=route.step(inFlight?dt:0,still.matches,mapped||!groundReady)
+  const {level,band}=route.step(inFlight?dt:0,still.matches,mapped||!groundReady)
   const map=band==='orbit'&&inFlight,flight=inFlight&&!map
   const gas=flight?delivered(sample,ctrl.power):undefined,power=gas?.main??0
   const w=canvas.clientWidth,h=Math.max(1,canvas.clientHeight)
@@ -308,6 +312,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   }
   if(mode()!==previousView||forceFocus)focus()
   // The lens, terrain requests and draw must agree on this frame's pose.
+  camera.upperBetaLimit=mapInput&&!globe.planet?mapTilt(craft.altitude_m):Math.PI-.025
   motion.step(still.matches)
   const earlyCamera=ready&&updateFlightCamera(camera)
   if(ctrl.hull!==form){form=ctrl.hull;vessel.reshape(form)}
@@ -337,10 +342,17 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
      }
      // Pick the target before interpolation begins. Waiting for the
      // input band to change re-aimed a lens already most of the way there.
+     if(level<=3&&!mapInput)aimed=false
      if(!aimed&&route.wantsMap){
-       globe=daylitLens(horizon,daylight(horizon,world,mixed*mixed*(3-2*mixed),craft.state.time_s))
+       globe=mapLens(exterior.alpha)
        aimed=true
        if(mapInput)enter(globe)
+     }
+     // Carry an azimuth drag across either side of the join. Keep the
+     // independent inertial angles only for explicit globe presets.
+     if(!globe.planet){
+       if(mapInput&&cam!=='chase')exterior.alpha=globe.alpha
+       else if(!mapInput)globe.alpha=exterior.alpha
      }
      if(mapInput!==map){
        mapInput=map
@@ -402,6 +414,9 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const aimLens=(at:number,live=false)=>dolly(at,track,globe,horizon,pose,altitude,clearance+foot,
     stationView?offset:V.Zero(),w/h,levelHorizon,landBehind,amongRings?outOfRings:undefined,live?arc:undefined)
   const lens=aimLens(level,true)
+  const grip=inFlight?flightDrag(level,h,camera.movement.speed,
+    map&&globe.planet?lens.height/RADIUS:undefined):610
+  camera.angularSensibilityX=camera.angularSensibilityY=grip
   // Fixed viewpoints for picture tests, in metres from the ship.
   const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number,/** The sky and the planet follow the eye, too. */aloft?:boolean}}).__lens:undefined
   if(fixed){
@@ -424,12 +439,6 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   if(inFlight){
    const opticalRange=lens.range.toFixed(1)
    if(host.dataset.zoom!==opticalRange)host.dataset.zoom=opticalRange
-   if(pressure){
-     host.dataset.limit=(pressure>0?
-       {maneuver:'Cockpit',cockpit:'Ship',ship:'Orbit',orbit:''}:
-       {maneuver:'',cockpit:'Instruments',ship:'Cockpit',orbit:'Ship'})[band]
-     host.style.setProperty('--travel',Math.abs(pressure).toFixed(3))
-   }else if(host.dataset.limit)delete host.dataset.limit
    const label=level.toFixed(4)
    if(host.dataset.navigation!==label){
      host.dataset.navigation=label
@@ -483,8 +492,23 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   cockpit?.root.setEnabled(seated||rehearsing)
   floor.setEnabled(hangar)
 
-  const intensity=air?clamp(Math.sqrt(Math.max(0,air.heat_w)/14000000)):0
   const env=air?.environment,column=airColumn(altitude,sample.skin?.flow),[toEast,toSouth]=seat??[0,0]
+  // Publish this pose before updating any material, including the shield.
+  // Use the same visible gas in the cockpit as in the exterior volume.
+  const wind=flight&&air?env?.relative_air_m_s??surfaceVelocity(craft.state):zero
+  const stream=flight&&air?entryFlow(t,wind,axis,air.heat_w,air.dynamic_pressure_pa,
+    env?.temperature_k??sample.skin?.flow.temperature_k??288):stillAir()
+  {
+    const frame=lumen.frame,h=flight?sample.hardware:undefined
+    const damp=Math.min(1,.25*(env?.cloud??0)+2*(env?.precipitation??0))
+    frame.skin=h?[h.nose.temp_k,h.cabin.temp_k,h.pod.temp_k,h.drive.temp_k]:[290,290,290,290]
+    frame.flow=stream
+    stream.vapour=damp*ease(.8,.97,stream.mach)*(1-ease(1.04,1.2,stream.mach))
+    const test=import.meta.env.DEV?(window as {__air?:Partial<typeof stream>&{skin?:typeof frame.skin,ice?:number}}).__air:undefined
+    if(test){Object.assign(stream,{heat:test.shock??stream.heat},test);if(test.skin)frame.skin=test.skin}
+    const cold=env?.temperature_k??290
+    frame.ice=test?.ice??(flight&&!!env?.011*ease(272,258,cold)*damp*Math.min(1,.35+mag(wind)/140)*(1-ease(275,320,frame.skin[0])):0)
+  }
   const relief=site?landingRange():sounding,theme=site?'range':world?.theme??'range'
   const [gx,,gz]=site?horizon.project(sub([RADIUS*Math.cos(spin*t),RADIUS*Math.sin(spin*t),0],craft.state.position_m)):[-toEast,0,-toSouth]
   // The wind of a picture test moves the air as well, not only the flakes.
@@ -525,7 +549,8 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   if(exposed&&air?.environment)wreckage.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s,vessel.carrier)
   thrusters.update(elapsed,flight&&running?sample.pose.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
   if(flight)propulsionFor(scene)?.observe(sample,power)
-  heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),flight?lens.seat:0,false)
+  heat.update(t,flight?stream.shock:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,
+    flight&&!!air?.failed,from(stream.ahead),flight?lens.seat:0,false)
   if(lab){
    capsule??=createCapsule(scene)
    capsule.root.rotation.z=entry?.pitch??-.09
@@ -644,7 +669,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     const cover=env?.cloud??0,closed=smooth(.7,1,cover)
     const direct=daylight*Math.exp(-under*(2.05*closed*cover**2+2.4*clamp((env?.precipitation??0))))
     sunlight.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleInPlace(sun.intensity*direct)
-    cockpit.update(power,sunDir,seat,intensity,sunlight,sample,lane?.inside?1:0,seated?lens.panel:1)
+    cockpit.update(power,sunDir,seat,stream.shock,sunlight,sample,lane?.inside?1:0,seated?lens.panel:1)
     let refresh=dirty
     if(dirty&&(seated||screens)){
       const steering=ctrl.align?guide(sample):undefined
@@ -722,21 +747,6 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     frame.shown=hour?.shown??1
     frame.kindled=hour?.kindled??1
     if(hour)frame.sun.set(frame.sun.r*hour.sun[0],frame.sun.g*hour.sun[1],frame.sun.b*hour.sun[2])
-    const h=flight?sample.hardware:undefined
-    const run=air?.environment?.relative_air_m_s??surfaceVelocity(craft.state),speed=mag(run)
-    const damp=Math.min(1,.25*(air?.environment?.cloud??0)+2*(air?.environment?.precipitation??0))
-    const toBody=Matrix.Invert(vessel.root.computeWorldMatrix(true))
-    const ahead=V.TransformNormal(from(horizon.project(run)),toBody).normalize()
-    const mach=speed/Math.sqrt(401.8*(air?.environment?.temperature_k??230))
-    frame.skin=h?[h.nose.temp_k,h.cabin.temp_k,h.pod.temp_k,h.drive.temp_k]:[290,290,290,290]
-    const test=import.meta.env.DEV?(window as {__air?:Partial<typeof frame.flow>&{skin?:typeof frame.skin,ice?:number}}).__air:undefined
-    frame.flow={ahead:speed>1&&flight?[ahead.x,ahead.y,ahead.z]:[1,0,0],mach,time:t,
-      heat:test?.shock??intensity,shock:luminousShock(intensity,speed,env?.temperature_k,sample.skin?.recovery_k),
-      vapour:damp*ease(.8,.97,mach)*(1-ease(1.04,1.2,mach))}
-    // Stand-in until the simulation reports ice on each part.
-    const cold=air?.environment?.temperature_k??290
-    frame.ice=test?.ice??(flight&&!!air?.environment?.011*ease(272,258,cold)*damp*Math.min(1,.35+speed/140)*(1-ease(275,320,frame.skin[0])):0)
-    if(test){Object.assign(frame.flow,test);if(test.skin)frame.skin=test.skin}
     frame.bloom=.035+.02*lens.seat
   }
   // Decide before entering the scene. Returning from a draw observer
@@ -783,7 +793,9 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   warnings(sample,p=>project(V.TransformCoordinates(from(p),vessel.root.getWorldMatrix())),w,h,near&&!stationView&&!ctrl.local,seated)
   if(map){
     const projection=ctrl.forecast?.maneuver?.scope==='orbit'?ctrl.forecast:undefined
-    plot.draw(craft.path_m.length?craft:{...craft,path_m:storedPath},sample.station,projection,projectWorld,lens.eciEye,reference(sample)==='surface',ctrl.surfacePin)
+    const surfaceMap=reference(sample)==='surface'
+    plot.draw(surfaceMap||craft.path_m.length?craft:{...craft,path_m:storedPath},sample.station,projection,projectWorld,
+      lens.eciEye,surfaceMap,ctrl.surfacePin,lens.eciBack,coastFor(sample))
   }else if(oldMap)plot.reset()
   oldMap=map
   ribbon.draw(sample,flight&&!localMap?ctrl.cue:undefined,project,projectWorld,lens,flight&&hudVisible(host))
@@ -894,7 +906,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
         surfaces.restart(t,sample?.setup)
         canvas.dataset.launch='preparing';groundReady=false
       }
-      forceFocus=true;lumen.cut()
+      storedPath=[];forceFocus=true;lumen.cut()
     }
     if(t.setup.stand!==sample?.setup.stand&&t.craft.state.time_s===0)forceFocus=true
     sample=t
