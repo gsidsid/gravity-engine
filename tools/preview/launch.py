@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 # Update only after the matching WebGPU-only revision passes the flight checks.
-REVISION = "66bad2da814b37ed8be5d861b88a4bc00cd2c78f"
+REVISION = "d67cdf317d43ee005e01d0f3ad5b87252b87626d"
 REPOSITORY = "https://github.com/gsidsid/gravity-engine.git"
 
 
@@ -32,7 +32,7 @@ def prepare(root: Path) -> Path:
             if os.access(directory / "wasm-bindgen", os.X_OK):
                 env["PATH"] = str(directory) + os.pathsep + env["PATH"]
                 break
-        env.update(GRAVITY_PACKAGE_ROADS="1", GRAVITY_WASM_PROFILE="release")
+        env.update(GRAVITY_PACKAGE_ROADS="1", GRAVITY_PACKAGE_DETAILS="1", GRAVITY_WASM_PROFILE="release")
 
         def run(*cmd):
             subprocess.run(cmd, check=True, cwd=tree, env=env)
@@ -59,5 +59,5 @@ def run(args):
     from .play import serve
 
     site = prepare(Path.cwd())
-    print(f"WebGPU build {REVISION[:9]}", flush=True)
+    print(f"RaySynapse WebGPU build {REVISION[:9]}", flush=True)
     serve(site, args.port, args.desktop, args.open)

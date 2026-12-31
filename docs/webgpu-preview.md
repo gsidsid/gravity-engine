@@ -1,4 +1,4 @@
-# WebGPU flight preview
+# RaySynapse WebGPU flight preview
 
 On a Mac or Linux computer with the [client tools](../CONTRIBUTING.md#setup), pull the current main branch and run one of these commands from the repository root.
 
@@ -8,9 +8,13 @@ On a Mac or Linux computer with the [client tools](../CONTRIBUTING.md#setup), pu
 | `./gravity sandbox --desktop` | Start the same build in a dedicated Electron window. |
 | `./gravity sandbox --webgpu --port 5190` | Serve the build locally on port 5190 and print its address. |
 
-The preview uses the [tested renderer revision](https://github.com/gsidsid/gravity-engine/commit/66bad2da814b37ed8be5d861b88a4bc00cd2c78f) on [work/webgpu-port](https://github.com/gsidsid/gravity-engine/tree/work/webgpu-port). The revision is pinned so two devices running the same version of main can compare identical code. The command prints that revision at startup. The regular `./gravity sandbox` command is unchanged. The preview has no WebGL path.
+The preview uses the [RaySynapse renderer revision](https://github.com/gsidsid/gravity-engine/commit/d67cdf317d43ee005e01d0f3ad5b87252b87626d) on [work/raysynapse-sandbox](https://github.com/gsidsid/gravity-engine/tree/work/raysynapse-sandbox). The revision is pinned so two devices running the same version of main can compare identical code. The command prints that revision at startup. The regular `./gravity sandbox` command is unchanged. The preview has no WebGL path.
 
 ## What to check in flight
+
+The game shares a WebGPU device with RaySynapse for flight, the cockpit, and orbit. RaySynapse reconstructs the final picture and adjusts exposure. Gravity still runs the simulation, sky, terrain, water, vehicles and weather. The renderer can lower the material resolution during demanding scenes. Dense forests, marshes and busy spaceports can still drop below 60 FPS. See the [implementation notes and comparison commands](https://github.com/gsidsid/gravity-engine/blob/d67cdf317d43ee005e01d0f3ad5b87252b87626d/docs/raysynapse.md).
+
+Try the [marsh](http://127.0.0.1:5188/sandbox.html?flight=marsh), [alpine flight](http://127.0.0.1:5188/sandbox.html?flight=alpine) and [service tanker](http://127.0.0.1:5188/sandbox.html?flight=spaceport&follow=tanker). Flight controls release the tanker camera. Check distant trees against the skyline, terminal signs as you approach, and drive lights during a turn. The flight canvas reports `data-renderer="raysynapse"` in the browser inspector.
 
 This build uses ground-relative ship speed to limit close models for foliage, loose stones, traffic and buildings. It changes the visible detail in two stages as the ship accelerates, with separate thresholds on the way down. Braking can start preparation ahead of the visible change. The active vehicle and terrain surface keep their own detail rules.
 
