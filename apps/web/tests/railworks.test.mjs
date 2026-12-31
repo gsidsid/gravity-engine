@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
 
 const hooks = registerHooks({
   resolve(id, ctx, next) {
@@ -241,4 +242,41 @@ test('open-ground rig uses bounded geometry, static shadows, firm rail contact a
   } finally {
     engine.dispose()
   }
+})
+
+test('rail clips compact in lot order when a preceding yard leaves range and re-enters', t => {
+  const previous = seen()
+  const engine = new NullEngine(), scene = new Scene(engine), root = new TransformNode('rail yard', scene)
+  t.after(() => {
+    adopt(previous)
+    scene.dispose()
+    engine.dispose()
+  })
+  const rig = railworks(root, null, 'alpine')
+  const first = lot(96, 70, 36, 0, -140), second = lot()
+  rig.collect({ family: 'yards', alt: 0, stage: 'mass', lots: [first, second] })
+  rig.install()
+  const q = chart(second, 0, 'alpine')
+  const clips = root.getChildMeshes().find(m => m.name === 'District • Rail clips')
+  const matrices = clips.getVertexBuffer('world0').getData()
+  const stamps = clips.getVertexBuffer('stamp').getData()
+  const rows = (x, fov = .75) => {
+    look(fov, 720)
+    rig.update(32, [x, q.y + q.top + railHeight, q.shoulder])
+    const n = clips.thinInstanceCount
+    assert.equal(clips.isEnabled(), n > 0)
+    return {
+      matrix: matrices.slice(0, 16 * n),
+      stamps: stamps.slice(0, 4 * n),
+    }
+  }
+  const right = rows(0), left = rows(-140), both = rows(0, .05)
+  assert(right.matrix.length && left.matrix.length)
+  assert(right.matrix[12] > -70 && left.matrix[12] < -70)
+  assert(both.matrix.length > right.matrix.length && both.matrix[12] < -70)
+  assert.deepEqual(rows(0), right)
+  assert.equal(rows(9000).matrix.length, 0)
+  assert.equal(rows(9000).matrix.length, 0)
+  assert.deepEqual(rows(0, .05), both)
+  assert.deepEqual(rows(-140), left)
 })

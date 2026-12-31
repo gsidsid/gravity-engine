@@ -105,10 +105,14 @@ export function railworks(
     staticShadow = false,
   ) {
     const items: Part[] = []
-    for (const q of lots)
+    const runs: { q: Drive; start: number; end: number; visible: boolean }[] = []
+    for (const q of lots) {
+      const start = items.length
       place(q, (x, y, z, sx = 1, sy = 1, sz = 1, turn = 0) =>
         items.push({ q, x, y, z, sx, sy, sz, turn }),
       )
+      if (items.length > start) runs.push({ q, start, end: items.length, visible: false })
+    }
     if (!items.length) return
     const g = new Shell(true)
     tool(g, region, fine)
@@ -135,6 +139,10 @@ export function railworks(
       const t = Math.min(1, Math.max(0, (end / Math.max(1e-5, away) - 1) * (shared ? 2 : 1)))
       return t * t * (3 - 2 * t)
     }
+    const mask = (distance2: number, scale: number) => {
+      const d = Math.sqrt(distance2) / scale
+      return coverage(min ? cut(d, min, true) : 0, cut(d, single, joined))
+    }
     if (cast && staticShadow) {
       // The distant proxy has just enough silhouette for the sun atlas.
       // Register all transforms before LOD compaction, never a moving part.
@@ -152,33 +160,45 @@ export function railworks(
       const scale = scaleOfRail()
       let n = 0,
         changed = false
-      for (let i = 0; i < items.length; i++) {
-        const p = items[i],
-          q = p.q
-        let active = 0
-        if (q.distance < single * scale) {
+      const range = single * scale
+      // An installation owns a contiguous run of parts. On leaving
+      // range, clear its masks once so later lots compact in order.
+      for (const run of runs) {
+        const { q, start, end } = run
+        if (!(q.distance < range)) {
+          if (run.visible) {
+            visible.fill(0, start, end)
+            changed = true
+            run.visible = false
+          }
+          continue
+        }
+        // Part-specific fades still use their own position after motion.
+        const common = byPiece ? 0 : mask(q.distance * q.distance, scale)
+        const begin = n
+        for (let i = start; i < end; i++) {
+          const p = items[i]
           if (move) move(p)
-          const distance2 = byPiece
-            ? (p.x - q.across) ** 2 + (p.y - q.up) ** 2 + (p.z - q.along) ** 2
-            : q.distance * q.distance
-          const d = Math.sqrt(distance2) / scale
-          active = coverage(min ? cut(d, min, true) : 0, cut(d, single, joined))
+          const active = byPiece
+            ? mask((p.x - q.across) ** 2 + (p.y - q.up) ** 2 + (p.z - q.along) ** 2, scale)
+            : common
+          if (visible[i] !== active) {
+            visible[i] = active
+            changed = true
+          }
+          if (!active) continue
+          if (move || changed) arrange(mats, n * 16, p)
+          if (changed) {
+            stamps[4 * n] = stamps[4 * n + 1] = 0
+            stampCoverage(stamps, n, active)
+            stamps[4 * n + 2] = move
+              ? p.q.lot.tint
+              : (p.q.lot.tint + Math.abs(0.073 * p.x + 0.0421 * p.y + 0.0137 * p.z)) % 1
+            stamps[4 * n + 3] = -21
+          }
+          n++
         }
-        if (visible[i] !== active) {
-          visible[i] = active
-          changed = true
-        }
-        if (!active) continue
-        if (move || changed) arrange(mats, n * 16, p)
-        if (changed) {
-          stamps[4 * n] = stamps[4 * n + 1] = 0
-          stampCoverage(stamps, n, active)
-          stamps[4 * n + 2] = move
-            ? p.q.lot.tint
-            : (p.q.lot.tint + Math.abs(0.073 * p.x + 0.0421 * p.y + 0.0137 * p.z)) % 1
-          stamps[4 * n + 3] = -21
-        }
-        n++
+        run.visible = n > begin
       }
       if (changed) {
         mesh.setEnabled(n > 0)
