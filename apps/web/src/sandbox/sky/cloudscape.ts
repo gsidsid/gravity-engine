@@ -33,6 +33,8 @@ export const cloudSamplers = ['cloudBase', 'cloudFine', 'cloudMap']
 
 /** What the drawn sky tells the light below it. */
 export type CloudCover = {
+  /** Local cloud rays join the material image before the native resolve. */
+  raster?: { readonly width: number; readonly height: number }
   map: BaseTexture
   /** Base and top in km, share of the sky, evenness. */ body: Vector4
   /** Tall, span, bite, water. */ style: Vector4
@@ -157,7 +159,12 @@ export function createCloudPicture(
     /** World directions to the picture, as it was drawn. */ toScreen,
     draw(camera: Camera, place: CloudPlace, set: (effect: Effect) => void) {
       if (!wrapper.effect.isReady() || !keeper.effect.isReady()) return false
-      const [w, h] = cloudGrid(engine.getRenderWidth(true), engine.getRenderHeight(true), block)
+      // Keep the 3x3 temporal sequence, including the last partial row
+      // on odd cameras. Only the local layer feeds the reduced surface.
+      // Orbital banks and the land chart keep independent histories.
+      const grid = veiled && camera === scene.activeCamera ? cloudCoverOf(scene)?.raster : undefined
+      const [w, h] = cloudGrid(grid?.width ?? engine.getRenderWidth(true),
+        grid?.height ?? engine.getRenderHeight(true), block)
       if (part?.width !== w || part.height !== h) {
         release()
         part = target(w, h)

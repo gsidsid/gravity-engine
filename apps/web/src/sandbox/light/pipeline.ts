@@ -527,7 +527,14 @@ export class Pipeline {
     const camera = scene.activeCamera!
     if (updateCameras) camera.update()
     const drawn = this.ray.render(camera, frame, width, height, this.budget,
-      this.reset, this.view, () => scene.render(false))
+      this.reset, this.view, () => {
+        // The native constants are now available, including camera
+        // rounding. Never carry this frame's dimensions into a capture.
+        const cover = cloudCoverOf(scene)
+        if (cover) cover.raster = this.ray.lens
+        try { scene.render(false) }
+        finally { if (cover) cover.raster = undefined }
+      })
     if (!drawn) return
     // Rain and the cockpit instruments stay at display resolution and
     // never accumulate in the native camera's history.

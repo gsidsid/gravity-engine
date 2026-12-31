@@ -7,7 +7,7 @@ if (process.argv.includes('--gpu'))
   test('cloud history and the orbit height pass restore the camera on an interrupted draw', async () => {
     const result = await withGPU(async () => {
       const { engine, scene, read, FreeCamera, Vector3 } = window.fixture
-      const { createCloudPicture } = await import('/src/sandbox/sky/cloudscape.ts')
+      const { createCloudPicture, setCloudCover } = await import('/src/sandbox/sky/cloudscape.ts')
       const { createWay } = await import('/src/sandbox/aloft/way.ts')
       scene.useRightHandedSystem = true
       const camera = scene.activeCamera = new FreeCamera('orbit', new Vector3(0, 0, 1), scene)
@@ -88,6 +88,25 @@ if (process.argv.includes('--gpu'))
         const [value] = await read(picture.texture, { x: 2, y: 2, width: 1, height: 1 })
         zoom.push(value)
       }
+      // Resize only the local history as the primary switches to a
+      // smaller native surface. No old samples may bleed into a cut.
+      const grid = () => [picture.texture, picture.away].map(t => {
+        const { width, height } = t.getInternalTexture()
+        return width+'x'+height
+      }).join()
+      const initial = grid()
+      const cover = { raster: { width: 133, height: 87 } }
+      setCloudCover(scene,cover)
+      const resize = async value => {
+        if (!picture.draw(camera, place, e => e.setFloat('brightness', value))) throw Error('Missing resized cloud history')
+        const [next] = await read(picture.texture, { x: 1, y: 1, width: 1, height: 1 })
+        if (Math.abs(next - value) > .005) throw Error('Stale resized cloud history ' + next)
+      }
+      await resize(.125)
+      if (grid() !== '135x87,135x87') throw Error('Incorrect partial cloud tile ' + grid())
+      cover.raster = undefined
+      await resize(.875)
+      if (grid() !== initial) throw Error('Native history size was not restored')
       way.dispose()
       picture.dispose()
       main.dispose()
