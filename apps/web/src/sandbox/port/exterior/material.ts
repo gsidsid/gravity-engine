@@ -11,6 +11,7 @@ import { surfaceMaterial } from '../../../gpu/surfaces.ts'
 import { glaze } from '../../light/glass.ts'
 import type { inkTextures } from '../../light/marks.ts'
 import type { LightFrame } from '../../light/pipeline.ts'
+import type { Motion } from '../../light/motion.ts'
 import { wallView } from '../../renderer/walls.ts'
 import { RADIUS } from '../../simulation/schema.ts'
 import type { Daylight } from '../../urban/daylight.ts'
@@ -29,7 +30,7 @@ type Labels = {
 }
 type TexturePair = { grain: BaseTexture; finish: BaseTexture }
 type Sheets = Labels & TexturePair
-type View = { portShare: number; frame: Pick<LightFrame, 'sunward' | 'weather'> }
+type View = { portShare: number; frame: Pick<LightFrame, 'sunward' | 'weather'>; motion?: Motion }
 
 const instances = 1,
   thin = 2,
@@ -110,7 +111,10 @@ function contract(key: number) {
       if (key & vertical) attributes.push('profilePane')
       else attributes.push('pane', 'paneRise')
     }
-    if (key & traffic) attributes.push('motorPhase', 'motorDemand')
+    if (key & traffic) {
+      attributes.push('motorPhase', 'motorDemand')
+      if (!(key & inspection)) uniformsNames.push('motorSubject')
+    }
   }
   if (key & instances) attributes.push('world0', 'world1', 'world2', 'world3')
   if (key & daylight) {
@@ -298,6 +302,11 @@ export class TerminalMaterial extends PushMaterial {
       effect.setFloat('curvature', 0.5 / RADIUS)
       effect.setFloat('portClimate', this.field.climate)
       effect.setFloat('portTime', this.field.time)
+      if (key & traffic && !(key & inspection)) {
+        const subject = this.view?.motion?.road
+        if (subject) effect.setVector4('motorSubject', subject)
+        else effect.setFloat4('motorSubject', 0, 0, 0, 0)
+      }
       if (frame) effect.setVector3('sun', frame.sunward)
       else {
         inspectionSky(effect, scene)

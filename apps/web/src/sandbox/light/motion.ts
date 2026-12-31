@@ -1,4 +1,5 @@
-import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
+import { Matrix, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
+import { fall } from '../land/curve.ts'
 
 /** Moving bodies whose surfaces the temporal stage can follow. */
 export const bodyLimit = 29
@@ -17,6 +18,11 @@ export class Motion {
   private readonly bodies: (Body | undefined)[] = Array(bodyLimit).fill(undefined)
   private readonly packed = new Float32Array(bodyLimit * 16)
   private readonly scratch = new Matrix()
+  // An instanced vehicle can change draw, detail and instance number
+  // repeatedly on a single bend. Follow its route and site pose instead.
+  private subject?: object
+  private readonly vehicle = new Matrix()
+  readonly road = new Vector4()
   /** How many matrices the shader has to receive. */
   used = 0
 
@@ -36,8 +42,33 @@ export class Motion {
     body.now.copyFrom(world)
     body.moved = true
   }
+  follow(subject: object, placement: Float32Array) {
+    if (subject !== this.subject) {
+      this.leave()
+      this.subject = subject
+    }
+    const slot = this.road.w || this.claim()
+    this.road.set(placement[12], placement[13], placement[14], slot)
+    Matrix.FromArrayToRef(placement, 0, this.vehicle)
+  }
+  leave() {
+    this.release(this.road.w)
+    this.road.setAll(0)
+    this.subject = undefined
+  }
   /** Once per frame, with the camera of the last frame. */
-  advance(lastScreen: Matrix) {
+  advance(lastScreen: Matrix, site?: Matrix) {
+    if (this.road.w) {
+      if (!site) this.leave()
+      else {
+        this.vehicle.multiplyToRef(site, this.scratch)
+        // The actual terminal shader applies curvature after placement.
+        // Track the chassis centre. Wheel spin is not rigid body motion.
+        const m = this.scratch.m
+        this.scratch.setTranslationFromFloats(m[12], m[13] - fall(Math.hypot(m[12], m[14])), m[14])
+        this.move(this.road.w, this.scratch)
+      }
+    }
     this.used = 0
     this.bodies.forEach((body, i) => {
       if (!body) return

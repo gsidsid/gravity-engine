@@ -1,7 +1,8 @@
 import { Matrix, Vector3 as V } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
-import type { Motion } from '../port/fabrication'
+import { pitch, type Motion } from '../port/fabrication'
+import { pipelineOf } from '../light/pipelineRegistry.ts'
 import { assignedRole, assignedSite, serviceCircuits, streetOccupied } from '../port/traffic'
 import { districts, footprints, transferQuays, type Footprint } from '../port/layout'
 import { arcticBounds } from '../port/arcticPlan'
@@ -90,6 +91,7 @@ function clearShoulder(track:Motion,x:number,y:number,z:number,range:number,back
 // fleet. Looking at a carrier neither pauses the pilot nor flies the ship.
 export function trackside(scene:Scene,camera:Camera,canvas:HTMLCanvasElement){
  let request=new URLSearchParams(location.search).get('follow')
+ const placement=new Float32Array(16)
  let fleet:Site|undefined,subject:Motion|undefined
  let canPick=false,clock=0,startYaw=0,startTilt=0,weight=0,locked=false
  const origin=V.Zero(),identity=Matrix.Identity()
@@ -101,7 +103,10 @@ export function trackside(scene:Scene,camera:Camera,canvas:HTMLCanvasElement){
  function abandon(immediate=false){
    request=null
    locked=false
-   if(immediate){subject=undefined;weight=0;delete host.dataset.follow}
+   if(immediate){
+     if(subject)pipelineOf(scene)?.motion.leave()
+     subject=undefined;weight=0;delete host.dataset.follow
+   }
  }
  const manual=(event:KeyboardEvent)=>{
    if(event.altKey||event.metaKey||event.isComposing)return
@@ -164,7 +169,13 @@ export function trackside(scene:Scene,camera:Camera,canvas:HTMLCanvasElement){
       const role=service(subject)
       if(k>.5&&role){if(host.dataset.follow!==role)host.dataset.follow=role}
       else if(host.dataset.follow)delete host.dataset.follow
-      const [x,y,z,turn=0]=subject(clock)
+      const pose=subject(clock)
+      const [x,y,z,turn=0]=pose
+      const motion=pipelineOf(scene)?.motion
+      if(motion){
+        if(flying(subject))motion.leave()
+        else{pitch(pose,placement,0);motion.follow(subject,placement)}
+      }
       const facing=turn*Math.PI*.5
       const az=facing+(flying(subject)?.878:1.064)-(yaw-startYaw)
       const el=clamp((flying(subject)?.313:.262)+startTilt-tilt,flying(subject)?-.43:-.053,1.45)

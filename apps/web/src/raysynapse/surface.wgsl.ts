@@ -17,7 +17,7 @@ struct Camera {
   clip: vec2f, full: vec2f, display: vec2f, jitter: vec2f,
   reset: f32, gain: f32, shipDepth: f32, gale: f32,
   bodies: f32, cloudy: f32, debug: f32, scale: f32,
-  clipScale: f32, foliage: f32,
+  clipScale: f32, foliage: f32, stationary: f32,
   skyBefore: mat4x4f, planetBefore: mat4x4f,
   bodyBefore: array<mat4x4f, ${bodyLimit}>,
 }
@@ -191,7 +191,12 @@ fn bevel(p: vec2i, c: vec3f, kind: i32) -> vec3f {
     return CameraSample(vec4f(0.,0.,0.,1.), vec4f(0.), select(mappedDepth, 1., broken(vec4f(z))));
   }
   let hit = receiver(p, z);
-  let owner = hit.code / 8;
+  var owner = hit.code / 8;
+  if (owner == ${restless}) {
+    let slot = i32(round(128. * textureLoad(emission, p, 0).a));
+    if (slot >= 2 && slot < 2 + i32(camera.bodies)) { owner = slot; }
+    else if (camera.stationary > .5) { owner = 0; }
+  }
   var clip: vec4f;
   if (hit.distant) {
     clip = camera.skyBefore * vec4f(hit.world, 0.);

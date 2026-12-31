@@ -603,7 +603,7 @@ export class Pipeline {
     }
     const still = !frame.running && same(screen, last.screen) && same(site as Matrix, last.site) && same(ship, last.ship)
     if (still !== !this.moving) this.moving = !still
-    this.bodiesBefore = this.motion.advance(last.screen)
+    this.bodiesBefore = this.motion.advance(last.screen, frame.site ? site as Matrix : undefined)
     last.screen.copyFrom(screen)
     last.site.copyFrom(site as Matrix)
     last.ship.copyFrom(ship)
@@ -1140,6 +1140,7 @@ export class Pipeline {
       jitter: this.jitter, reset: this.reset, cabin: frame.cabin, gale: Math.hypot(...frame.weather.wind),
       gain: this.exposure, debug: !!this.view,
       bodies: this.motion.used, transforms: this.bodiesBefore,
+      stationary: !this.moving,
     })
   }
 

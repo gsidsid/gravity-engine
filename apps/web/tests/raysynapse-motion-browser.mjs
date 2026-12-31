@@ -100,6 +100,14 @@ export async function camera() {
     lit.fill((x, y) => [.1, .2, .3, x === 8 ? .25 : 1])
     const first = await frame(.41, -.31), next = await frame(-.47, .45)
     first.record = await audit()
+    // Two moving through the same instance batch, only one is being
+    // followed. Only stationary vehicles may use the ground transform.
+    f.stationary = true
+    const parked = await frame(.17, -.13)
+    f.stationary = false
+    emission.fill((x, y) => [0, 0, 0, x === 4 ? (y === 3 ? 2 : y === 4 ? bodyLimit + 1 : 32) / 128 : 0])
+    const tracked = await frame(-.11, .19)
+    emission.fill((x, y) => [0, 0, 0, y === 0 && x === 0 ? -512 : y === 0 && x === 6 ? -4096 : 0])
     // Repeatedly change the output around a fixed input grid. Distinct
     // texels expose an accidental stretch or a half-pixel shift.
     f.debug = true
@@ -238,7 +246,7 @@ export async function camera() {
     f.planet = undefined
     f.siteBefore = Matrix.RotationZ(Math.PI / 2).multiply(projection)
     const stars = await frame(0, 0)
-    return { first, next, grids, cut, roll, clear, cloud, separated, still, ramp, bevel, remapped, ...foliage, cold, orbit, reset, stars }
+    return { first, next, parked, tracked, grids, cut, roll, clear, cloud, separated, still, ramp, bevel, remapped, ...foliage, cold, orbit, reset, stars }
   } finally {
     for (const image of owned) image.destroy()
     surfaces.dispose()

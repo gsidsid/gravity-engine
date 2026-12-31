@@ -38,7 +38,7 @@ varying body: vec3f;
 varying fitted: vec4f;
 #endif
 #ifdef MOTOR_TRACTION
-flat varying motorLights: vec2f;
+flat varying motorLights: vec3f;
 #endif
 #ifdef PANES
 flat varying paneFace: vec3f;
@@ -97,6 +97,9 @@ fn rotation(angle: f32) -> mat2x2f {
 #ifdef MOTOR_TRACTION
 attribute motorPhase: vec4f;
 attribute motorDemand: vec4f;
+#ifndef INSPECTION
+uniform motorSubject: vec4f;
+#endif
 struct Pose { point: vec2f, angle: f32 }
 fn belt(bogie: vec3f, travel: f32) -> Pose {
   let r = bogie.x;
@@ -155,7 +158,16 @@ fn main(input: VertexInputs) -> FragmentInputs {
 #ifdef MOTOR_TRACTION
   let phase = input.motorPhase;
   let demand = input.motorDemand;
-  vertexOutputs.motorLights = demand.zw;
+  var subject = 0.f;
+#ifndef INSPECTION
+  // The visible slots in this batch are repacked each frame. Match the
+  // origin in the same local chart as the assigned vehicle's placement.
+  let tracked = uniforms.motorSubject;
+  if (tracked.w > 0. && all(abs(parcel[3].xyz - tracked.xyz) < vec3f(.01))) {
+    subject = tracked.w;
+  }
+#endif
+  vertexOutputs.motorLights = vec3f(demand.zw, subject);
   if (uv.y < -23.5) {
     let left = p.x < 0.;
     var at = vec2f(uv.x*4.,-32.-uv.y);

@@ -129,6 +129,11 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   fragmentOutputs.color = display(s.base,s.normal,s.light,s.rough,s.metal,s.sun,s.sky,s.kind%8.==2.);
 #else
   fragmentOutputs.fragData0 = vec4f(pow(max(s.light,vec3f(0.)),vec3f(1./2.2)),0.);
+#ifdef MOTOR_TRACTION
+  // Leave the restless material code available to weather, tracing and
+  // reflections. Slots 2–30 fit exactly below the .25 porous-ground tag.
+  fragmentOutputs.fragData0.a = input.motorLights.z / 128.;
+#endif
   fragmentOutputs.fragData1 = encodeNormal(s.normal);
   fragmentOutputs.fragData2 = vec4f(sqrt(saturate(s.base)),clamp(s.rough,.035,1.));
   fragmentOutputs.fragData3 = vec4f(s.metal,s.sun,s.sky,s.kind/255.);

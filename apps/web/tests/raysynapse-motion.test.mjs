@@ -193,6 +193,10 @@ if (process.argv.includes('--gpu')) test('native motion carries each receiver ac
     close(tap(frame, 7, 7)[3], 32000 + 2500*Math.log2(50000/32000), 32)
     assert.equal(tap(frame, 6, 7)[3], tap(frame, 7, 7)[3])
   }
+  assert.deepEqual(tap(frames.parked, 4), tap(frames.parked, 0))
+  assert.deepEqual(tap(frames.tracked, 4), tap(frames.tracked, 2))
+  assert.deepEqual(tap(frames.tracked, 4, 3), tap(frames.tracked, 3, 3))
+  assert.equal(tap(frames.tracked, 4, 2)[2], 0)
   const recorded = frames.first.record
   assert.deepEqual(recorded.shown, recorded.prior)
   close(recorded.shown[3], 8192, 8)

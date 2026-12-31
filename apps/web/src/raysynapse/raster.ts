@@ -31,6 +31,7 @@ export interface Fields {
   gale: number
   bodies: number
   transforms: Float32Array
+  stationary?: boolean
 }
 
 export interface Lens {
@@ -273,6 +274,7 @@ export class SurfacePass {
     a[87] = lens.preExposure
     a[88] = depthScale(f.near, f.far, lens.near ?? f.near)
     a[89] = this.foliage(f, lens)
+    a[90] = Number(!!f.stationary)
     this.sky.write(a, f)
     if (f.bodies) a.set(f.transforms, bodyStart)
     // RaySynapse submits before render() returns. There is never another
