@@ -31,8 +31,10 @@ export function transitionPictures() {
   function sample(f, bytes, stride, bgra) {
     const { w, h } = f
     const output = w + 'x' + h, reduced = Math.ceil(w * 67 / 100) + 'x' + Math.ceil(h * 67 / 100)
+    const x = Math.ceil(w / 2), y = Math.ceil(h / 2)
+    const half = Math.min(x, y) >= 400 && x * y >= 800 * 450 && f.grid === x + 'x' + y
     if (previous && f.id !== previous.id + 1) problem(f, 'missing submission')
-    if (f.display !== output || f.grid !== f.viewport || (f.grid !== output && f.grid !== reduced))
+    if (f.display !== output || f.grid !== f.viewport || (f.grid !== output && f.grid !== reduced && !half))
       problem(f, 'wrong grid ' + [output, f.display, f.grid, f.viewport].join('/'))
     count++
     if (step?.action !== f.action) {

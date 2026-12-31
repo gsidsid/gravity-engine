@@ -114,6 +114,54 @@ test('a toolbar or odd viewport can still leave a usable reconstruction grid', (
     assert.equal(selectScale(w, h, w, 'percent67', true, false), 'native')
 })
 
+test('2x reconstruction observes the same input floor and requires fresh pressure at 67%', () => {
+  for (const [w, h] of [[1280, 720], [1598, 899], [1800, 798]]) {
+    assert.equal(selectScale(w, h, w, 'percent67', true, false, true), 'percent67')
+    assert.equal(selectScale(h, w, h, 'percent50', true, false, true), 'percent67')
+  }
+  for (const [w, h] of [[1599, 899], [799, 1799], [1919, 1079]]) {
+    assert.equal(selectScale(w, h, w, 'native', true, false, true), 'percent67')
+    assert.equal(selectScale(w, h, w, 'percent67', true, false, false), 'percent67')
+    assert.equal(selectScale(w, h, w, 'percent67', true, false, true), 'percent50')
+    assert.equal(selectScale(w, h, w, 'percent50', false, false), 'percent50')
+    assert.equal(selectScale(w, h, w, 'percent50', false, true), 'percent67')
+  }
+})
+
+test('high DPI pressure and recovery step through both native grids with stable dwell times', async t => {
+  let delay = 6
+  const budget = frameBudget(), scale = new AdaptiveScale(), changes = []
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const queue = { onSubmittedWorkDone() { now += delay; return Promise.resolve() } }
+  const tick = async (ms, width = 1919, height = 1079, stable = true) => {
+    const before = scale.current
+    budget.update(width, height, ms, true, stable)
+    if (scale.select(width, height, budget) !== before) changes.push(scale.current)
+    scale.submitted(queue)
+    await Promise.resolve()
+  }
+  for (let i = 0; i < 120; ++i) await tick(48, 1919, 1079, false)
+  for (let i = 0; i < 54; ++i) await tick(35)
+  assert.deepEqual(changes, ['percent67'])
+  for (let i = 0; i < 25; ++i) await tick(35)
+  assert.deepEqual(changes, ['percent67', 'percent50'])
+  // The first recovery attempt fails. An apparently fast half-size
+  // queue must no longer be enough to repeat the promotion.
+  delay = 9
+  for (let i = 0; i < 1800; ++i) await tick(scale.current === 'percent50' ? 16.67 : 32)
+  assert.deepEqual(changes.slice(2), ['percent67', 'percent50'])
+  delay = 6
+  for (let i = 0; i < 350; ++i) await tick(16.67)
+  assert.deepEqual(changes.slice(4), ['percent67', 'native'])
+  for (let i = 0; i < 160; ++i) await tick(35)
+  assert.equal(scale.current, 'percent50')
+  await tick(35, 1280, 720)
+  assert.equal(scale.current, 'percent67')
+  await tick(35, 640, 360)
+  assert.equal(scale.current, 'native')
+})
+
 test('a failed native promotion stops repeated grid changes and permits a real recovery', async t => {
   let now = 0, delay = 9.5, frame = 0
   t.mock.method(performance, 'now', () => now)

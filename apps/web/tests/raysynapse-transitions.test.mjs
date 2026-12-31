@@ -67,6 +67,12 @@ test('the native draw, internal grid and submitted output must agree across a re
   picture.bytes[0] = 255
   const reduced = { picture, grid: '859x484', viewport: '859x484' }
   assert.deepEqual(inspect([{}, reduced, {}]).errors, [])
+  const dense = { w: 1919, h: 1079, stride: 7680, bytes: new Uint8Array(7680 * 1079) }
+  dense.bytes[0] = 255
+  const half = { picture: dense, grid: '960x540', viewport: '960x540' }
+  assert.deepEqual(inspect([{}, reduced, half, {}]).errors, [])
+  assert.match(inspect([{}, { ...half, viewport: '959x539' }]).errors.join(), /wrong grid/)
+  assert.match(inspect([{}, { ...reduced, viewport: '641x361', grid: '641x361' }]).errors.join(), /wrong grid/)
   for (const mismatch of [{ viewport: '1281x721' }, { display: '1280x720' }, { grid: '858x484', viewport: '858x484' }])
     assert.match(inspect([{}, { ...reduced, ...mismatch }]).errors.join(), /wrong grid/)
   assert.match(inspect([{}, { id: 3 }]).errors.join(), /missing submission/)

@@ -22,11 +22,16 @@ export function frameBudget() {
   let cooldown = 0
   let strained = false, adaptive = true
 
-  function reset() {
+  function cooldownWindow() {
     window.length = 0
     stable = 0
-    pressure = missed = 0
+    missed = 0
     cooldown = 6
+  }
+
+  function reset() {
+    cooldownWindow()
+    pressure = 0
   }
 
   // One slow survey, compilation or capture should not destroy detail.
@@ -67,7 +72,10 @@ export function frameBudget() {
       if (mean >= 25 || pressure >= 2 || missed >= 3) strained = true
       if (level > min && strained) {
         level = Math.max(min, level - (mean > 36 ? 2 : 1))
-        reset()
+        // The spatial budget can move several times without changing
+        // the native viewport. The camera resets pressure on a real
+        // grid change, so count consecutive misses through these steps.
+        cooldownWindow()
       }
     } else {
       pressure = missed = 0
@@ -117,6 +125,9 @@ export function frameBudget() {
   }
   return { size, light, half, quarter, eighth, reset, update,
     get strained() { return strained },
+    // Two consecutive trimmed windows below 48 fps on the *current*
+    // grid. Unlike strained, this resets on the first normal window.
+    get saturated() { return pressure >= 2 },
     get adaptive() { return adaptive },
   }
 }

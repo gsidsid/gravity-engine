@@ -33,18 +33,30 @@ export class LightingHistory {
   }
 }
 
-export type Scale = 'native' | 'percent67'
+export type Scale = 'native' | 'percent67' | 'percent50'
+
+function canReconstruct(w: number, h: number) {
+  return Math.min(w, h) >= 400 && w * h >= 800 * 450
+}
 
 /** The output, optical history, cockpit instruments and HUD always retain
  * their display resolution. Only reconstruct smaller desktop inputs after
  * repeated missed presents. Tiny windows stay on the original sample grid. */
 export function selectScale(width: number, height: number, budget: number, previous: Scale,
-                            strained = false, headroom = true): Scale {
+                            strained = false, headroom = true, saturated = false): Scale {
   // Match RaySynapse's temporalViewport rounding on each axis. A browser
   // toolbar can take the output just below 720p and still leave enough
   // input for reconstruction. Protect narrow windows in either orientation.
   const w = Math.ceil(width * 67 / 100), h = Math.ceil(height * 67 / 100)
-  if (Math.min(w, h) < 400 || w * h < 800 * 450) return 'native'
+  if (!canReconstruct(w, h)) return 'native'
+  // Try 67% first. At high output densities only, keep RaySynapse's
+  // 2x reconstruction available if this view still misses repeatedly.
+  // Promote one step at a time and keep probes local to each step.
+  if (previous !== 'native') {
+    const half = canReconstruct(Math.ceil(width / 2), Math.ceil(height / 2))
+    if (previous === 'percent50') return half && (strained || !headroom) ? 'percent50' : 'percent67'
+    if (half && strained && saturated) return 'percent50'
+  }
   if (strained || (previous === 'percent67' && !headroom)) return 'percent67'
   if (w * h < 1280 * 720) return 'native'
   return budget < width * (previous === 'native' ? .81 : .94) ? 'percent67' : 'native'
@@ -84,9 +96,9 @@ export class Recovery {
   }
 }
 
-/** A fast reduced frame can still miss the deadline at native size. If
- * restoring native fails within five timing windows, wait 5, 10, then 20
- * seconds at 60 Hz between attempts. A sustained native run clears the
+/** A fast reduced frame can still miss the deadline at the next size. If
+ * promotion fails within five timing windows, wait 5, 10, then 20
+ * seconds at 60 Hz between attempts. A sustained faster run clears the
  * penalty. Each grid gets its own probes, including after a resize. */
 export class AdaptiveScale {
   private width = 0
@@ -107,27 +119,31 @@ export class AdaptiveScale {
       if (!budget.adaptive) this.scale = 'native'
       // A small resize cannot prove that native will now fit. Keep the
       // current scale where possible but discard old queue completions.
-      this.recovery = this.scale === 'percent67' ? new Recovery() : undefined
+      this.recovery = this.scale !== 'native' ? new Recovery() : undefined
     }
     if (!budget.adaptive) return this.scale
-    const next = selectScale(width, height, budget.size.width, this.scale, budget.strained, this.recovery?.ready)
+    const next = selectScale(width, height, budget.size.width, this.scale, budget.strained,
+      this.recovery?.ready, budget.saturated)
     if (next !== this.scale) {
-      if (next === 'native') {
+      const promotion = next === 'native' || this.scale === 'percent50'
+      if (promotion) {
         this.trial = resized ? 0 : 125
-        this.recovery = undefined
       } else {
         if (this.trial) this.dwell = Math.min(1200, Math.max(300, this.dwell * 2))
         this.trial = 0
-        this.recovery = new Recovery(this.dwell)
       }
+      // Never spend pressure accumulated at native size on the next
+      // reduction. Preserve the normal 720p controller's timing.
+      if (next === 'percent67' && canReconstruct(Math.ceil(width / 2), Math.ceil(height / 2))) budget.reset()
+      this.recovery = next === 'native' ? undefined : new Recovery(promotion ? 0 : this.dwell)
       this.scale = next
     }
     return next
   }
 
   submitted(queue: GPUQueue) {
-    if (this.recovery) this.recovery.probe(queue)
-    else if (this.trial && --this.trial === 0) this.dwell = 0
+    this.recovery?.probe(queue)
+    if (this.trial && --this.trial === 0) this.dwell = 0
   }
 }
 
