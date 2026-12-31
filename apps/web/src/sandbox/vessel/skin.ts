@@ -123,7 +123,12 @@ export function recess(
   skin(g, m, fn, out, n, k, { depth: d })
 }
 
-export function trace(g: Shell, m: Coating, fn: (u: number) => V, r: number, steps = 12, sides = 6) {
+export function trace(
+  g: Shell, m: Coating, fn: (u: number) => V, r: number, steps = 12, sides = 6, lamp?: 'exposed',
+) {
+  // Store an exposed emitter's radius in the unused second UV coordinate.
+  // The wingtip tube sits inside a sleeve. Widening it would reveal hidden light.
+  const radius = lamp === 'exposed' && m[2] === 4 ? r : -1
   // Sweep along a smooth guide. The local frame is parallel transported
   // between samples so that even a helical hose has no abrupt twist.
   let prev: V = [0, 1, 0]
@@ -140,7 +145,7 @@ export function trace(g: Shell, m: Coating, fn: (u: number) => V, r: number, ste
         c = Math.cos(q),
         s = Math.sin(q)
       const N: V = [a[0] * c + b[0] * s, a[1] * c + b[1] * s, a[2] * c + b[2] * s]
-      const id = g.vertex([p[0] + N[0] * r, p[1] + N[1] * r, p[2] + N[2] * r], N, m)
+      const id = g.vertex([p[0] + N[0] * r, p[1] + N[1] * r, p[2] + N[2] * r], N, m, -1, radius)
       const next = id + ((j + 1) % sides) - j
       if (i) g.idx.push(id - sides, id, next, next, next - sides, id - sides)
     }

@@ -13,6 +13,7 @@ varying paint: vec4f;
 varying detail: vec4f;
 #ifndef STATION
 varying sheet: vec3f;
+uniform hullPixel: vec3f;
 #endif
 `
 
@@ -42,6 +43,20 @@ fn main(input: VertexInputs) -> FragmentInputs {
   vertexOutputs.outward = skin.normal;
   vertexOutputs.paint = input.color;
   vertexOutputs.detail = vec4f(input.uv,input.uv2);
+#ifndef STATION
+  if (input.uv.x == -1. && input.uv.y > 0. && input.uv2.y == 4.) {
+    // A diameter of .8 raster pixels bridges moving jitter samples.
+    // Limit the radius to twice the original even far from the camera.
+    let r = input.uv.y;
+    let p = vertexOutputs.position;
+    let wide = clamp(.4*p.w*uniforms.hullPixel.z,r,2.*r);
+    // Differentiate the perspective divide along the folded normal.
+    // Only the silhouette moves. Keep the original depth and w.
+    let delta = uniforms.worldViewProjection*vec4f(skin.normal*(wide-r),0.);
+    vertexOutputs.position = vec4f(p.xy+delta.xy-p.xy*(delta.w/max(.1,p.w)),p.zw);
+    vertexOutputs.detail.y = r/wide;
+  }
+#endif
 }
 `
 
@@ -187,7 +202,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   s.base = pow(max(s.base,vec3f(0.)),vec3f(2.2));
   let mark = scarOf(p,body);
   if (uv.x>=0.) {
-    let ink = readPrint(inkMap,inkFar,inkFarSampler,uniforms.inkGrid,uniforms.inkPlace,vec2f(128.),uv,ux,uy);
+    // Jittered paint samples reconstruct on the display grid. Keep the
+    // original derivatives for the finish, damage and plating underneath.
+    let ink = readPrint(inkMap,inkFar,inkFarSampler,uniforms.inkGrid,uniforms.inkPlace,
+                        vec2f(128.),uv,ux*uniforms.hullPixel.x,uy*uniforms.hullPixel.y);
     if (ink.a<.42 || max(mark.damage,mark.hit)+.5*weathered(p*2.3,px*2.3)>.78) { discard; }
     s.base = ink.rgb/ink.a;
     s.metal = .08;
@@ -197,7 +215,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   if (kind>3.5) {
     let signal = select(1.,.69+uniforms.power*.73,kind>4.5);
     let k = select(signal,.56+.8*uniforms.beacon,kind>5.5);
-    s = Finish(vec3f(.1),.3,0.,1.,body,s.base*k*k*6.,1.);
+    // Conserve emitted power per length along an exposed strip.
+    let energy = select(1.,detail.y,detail.x> -1.5 && detail.x<0. && detail.y>0.);
+    s = Finish(vec3f(.1),.3,0.,1.,body,s.base*k*k*6.*energy,1.);
   } else if (kind>2.5) {
     s = Finish(vec3f(.01,.013,.016),select(.12,.02,kind<3.125),0.,s.ao,body,s.glow,2.);
   } else {

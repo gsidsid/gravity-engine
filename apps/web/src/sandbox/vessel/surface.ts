@@ -3,7 +3,9 @@ import { hull } from './hull.wgsl.ts'
 import { foldUniforms } from './folds'
 import { scarUniforms } from './scars'
 import { inkTextures, type Marking } from '../light/marks'
+import { pipelineOf } from '../light/pipelineRegistry.ts'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector'
+import type { Effect } from '@babylonjs/core/Materials/effect.js'
 import type { Scene } from '@babylonjs/core/scene'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -47,6 +49,24 @@ function detailSheet(pixels: Uint8Array) {
   return pixels
 }
 
+// Use the bound raster size, including odd dimensions and camera changes.
+// Reset on every other pass so a capture cannot inherit a reduced view.
+export function bindHullPixel(scene: Scene, effect: Effect) {
+  if (pipelineOf(scene)?.opaquePixels && !scene.metadata?.portCapture && !scene.metadata?.reflectionGrain) {
+    const engine = scene.getEngine()
+    const w = engine.getRenderWidth(), h = engine.getRenderHeight()
+    const width = engine.getRenderWidth(true), height = engine.getRenderHeight(true)
+    if (w > 0 && h > 0 && w < width && h < height) {
+      const focal = 0.5 * h * Math.abs(scene.getProjectionMatrix().m[5])
+      if (focal > 0) {
+        effect.setFloat3('hullPixel', w / width, h / height, 1 / focal)
+        return
+      }
+    }
+  }
+  effect.setFloat3('hullPixel', 1, 1, 0)
+}
+
 // Both surfaces write the frame's shared material targets. Only light
 // emitted by the craft or the docking bay is evaluated here.
 export function hardware(scene: Scene, name: string, labels: Marking, stationAtlas?: Uint8Array) {
@@ -56,7 +76,7 @@ export function hardware(scene: Scene, name: string, labels: Marking, stationAtl
     attributes: ['position', 'normal', 'uv', 'uv2', 'color', ...(station ? [] : ['plate'])],
     uniforms: [
       'world', 'worldViewProjection', 'beacon', 'inkGrid', 'inkPlace',
-      ...(station ? [] : ['power', 'linerHeat', 'hullReveal', ...scarUniforms, ...foldUniforms]),
+      ...(station ? [] : ['power', 'linerHeat', 'hullReveal', 'hullPixel', ...scarUniforms, ...foldUniforms]),
     ],
     samplers: ['inkMap', 'inkFar', ...(station ? ['marks'] : [])],
     defines: station ? ['STATION'] : [],
@@ -73,7 +93,13 @@ export function hardware(scene: Scene, name: string, labels: Marking, stationAtl
     marks.name = 'station.surface'
     marks.anisotropicFilteringLevel = 8
     m.setTexture('marks', marks)
-  } else m.setFloat('hullReveal', 1)
+  } else {
+    m.setFloat('hullReveal', 1)
+    m.onBindObservable.add(() => {
+      const effect = m.getEffect()
+      if (effect) bindHullPixel(scene, effect)
+    })
+  }
   return {
     material: m,
     update(_time: number, power: number, beacon: number, heat = 0) {

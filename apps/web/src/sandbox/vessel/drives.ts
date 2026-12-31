@@ -195,7 +195,7 @@ function shoulder(g: Shell, s: number, shape: HullShape) {
     if (i === 5) {
       skin(g, p.graphite, region(sash, [0.062, 0.939, 0.217, 0.735]), n, 11, 3, { depth: 0.064 })
       trace(g, p.steel, (u) => sash(mix(0.083, 0.916, u), 0.241, 0.079), 0.019, 13)
-      trace(g, p.lamp, (u) => sash(mix(0.244, 0.576, u), 0.426, 0.079), 0.024, 8)
+      trace(g, p.lamp, (u) => sash(mix(0.244, 0.576, u), 0.426, 0.079), 0.024, 8, 6, 'exposed')
     }
     piece(paint(i === 5 ? p.graphite : p.ice), 0.827, 3.121, 7)
     piece(paint(p.tile), 3.121, 6.317, 9)
