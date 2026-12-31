@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { Plugin } from 'vite'
 import type { SpeciesStock } from '../src/sandbox/genesis/habitStock.ts'
+import type { SprigAsset } from '../src/sandbox/genesis/sprigStock.ts'
 import type { DetailAsset } from '../src/raysynapse/detailStock.ts'
 import type { VesselAsset } from '../src/sandbox/vessel/stock.ts'
 
@@ -10,7 +11,8 @@ import type { VesselAsset } from '../src/sandbox/vessel/stock.ts'
 export function releaseDetail(): Plugin {
   type Packed = Omit<DetailAsset, 'url'> & { name: string; data: string }
   type Vessel = Omit<VesselAsset, 'url'> & { data: string }
-  let stock: Promise<{ rows: Packed[]; species: SpeciesStock; vessel: Vessel }> | undefined
+  type Sprigs = Omit<SprigAsset, 'url'> & { data: string }
+  let stock: Promise<{ rows: Packed[]; species: SpeciesStock; vessel: Vessel; sprigs: Sprigs }> | undefined
   return {
     name: 'flight:detail',
     enforce: 'pre',
@@ -18,7 +20,7 @@ export function releaseDetail(): Plugin {
     configResolved({ root, plugins }) {
       if (plugins.some(p => p.name === 'flight-evidence') && process.env.GRAVITY_PACKAGE_DETAILS !== '1') return
       stock = promisify(execFile)(process.execPath, ['scripts/raysynapse-detail.mjs', '--release'], {
-        cwd: root, maxBuffer: 8 * 1024 * 1024,
+        cwd: root, maxBuffer: 12 * 1024 * 1024,
       }).then(({ stdout }) => JSON.parse(stdout))
       void stock.catch(() => {})
     },
@@ -28,6 +30,11 @@ export function releaseDetail(): Plugin {
       // incur no additional network request or synchronous decode.
       if (id.endsWith('/genesis/habitStock.ts'))
         return 'export const speciesStock = ' + JSON.stringify((await stock).species)
+      if (id.endsWith('/genesis/sprigAsset.ts')) {
+        const { data, ...meta } = (await stock).sprigs
+        const ref = this.emitFile({ type: 'asset', name: 'sprigs.bin', source: Buffer.from(data, 'base64') })
+        return 'export const sprigAsset = {...' + JSON.stringify(meta) + ',url:import.meta.ROLLUP_FILE_URL_' + ref + '}'
+      }
       if (id.endsWith('/vessel/stockAsset.ts')) {
         const { data, ...meta } = (await stock).vessel
         // A binary MIME type keeps servers from treating the already

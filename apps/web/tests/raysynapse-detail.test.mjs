@@ -1,12 +1,46 @@
 // node --test tests/raysynapse-detail.test.mjs
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { gzipSync } from 'node:zlib'
 import { wingSpring } from '../src/sandbox/vessel/shape.ts'
 import { crownSurvey, habits } from '../src/sandbox/genesis/far.ts'
-import { stockHabits, stockLevels, stockModels } from '../scripts/raysynapse-detail.mjs'
+import { baseBytes, sprigs } from '../src/sandbox/genesis/sprigs.ts'
+import { flightSprigs } from '../src/sandbox/genesis/sprigStock.ts'
+import { stockHabits, stockLevels, stockModels, stockSprigs } from '../scripts/raysynapse-detail.mjs'
 import { errorScale, selectDetail } from '../src/raysynapse/detail.ts'
 import { unpackDetail } from '../src/raysynapse/detailDecode.ts'
-import { fingerprint } from '../src/raysynapse/detailStock.ts'
+import { digest, fingerprint } from '../src/raysynapse/detailStock.ts'
+
+test('packed leaves and needles match all generated layers and fall back on damaged or stalled transfers', async t => {
+  const sheet = sprigs(), packed = await stockSprigs()
+  const bytes = Buffer.from(packed.data, 'base64')
+  const asset = { url: 'https://example.invalid/sprigs.bin', bytes: packed.bytes, payload: packed.payload }
+  assert.equal(bytes.length, asset.bytes)
+  assert(bytes.length < baseBytes / 3)
+  let data = bytes, aborted = false
+  const load = t.mock.method(globalThis, 'fetch', async (_, { signal }) => {
+    if (data) return new Response(data)
+    return new Promise((resolve, reject) => signal.addEventListener('abort', () => {
+      aborted = true
+      reject(signal.reason)
+    }))
+  })
+  const matches = async () => assert.equal(Buffer.compare(await flightSprigs(asset), sheet), 0)
+  await matches()
+  assert.equal(load.mock.callCount(), 1)
+  // Use an unmistakable empty field to prove that a valid archive is
+  // really consumed. Every tile after the common layers is still drawn.
+  data = gzipSync(new Uint8Array(baseBytes))
+  const blank = await flightSprigs({ ...asset, bytes: data.length, payload: await digest(data) })
+  assert(blank.subarray(0, baseBytes).every(b => b === 0))
+  assert.equal(Buffer.compare(blank.subarray(baseBytes), sheet.subarray(baseBytes)), 0)
+  data = Buffer.from(bytes)
+  data[bytes.length >> 1] ^= 64
+  await matches()
+  data = undefined
+  await matches()
+  assert(aborted)
+})
 
 test('RaySynapse bounds screen error at the nearest depth for rigid, scaled and sheared parts', () => {
   const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
@@ -164,12 +198,14 @@ if (production >= 0) test('flight uses stock indices, restores the full chassis 
   timeout: 180000,
 }, async t => {
   const { preview } = await import('vite'), { chromium } = await import('playwright')
+  const { readdir } = await import('node:fs/promises')
   const { resolve } = await import('node:path')
   const { observeCanvas, observeGPU, webGPUArgs, softwareWebGPU } = await import('../scripts/gpu-observer.mjs')
   const root = resolve(import.meta.dirname, '..')
+  const outDir = resolve(process.argv[production + 1] ?? resolve(root, 'dist'))
   const server = await preview({
     root, configFile: false, logLevel: 'error',
-    build: { outDir: resolve(process.argv[production + 1] ?? resolve(root, 'dist')) },
+    build: { outDir },
     preview: { host: '127.0.0.1', port: 0 },
   })
   t.after(() => server.close())
@@ -179,6 +215,10 @@ if (production >= 0) test('flight uses stock indices, restores the full chassis 
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   const errors = []
+  const sheets = []
+  page.on('response', response => {
+    if (/\/sprigs-[^/]+\.bin$/.test(response.url())) sheets.push(response.status())
+  })
   page.on('console', entry => {
     if (entry.type() === 'error' || /RaySynapse (kept|will keep)/.test(entry.text())) errors.push(entry.text())
   })
@@ -216,6 +256,24 @@ if (production >= 0) test('flight uses stock indices, restores the full chassis 
   const jobs = await page.evaluate(() => window.detailJobs)
   assert.equal(jobs.filter(j => j.count === full).length, 1)
   assert.ok(jobs.every(j => j.launch !== 'preparing' && j.packaged && j.count >= 4096 * 3))
+  await t.test('the station skips the leaf archive and the forest worker reconstructs it on demand', async () => {
+    assert.deepEqual(sheets, [])
+    const files = await readdir(resolve(outDir, 'assets'))
+    const script = files.find(file => /^sprigs\.worker-.*\.js$/.test(file))
+    assert.ok(script)
+    const hash = await page.evaluate(url => new Promise((resolve, reject) => {
+      const worker = new Worker(url, { type: 'module' })
+      worker.onmessage = async ({ data }) => {
+        worker.terminate()
+        const bytes = await crypto.subtle.digest('SHA-256', data)
+        resolve(Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join(''))
+      }
+      worker.onerror = error => { worker.terminate(); reject(Error(error.message)) }
+      worker.postMessage(0)
+    }), '/assets/' + script)
+    assert.deepEqual(sheets, [200])
+    assert.equal(hash, await digest(sprigs()))
+  })
   assert.deepEqual(errors, [])
 })
 

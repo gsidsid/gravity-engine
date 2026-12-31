@@ -5,6 +5,7 @@ import { registerHooks } from 'node:module'
 import { gzipSync } from 'node:zlib'
 import { MeshoptEncoder } from 'meshoptimizer/encoder'
 import { habits } from '../src/sandbox/genesis/far.ts'
+import { baseSprigs } from '../src/sandbox/genesis/sprigs.ts'
 import { detailGeometry } from '../src/raysynapse/detailGeometry.ts'
 import { digest, fingerprint } from '../src/raysynapse/detailStock.ts'
 import { channels } from '../src/sandbox/vessel/stock.ts'
@@ -116,11 +117,28 @@ export function stockHabits() {
   return { world, data: Buffer.from(habits(world)).toString('base64') }
 }
 
+// Transpose RGBA into four planes before delta coding. The repeating
+// leaf-centre offsets then compress without losing low coverage values.
+export async function stockSprigs() {
+  const pixels = baseSprigs(), count = pixels.length / 4
+  const planes = new Uint8Array(pixels.length)
+  for (let c = 0; c < 4; c++) {
+    let previous = 0
+    for (let j = 0; j < count; j++) {
+      const next = pixels[4 * j + c]
+      planes[c * count + j] = next - previous
+      previous = next
+    }
+  }
+  const bytes = gzipSync(planes)
+  return { bytes: bytes.length, payload: await digest(bytes), data: bytes.toString('base64') }
+}
+
 if (process.argv.includes('--release')) {
   const rows = [], parts = Array.from(stockParts())
   for (const model of [...parts.filter(m => !m.equipment), ...stationModels()]) {
     const result = await stockLevels(model)
     if (result) rows.push(result)
   }
-  process.stdout.write(JSON.stringify({ rows, species: stockHabits(), vessel: await packVessel(parts) }))
+  process.stdout.write(JSON.stringify({ rows, species: stockHabits(), sprigs: await stockSprigs(), vessel: await packVessel(parts) }))
 }
