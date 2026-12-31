@@ -1,5 +1,5 @@
 import { overtopping } from '../land/crownLight.ts'
-import { branchLimits, handover, last, pixels } from './branchSurvey.ts'
+import { branchLimits, conePixels, handover, last, pixels } from './branchSurvey.ts'
 
 export const neighbourLight = /* wgsl */ `
 // Sun transmitted by neighbouring crowns at a point along a stem.
@@ -45,8 +45,9 @@ ${neighbourLight}
 export const branchHandover = /* wgsl */ `
 // Both representations use the same share at the root. Interpolating the
 // cutoffs instead would race through the transition of any one tree.
-fn branchShare(height: f32, open: bool, d: f32) -> f32 {
-  let normal = clamp(height/max(.000001,${pixels}.*uniforms.detailGrain),${handover.far[1]}.,${last}.);
+fn branchShare(height: f32, open: bool, d: f32, cone: bool) -> f32 {
+  let threshold = select(${pixels}.,${conePixels}.,cone);
+  let normal = clamp(height/max(.000001,threshold*uniforms.detailGrain),${handover.far[1]}.,${last}.);
   let full = select(normal,${handover.open[1]}.,open);
   let ratio = select(${handover.far[0]}./${handover.far[1]}.,${handover.open[0]}./${handover.open[1]}.,open);
   let end = min(vec3f(full),vec3f(${branchLimits.join('.,')}.));

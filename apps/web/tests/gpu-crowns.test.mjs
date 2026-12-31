@@ -71,7 +71,7 @@ function verify(rows) {
   }
   for (const [name,{pixels,leaves,tag,tone}] of Object.entries(counts)) {
     const [id,mode] = name.split('.')
-    if (['gone','branch','delayed'].includes(mode)) assert.equal(pixels,0,name)
+    if (['gone','branch','delayed','profile'].includes(mode)) assert.equal(pixels,0,name)
     else assert.ok(pixels > 0 && tone > 12 * pixels,name)
     if (mode === 'wet') assert.ok(tag === 127 * leaves && leaves > 0,name)
     // A flower stores water on its stem, leaving petals dry.

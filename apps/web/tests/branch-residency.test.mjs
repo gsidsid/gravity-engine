@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { trackFlight } from '../src/sandbox/renderer/motionDetail.ts'
+import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
@@ -102,11 +103,45 @@ test('the entire chart chooses the branch shader before the worker takes its rec
   assert.equal(other.view.meshes.length, forest.view.meshes.length * 6)
 })
 
+test('zooming in restores a 16 m fir at 310 m without growing its measured body twice', t => {
+  const original = seen()
+  t.after(() => adopt(original))
+  const trees = new Float32Array(8 * 4097)
+  trees.set(root(310))
+  const f = fixture(t)(trees)
+  const deliver = part => {
+    const job = f.grow.jobs.shift()
+    assert.equal(job.trees.length, 1)
+    const [{ id, tree, part: wanted }] = job.trees
+    assert.equal(wanted, part)
+    f.grow.onmessage({ data: { ids: [id], grown: [harvest(tree, job.world, part)], ms: 0 } })
+  }
+  look(.8, 1080)
+  f.advance(0)
+  assert.equal(f.choose().branches, 0)
+  deliver('body')
+  f.advance(1)
+  assert.equal(f.view.stats.bodies, 1)
+  assert.equal(f.view.stats.branches, 0)
+  look(.28, 1080)
+  f.advance(2)
+  assert.equal(f.choose().branches, 1)
+  deliver('limbs')
+  f.advance(3)
+  assert.equal(f.view.stats.branches, 1)
+  look(.8, 1080)
+  f.advance(4)
+  assert.equal(f.view.stats.branches, 0)
+  assert.equal(f.view.stats.bodies, 1)
+  assert.deepEqual(f.requests(), [])
+})
+
 test('a mass reveal preserves live branches until the new crowns are ready to draw', t => {
   const trees = new Float32Array(8 * 4097)
+  // Both ranks must still need live branches at this lens setting.
   for (let i = 0; i < 1488; i++) {
-    trees.set(root(310), 8 * i)
-    trees.set(root(200), 8 * (1488 + i))
+    trees.set(root(310, 32), 8 * i)
+    trees.set(root(200, 32), 8 * (1488 + i))
   }
   const f = fixture(t)(trees, { added: 1488 })
   f.advance(0)
@@ -170,11 +205,11 @@ test('the last rank matures without a second request from a stationary camera', 
 
 test('a sparse handoff waits for interrupted and fresh ranks on their own clocks', t => {
   const create = fixture(t)
-  const a = create(Float32Array.of(...root(290)), {})
+  const a = create(Float32Array.of(...root(290, 32)), {})
   a.advance(0)
   a.finish()
   a.advance(1)
-  const b = create(Float32Array.of(...root(290), ...root(220), ...root(190)),
+  const b = create(Float32Array.of(...root(290, 32), ...root(220, 32), ...root(190, 32)),
     { added: 2, advancing: [{ start: 1, left: 25 }] }, a)
   a.view.dispose()
   assert.equal(b.view.stats.branches, 1)

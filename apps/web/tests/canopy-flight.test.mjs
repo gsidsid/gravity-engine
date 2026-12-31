@@ -60,7 +60,7 @@ test('each shader yields pixels only to a live replacement and keeps the outer f
   const vertex = crowns.vertexSource.replace(/\s/g, ''), fragment = crowns.fragmentSource.replace(/\s/g, '')
   assert.ok(vertex.includes('height=origin.w*(1.-smoothstep(2900.,3860.,d))'))
   for (const shader of [vertex, branches]) {
-    assert.ok(shader.includes('branchShare(tall,open,d)'))
+    assert.ok(shader.includes('branchShare(tall,open,d,cone)'))
     assert.ok(shader.includes('select(92./118.,250./330.,open)'))
     assert.ok(shader.includes('individual(d)'))
   }

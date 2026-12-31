@@ -117,7 +117,7 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
   var passed = 0.f;
   if (plot.y > .5) {
     let open = round < -.5;
-    passed = select(branchShare(tall,open,d),individual(d),plot.y > 1.5)*select(1. - uniforms.sprigCover,1.,open)*arrival;
+    passed = select(branchShare(tall,open,d,cone),individual(d),plot.y > 1.5)*select(1. - uniforms.sprigCover,1.,open)*arrival;
     if (passed >= 1.) { return; }
   }
 

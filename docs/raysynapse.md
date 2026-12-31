@@ -34,6 +34,8 @@ The forest worker requests a separate, lossless archive for the common leaf and 
 
 The generic packed-model cluster streamer and per-shadow-page LOD are not enabled for arbitrary procedural meshes. A generated tree has no matching authored cluster hierarchy. The flight surface also contains materials outside the native shadow-page system. At a 45 m test distance with a 780 pixel focal length, the upstream cluster selection retained 96,999 of 99,180 Kestrel chassis triangles. The whole-draw flight selector can use 60,498 triangles at that distance. Its distant level uses 31,375. Articulated landing gear retains its own open, coarse and retracted ranges.
 
+The branch worker, resident draw list and both shaders use the same projected height. Narrow conifers finish exchanging individual sprays for their measured crown at 66 detail pixels. Round crowns keep their sprays down to 22. Both retain the near handover at 92–118 m. Zooming in requests any missing branches and keeps the measured crown visible until its replacement is ready.
+
 On adapters with `shader-f16`, the dense plant shaders use narrow interstage values for selected lighting and material fields. Position, derivatives, masks, seeds and branch transitions retain their existing precision. The shader tests compare coverage and lighting on the same adapter with these transfers enabled and disabled.
 
 ## Motion and frame stability

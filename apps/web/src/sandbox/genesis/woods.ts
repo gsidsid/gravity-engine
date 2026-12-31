@@ -10,6 +10,7 @@ import { few, firstHabits, fullness, levels, most, sides, stalks, type Harvest, 
 import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, bundles, grownBit, handover, limbMesh, quadsFrom, sprayQuads, tile } from './farview'
 import { branchEnd, branchLead, branchLimits, branchSurvey, type Selection, type Survey } from './branchSurvey'
+import { conical } from './kinds.ts'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
 import { canopyGPU } from './canopyGPU.ts'
@@ -163,8 +164,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       for (let c = 0; c < 4; c++) places[j * 4 + c] = all_[k + c]
       const species = all_[k + 7]
       if (forest(species, all_[k + 3])) {
-        kind[j] = natives[species].form === 'boughs' ? 1 : 2
-        if (kind[j] === 1) spans[j] = closedCrown
+        kind[j] = conical[species] ? 3 : natives[species].form === 'boughs' ? 1 : 2
+        if (kind[j] !== 2) spans[j] = closedCrown
       } else if (species >= firstGrown && natives[species]?.tree === false) spans[j] = shrubSpan(all_[k + 3], spread[species])
       else if (bank && bank[j - start]) spans[j] = reedSpan(bank[j - start])
       all_[k + 7] += dry(all_[k + 7], all_[k], all_[k + 2])
@@ -500,7 +501,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       const dx = table[k] - x, dy = table[k + 1] - y, dz = table[k + 2] - z
       const d2 = dx * dx + dy * dy + dz * dz
       const boughs = shaped[slot] === shapes.length
-      const end = Math.min(visibleReach, boughs ? branchEnd(h, pixel) : handover.open[1])
+      const species = Math.round(table[k + 4 * limbRoom + 3])
+      const end = Math.min(visibleReach, boughs ? branchEnd(h, pixel, conical[species]) : handover.open[1])
       if (d2 > (end + 14) ** 2) continue
       const mid = dy + 0.5 * h
       const along = dx * gaze.x + mid * gaze.y + dz * gaze.z

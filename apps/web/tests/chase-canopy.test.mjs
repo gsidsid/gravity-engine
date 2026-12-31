@@ -38,6 +38,21 @@ test('branch scale follows projected tree height, keeping the old near forms and
   }
 })
 
+test('a small fir retains its measured body while a broadleaf still needs branches, and zoom restores both', () => {
+  const sites = Float32Array.of(0,0,310,16, 0,0,310,16)
+  const select = branchSurvey(sites, {
+    stands: [{ x: 0, z: 310, yMin: 0, yMax: 16, start: 0, end: 2 }],
+    kind: Uint8Array.of(3,1), bodies: 2, limbs: 2,
+  })
+  const wide = select(eye)
+  assert.deepEqual([...wide.ids], [1,0])
+  assert.equal(wide.branches, 1)
+  assert.equal(wide.candidates, 1)
+  assert.equal(select({ ...eye, pixel: pixel / 2 }).branches, 2)
+  assert.equal(branchEnd(12, pixel, true), 12 / (66 * pixel))
+  assert.equal(branchEnd(3, pixel, true), handover.far[1])
+})
+
 test('sprays merge continuously as leaves fall below a pixel and the draw always covers the active prefix', () => {
   assert.equal(sprayCount(13, pixel), bunchesAt(13))
   assert.equal(sprayCount(50, pixel * .25), bunchesAt(50))
@@ -97,8 +112,8 @@ test('an asynchronous branch replaces its own crown only while drawn, including 
   const tex = new Map()
   const material = { setTexture(name, value) { tex.set(name, value.getInternalTexture()); return this } }
   const list = new Float32Array(8 * 4097)
-  list.set([0, 0, 270, 16, 0, 0, 0.37, 1])
-  const stand = { x: 0, yMin: 0, yMax: 16, z: 192, trees: list }
+  list.set([0, 0, 270, 28, 0, 0, 0.37, 1])
+  const stand = { x: 0, yMin: 0, yMax: 28, z: 192, trees: list }
   const forest = woods(scene, [stand], new Mesh('Canopy', scene), material, () => material, 4101)
   t.after(() => {
     forest.dispose()

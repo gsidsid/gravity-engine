@@ -13,6 +13,9 @@ import { forms } from '../view/forms.ts'
 // species number of a plant record. Functions of the number only, so near
 // plants, branches and distant crowns agree without passing anything along.
 
+/** Narrow crowns whose measured profile can carry the outer branches. */
+export const conical = natives.map(s => s.form === 'boughs' && s.leaf === organs.needles && s.genome.apical > .7)
+
 // Keep the decimal values authored by the original shader generator. Its
 // decimal strings represented negative zero as zero.
 const rounded = (v: number) => {
@@ -48,7 +51,7 @@ function speciesTable() {
     // Reach, crown shape, response to wind, tree flag.
     kindForm: natives.map((s, i) => [
       spread[i],
-      s.form !== 'boughs' ? -1 : s.leaf === organs.needles && s.genome.apical > 0.7 ? 1 : 0,
+      s.form !== 'boughs' ? -1 : Number(conical[i]),
       s.give,
       s.tree ? 1 : 0,
     ]),

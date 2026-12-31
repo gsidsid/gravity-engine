@@ -3,6 +3,7 @@ import { plantKinds } from '../src/sandbox/genesis/species.ts'
 import { limbs as shader } from '../src/sandbox/genesis/limbs.wgsl.ts'
 import { grownBit, limbMesh, quadsFrom, sprayQuads } from '../src/sandbox/genesis/farview.ts'
 import { most, pack, fullness } from '../src/sandbox/genesis/far.ts'
+import { conical } from '../src/sandbox/genesis/kinds.ts'
 import { natives } from '../src/sandbox/genesis/natives.ts'
 import { draw, sprigmap } from '../src/sandbox/genesis/sprigmap.ts'
 import { jetLimit, wakeLimit } from '../src/sandbox/particles/airflow.ts'
@@ -34,8 +35,9 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     if (id !== 'column') modes.push('wet')
     if (id === 'larch' || id === 'oak') modes.push('winter')
     if (compact) modes.push('arriving','delayed')
+    if (conical[species]) modes.push('profile')
     for (const mode of probe?.stages ?? modes) {
-      const d = probe?.d ?? ({exchange:42,gone:1200,far:compact?460:280,arriving:240})[mode] ?? 75
+      const d = probe?.d ?? ({exchange:42,gone:1200,far:compact?460:280,profile:460,arriving:240})[mode] ?? 75
       const pitch = probe ? .18 : mode === 'overhead' ? 1.27 : .19
       const s = Math.sin(pitch), c = Math.cos(pitch)
       const zoom = probe ? 1.5 : mode === 'far' ? .58 : 1.45, k = zoom/tall
@@ -44,7 +46,9 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       const quads = compact ? quadsFrom(d - 14) : 4 + Math.max(0,data.count - 1)*per
       // Compare the conservative production prefix with the full mixed
       // table for all three material outputs, including snow and wind.
-      const pixel = .001
+      // At 460 m the wide lens uses the profile. Telephoto resolves the
+      // branches there and still exercises the full arrival transition.
+      const pixel = conical[species] && (mode === 'far' || mode === 'arriving') ? .0003 : .001
       const submitted = boughsOnly ? Math.min(quads, sprayQuads(Math.max(0,d*c - 8),pixel)) : quads
       const shape = limbMesh(quads,bends,per)
       const index = engine.createIndexBuffer(shape.index)
