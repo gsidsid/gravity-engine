@@ -117,6 +117,15 @@ export function tiles(scene: Scene, camera: Camera) {
   const active: (ReturnType<typeof slot> | SubMesh | undefined)[] = []
   let used = 0
 
+  function stage(mesh: Mesh, probePass?: number) {
+    if (mesh instanceof GridTile && mesh.subMeshes[0].indexCount) {
+      mesh.stream.stage(mesh, slots.get(mesh), probePass)
+      streams.add(mesh.stream)
+    }
+  }
+  function publish() {
+    for (const stream of streams) stream.publish()
+  }
   function restore() {
     for (const stream of streams) stream.end()
     streams.clear()
@@ -282,17 +291,19 @@ export function tiles(scene: Scene, camera: Camera) {
       }
       if (stride > 1 || reach < 2 || corner.hidden)
         select(mesh, corner.x, corner.z, reach, corner.hidden, stride)
-      if (mesh instanceof GridTile && mesh.subMeshes[0].indexCount) {
-        mesh.stream.stage(mesh, slots.get(mesh))
-        streams.add(mesh.stream)
-      }
+      stage(mesh)
     }
-    for (const stream of streams) stream.publish()
+    publish()
     if (coast?.count) engine.updateDynamicIndexBuffer(coast.buffer, coast.packed.subarray(0, coast.count))
   }, 1)
   const after = scene.onAfterDrawPhaseObservable.add(restore)
 
+  function reflected(mesh: Mesh) {
+    if (scene.metadata?.portCapture && mesh.renderingGroupId === 0) stage(mesh, engine.currentRenderPassId)
+    return true
+  }
   return {
+    publish,
     draw(source: AbstractMesh, face: number, origin: Vector3, pixels = 0) {
       const mesh = source as Mesh
       if (!eligible(mesh)) return true
@@ -314,10 +325,10 @@ export function tiles(scene: Scene, camera: Camera) {
           grid ??= diagonals(engine)
           const {start,count}=grid.ranges[stride]
           submit(mesh,mesh.subMeshes[0],grid.buffer,start,count)
-          return true
+          return reflected(mesh)
         }
       }
-      if (face === 2 || face === 3) return true
+      if (face === 2 || face === 3) return reflected(mesh)
       const x = c.x - origin.x,
         z = c.z - origin.z
       // A horizontal face needs forward >= |side|. Clip against the
@@ -327,7 +338,7 @@ export function tiles(scene: Scene, camera: Camera) {
       const distance = (positiveX ? x : -x) + (positiveZ ? z : -z) + 1 // one metre of overlap
       if (distance < -width) return false
       select(mesh, positiveX, positiveZ, 1 + distance / width)
-      return true
+      return reflected(mesh)
     },
     restore,
     dispose() {

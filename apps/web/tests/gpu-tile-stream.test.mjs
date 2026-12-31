@@ -59,4 +59,12 @@ if (process.argv.includes('--gpu')) test('native ground draws preserve every sel
   assert.equal(direct(regular[4]), 0, 'the secondary camera inherited a primary pass')
   assert.ok(direct(regular[5]) < direct(regular[6]), 'a different pose must break a group')
   assert.ok(rows.some(r => r.clipped && direct(r)), 'no streams near a foundation')
+  const faces = regular.filter(r => r.mask)
+  assert.deepEqual(faces.map(r => r.mask), [63, 3, 48, 12])
+  for (const row of faces) {
+    const rows = row.after.map(draw => draw[2]).filter(Boolean)
+    assert.ok(rows.length, 'no streamed terrain on cube mask ' + row.mask)
+    assert.equal(rows.length, new Set(rows).size, 'reused a row between faces')
+  }
+  assert.equal(direct(regular.at(-1)), 3, 'camera did not recover after a probe')
 })

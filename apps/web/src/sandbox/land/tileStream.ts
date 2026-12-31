@@ -11,26 +11,32 @@ type Range = { indices: DataBuffer; start: number; count: number }
 // shared corner weights. A single survey owns at most 800 height slots.
 const capacity = 1024, bytes = 48
 
-/** The primary camera can draw the next regular grid on the preceding
+/** One view at a time can draw the next regular grid on the preceding
  * pipeline. It has the same lattice, chart transform and material. Only
  * its two packed vertex streams, selected indices and address change. */
 export class GridTile extends Mesh {
   stream!: TileStream
   write!: (data: Float32Array, at: number) => boolean
   range?: Range
+  probePass?: number
   row = 0
   view = -1
 
   override render(part: SubMesh, alpha: boolean, replacement?: AbstractMesh): Mesh {
     const { stream } = this, engine = stream.engine, scene = this.getScene()
-    if (alpha || replacement || !this.row || this.view !== stream.view || part._drawWrapperOverride ||
-        engine.currentRenderPassId !== scene.activeCamera?.renderPassId || !part.indexCount ||
-        !this.material?.metadata?.tileStream || this.material !== part.getMaterial() || scene.metadata?.portCapture ||
-        this._internalAbstractMeshDataInfo._isActiveIntermediate) {
+    const state = this._internalAbstractMeshDataInfo
+    // A cube and the main camera may share the same material and command
+    // buffer. Only the face that selected the range can use these rows.
+    const matching = this.probePass === undefined
+      ? !scene.metadata?.portCapture && !state._isActiveIntermediate && engine.currentRenderPassId === scene.activeCamera?.renderPassId
+      : scene.metadata?.portCapture && state._isActiveIntermediate && engine.currentRenderPassId === this.probePass
+    if (!matching || alpha || replacement || !this.row || this.view !== stream.view || part._drawWrapperOverride ||
+        !part.indexCount || !this.material?.metadata?.tileStream || this.material !== part.getMaterial()) {
       return super.render(part, alpha, replacement)
     }
     if (stream.issue(this, part)) {
-      this._internalAbstractMeshDataInfo._isActive = false
+      if (state._isActiveIntermediate) state._isActiveIntermediate = false
+      else state._isActive = false
       return this
     }
     const before = engine._drawCalls.current
@@ -66,7 +72,7 @@ export class TileStream {
 
   // Zero is the individual draw used by all other passes and by each
   // leading grid. A second camera in one submission gets distinct rows.
-  stage(tile: GridTile, range?: Range) {
+  stage(tile: GridTile, range?: Range, probePass?: number) {
     const serial = submission(this.engine)
     if (serial !== this.serial) {
       this.first = 1
@@ -79,6 +85,7 @@ export class TileStream {
         !tile.write(this.data, this.count * (bytes / 4))) return
     tile.row = this.first + this.count++
     tile.view = this.view
+    tile.probePass = probePass
     tile.range = range?.count ? range : undefined
   }
 

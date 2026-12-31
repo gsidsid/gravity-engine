@@ -1,6 +1,9 @@
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { bed } from '../src/sandbox/berths/foundations.ts'
+import { capture } from '../src/sandbox/illumination/probe.ts'
+import { observationProbe } from '../src/sandbox/view/observation.ts'
 import { tiles } from '../src/sandbox/illumination/tiles.ts'
 import { surveyAxis } from '../src/sandbox/land/footing.ts'
 import { footings } from '../src/sandbox/land/footings.ts'
@@ -35,8 +38,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 }
 `
 
-export async function compare({ canvas, engine, scene, FreeCamera, Vector3, ShaderLanguage, RawTexture }) {
+export async function compare({ canvas, engine, scene, read, FreeCamera, Vector3, ShaderLanguage, RawTexture }) {
   scene.clearColor.set(0,0,0,1)
+  scene.useRightHandedSystem = true
   const eye = new Vector3(0, 90000, -10)
   const camera = scene.activeCamera = new FreeCamera('observer', eye, scene)
   camera.maxZ = 300000
@@ -109,6 +113,51 @@ export async function compare({ canvas, engine, scene, FreeCamera, Vector3, Shad
     samples.push(await frame())
     one.position.x = 0
     samples.push(await frame())
+    // Exercise the real six pass IDs. The horizon, adjoining ground faces
+    // and nadir need different cuts of the same packets in one submission.
+    const { probe, field, rtt } = observationProbe(scene, 64)
+    const ground = new Mesh('Geological surface', scene)
+    ground.parent = root
+    ground.setEnabled(false)
+    // Inactive entries let a four-grid fixture run the large-scene pairs.
+    rtt.renderList = [...root.getChildMeshes(), ...Array(32).fill(ground)]
+    const stop = capture(scene, rtt, () => true, { draw: () => true, restore() {} }, stream)
+    scene.metadata ??= {}
+    rtt.onBeforeBindObservable.add(() => { scene.metadata.portCapture = true })
+    rtt.onAfterUnbindObservable.add(() => { scene.metadata.portCapture = false })
+    // The first use of each render pass has its own draw wrappers.
+    // Compare the complete cube after both paths have become ready.
+    probe.position.set(4000,8400,700)
+    engine.beginFrame()
+    rtt.render()
+    engine.endFrame()
+    for (const [i, mask] of [63,3,48,12].entries()) {
+      root.position.set(90 * i,0,-72 * i)
+      root.computeWorldMatrix(true)
+      probe.position.set(4000 - i * 20,8400,700 + i * 40)
+      field.instant = !i
+      history.length = 0
+      engine.beginFrame()
+      rtt.render()
+      const draws = history.splice(0)
+      // Still in the same command buffer, the camera must reacquire its
+      // own rows and ranges even when the probe is only partly updated.
+      camera.setTarget(new Vector3(i * 4500,0,0))
+      scene.render()
+      const primary = engine.readPixels(0,0,canvas.width,canvas.height)
+      engine.endFrame()
+      if (field.pending !== (mask === 3 || mask === 48)) throw Error('Unexpected probe cadence')
+      const pixels = new Uint8Array(6 * 64 * 64 * 4)
+      for (let z = 0; z < 6; z++) pixels.set(await read(rtt,{ z }), z * 64 * 64 * 4)
+      samples.push({ pixels, draws, mask })
+      samples.push({ pixels: await primary, draws: history.slice() })
+    }
+    stop()
+    probe.dispose()
+    ground.dispose()
+    root.position.setAll(0)
+    camera.setTarget(Vector3.Zero())
+    samples.push(await frame())
     land.dispose()
     root.dispose()
     ledger.texture.dispose()
@@ -129,7 +178,7 @@ export async function compare({ canvas, engine, scene, FreeCamera, Vector3, Shad
           sum += d
           if (b[j] > 0) lit++
         }
-        result.push({ clipped, view: i, before: ref[i].draws, after: trial[i].draws,
+        result.push({ clipped, view: i, mask: ref[i].mask, before: ref[i].draws, after: trial[i].draws,
           peak, mean: sum / (.75 * a.length), lit: lit / (.75 * a.length) })
       }
     }

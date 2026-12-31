@@ -153,6 +153,7 @@ export function capture(
       if (visible) bucket[n++] = mesh
     }
     bucket.length = n
+    streamed?.publish()
     return bucket
   }
   target.getCustomRenderList = select
