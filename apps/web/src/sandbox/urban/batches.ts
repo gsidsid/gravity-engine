@@ -41,6 +41,7 @@ export type Prototype = {
   lightPlacements?:{stakes:Source;offsets:number[]}
   early?:StaticDrawing
   record?:(lamps:Prepared['lamps'])=>void
+  approach?:(mesh:Mesh,part:Prepared)=>void
   combine?:(part:Prepared)=>boolean
   mesh?:Mesh
   sources?:Float32Array
@@ -194,6 +195,7 @@ export class Streets {
       return
     }
     const mesh=installWorks(part,this.kit.material,this.workshop,name,surveyed)
+    model.approach?.(mesh,part)
     if(model.street)model.outlets=part.outlets
     model.sources=this.lights?sources(mesh,part.lamps,this.lights.sills):undefined
     if(!surveyed&&(model.street||this.daylight)){

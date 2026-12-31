@@ -4,6 +4,7 @@ import type { Plugin } from 'vite'
 import type { SpeciesStock } from '../src/sandbox/genesis/habitStock.ts'
 import type { SprigAsset } from '../src/sandbox/genesis/sprigStock.ts'
 import type { DetailAsset } from '../src/raysynapse/detailStock.ts'
+import type { TerminalStock } from '../src/raysynapse/terminalStock.ts'
 import type { VesselAsset } from '../src/sandbox/vessel/stock.ts'
 
 /** Only small URLs and bounds enter the main bundle. A flight never
@@ -12,7 +13,10 @@ export function releaseDetail(): Plugin {
   type Packed = Omit<DetailAsset, 'url'> & { name: string; data: string }
   type Vessel = Omit<VesselAsset, 'url'> & { data: string }
   type Sprigs = Omit<SprigAsset, 'url'> & { data: string }
-  let stock: Promise<{ rows: Packed[]; species: SpeciesStock; vessel: Vessel; sprigs: Sprigs }> | undefined
+  type Terminal = Omit<TerminalStock, 'url'> & { data: string }
+  let stock: Promise<{
+    rows: Packed[]; species: SpeciesStock; vessel: Vessel; sprigs: Sprigs; terminals: Record<string, Terminal>
+  }> | undefined
   return {
     name: 'flight:detail',
     enforce: 'pre',
@@ -41,6 +45,13 @@ export function releaseDetail(): Plugin {
         // compressed archive as text and gzipping it again at launch.
         const ref = this.emitFile({ type: 'asset', name: 'kestrel.bin', source: Buffer.from(data, 'base64') })
         return 'export const vesselAsset = {...' + JSON.stringify(meta) + ',url:import.meta.ROLLUP_FILE_URL_' + ref + '}'
+      }
+      if (id.endsWith('/raysynapse/terminalAssets.ts')) {
+        const urls = Object.entries((await stock).terminals).map(([theme, { data, ...meta }]) => {
+          const ref = this.emitFile({ type: 'asset', name: 'terminal-' + theme + '.bin', source: Buffer.from(data, 'base64') })
+          return JSON.stringify(theme) + ':{...' + JSON.stringify(meta) + ',url:import.meta.ROLLUP_FILE_URL_' + ref + '}'
+        })
+        return 'export const terminalAssets = {' + urls.join(',') + '}'
       }
       if (!id.endsWith('/raysynapse/detailAssets.ts')) return
       const { rows } = await stock

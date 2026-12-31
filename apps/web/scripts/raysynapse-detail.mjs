@@ -140,5 +140,10 @@ if (process.argv.includes('--release')) {
     const result = await stockLevels(model)
     if (result) rows.push(result)
   }
-  process.stdout.write(JSON.stringify({ rows, species: stockHabits(), sprigs: await stockSprigs(), vessel: await packVessel(parts) }))
+  const { terminalArchive } = await import('./terminal-detail.mjs')
+  const terminals = {}
+  for (const theme of ['alpine', 'ice', 'badlands']) terminals[theme] = await terminalArchive(theme)
+  process.stdout.write(JSON.stringify({
+    rows, terminals, species: stockHabits(), sprigs: await stockSprigs(), vessel: await packVessel(parts),
+  }))
 }

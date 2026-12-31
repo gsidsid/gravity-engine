@@ -4,6 +4,7 @@ import type { Eye } from '../../metropolis/intercity'
 import type { Streets } from '../batches'
 import type { Lamp } from '../../port/kit'
 import { grain } from '../../view/detail'
+import { terminalLibrary } from '../../../raysynapse/terminal.ts'
 import { union } from '../../citykit/harbours/plan'
 import { undercity } from './undercity'
 import { span } from './transfer'
@@ -20,6 +21,7 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
   const [x, z, y, rise, c, s] = site
   const { wings } = foundations[theme]
   const guides = guideLights(root, site)
+  const library = terminalLibrary(root, theme)
   const jobs: ((eye: Eye) => void)[] = []
   function part(
     section: Section, a: number, b: number, floor: number, u: number, v: number, lo: number, hi: number, fx=0, fz=0
@@ -27,13 +29,15 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
     const wx=x+c*a+s*b, wz=z-s*a+c*b
     const base=y+floor
     const cx=wx+c*fx+s*fz, cz=wz-s*fx+c*fz
-    const key='Terminal '+(typeof section==='number'?'transfer '+section:
-      typeof section==='object'?'harbour '+section.harbour:section)
+    const name=typeof section==='number'?'transfer '+section:
+      typeof section==='object'?'harbour '+section.harbour:section
+    const key='Terminal '+name
     const record=(lamps:Lamp[])=>guides.record(lamps,a,b,floor,section==='apron')
     const distant=streets.part(key,function* (g){
       yield* drawSection(g,{section,theme,level:0,rise})
       record(g.lamps)
     })
+    distant.approach=library?.(name)
     if(section==='command'||section==='apron'){
       distant.early={section,theme}
       distant.record=record

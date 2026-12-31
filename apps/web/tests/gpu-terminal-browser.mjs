@@ -334,6 +334,50 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
   for (const name of Object.keys(individual))
     if (!streamed[name].every((value, i) => value === individual[name][i]))
       throw Error('Far stream changed ' + name)
+  // Select the second triangle from a different buffer in both the
+  // first submission and its streamed neighbour. The reference binds
+  // the same triangles as ordinary subranges of the original walls.
+  scene.metadata = {}
+  const wings = [left, wall(tile.metal, .52, 1.2)]
+  const sibling = wings[1], before = direct
+  sibling.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Translation(1, 0, 0).m), 16, true)
+  sibling.computeWorldMatrix(true)
+  material.isReadyForSubMesh(sibling, sibling.subMeshes[0], true)
+  await sibling.subMeshes[0].effect.whenCompiledAsync()
+  const full = await shot(left, 6, { next: sibling })
+  let selections = 0
+  const levels = wings.map(mesh => {
+    const buffer = engine.createIndexBuffer(Uint32Array.from(mesh.getIndices().slice(3, 6)))
+    mesh.approach = { select() { selections++; return { buffer, count: 3 } } }
+    return buffer
+  })
+  const approach = await shot(left, 6, { next: sibling })
+  if (direct !== before + 2 || selections !== 2) throw Error('Missed a streamed terminal detail level')
+  scene.metadata = { portCapture: true }
+  const intact = await shot(left, 6, { next: sibling })
+  if (selections !== 2) throw Error('Terminal detail leaked into the survey')
+  for (const mesh of wings) {
+    const part = mesh.subMeshes[0]
+    if (part.indexStart || part.indexCount !== 6) throw Error('Lost original terminal index range')
+    part.indexStart = part.indexCount = 3
+  }
+  const reduced = await shot(left, 6, { next: sibling })
+  for (const name of Object.keys(reduced)) {
+    if (!approach[name].every((v, i) => v === reduced[name][i]))
+      throw Error('Wrong terminal index buffer for ' + name)
+    if (!intact[name].every((v, i) => v === full[name][i]))
+      throw Error('Terminal survey lost full detail for ' + name)
+  }
+  for (const side of [false, true])
+    if (!full.meta.some((v, i) => i % 4 === 3 && ((i >> 2) % size >= size / 2) === side && v && !approach.meta[i]))
+      throw Error('Missing change on one side of the terminal')
+  for (const [i, mesh] of wings.entries()) {
+    mesh.approach = undefined
+    mesh.subMeshes[0].indexStart = 0
+    mesh.subMeshes[0].indexCount = 6
+    engine._releaseBuffer(levels[i])
+  }
+  scene.metadata = {}
   material.series.draw = original
   selection.dispose()
   engine.currentRenderPassId = oldPass

@@ -17,7 +17,7 @@ if (process.argv.includes('--gpu'))
     })
     t.diagnostic(JSON.stringify({ programs, turn, shift, stats: s }))
     assert.equal(engineState.language, wgsl)
-    assert.equal(engineState.direct, 2, 'one split stream and one rigid stand-in')
+    assert.equal(engineState.direct, 4, 'split stream, rigid stand-in and two terminal levels')
     for (const [defines, [order]] of Object.entries(programs)) {
       assert.equal(order, defines.includes('CITY_SHAPES') ? 2 : defines.includes('CITY_OPAQUE') ? 0 : 1)
     }

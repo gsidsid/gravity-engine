@@ -21,13 +21,17 @@ function stretch(m: Matrix) {
 
 /** Pixels per local metre at the nearest possible depth. Use the full
  * display dimensions even while RaySynapse reconstructs a smaller input. */
-export function errorScale(view: Matrix, world: Matrix, bounds: Bounds, width: number, height: number) {
+export function errorScale(view: Matrix, world: Matrix, bounds: Bounds, width: number, height: number, bend = 0) {
   const { x, y, z } = bounds.center
-  const s = stretch(world)
-  const w = view[3] * (world[0] * x + world[4] * y + world[8] * z + world[12])
-          + view[7] * (world[1] * x + world[5] * y + world[9] * z + world[13])
-          + view[11] * (world[2] * x + world[6] * y + world[10] * z + world[14])
-          + view[15]
+  const east = world[0] * x + world[4] * y + world[8] * z + world[12]
+  const up = world[1] * x + world[5] * y + world[9] * z + world[13]
+  const south = world[2] * x + world[6] * y + world[10] * z + world[14]
+  let s = stretch(world)
+  // A terminal falls below the tangent by bend * distance². Bound
+  // stretching by the largest gradient anywhere inside its sphere.
+  if (bend) s *= 1 + 2 * Math.abs(bend) * (Math.hypot(east, south) + s * bounds.radius)
+  const heightAtCentre = up - bend * (east * east + south * south)
+  const w = view[3] * east + view[7] * heightAtCentre + view[11] * south + view[15]
   const depth = Math.abs(w) - Math.hypot(view[3], view[7], view[11]) * s * bounds.radius
   if (!(depth > 0)) return Infinity
   return .5 * s * Math.max(

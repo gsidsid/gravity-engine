@@ -1,4 +1,6 @@
 import type { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
+import type { Effect } from '@babylonjs/core/Materials/effect.js'
+import type { IndexLevel, TerminalDetail } from '../../../raysynapse/terminal.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
@@ -11,6 +13,14 @@ import type { TerminalMaterial } from './material.ts'
  * parts of the same surface need only bind geometry, never another copy
  * of the camera, lighting, labels and chart uniforms. */
 export class Shell extends Mesh {
+  approach?: TerminalDetail
+  private level?: IndexLevel
+
+  override _bind(part: SubMesh, effect: Effect, mode: number, instances = true) {
+    if (this.level) return this._bindDirect(effect, this.level.buffer, instances)
+    return super._bind(part, effect, mode, instances)
+  }
+
   override render(part: SubMesh, alpha: boolean, replacement?: AbstractMesh): Mesh {
     const scene = this.getScene(), engine = scene.getEngine() as WebGPUEngine
     const material = this.material as TerminalMaterial | null
@@ -27,12 +37,27 @@ export class Shell extends Mesh {
     }
     const view = viewBinding(this)
     if (view === false) return super.render(part, alpha)
-    if ((!part.indexCount && !view?.base) || series.draw(this, part, engine, view)) {
+    const level = this.approach && !view && !part.indexStart && part.indexCount === this.getTotalIndices() &&
+      material.fillMode === 0 ? this.approach.select(this) : undefined
+    if ((!part.indexCount && !view?.base) || series.draw(this, part, engine, view, level)) {
       this._internalAbstractMeshDataInfo._isActive = false
       return this
     }
     const calls = engine._drawCalls.current
-    super.render(part, alpha)
+    if (level) {
+      // The first draw establishes a new pipeline. Give Babylon the
+      // same index range as the subsequent direct draws, then restore
+      // the whole drawing for shadows, reflections and picking.
+      const original = part.indexCount
+      this.level = level
+      part.indexCount = level.count
+      try {
+        super.render(part, alpha)
+      } finally {
+        this.level = undefined
+        part.indexCount = original
+      }
+    } else super.render(part, alpha)
     series.start(this, part, engine, calls)
     return this
   }
@@ -58,7 +83,7 @@ export class ShellSeries {
     this.calls = calls + 1
   }
 
-  draw(mesh: Shell, part: SubMesh, engine: WebGPUEngine, view: Exclude<ReturnType<typeof viewBinding>, false>) {
+  draw(mesh: Shell, part: SubMesh, engine: WebGPUEngine, view: Exclude<ReturnType<typeof viewBinding>, false>, level?: IndexLevel) {
     const { leader, pass, slots } = this
     if (!leader?.subMeshes?.length || !pass || engine._currentRenderPass !== pass ||
         engine._drawCalls.current !== this.calls || !part.effect || part.effect.isDisposed || !part.effect.isReady() ||
@@ -67,7 +92,7 @@ export class ShellSeries {
         mesh.metadata?.daylight !== leader.metadata?.daylight || mesh.metadata?.cityEntry !== leader.metadata?.cityEntry ||
         !mesh.getWorldMatrix().equals(leader.getWorldMatrix())) return false
 
-    const index = mesh.geometry?.getIndexBuffer(), fields = mesh.geometry?.getVertexBuffers()
+    const index = level?.buffer ?? mesh.geometry?.getIndexBuffer(), fields = mesh.geometry?.getVertexBuffers()
     const material = mesh.material as TerminalMaterial
     const copies = mesh.hasThinInstances
     if (!fields || !index || !part.indexCount || !material.matches(mesh, part.effect, copies)) return false
@@ -87,13 +112,14 @@ export class ShellSeries {
     for (let i = 0; i < layout.length; i++)
       pass.setVertexBuffer(i, slots[i].effectiveBuffer!.underlyingResource, slots[i].effectiveByteOffset)
     const count = copies ? mesh.thinInstanceCount : 1
-    let indices = part.indexCount * count
+    const length = level?.count ?? part.indexCount
+    let indices = length * count
     if (view?.base) {
       pass.drawIndexed(view.base, view.total)
       indices += view.base * view.total
       engine._reportDrawCall()
     }
-    pass.drawIndexed(part.indexCount, count, part.indexStart)
+    pass.drawIndexed(length, count, part.indexStart)
     mesh.getScene()._activeIndices.addCount(indices, false)
     engine._reportDrawCall()
     this.calls = engine._drawCalls.current
