@@ -64,3 +64,46 @@ if (process.argv.includes('--gpu')) test('zoom preserves snow, open fronds and v
   }
   assert.equal(reductions,4)
 })
+
+if (process.argv.includes('--gpu')) test('snow and hoar switch to the prepared physical crown without a missing draw', async () => {
+  const { changes,late } = await withGPU(async () => {
+    const { exercise } = await import('/tests/crown-weather-browser.mjs')
+    return exercise(window.fixture)
+  }, undefined, { width:96, height:96 })
+  assert.notEqual(changes[0].id,changes[1].id)
+  for (const [i,item] of changes.entries()) {
+    assert.equal(item.clear,i%2 === 0)
+    assert.deepEqual(item,changes[i%2])
+    assert.deepEqual(item.samplers,changes[0].samplers)
+  }
+  assert.deepEqual(late,[])
+})
+
+if (process.argv.includes('--gpu')) test('the clear canopy preserves all three plant outputs on the same driver', async () => {
+  const count = await withGPU(async () => {
+    const { fixture } = window
+    const { exercise: crowns } = await import('/tests/gpu-crowns-browser.mjs')
+    const { exercise: limbs } = await import('/tests/gpu-limbs-browser.mjs')
+    const clear = { ...fixture, fragment: opts => fixture.fragment({
+      ...opts, defines: [...opts.defines, '#define CLEAR_CROWNS'],
+    }) }
+    const totals = []
+    for (const [render, compact] of [[crowns,false],[limbs,false],[limbs,true]]) {
+      const full = await render(fixture,undefined,compact)
+      const fast = await render(clear,undefined,compact)
+      let n = 0, frosted = false
+      for (const [key,outputs] of Object.entries(full)) {
+        const changed = outputs.some((v,i) => fast[key][i] !== v)
+        if (key.endsWith('.snow')) frosted ||= changed
+        else {
+          if (changed) throw Error('Unexpected clear plant change on ' + key)
+          n++
+        }
+      }
+      if (!frosted) throw Error('Unexercised frost path')
+      totals.push(n)
+    }
+    return totals
+  })
+  assert.ok(count.every(n => n > 20),count.join())
+})

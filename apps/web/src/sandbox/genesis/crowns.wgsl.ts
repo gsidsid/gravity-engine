@@ -620,11 +620,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   if (tree) { surface = pose(grain,dx,dy); }
   else { surface = understory(grain,dx,dy); }
   var plant = surface.plant;
+#ifndef CLEAR_CROWNS
   if (uniforms.laden.x + uniforms.laden.y > .002) {
     let frost = surface.frost;
     let pixel = max(length(dpdx(frost.at)),length(dpdy(frost.at)));
     if (frost.hold > 0.) { plant = snowPlant(plant,frost.at,frost.up,pixel,frost.share,frost.hold,frost.shelter); }
   }
+#endif
   leafSurface(plant.normal,plant.tone,plant.roughness,plant.light,plant.thin,plant.exposed);
 }
 `

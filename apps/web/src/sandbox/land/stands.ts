@@ -34,6 +34,7 @@ import { grown as genes, like, natives, wooded } from '../genesis/natives'
 import { shrubReach } from '../genesis/kinds'
 import { draw as drawSprigs, sprigCover } from '../genesis/sprigmap'
 import { frost, lawn } from '../genesis/lawn'
+import { CrownWeather } from '../genesis/crownWeather.ts'
 import { crownMaterial, emptyCanopy } from '../genesis/crownMaterial.ts'
 import { growingWoods, studyWoods } from '../genesis/woods'
 import { longest, tipped } from '../genesis/fallen'
@@ -473,6 +474,8 @@ export function* stands(
   }
   inherited = undefined
   if (wild) {
+    if (painted?.mat instanceof CrownWeather) painted.mat.prepare([painted.mesh])
+    if (wild.material instanceof CrownWeather) wild.material.prepare(wild.meshes)
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
     wild.last()

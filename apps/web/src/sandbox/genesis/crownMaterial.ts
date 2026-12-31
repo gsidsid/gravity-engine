@@ -9,6 +9,7 @@ import { crossed } from '../land/foliage.wgsl.ts'
 import { canopyUniforms } from '../light/canopy.ts'
 import { airUniforms } from '../particles/airflow.ts'
 import { branchFade } from './branchFade.ts'
+import { CrownWeather } from './crownWeather.ts'
 import { crowns } from './crowns.wgsl.ts'
 import { limbs } from './limbs.wgsl.ts'
 import { bindPlantKinds } from './species.ts'
@@ -37,7 +38,8 @@ export function crownMaterial(scene: Scene, flags: readonly string[], name: stri
   const defines = plantDefines(flags)
   if (form === 'boughs') defines.push('#define BOUGHS_ONLY')
   const { source, attributes, textures } = forms[form]
-  const mat = new ShaderMaterial(name, scene, source, {
+  const Material = form === 'crowns' || source === limbs ? CrownWeather : ShaderMaterial
+  const mat = new Material(name, scene, source, {
     shaderLanguage: ShaderLanguage.WGSL, defines, attributes: [...attributes],
     uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'climateAir',
       'moisture', 'curvature', 'bounds', 'extent', 'nested', 'crownFrame', ...canopyUniforms,

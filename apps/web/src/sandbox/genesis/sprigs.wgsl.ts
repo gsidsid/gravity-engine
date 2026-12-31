@@ -52,6 +52,7 @@ fn writeLeaf(blade: Leaf, normal: vec3f, tone: vec3f, lightAt: vec2f, v: f32, pi
   let sky = lightAt.y*(.6 + .4*smoothstep(.02,.76,fragmentInputs.site.w));
   let rough = mix(.9,.55 - blade.gloss,blade.share);
   var plant = Plant(normalize(normal),tone,rough,vec2f(lightAt.x,sky),thin,1.);
+#ifndef CLEAR_CROWNS
   if (uniforms.laden.x + uniforms.laden.y > .002) {
     let needles = fragmentInputs.kind.z < .5;
     let y = select(.08,.22,needles) + .25*plant.normal.y + .62*snow.w;
@@ -59,6 +60,7 @@ fn writeLeaf(blade: Leaf, normal: vec3f, tone: vec3f, lightAt: vec2f, v: f32, pi
     let hold = select(.3,select(.6,.8,needles),leafy);
     plant = snowPlant(plant,snow.xyz,up,pixel,select(0.,.4 + .6*v,leafy),hold,.85*(1. - smoothstep(.06,.42,light.w)));
   }
+#endif
   leafSurface(plant.normal,plant.tone,plant.roughness,plant.light,plant.thin,plant.exposed);
 }
 
