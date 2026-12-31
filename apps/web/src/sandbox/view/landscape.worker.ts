@@ -12,6 +12,7 @@ import {outgoing} from '../simulation/opening.ts'
 import {portSeen} from '../simulation/worlds.ts'
 import {goTo} from '../simulation/body.ts'
 import {unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {prepareContact} from '../land/contactPacket.ts'
 import {seatGrid} from './seating.ts'
 import {splitPlanting} from './seatTiles.ts'
 
@@ -201,7 +202,9 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>&{planting?:Uint8Arra
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[...new Set(arrays(data))],name)
     }else{
       const packed=q.kind==='region'?regional_scan(key):landscape(key,true,q.east,q.south)
-      await send({kind:q.kind,data:unpack(packed),to:q.to},[packed.buffer],name)
+      const data=unpack(packed)
+      const contact=q.kind==='detail'?prepareContact(data):undefined
+      await send({kind:q.kind,data,to:q.to},contact?[packed.buffer,contact]:[packed.buffer],name)
     }
  }catch(error){send({kind:'failure',message:String(error)})}
 }

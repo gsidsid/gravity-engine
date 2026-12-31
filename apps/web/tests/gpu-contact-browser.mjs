@@ -2,6 +2,7 @@ import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { grid } from '../src/sandbox/land/field.ts'
+import { prepareContact } from '../src/sandbox/land/contactPacket.ts'
 import { refine } from '../src/sandbox/land/detail.ts'
 import { contactFaces } from '../src/sandbox/land/contactFaces.ts'
 import { contactFeed } from '../src/sandbox/land/contactGPU.ts'
@@ -56,14 +57,31 @@ export async function exercise({ engine, device, scene, read, FreeCamera, Vector
     const feed = contactFeed(mesh, base, cuts)
     const faces = contactFaces()
     while (!feed.ready()) await new Promise(resolve => setTimeout(resolve, 1))
-    let last
-    for (const mode of cuts ? ['cuts'] : ['nested', 'ridge', 'restore', 'offset', 'bare', 'small']) {
-      const detail = packet(mode === 'small' ? 33 : 257, mode === 'offset' ? 16 : 0, mode === 'offset' ? 1 : 0)
+    let last, previous
+    const modes = cuts ? ['cuts', 'packed-cuts', 'packed-moving'] :
+      ['nested', 'ridge', 'restore', 'packed-ridge', 'packed-restore', 'offset', 'bare', 'small']
+    for (const mode of modes) {
+      const restoring = mode.endsWith('restore')
+      const move = mode === 'offset' ? 16 : mode === 'packed-moving' ? 12 : 0
+      const detail = packet(mode === 'small' ? 33 : 257, move, mode === 'offset' ? 1 : 0)
       if (mode === 'bare') delete detail.biomes, delete detail.soils
-      const patch = mode === 'restore' ? last : refine(data, detail, () => 92, last, true)
-      const changed = mode === 'restore' ? faces.restore(patch) : faces.write(patch,mode === 'ridge' ? 0 : undefined)
+      if (mode.startsWith('packed-') && !restoring) {
+        for (let i = 0; i < 257*257; i++) {
+          detail.biomes[8*i + 1] = 0
+          detail.biomes[8*i + 2] = .5
+          detail.biomes[8*i + 3] = 0
+          detail.biomes[8*i + 5] = .125
+          detail.biomes[8*i + 6] = .25
+          detail.vertices[4*i + 3] = 272
+          detail.soils.fill(19, 12*i+8, 12*i+12)
+        }
+        if (!prepareContact(detail)) throw Error('Missing prepared contact')
+      }
+      const patch = restoring ? last : refine(data, detail, () => 92, last, true)
+      const changed = restoring ? faces.restore(patch) : faces.write(patch,mode.endsWith('ridge') ? 0 : undefined)
       last = patch
       const seams = faces.splits
+      if (mode.startsWith('packed-') && !restoring && !patch.material) throw Error('Missing packed material')
       feed.upload(patch, changed, seams)
       const cut = contactCut(patch.position, patch.indices, cuts)
       const count = mesh.getTotalVertices()
@@ -74,6 +92,8 @@ export async function exercise({ engine, device, scene, read, FreeCamera, Vector
       ref.setIndices(cut?.indices ?? patch.indices)
       engine.flushFramebuffer()
       const gpu = mesh.getVertexBuffer('normal').getBuffer().underlyingResource
+      if (cuts && previous && previous !== gpu) throw Error('Discarded cut allocation')
+      previous = gpu
       const output = device.createBuffer({ size: oracle.byteLength, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
       const commands = device.createCommandEncoder()
       commands.copyBufferToBuffer(gpu,0,output,0,oracle.byteLength)

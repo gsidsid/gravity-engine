@@ -1,4 +1,4 @@
-/** Worker records stay in their original three bands. The chart's six
+/** Worker records may use constant planes or three bands. The chart's six
  * coarse bands are resident. The separate position stream and heightfield
  * remain the CPU's exact contact and planting surfaces. */
 export const contactShader = /* wgsl */ `
@@ -17,6 +17,13 @@ struct Grid {
 
 fn four(i: u32) -> vec4f {
   return bitcast<vec4f>(vec4u(survey[i],survey[i+1],survey[i+2],survey[i+3]));
+}
+
+// Packed contacts use a table of word offsets. Constant planes keep
+// their one word in the header. Varying planes are contiguous in k.
+fn lane(slot: u32, k: u32) -> u32 {
+  let start = survey[slot];
+  return survey[select(start + k,start,start < 32u)];
 }
 
 @compute @workgroup_size(64)
@@ -54,7 +61,16 @@ fn surface(@builtin(global_invocation_id) thread: vec3u) {
       coarse = chart[r.x]*weights.x + chart[r.y]*weights.y + chart[r.z]*weights.z;
     }
     var value = coarse;
-    if (band == 0) {
+    if (grid.biomes == 2.) {
+      if (band == 0) {
+        value = vec4f(bitcast<vec3f>(vec3u(lane(1,k),lane(2,k),lane(3,k))),coarse.w);
+      } else if (band < 3) {
+        let base = 4u * band;
+        value = bitcast<vec4f>(vec4u(lane(base,k),lane(base+1,k),lane(base+2,k),lane(base+3,k)));
+      } else {
+        value = unpack4x8unorm(lane(9u+band,k));
+      }
+    } else if (band == 0) {
       value = vec4f(four(4*k).yzw,coarse.w);
     } else if (band < 3 && direct) {
       value = four(4*count + 8*k + 4*(band-1));

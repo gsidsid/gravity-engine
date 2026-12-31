@@ -1,4 +1,5 @@
 import { soilBytes } from '../simulation/survey.ts'
+import type { ContactPacket } from './contactPacket.ts'
 import { smooth, triangle, type LandData } from './field.ts'
 
 export type LandDetail = {
@@ -7,6 +8,7 @@ export type LandDetail = {
   vertices: Float32Array
   biomes?: Float32Array
   soils?: Uint8Array
+  prepared?: ContactPacket
 }
 
 export function locate(axis: Float64Array, x: number) {
@@ -72,7 +74,8 @@ export function refine(
   around?: (x: number, z: number) => number | undefined,
   prior?: ReturnType<typeof buffers>, raw = false,
 ) {
-  const { east, south, vertices, biomes, soils } = detail
+  const { east, south, vertices, biomes, soils, prepared } = detail
+  if (prepared) detail.prepared = undefined
   const n = east.length,
     width = data.axis.length
   if (
@@ -115,7 +118,12 @@ export function refine(
       position[3*k+2] = south[j]
     }
   }
-  return { ...out, east, south, nested, detail }
+  // Only the fresh views transferred together can use this material.
+  // Keep validation and all height sampling on the original survey.
+  const material = prepared && prepared.east === east && prepared.south === south &&
+    prepared.vertices === vertices && prepared.biomes === biomes && prepared.soils === soils ?
+    prepared.material : undefined
+  return { ...out, east, south, nested, detail, material }
 }
 
 export type ContactGrid = ReturnType<typeof refine>

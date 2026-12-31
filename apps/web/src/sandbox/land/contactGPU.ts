@@ -78,7 +78,7 @@ export function contactFeed(mesh: Mesh, base: ReturnType<typeof grid>, cuts?: Cu
   let chart: WebGPUDataBuffer | undefined
   let active: ReturnType<typeof allocate> | undefined
   let serial = -1
-  const write = (to: WebGPUDataBuffer, data: Float32Array | Uint8Array, offset = 0, bytes = data.byteLength) =>
+  const write = (to: WebGPUDataBuffer, data: Float32Array | Uint8Array | Uint32Array, offset = 0, bytes = data.byteLength) =>
     device.queue.writeBuffer(to.underlyingResource, offset, data.buffer as ArrayBuffer, data.byteOffset, bytes)
 
   function allocate(n: number, count: number) {
@@ -89,7 +89,10 @@ export function contactFeed(mesh: Mesh, base: ReturnType<typeof grid>, cuts?: Cu
     }
     const packet = storage(engine, label, n*n*60), axes = storage(engine, label, (4 + 10*n)*4)
     const height = storage(engine, label, n*n*4)
-    const output = storage(engine, label, count * contactStride * 4, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_SRC)
+    // Split counts change on nearly every step across an apron. Grow
+    // in row-sized groups while keeping the current position count exact.
+    const capacity = n*n + Math.ceil((count - n*n) / (16*n)) * (16*n)
+    const output = storage(engine, label, capacity * contactStride * 4, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_SRC)
     contactAttributes(mesh, output, count)
     const group = device.createBindGroup({
       label, layout: kernels.surface.getBindGroupLayout(0),
@@ -98,7 +101,7 @@ export function contactFeed(mesh: Mesh, base: ReturnType<typeof grid>, cuts?: Cu
     })
     const links: WebGPUDataBuffer[] = []
     return {
-      n, count, packet, axes, height, output, group, links,
+      n, capacity, packet, axes, height, output, group, links,
       release() {
         // The mesh owns the output through contactAttributes.
         for (const buffer of [packet, axes, height, ...links]) engine._releaseBuffer(buffer)
@@ -125,7 +128,7 @@ export function contactFeed(mesh: Mesh, base: ReturnType<typeof grid>, cuts?: Cu
     // A second patch before submission must not overwrite the first
     // view's inputs, indices or position buffer via queue.writeBuffer.
     const next = submission(engine)
-    const reuse = serial !== next && active?.n === n && active.count === count &&
+    const reuse = serial !== next && active?.n === n && active.capacity >= count &&
       mesh.getVertexBuffer('normal')?.getBuffer() === active.output
     serial = next
     positions(mesh, position, cut?.indices ?? patch.indices, changed, reuse)
@@ -134,8 +137,18 @@ export function contactFeed(mesh: Mesh, base: ReturnType<typeof grid>, cuts?: Cu
       active = allocate(n, count)
     }
     const batch = active
-    send(batch.packet, patch.detail)
-    write(batch.axes, patch.axis)
+    if (patch.material) {
+      // A later coast restoration reads the original survey, so release
+      // the temporary worker buffer as soon as writeBuffer has copied it.
+      write(batch.packet, patch.material)
+      patch.material = undefined
+      patch.axis[2] = 2
+      try { write(batch.axes, patch.axis) }
+      finally { patch.axis[2] = 1 }
+    } else {
+      send(batch.packet, patch.detail)
+      write(batch.axes, patch.axis)
+    }
     write(batch.height, patch.heights)
     compute(engine, { label }, pass => {
       pass.setPipeline(kernels.surface)
@@ -148,8 +161,9 @@ export function contactFeed(mesh: Mesh, base: ReturnType<typeof grid>, cuts?: Cu
         const data = levels[i]
         let link = batch.links[i]
         if (!link || link.capacity < data.byteLength) {
+          const size = Math.max(4096, data.byteLength, 2*(link?.capacity ?? 0))
           if (link) engine._releaseBuffer(link)
-          link = batch.links[i] = storage(engine, label, Math.max(4096, data.byteLength))
+          link = batch.links[i] = storage(engine, label, size)
         }
         write(link, data)
         pass.setBindGroup(0, device.createBindGroup({

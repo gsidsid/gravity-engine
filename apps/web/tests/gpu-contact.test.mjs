@@ -18,4 +18,8 @@ if (process.argv.includes('--gpu'))
     assert(views.find(v => v.mode === 'ridge').splits > 100)
     assert.equal(views.find(v => v.mode === 'restore').splits,0)
     assert(views.find(v => v.mode === 'cuts').cuts > 20)
+    assert(views.find(v => v.mode === 'packed-ridge').splits > 100)
+    assert.equal(views.find(v => v.mode === 'packed-restore').splits,0)
+    assert.notEqual(views.find(v => v.mode === 'packed-cuts').count,
+      views.find(v => v.mode === 'packed-moving').count)
   })
