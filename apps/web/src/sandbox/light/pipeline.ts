@@ -1050,6 +1050,7 @@ export class Pipeline {
     } else effect.setFloat4('cloudBody', 0, 1, 0, 0)
     this.aboard(effect)
     effect.setFloat4('skinK', ...frame.skin)
+    effect.setFloat3('entryFilm', ...frame.flow.film)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)
     this.draw()
     const land = cover?.land?.camera === this.scene.activeCamera ? cover.land : undefined

@@ -107,7 +107,9 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   }
   let reshaped = false
   const place = scene.onBeforeRenderObservable.add(() => {
-    if (reshaped) pipelineOf(scene)?.shape([...solids.keys()].filter((m) => m.isEnabled()))
+    // An initial map or cockpit camera hides the parent, not the hull.
+    // Keep the gas volume for the first exterior frame after that view.
+    if (reshaped) pipelineOf(scene)?.shape([...solids.keys()].filter((m) => m.isEnabled(false)))
     reshaped = false
     const site = pipelineOf(scene)?.toSolids
     if (!solids.size || !site) return
@@ -214,6 +216,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   pieces.place(partsOf(shape))
 
   function fit(pod: Pod) {
+    reshaped ||= active !== pod
     active = pod
     if (!modules.has(pod)) {
       const shell = stock.part(pod, shape) ?? new Shell(true)

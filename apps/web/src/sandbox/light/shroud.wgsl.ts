@@ -83,7 +83,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   if (end <= t) { discard; }
   let jitter = fract(52.9829189*fract(dot(input.position.xy+5.588238*(uniforms.frame%64.),vec2f(.06711056,.00583715))));
   let unit = length(d);
-  let side = normalize(cross(ahead,vec3f(.13,.98,.11)));
+  // Avoid a degenerate wake frame in a steep, banked entry.
+  let across = cross(ahead,vec3f(.13,.98,.11));
+  let side = normalize(select(across,cross(ahead,vec3f(0.,0.,1.)),dot(across,across)<1e-6));
   let over = cross(side,ahead);
   let air = uniforms.air;
   let stand = mix(.9,.34,smoothstep(1.,12.,air.x));

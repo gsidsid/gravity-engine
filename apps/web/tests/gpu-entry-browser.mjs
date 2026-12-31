@@ -1,9 +1,11 @@
 import { finish } from '../src/sandbox/capsule/finish.ts'
+import { entryFlow } from '../src/sandbox/light/shroud.ts'
+import { hotSkin } from '../src/sandbox/light/heat.wgsl.ts'
 import { plasma } from '../src/sandbox/capsule/flow.wgsl.ts'
 
 // Small body-space sections exercise the actual material and its outputs
 // without a flight. Keep both soft depth and hard cutout cases on device.
-export async function exercise({ scene, engine, fragment, ShaderLanguage, VertexBuffer, Matrix }) {
+export async function exercise({ scene, engine, fragment, ShaderLanguage, VertexBuffer, Matrix }, cases = []) {
   const skin = finish(scene)
   const m = skin.material
   const size = { width: 48, height: 32 }
@@ -42,7 +44,7 @@ export async function exercise({ scene, engine, fragment, ShaderLanguage, Vertex
     draw(program, fields, e => {
       e.setMatrix('worldViewProjection', Matrix.Translation(-x,0,0).multiply(Matrix.Scaling(4,4,1)))
       e.setFloat('heat', heat).setFloat('shield', 1-heat*.6).setFloat('failed', 0).setFloat('hullReveal', reveal)
-      e.setFloat4('stream',1,0,0,0).setFloat4('skinK',700,600,550,500)
+      e.setFloat4('stream',1,0,0,0).setFloat4('skinK',700,600,550,500).setFloat3('entryFilm',0,0,0)
       e.setVector4('inkGrid',m._vectors4.inkGrid).setVector4('inkPlace',m._vectors4.inkPlace)
       for (const [name, texture] of Object.entries(m._textures)) e.setTexture(name,texture)
     })
@@ -66,5 +68,32 @@ export async function exercise({ scene, engine, fragment, ShaderLanguage, Vertex
   gas.dispose()
   program.dispose()
   skin.dispose()
-  return { rows, radiance }
+  const heat = await fragment({
+    name: 'Entry surface temperatures', width: 4, height: 4, outputs: ['rgba16float'],
+    shaderLanguage: ShaderLanguage.WGSL,
+    uniforms: ['stream','skinK','entryFilm','toShip'], samplers: [],
+    source: `
+      varying vUV: vec2f;
+      ${hotSkin}
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        let nose = skinHeat(vec3f(11.6,0.,0.), vec3f(1.,0.,0.), .5);
+        let roof = skinHeat(vec3f(0.,2.2,0.), vec3f(0.,1.,0.), .5);
+        let right = skinHeat(vec3f(1.,.2,3.1), vec3f(0.,0.,1.), .5);
+        let tail = skinHeat(vec3f(-9.3,.3,0.), vec3f(-1.,0.,0.), .5);
+        fragmentOutputs.color = vec4f(nose,roof,right,tail);
+      }
+    `,
+  })
+  const faces = []
+  for (const {v, axes, ambient, q, heat: watts} of cases) {
+    const flow = entryFlow(0, v, axes, watts, q, ambient)
+    heat.draw(e => {
+      e.setFloat4('stream', ...flow.ahead, 0).setFloat3('entryFilm', ...flow.film)
+      e.setFloat4('skinK',290,290,290,290).setMatrix('toShip',Matrix.Identity())
+    })
+    faces.push(Array.from((await heat.read()).subarray(0,4)))
+  }
+  heat.dispose()
+  return { rows, radiance, faces }
 }

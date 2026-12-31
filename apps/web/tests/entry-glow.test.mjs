@@ -12,7 +12,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { luminousShock } = await import('../src/sandbox/light/shroud.ts')
+const { entryFlow, luminousShock } = await import('../src/sandbox/light/shroud.ts')
 hooks.deregister()
 
 test('ordinary flight heats the hull without making the air incandescent', () => {
@@ -56,4 +56,23 @@ test('visible power rises continuously into the original hot entry with a flat s
   assert.ok(1 - power(1349.99) < 1e-7)
   assert.equal(power(1350), 1)
   assert.equal(power(2000), 1)
+})
+
+test('the same wind follows live yaw and pitch without producing cockpit glow at ordinary speeds', () => {
+  const axes = { nose: [1,0,0], roof: [0,1,0], right: [0,0,1] }
+  const modest = entryFlow(1, [560,0,0], axes, 500917, 180000, 290)
+  assert.ok(modest.heat > .1)
+  assert.equal(modest.shock, 0)
+  const air = pose => entryFlow(2, [6500,0,0], pose, 9e6, 3384, 231.5)
+  const front = air(axes)
+  const aft = air({ ...axes, nose: [-1,0,0], roof: [0,-1,0] })
+  const right = air({ nose: [0,0,-1], roof: axes.roof, right: [1,0,0] })
+  assert.deepEqual(front.ahead, [1,0,0])
+  assert.deepEqual(aft.ahead, [-1,0,0])
+  assert.deepEqual(right.ahead, [0,0,1])
+  assert.ok(front.shock > .7)
+  assert.equal(front.shock, right.shock)
+  assert.deepEqual(front.film, aft.film)
+  assert.equal(front.film[1], 231.5 + .9 * 6500 ** 2 / 2010)
+  assert.equal(entryFlow(3, [6500,0,0], axes, 0, 0, 230).shock, 0)
 })

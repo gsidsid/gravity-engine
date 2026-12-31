@@ -44,7 +44,13 @@ ${ablator}
 
 // The exposed face radiates the incident flux even as the skin beneath
 // stays near the ablation point. Only add light beyond the hot skin.
-fn scorching(n: vec3f, ship: bool, lag: f32) -> vec3f {
+fn scorching(p: vec3f, n: vec3f, ship: bool, lag: f32) -> vec3f {
+  if (ship && uniforms.entryFilm.x>0.) {
+    // The coating shares the live flow with the rest of the ship.
+    // Only the lab article needs a simulated incident flux.
+    if (!heated()) { return vec3f(0.); }
+    return embers(skinHeat(p,n,.5)*(1.+lag));
+  }
   let c = dot(n,select(vec3f(1.,0.,0.),uniforms.stream.xyz,ship));
   let portion = .05+select(.04*c,.95*pow(max(c,0.),1.5),c>0.);
   let flux = uniforms.heat*uniforms.heat*1.27e6*portion;
@@ -85,7 +91,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     rough = a.rough;
     alloy = 0.;
     ao = mix(1.,ao,pole)*a.ao;
-    scorch = scorching(normalize(normal+a.bump*.35),ship,a.lag)*(.5+.5*ao);
+    scorch = scorching(p,normalize(normal+a.bump*.35),ship,a.lag)*(.5+.5*ao);
     normal = normalize(normal+a.bump);
   } else if (kind>3.5) {
     glow = albedo*(1.-uniforms.failed)*6.;
@@ -104,7 +110,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let spill = (1.-uniforms.shield)*select(smoothstep(-.6,1.05,p.x),smoothstep(9.9,11.,p.x),ship);
     let baked = saturate(spill*1.2+(broad-.5)*.5*step(.001,spill));
     let proud = select(smoothstep(.2,1.05,p.x),smoothstep(10.2,11.4,p.x),ship);
-    if (uniforms.heat*proud>.01) { scorch = proud*scorching(normal,ship,-.05+.12*(broad-.5)); }
+    if (uniforms.heat*proud>.01) { scorch = proud*scorching(p,normal,ship,-.05+.12*(broad-.5)); }
     if (kind>=1.5) {
       let q = p*34.;
       normal = normalize(normal+(vec3f(mottling(q),mottling(q+17.),mottling(q+41.))-.5)*.9);
@@ -123,7 +129,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   rough = sqrt(sqrt(saturate(rough*rough*rough*rough+min(.18,.25*(dot(nx,nx)+dot(ny,ny))))));
   ao = mix(.5,1.,ao);
   albedo = mix(albedo,vec3f(.02),uniforms.failed*.6);
-  if (any(uniforms.skinK>vec4f(620.))) {
+  if (heated()) {
     scorch -= embers(skinHeat(p,normal,.5)*(1.+.05*(1.-ao)))*(1.-.3*alloy);
   }
   fragmentOutputs.fragData0 = vec4f(pow(glow+max(vec3f(0.),scorch),vec3f(1./2.2)),0.);

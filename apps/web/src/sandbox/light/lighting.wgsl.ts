@@ -115,8 +115,7 @@ fn poolLight(q: vec2i, s: Surface) -> vec3f {
 }
 
 fn hotHull(s: Surface, ao: f32) -> vec3f {
-  let skin = uniforms.skinK;
-  if (max(max(skin.x,skin.y),max(skin.z,skin.w))<=620.) { return vec3f(0.); }
+  if (!heated()) { return vec3f(0.); }
   let lp = (uniforms.toShip*vec4f(s.p,1.)).xyz;
   let ln = normalize((uniforms.toShip*vec4f(s.n,0.)).xyz);
   let seed = dot(floor(lp*vec3f(2.6,3.1,3.1)),vec3f(12.99,78.23,37.72));

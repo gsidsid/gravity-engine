@@ -1,6 +1,6 @@
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { inkTextures, Marking } from '../light/marks'
@@ -28,7 +28,7 @@ export function finish(scene: Scene) {
     shaderLanguage: ShaderLanguage.WGSL,
     attributes: ['position', 'normal', 'color', 'uv', 'uv2'],
     uniforms: ['world', 'worldViewProjection', 'heat', 'shield', 'failed', 'hullReveal',
-      'stream', 'skinK', 'inkGrid', 'inkPlace'],
+      'stream', 'skinK', 'entryFilm', 'inkGrid', 'inkPlace'],
     samplers: ['inkMap', 'inkFar'],
   })
   surfaceMaterial(m, 'cutout')
@@ -37,15 +37,17 @@ export function finish(scene: Scene) {
     .setVector4('inkGrid', Vector4.FromArray(decal.grid))
     .setVector4('inkPlace', Vector4.FromArray(decal.place))
     .setFloat('hullReveal', 1)
-  const ahead = new Vector4(1, 0, 0, 0), parts = new Vector4()
+  const ahead = new Vector4(1, 0, 0, 0), parts = new Vector4(), film = Vector3.Zero()
   function update(heat: number, k: number, shield: number, failed: boolean) {
     const frame = pipelineOf(scene)?.frame
     if (frame) {
       ahead.set(...frame.flow.ahead, 0)
       parts.set(...frame.skin)
+      film.set(...frame.flow.film)
     } else parts.setAll(k)
     m.setVector4('stream', ahead)
       .setVector4('skinK', parts)
+      .setVector3('entryFilm', film)
       .setFloat('heat', heat)
       .setFloat('shield', shield)
       .setFloat('failed', Number(failed))

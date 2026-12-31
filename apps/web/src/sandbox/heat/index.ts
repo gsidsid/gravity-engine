@@ -3,7 +3,7 @@ import { webOf } from '../light/web'
 import { registerReveal, visibility } from '../vessel/reveal'
 import type { Scene } from '@babylonjs/core/scene'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { tau } from '../vessel/geometry'
 import { uploadShell } from '../vessel/upload'
 import { finish } from '../capsule/finish'
@@ -25,7 +25,7 @@ function support(v: Vector3) {
 }
 
 /** The article is bolted to the body, while the shock follows
- * the actual world-space relative velocity. No simulation state is mutated.
+ * the velocity through the air in body axes. No simulation state is mutated.
  */
 export function createHeat(scene: Scene, root: TransformNode) {
   const coating = finish(scene)
@@ -60,7 +60,6 @@ export function createHeat(scene: Scene, root: TransformNode) {
   const orientation = Quaternion.Identity()
   stream.rotationQuaternion = orientation
   const plasma = flow(scene, stream)
-  const inverse = Matrix.Identity()
   const xAxis = new Vector3(1, 0, 0),
     yAxis = new Vector3(0, 1, 0),
     zAxis = new Vector3(0, 0, 1)
@@ -74,7 +73,7 @@ export function createHeat(scene: Scene, root: TransformNode) {
     skinK: number,
     shield: number,
     failed: boolean,
-    velocity: Vector3,
+    ahead: Vector3,
     cockpit = 0,
     /** False when the light pipeline draws the hot air itself. */
     air = true,
@@ -87,8 +86,7 @@ export function createHeat(scene: Scene, root: TransformNode) {
     if (power > 0 || failed) {
       const body = root.computeWorldMatrix(true)
       body.decompose(mount.scaling, mount.rotationQuaternion!, mount.position)
-      body.invertToRef(inverse)
-      Vector3.TransformNormalToRef(velocity, inverse, wind)
+      wind.copyFrom(ahead)
       const len = wind.length()
       if (Number.isFinite(len) && len > 1e-8) wind.scaleInPlace(1 / len)
       else wind.copyFrom(xAxis)
