@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import { unpack } from 'raysynapse/dist/shaders.js'
 import { flightSource } from '../scripts/raysynapse.ts'
 import { flightShader } from '../src/raysynapse/display.ts'
-import { LightingHistory, readLens, Recovery, selectScale } from '../src/raysynapse/view.ts'
+import { AdaptiveScale, LightingHistory, readLens, Recovery, selectScale } from '../src/raysynapse/view.ts'
 import { frameBudget } from '../src/sandbox/optics/budget.ts'
 import { lensMesh } from '../src/raysynapse/navigation.ts'
 import { withGPU } from './gpu-fixture.mjs'
@@ -83,6 +83,97 @@ test('the camera starts native at 720p, with a separate recovery threshold at hi
   assert.equal(selectScale(1920,1080,1650,'percent67'), 'percent67')
   assert.equal(selectScale(1920,1080,1650,'native'), 'native')
   assert.equal(selectScale(1920,1080,1920,'percent67'), 'native')
+})
+
+test('a toolbar or odd viewport can still leave a usable reconstruction grid', () => {
+  for (const [w, h] of [[1280,720], [1279,719], [1366,660], [1193,671], [1500,596]]) {
+    // The last two produce exactly 800×450 and a 400-pixel short side.
+    for (const [x, y] of [[w,h], [h,w]]) {
+      assert.equal(selectScale(x, y, x, 'native'), 'native')
+      assert.equal(selectScale(x, y, x, 'native', true), 'percent67')
+    }
+  }
+  for (const [w, h] of [[600,400], [1192,671], [1500,595], [595,1500]])
+    assert.equal(selectScale(w, h, w, 'percent67', true, false), 'native')
+})
+
+test('a failed native promotion stops repeated grid changes and permits a real recovery', async t => {
+  let now = 0, delay = 9.5, frame = 0
+  t.mock.method(performance, 'now', () => now)
+  const queue = { onSubmittedWorkDone() { now += delay; return Promise.resolve() } }
+  const budget = frameBudget(), scale = new AdaptiveScale(), changes = []
+  const tick = async ms => {
+    frame++
+    budget.update(1280, 720, ms, true)
+    const before = scale.current
+    if (scale.select(1280, 720, budget) !== before) changes.push(frame)
+    scale.submitted(queue)
+    await Promise.resolve()
+  }
+  // A native frame takes two presents. The smaller grid sustains 60 Hz
+  // and passes the initial queue test, but cannot afford twice the pixels.
+  for (let i = 0; i < 1800; i++) await tick(scale.current === 'native' ? 33.33 : 16.67)
+  assert.deepEqual(changes, [31, 156, 181])
+  assert.equal(scale.current, 'percent67')
+
+  delay = 6
+  for (let i = 0; i < 300; i++) await tick(16.67)
+  assert.equal(scale.current, 'native')
+  assert.equal(changes.length, 4)
+  // Sustaining native clears the penalty for an unrelated later scene.
+  delay = 9.5
+  for (let i = 0; i < 50; i++) await tick(33.33)
+  assert.equal(scale.current, 'percent67')
+  for (let i = 0; i < 175; i++) await tick(16.67)
+  assert.equal(scale.current, 'native')
+  assert.equal(changes.length, 6)
+})
+
+test('cheap queue completions alone cannot trigger rapid retries after a failed promotion', async t => {
+  t.mock.method(performance, 'now', () => 0)
+  const queue = { onSubmittedWorkDone: () => Promise.resolve() }
+  const budget = frameBudget(), scale = new AdaptiveScale(), changes = []
+  for (let frame = 1; frame <= 1800; frame++) {
+    const before = scale.current
+    budget.update(1366, 660, before === 'native' ? 33.33 : 16.67, true)
+    if (scale.select(1366, 660, budget) !== before) changes.push(frame)
+    scale.submitted(queue)
+    await Promise.resolve()
+  }
+  assert.deepEqual(changes, [31, 156, 181, 481, 506, 1106, 1131])
+  budget.update(1366, 660, 16.67, false)
+  assert.equal(scale.select(1366, 660, budget), 'native')
+})
+
+test('one pixel of resize keeps the scale but retires even an outstanding queue probe', async t => {
+  t.mock.method(performance, 'now', () => 0)
+  let complete, probes = 0
+  const queue = {
+    onSubmittedWorkDone() {
+      if (++probes === 5) return new Promise(resolve => { complete = resolve })
+      return Promise.resolve()
+    },
+  }
+  const budget = frameBudget(), scale = new AdaptiveScale()
+  const tick = async (width, ms = 16.67) => {
+    budget.update(width, 720, ms, true)
+    scale.select(width, 720, budget)
+    scale.submitted(queue)
+    await Promise.resolve()
+  }
+  for (let i = 0; i < 31; i++) await tick(1280, 33.33)
+  for (let i = 0; i < 74; i++) await tick(1280)
+  assert.equal(probes, 5)
+  await tick(1279)
+  complete()
+  await Promise.resolve()
+  for (let i = 0; i < 74; i++) {
+    await tick(1279)
+    assert.equal(scale.current, 'percent67')
+  }
+  assert.equal(probes, 10)
+  await tick(1279)
+  assert.equal(scale.current, 'native')
 })
 
 test('isolated stalls, warmup, sustained pressure and ample headroom produce two grid changes', async t => {

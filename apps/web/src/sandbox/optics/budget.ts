@@ -18,13 +18,14 @@ export function frameBudget() {
   let last = 0
   let previous = 0
   let pressure = 0
+  let missed = 0
   let cooldown = 0
   let strained = false, adaptive = true
 
   function reset() {
     window.length = 0
     stable = 0
-    pressure = 0
+    pressure = missed = 0
     cooldown = 6
   }
 
@@ -49,22 +50,27 @@ export function frameBudget() {
     // few presents have already recovered to the panel cadence.
     const recovered = window.slice(-6).every((sample) => sample < 18)
     window.sort((a, b) => a - b)
-    let mean = 0
-    for (let i = 2; i < 23; i++) mean += window[i] / 21
+    let total = 0
+    for (let i = 2; i < 23; i++) total += window[i]
+    const mean = total / 21
     window.length = 0
-    if (mean > 21 && !recovered) {
-      pressure++
+    if (mean >= 18.5 && !recovered) {
+      // At 60 Hz a missed present every fourth frame averages 48 FPS.
+      // Trimming the two slowest samples can put that cadence below
+      // 21 ms. Require a third window before reacting to lighter misses.
+      missed++
+      pressure = mean >= 21 ? pressure + 1 : 0
       stable = 0
       // A native 720p viewport can still saturate a GPU. Signal that
       // separately so a camera with true reconstruction can respond
       // without lowering the input floor of any spatial-only filter.
-      if (mean > 25 || pressure >= 2) strained = true
+      if (mean >= 25 || pressure >= 2 || missed >= 3) strained = true
       if (level > min && strained) {
         level = Math.max(min, level - (mean > 36 ? 2 : 1))
         reset()
       }
     } else {
-      pressure = 0
+      pressure = missed = 0
       if (mean < 17.4) stable++
       else stable = 0
       if (stable >= 5) strained = false

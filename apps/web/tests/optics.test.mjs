@@ -72,6 +72,38 @@ test('a burst that has recovered before the decision keeps the current detail',(
   assert.ok(budget.size.width<initial)
 })
 
+test('sustained misses need one, two or three windows according to their severity', () => {
+  for (const [cadence, windows] of [
+    [[25], 1], [[21], 2], [[18.5], 3], [[16.67, 16.67, 16.67, 33.33], 3],
+  ]) {
+    const budget = frameBudget()
+    for (let i = 0; i < 6; i++) budget.update(1280, 720, 16.67, true)
+    for (let i = 0; i < windows * 25; i++) {
+      assert.equal(budget.strained, false)
+      budget.update(1280, 720, cadence[i % cadence.length], true)
+    }
+    assert.equal(budget.strained, true)
+    assert.deepEqual(budget.size, { width: 1280, height: 720 })
+  }
+})
+
+test('moderate pressure does not carry across a healthy window or a warmup', () => {
+  const budget = frameBudget()
+  const frames = (n, ms, stable = true) => {
+    for (let i = 0; i < n; i++) {
+      budget.update(1366, 660, ms, true, stable)
+      assert.equal(budget.strained, false)
+    }
+  }
+  frames(6, 16.67)
+  frames(50, 19)
+  frames(25, 16.67)
+  frames(50, 19)
+  frames(50, 65, false)
+  frames(56, 19)
+  frames(150, 18.4)
+})
+
 test('stable viewports use a bounded pool and do not change the presentation dimensions',()=>{
   for(const [width,height] of [[1,1],[390,844],[1440,900],[2560,1304],[2819,1187]]){
     const b=frameBudget()

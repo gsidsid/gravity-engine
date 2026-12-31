@@ -1,5 +1,6 @@
 import type { Lens } from './raster.ts'
 import type { LightFrame } from '../sandbox/light/pipeline.ts'
+import type { frameBudget } from '../sandbox/optics/budget.ts'
 
 /** The orbital sun and the colour of the atmosphere move every tick.
  * RaySynapse normally treats even a last-bit change as a new take.
@@ -39,9 +40,13 @@ export type Scale = 'native' | 'percent67'
  * repeated missed presents. Tiny windows stay on the original sample grid. */
 export function selectScale(width: number, height: number, budget: number, previous: Scale,
                             strained = false, headroom = true): Scale {
-  if (width * height < 1280 * 720) return 'native'
+  // Match RaySynapse's temporalViewport rounding on each axis. A browser
+  // toolbar can take the output just below 720p and still leave enough
+  // input for reconstruction. Protect narrow windows in either orientation.
+  const w = Math.ceil(width * 67 / 100), h = Math.ceil(height * 67 / 100)
+  if (Math.min(w, h) < 400 || w * h < 800 * 450) return 'native'
   if (strained || (previous === 'percent67' && !headroom)) return 'percent67'
-  if (width * height * .67 * .67 < 1280 * 720) return 'native'
+  if (w * h < 1280 * 720) return 'native'
   return budget < width * (previous === 'native' ? .81 : .94) ? 'percent67' : 'native'
 }
 
@@ -53,8 +58,17 @@ export class Recovery {
   private samples = 0
   private frame = 0
   private pending = false
+  private readonly dwell: number
+  private readonly limit: number
 
-  get ready() { return this.samples >= 5 }
+  constructor(dwell = 0) {
+    this.dwell = dwell
+    // After a failed promotion, ask the smaller grid to fit within its
+    // share of a 60 Hz frame (16.67 ms × .67² ≈ 7.5 ms).
+    this.limit = dwell ? 7.5 : 10
+  }
+
+  get ready() { return this.frame >= this.dwell && !this.pending && this.samples >= 5 }
 
   probe(queue: GPUQueue) {
     if (++this.frame % 15 || this.pending) return
@@ -62,11 +76,58 @@ export class Recovery {
     this.pending = true
     void queue.onSubmittedWorkDone().then(
       () => {
-        this.samples = performance.now() - start < 10 ? Math.min(5, this.samples + 1) : Math.max(0, this.samples - 2)
+        this.samples = performance.now() - start < this.limit ? Math.min(5, this.samples + 1) : Math.max(0, this.samples - 2)
         this.pending = false
       },
       () => { this.pending = false; this.samples = 0 },
     )
+  }
+}
+
+/** A fast reduced frame can still miss the deadline at native size. If
+ * restoring native fails within five timing windows, wait 5, 10, then 20
+ * seconds at 60 Hz between attempts. A sustained native run clears the
+ * penalty. Each grid gets its own probes, including after a resize. */
+export class AdaptiveScale {
+  private width = 0
+  private height = 0
+  private trial = 0
+  private dwell = 0
+  private recovery?: Recovery
+  private scale: Scale = 'native'
+
+  get current() { return this.scale }
+
+  select(width: number, height: number, budget: ReturnType<typeof frameBudget>): Scale {
+    const resized = width !== this.width || height !== this.height
+    if (resized || !budget.adaptive) {
+      this.width = width
+      this.height = height
+      this.trial = this.dwell = 0
+      if (!budget.adaptive) this.scale = 'native'
+      // A small resize cannot prove that native will now fit. Keep the
+      // current scale where possible but discard old queue completions.
+      this.recovery = this.scale === 'percent67' ? new Recovery() : undefined
+    }
+    if (!budget.adaptive) return this.scale
+    const next = selectScale(width, height, budget.size.width, this.scale, budget.strained, this.recovery?.ready)
+    if (next !== this.scale) {
+      if (next === 'native') {
+        this.trial = resized ? 0 : 125
+        this.recovery = undefined
+      } else {
+        if (this.trial) this.dwell = Math.min(1200, Math.max(300, this.dwell * 2))
+        this.trial = 0
+        this.recovery = new Recovery(this.dwell)
+      }
+      this.scale = next
+    }
+    return next
+  }
+
+  submitted(queue: GPUQueue) {
+    if (this.recovery) this.recovery.probe(queue)
+    else if (this.trial && --this.trial === 0) this.dwell = 0
   }
 }
 

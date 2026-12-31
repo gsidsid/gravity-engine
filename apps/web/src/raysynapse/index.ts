@@ -6,7 +6,7 @@ import type { LightFrame } from '../sandbox/light/pipeline'
 import { Navigation } from './navigation.ts'
 import { flightShader } from './display.ts'
 import { FlightShot, SurfacePass, type Fields, type Lens } from './raster.ts'
-import { LightingHistory, readLens, Recovery, selectScale, type Scale } from './view.ts'
+import { AdaptiveScale, LightingHistory, readLens } from './view.ts'
 import type { frameBudget } from '../sandbox/optics/budget.ts'
 
 type FlightRenderer = Renderer & { selectFlightView(): void }
@@ -21,11 +21,10 @@ export class RaySynapse {
   readonly device: GPUDevice
   readonly support = { quality: 'low' as const }
   readonly lens: Lens = { width: 0, height: 0, jx: 0, jy: 0, feedback: 0, phase: 0, preExposure: 1 }
-  private scale: Scale = 'native'
-  private recovery?: Recovery
+  private readonly scale = new AdaptiveScale()
   // Off disables the additional reconstruction surfaces, not temporal
   // AA. The native stock resolve still uses jitter and motion history.
-  get reconstruction() { return this.scale === 'native' ? 'off' : this.scale }
+  get reconstruction() { return this.scale.current === 'native' ? 'off' : this.scale.current }
   private readonly engine: ReturnType<typeof gpu>
   private readonly canvas: HTMLCanvasElement
   private readonly navigation: Navigation
@@ -145,14 +144,9 @@ export class RaySynapse {
   render(camera: Camera, frame: LightFrame, width: number, height: number, budget: ReturnType<typeof frameBudget>,
          reset: boolean, view: number, layers: () => void) {
     const r = this.renderer!
-    const scale = budget.adaptive
-      ? selectScale(width, height, budget.size.width, this.scale, budget.strained, this.recovery?.ready)
-      : 'native'
-    if (this.scale !== scale) {
-      this.scale = scale
-      this.recovery = scale === 'native' ? undefined : new Recovery()
-      r.selectFlightView()
-    }
+    const previous = this.scale.current
+    const scale = this.scale.select(width, height, budget)
+    if (previous !== scale) r.selectFlightView()
     r.resize(width, height)
     this.lens.foliage = scale === 'native' && !!frame.haze[0] && !!frame.ground?.isEnabled()
     const observer = camera.getWorldMatrix()
@@ -186,7 +180,7 @@ export class RaySynapse {
       r.render(seconds)
       if (!this.entered || this.encoder || this.commands)
         throw Error('RaySynapse did not submit the flight camera')
-      if (this.completed) this.recovery?.probe(this.device.queue)
+      if (this.completed) this.scale.submitted(this.device.queue)
       return this.completed
     } finally {
       this.layers = undefined
