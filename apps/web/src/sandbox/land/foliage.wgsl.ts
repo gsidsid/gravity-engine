@@ -1,3 +1,4 @@
+import { plantTransfer } from '../../raysynapse/foliage.wgsl.ts'
 import { snowOnPlant } from '../genesis/plant.wgsl.ts'
 import { branchReach } from './branchLayers.ts'
 import { leafSurface, planting } from './planting.wgsl.ts'
@@ -9,15 +10,16 @@ export const clumpFade = 104, clumpReach = 175
 // Both a single, camera-facing plant and a set of crossed planes expose
 // the same pigment, resting place and rounded lighting to the fragment.
 export const cardData = /* wgsl */ `
+${plantTransfer}
 uniform world: mat4x4f;
 uniform climateAir: vec3f;
 varying plane: vec4f;
-varying lightAt: vec2f;
+varying lightAt: Plant2;
 varying cardAt: vec3f;
 varying site: vec4f;
 flat varying view: vec3f;
 flat varying hue: vec4f;
-flat varying wood: vec4f;
+flat varying wood: Plant4;
 flat varying form: vec4f;
 `
 
@@ -143,8 +145,8 @@ fn roundedLeaves(pigment: vec3f, measured: bool) -> Plant {
   let body = crownLightAt(q,form.x,form.y);
   let lean = vec2f(-front.y,front.x)*(pigment.b - .5)*1.3;
   let normal = normalize(vec3f(point/edge + lean,mix(1.7*(q.y - .5),.5,form.y) + .5*(pigment.r - .5)).xzy);
-  let light = fragmentInputs.lightAt * vec2f(body.x,body.y*(.6 + .5*pigment.r));
-  var tint = mix(fragmentInputs.wood.rgb,fragmentInputs.hue.rgb,pigment.g);
+  let light = vec2f(fragmentInputs.lightAt) * vec2f(body.x,body.y*(.6 + .5*pigment.r));
+  var tint = mix(vec4f(fragmentInputs.wood).rgb,fragmentInputs.hue.rgb,pigment.g);
 #ifdef WOODLAND
   let silhouette = saturate(pigment.b + .35*(pigment.r - .51));
   let rim = pow(saturate(plane.w + .23*silhouette),2.);
@@ -257,12 +259,12 @@ fn place() {
 #endif
   p.y -= buried(p,.3);
   vertexOutputs.plane = vec4f(uv,d,corner.y);
-  vertexOutputs.lightAt = light;
+  vertexOutputs.lightAt = Plant2(light);
   vertexOutputs.cardAt = vec3f(select(across,corner.xy,bank),select(corner.y,.28 + .72*corner.y,i == 7));
   vertexOutputs.site = uniforms.world*vec4f(p,1.);
   vertexOutputs.view = eye;
   vertexOutputs.hue = vec4f(tint,0.);
-  vertexOutputs.wood = vec4f(barkTint(i),0.);
+  vertexOutputs.wood = Plant4(vec4f(barkTint(i),0.));
   vertexOutputs.form = vec4f(.46*width,select(0.,1.,i < 3),share,select(0.,seed + .1,bank));
   vertexOutputs.position = uniforms.worldViewProjection*vec4f(p,1.);
 }
@@ -315,12 +317,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   } else {
     let eye = fragmentInputs.view;
     let normal = normalize(vec3f(eye.x*.35 + (pigment.b - .5)*.5,1.,eye.z*.35));
-    var tint = mix(fragmentInputs.wood.rgb,fragmentInputs.hue.rgb,pigment.g);
+    var tint = mix(vec4f(fragmentInputs.wood).rgb,fragmentInputs.hue.rgb,pigment.g);
 #ifdef WOODLAND
     if (clump) { tint = mix(tint,vec3f(.18,.225,.09),.42); }
 #endif
     if (bank) { tint = mix(tint,vec3f(.273,.293,.147),.49); }
-    let light = fragmentInputs.lightAt*mix(vec2f(.3,.4),vec2f(1.),plane.w);
+    let light = vec2f(fragmentInputs.lightAt)*mix(vec2f(.3,.4),vec2f(1.),plane.w);
     plant = Plant(normal,natural(tint*(.62 + .74*pigment.r)),mix(.85,.62,pigment.g),light,true,1.);
   }
   if (uniforms.laden.x + uniforms.laden.y > .002) {

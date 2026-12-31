@@ -47,14 +47,14 @@ struct Leaf {
 }
 
 fn writeLeaf(blade: Leaf, normal: vec3f, tone: vec3f, lightAt: vec2f, v: f32, pixel: f32, leafy: bool, thin: bool) {
-  let light = fragmentInputs.light;
+  let light = vec4f(fragmentInputs.light);
   let snow = fragmentInputs.snow;
   let sky = lightAt.y*(.6 + .4*smoothstep(.02,.76,fragmentInputs.site.w));
   let rough = mix(.9,.55 - blade.gloss,blade.share);
   var plant = Plant(normalize(normal),tone,rough,vec2f(lightAt.x,sky),thin,1.);
 #ifndef CLEAR_CROWNS
   if (uniforms.laden.x + uniforms.laden.y > .002) {
-    let needles = fragmentInputs.kind.z < .5;
+    let needles = vec4f(fragmentInputs.kind).z < .5;
     let y = select(.08,.22,needles) + .25*plant.normal.y + .62*snow.w;
     let up = select(blade.normal,vec3f(plant.normal.x*.3,clamp(y,-1.,1.),plant.normal.z*.3),leafy);
     let hold = select(.3,select(.6,.8,needles),leafy);
@@ -127,7 +127,7 @@ fn frond(uv: vec2f, key: u32, n: vec3f, foot: f32, px: vec3f, py: vec3f, dx: vec
   let x = abs(uv.x*2. - 1.);
   let v = uv.y;
   let across = x*width*.5;
-  let back = dot(n,fragmentInputs.eye) < 0.;
+  let back = dot(n,vec3f(fragmentInputs.eye)) < 0.;
   if (across < max(.0055*(1.1 - v),.4*foot)) {
     return Leaf(select(n,-n,back),vec3f(1.),vec2f(0.),.62,1.,.7,0.);
   }
@@ -193,8 +193,8 @@ var sprigsSampler: sampler;
 fn bunch(n: vec3f, key: u32, dx: vec2f, dy: vec2f) -> Leaf {
   let p = fragmentInputs.card.zw;
   let sheet = fragmentInputs.sheet;
-  let shoot = 1. - fragmentInputs.kind.z;
-  let layer = i32(fragmentInputs.edge.y + .5);
+  let shoot = 1. - vec4f(fragmentInputs.kind).z;
+  let layer = i32(vec2f(fragmentInputs.edge).y + .5);
   let foot = .5*(length(dx) + length(dy));
   var edge = sheet.w - .45;
   let r = fate(key,2u);
@@ -246,7 +246,7 @@ fn bunch(n: vec3f, key: u32, dx: vec2f, dy: vec2f) -> Leaf {
   let along = normalize(cross(across,n));
   let lean = normalize(n + (1.5 - .5*shoot)*((h.x - .5)*across + (h.y - .5)*along) - shoot*across*off.x*1.2);
   let fleck = vec2f(fract(h.y*7.7),(.85 - .4*shoot)*(1. - smoothstep(.12,.45,foot/scale)));
-  let normal = select(select(lean,-lean,dot(lean,normalize(fragmentInputs.eye)) < 0.),normalize(lean + vec3f(0.,.25,0.)),shoot > .5);
+  let normal = select(select(lean,-lean,dot(lean,normalize(vec3f(fragmentInputs.eye))) < 0.),normalize(lean + vec3f(0.,.25,0.)),shoot > .5);
   let hue = (.9 + .2*r.y)*mix(vec3f(.8,.86,.92),vec3f(1.2,1.12,.88),mix(h.w,.5,.6*shoot))
     *mix(vec3f(1.),vec3f(1.15,1.05,.8),smoothstep(.7,1.,r.z)*.6*(1. - shoot));
   return Leaf(normal,hue,fleck,tone,cover,1.,0.);

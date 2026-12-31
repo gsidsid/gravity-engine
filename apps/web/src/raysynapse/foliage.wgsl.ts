@@ -1,3 +1,20 @@
+// Quantise only the transfer between vertex and pixel programs. Keep
+// all arithmetic, world coordinates, texture addresses, plant IDs,
+// branch handover masks and stochastic keys in the original precision.
+export const plantTransfer = /* wgsl */ `
+#ifdef PACKED_FOLIAGE
+alias PlantScalar = f16;
+alias Plant2 = vec2h;
+alias Plant3 = vec3h;
+alias Plant4 = vec4h;
+#else
+alias PlantScalar = f32;
+alias Plant2 = vec2f;
+alias Plant3 = vec3f;
+alias Plant4 = vec4f;
+#endif
+`
+
 // Past 1 km forestLight() already shades the continuous canopy with
 // seasonal colour, relief, glades, bank coverage and crown shadows. Hand
 // small closed crowns over to it by projected size. Give even a sapling
@@ -55,8 +72,8 @@ fn profile(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   let plane = fragmentInputs.plane;
   let form = fragmentInputs.form;
   let hue = fragmentInputs.hue;
-  let wood = fragmentInputs.wood;
-  let nearby = fragmentInputs.nearby;
+  let wood = vec4f(fragmentInputs.wood);
+  let nearby = vec4f(fragmentInputs.nearby);
   let kind = fragmentInputs.kind;
   let span = fragmentInputs.span;
   let view = fragmentInputs.view;
@@ -126,7 +143,7 @@ fn profile(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
     body = mix(body,vec2f(exp(-1.875*opacity),sky),middle);
   }
   body = mix(body,vec2f(1.),.65*hue.w);
-  let light = fragmentInputs.lightAt*body*vec2f((1. - .57*shade)*neighbours,1. - .18*shade)*vec2f(1. + .68*needle,1. + .37*needle);
+  let light = vec2f(fragmentInputs.lightAt)*body*vec2f((1. - .57*shade)*neighbours,1. - .18*shade)*vec2f(1. + .68*needle,1. + .37*needle);
   let bare = stem || twig;
   return Crown(Plant(normal,ink,select(.55,.9,bare),light,!bare,1.),Frost());
 }

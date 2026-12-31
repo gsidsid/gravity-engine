@@ -116,6 +116,21 @@ class Renderer extends WebGPUEngine {
     if (language !== ShaderLanguage.WGSL) throw Error('Flight materials must supply native WGSL')
     return super._getShaderProcessor(language)
   }
+
+  override _preparePipelineContextAsync(...args: Parameters<WebGPUEngine['_preparePipelineContextAsync']>) {
+    // WGSL feature directives must precede even the IO structs that
+    // Babylon puts ahead of the material source.
+    const [, vertex, fragment, , , , , defines] = args
+    if (defines?.includes('#define PACKED_FOLIAGE')) {
+      args[1] = 'enable f16;\n' + vertex
+      args[2] = 'enable f16;\n' + fragment
+    }
+    return super._preparePipelineContextAsync(...args)
+  }
+}
+
+export function halfPrecision(engine: AbstractEngine) {
+  return engine instanceof Renderer && engine._device.features.has('shader-f16')
 }
 
 /** Keep Babylon's device access and backend check at the engine boundary. */
@@ -152,7 +167,7 @@ export async function startGPU(canvas: HTMLCanvasElement, options: GPUOptions = 
     enableAllFeatures: false,
     deviceDescriptor: {
       // Babylon intersects this list with the adapter's advertised features.
-      requiredFeatures: flight ? ['float32-filterable', 'timestamp-query'] : [],
+      requiredFeatures: flight ? ['float32-filterable', 'timestamp-query', 'shader-f16'] : [],
     },
   })
   let timer: ReturnType<typeof setTimeout> | undefined

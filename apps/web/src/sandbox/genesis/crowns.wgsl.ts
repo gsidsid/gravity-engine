@@ -23,7 +23,7 @@ flat varying kind: vec4f;
 flat varying span: vec4f;
 flat varying own: vec4f;
 flat varying axis: vec4f;
-flat varying nearby: vec4f;
+flat varying nearby: Plant4;
 `
 
 const vertexSource = /* wgsl */ `
@@ -90,7 +90,7 @@ fn understory(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i3
 #ifdef WOODLAND
   if (i > 3) {
     let shade = crownShade(p,.37);
-    vertexOutputs.lightAt *= vec2f(1. - .86*shade.z,1. - .42*shade.g);
+    vertexOutputs.lightAt = Plant2(vec2f(vertexOutputs.lightAt)*vec2f(1. - .86*shade.z,1. - .42*shade.g));
   }
 #endif
   vertexOutputs.position = uniforms.worldViewProjection*vec4f(p,1.);
@@ -167,10 +167,10 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
     clip.z += shift/max(d - shift,1.)*(uniforms.worldViewProjection*vec4f(lens,1.)).z;
   }
   let mask = crownShade(base,0.);
-  vertexOutputs.wood.w = trunk;
+  vertexOutputs.wood.w = PlantScalar(trunk);
   vertexOutputs.kind = vec4f(select(0.,select(1.,-1.,genes && round < .5),needle),round,reach,green);
   vertexOutputs.span = vec4f(high,centre,fronds,saturate(mask.r + .27*mask.g));
-  vertexOutputs.nearby = vec4f(overtopped(base.xz,.25*tall,tall),overtopped(base.xz,.55*tall,tall),overtopped(base.xz,.85*tall,tall),1.);
+  vertexOutputs.nearby = Plant4(vec4f(overtopped(base.xz,.25*tall,tall),overtopped(base.xz,.55*tall,tall),overtopped(base.xz,.85*tall,tall),1.));
   vertexOutputs.own = vec4f(plot,bend);
   vertexOutputs.axis = axis;
   vertexOutputs.form = vec4f(full,f32(i),passed,floor(seed*65535. + .5));
@@ -230,12 +230,12 @@ fn plant() {
   let bare = .97*smoothstep(.35,.95,turn);
   if (genes) {
     vertexOutputs.hue = vec4f(foliage(i,seed,stage,turn,tree,0.),bare);
-    vertexOutputs.wood = vec4f(PlantKinds.kindBark[i]*select(1.,.78,tree),0.);
+    vertexOutputs.wood = Plant4(vec4f(PlantKinds.kindBark[i]*select(1.,.78,tree),0.));
   } else {
     vertexOutputs.hue = vec4f(leafTint(i,seed,stage,tree),bare);
-    vertexOutputs.wood = vec4f(barkTint(i),0.);
+    vertexOutputs.wood = Plant4(vec4f(barkTint(i),0.));
   }
-  vertexOutputs.lightAt = skylight(detail.xy - tag*2.);
+  vertexOutputs.lightAt = Plant2(skylight(detail.xy - tag*2.));
   let plot = vec2f(textureLoad(plots,at,0).rg);
   if (tree) { crown(base,foot,origin.w,height,seed,i,plot,coverage,d); }
   else { understory(base,foot,origin.w,height,seed,i,plot,coverage,d,spread); }
@@ -417,7 +417,7 @@ fn understory(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
 // Both projections colour the same living tree through the seasons.
 fn crownInk(h: f32, rim: f32, shelf: f32, stem: bool, twig: bool) -> vec3f {
   let hue = fragmentInputs.hue;
-  let wood = fragmentInputs.wood;
+  let wood = vec4f(fragmentInputs.wood);
   let kind = fragmentInputs.kind;
   let conifer = kind.x > .5;
   let genes = kind.w > .5;
@@ -439,8 +439,8 @@ fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   let plane = fragmentInputs.plane;
   let view = fragmentInputs.view;
   let hue = fragmentInputs.hue;
-  let wood = fragmentInputs.wood;
-  let nearby = fragmentInputs.nearby;
+  let wood = vec4f(fragmentInputs.wood);
+  let nearby = vec4f(fragmentInputs.nearby);
   let other = fract(grain*7.31 + .37);
   let third = fract(grain*13.7 + .71);
   let conifer = kind.x > .5;
@@ -586,8 +586,8 @@ fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   if (!open) { body = mix(crownLightAt(here,kind.z*form.x,select(0.,1.,cone)),vec2f(1.),.65*hue.w); }
   let shade = span.w*(1. - smoothstep(.08,.72,h));
   let neighbours = mix(mix(nearby.x,nearby.y,saturate((h - .25)/.3)),nearby.z,saturate((h - .55)/.3));
-  let sun = fragmentInputs.lightAt.x*body.x*(1. - .57*shade)*neighbours*(1. + .8*shelf)*(1. + mass*.22 - .62*gap);
-  let sky = fragmentInputs.lightAt.y*body.y*(1. - .18*shade)*(1. - .45*deep)*(1. + .45*shelf)*(1. + mass*.2 - .5*gap);
+  let sun = vec2f(fragmentInputs.lightAt).x*body.x*(1. - .57*shade)*neighbours*(1. + .8*shelf)*(1. + mass*.22 - .62*gap);
+  let sky = vec2f(fragmentInputs.lightAt).y*body.y*(1. - .18*shade)*(1. - .45*deep)*(1. + .45*shelf)*(1. + mass*.2 - .5*gap);
   let bare = stem || twig;
   let plant = Plant(normal,ink,select(.55,.9,bare),vec2f(sun,sky),!bare,1.);
 
@@ -613,7 +613,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let plane = fragmentInputs.plane;
   let dx = dpdx(plane.xy);
   let dy = dpdy(plane.xy);
-  let tree = fragmentInputs.nearby.w > .5;
+  let tree = vec4f(fragmentInputs.nearby).w > .5;
   let cover = select(fragmentInputs.own.y,plane.w,tree);
   if ((tree || fragmentInputs.own.x < 0.) && cover < 1. && cardMask(screen) >= cover) { discard; }
   var surface: Crown;

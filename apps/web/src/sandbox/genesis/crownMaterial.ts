@@ -4,6 +4,7 @@ import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import type { Scene } from '@babylonjs/core/scene.js'
+import { halfPrecision } from '../../gpu/device.ts'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { crossed } from '../land/foliage.wgsl.ts'
 import { canopyUniforms } from '../light/canopy.ts'
@@ -39,6 +40,7 @@ export function crownMaterial(scene: Scene, flags: readonly string[], name: stri
   if (form === 'boughs') defines.push('#define BOUGHS_ONLY')
   const { source, attributes, textures } = forms[form]
   const Material = form === 'crowns' || source === limbs ? CrownWeather : ShaderMaterial
+  if (Material === CrownWeather && halfPrecision(scene.getEngine())) defines.push('#define PACKED_FOLIAGE')
   const mat = new Material(name, scene, source, {
     shaderLanguage: ShaderLanguage.WGSL, defines, attributes: [...attributes],
     uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'climateAir',

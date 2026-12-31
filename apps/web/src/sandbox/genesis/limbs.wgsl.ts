@@ -1,3 +1,4 @@
+import { plantTransfer } from '../../raysynapse/foliage.wgsl.ts'
 import { crownLighting, natural, plantTints } from '../land/foliage.wgsl.ts'
 import { leafSurface, plantGround } from '../land/planting.wgsl.ts'
 import { crownReach } from '../light/trees.ts'
@@ -11,21 +12,22 @@ import { boughMotion, snowHeap, snowOnPlant } from './plant.wgsl.ts'
 import { sprigs } from './sprigs.wgsl.ts'
 
 const shared = /* wgsl */ `
+${plantTransfer}
 uniform world: mat4x4f;
 uniform climateAir: vec3f;
 varying site: vec4f;
 varying snow: vec4f;
 varying axis: vec3f;
-varying eye: vec3f;
-varying tint: vec3f;
-varying light: vec4f;
+varying eye: Plant3;
+varying tint: Plant3;
+varying light: Plant4;
 varying card: vec4f;
 flat varying organ: vec4f;
-flat varying kind: vec4f;
+flat varying kind: Plant4;
 flat varying hand: vec4f;
 flat varying sheet: vec4f;
 flat varying cut: vec4f;
-flat varying edge: vec2f;
+flat varying edge: Plant2;
 `
 
 const vertexSource = /* wgsl */ `
@@ -147,16 +149,16 @@ fn build() {
   vertexOutputs.site = vec4f(p,root);
   vertexOutputs.snow = vec4f(snow,heap);
   vertexOutputs.axis = blade.normal;
-  vertexOutputs.eye = uniforms.cameraPosition - (uniforms.world*vec4f(p,1.)).xyz;
-  vertexOutputs.tint = tint;
-  vertexOutputs.light = vec4f(light,body);
+  vertexOutputs.eye = Plant3(uniforms.cameraPosition - (uniforms.world*vec4f(p,1.)).xyz);
+  vertexOutputs.tint = Plant3(tint);
+  vertexOutputs.light = Plant4(vec4f(light,body));
   vertexOutputs.card = vec4f(blade.profile.zw,blade.uv);
   vertexOutputs.organ = vec4f(blade.organ,far.z);
-  vertexOutputs.kind = vec4f(detail.w,code - age*32.,select(0.,1.,broad),.4*rind.x*rind.y);
+  vertexOutputs.kind = Plant4(vec4f(detail.w,code - age*32.,select(0.,1.,broad),.4*rind.x*rind.y));
   vertexOutputs.hand = vec4f(turns,floor(seed*65535. + .5),d);
   vertexOutputs.sheet = blade.sheet;
   vertexOutputs.cut = PlantKinds.kindCut[i];
-  vertexOutputs.edge = vec2f(PlantKinds.kindEdge[i].z,PlantKinds.kindField[i].x);
+  vertexOutputs.edge = Plant2(vec2f(PlantKinds.kindEdge[i].z,PlantKinds.kindField[i].x));
   vertexOutputs.position = uniforms.worldViewProjection*vec4f(p,1.);
 }
 
@@ -180,7 +182,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let screen = fragmentInputs.position.xy;
   let site = fragmentInputs.site;
   let snow = fragmentInputs.snow;
-  let kind = fragmentInputs.kind;
+  let kind = vec4f(fragmentInputs.kind);
   let hand = fragmentInputs.hand;
   let card = fragmentInputs.card;
   let uv = card.xy;
@@ -213,18 +215,18 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let scale = vec2f(width,1.);
     blade = twig(uv,key,max(length(dx.xy*scale),length(dy.xy*scale)));
   } else if (code == 4.) { blade = greenStem(uv,n,ribs); }
-  else if (code == 2.) { blade = fan(uv,key,select(n,-n,dot(n,fragmentInputs.eye) < 0.),2.*max(length(dx.xy),length(dy.xy))); }
-  else { blade = frond(uv,key,n,foot,px,py,dx.xy,dy.xy,fragmentInputs.edge.x); }
+  else if (code == 2.) { blade = fan(uv,key,select(n,-n,dot(n,vec3f(fragmentInputs.eye)) < 0.),2.*max(length(dx.xy),length(dy.xy))); }
+  else { blade = frond(uv,key,n,foot,px,py,dx.xy,dy.xy,vec2f(fragmentInputs.edge).x); }
 #endif
   if (leafy && blade.cover <= .04 + .92*fract(grainAt(screen + vec2f(37.,17.)) + organ.x*397.)) { discard; }
 
-  var skin = fragmentInputs.tint;
+  var skin = vec3f(fragmentInputs.tint);
   if (leafy) { skin *= .389 + 1.036*blade.tone; }
   else { skin *= blade.tone*blade.hue; }
   var tone = skin*mix(1.,1.2,blade.share);
   if (kind.x < ${grown-.5}) { tone = natural(skin*mix(.9,1.22,blade.share)); }
   if (leafy) { tone *= blade.hue; }
-  let light = fragmentInputs.light;
+  let light = vec4f(fragmentInputs.light);
   let gap = blade.fleck;
   let sun = light.x*mix(light.z,smoothstep(gap.x - .2,gap.x + .2,1.2*light.z - .08),gap.y);
   writeLeaf(blade,blade.normal,tone,vec2f(sun,light.y*light.w),uv.y,pixel,leafy,leafy && code != 4.);

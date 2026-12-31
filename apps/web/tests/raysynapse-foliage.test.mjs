@@ -107,3 +107,49 @@ if (process.argv.includes('--gpu')) test('the clear canopy preserves all three p
   })
   assert.ok(count.every(n => n > 20),count.join())
 })
+
+if (process.argv.includes('--gpu')) test('half-width foliage signals preserve coverage and material selection', async t => {
+  const totals = await withGPU(async () => {
+    const { fixture } = window
+    const { halfPrecision } = await import('/src/gpu/device.ts')
+    if (!halfPrecision(fixture.engine)) return
+    const { exercise: crowns } = await import('/tests/gpu-crowns-browser.mjs')
+    const { exercise: limbs } = await import('/tests/gpu-limbs-browser.mjs')
+    const packed = { ...fixture, fragment: opts => fixture.fragment({
+      ...opts, defines: [...opts.defines, '#define PACKED_FOLIAGE'],
+    }) }
+    const totals = []
+    for (const [render, boughs] of [[crowns,false],[limbs,false],[limbs,true]]) {
+      const full = await render(fixture,undefined,boughs)
+      const fast = await render(packed,undefined,boughs)
+      let pixels = 0, delta = 0
+      for (const [key,row] of Object.entries(full)) {
+        const [normal,colour,meta] = row.map(data => Uint8Array.fromBase64(data))
+        const [n,c,m] = fast[key].map(data => Uint8Array.fromBase64(data))
+        if (meta.length !== m.length) throw Error('Mismatched plant size ' + key)
+        for (let i = 0; i < meta.length; i += 4) {
+          if (meta[i+3] !== m[i+3]) throw Error('Plant coverage or material changed at ' + key + ' ' + i/4)
+          if (!meta[i+3]) continue
+          pixels++
+          for (let j = i; j < i+4; j++) {
+            const a = Math.abs(colour[j] - c[j]), b = Math.abs(meta[j] - m[j])
+            if (Math.max(a,b) > 1) throw Error('Plant light or colour changed at ' + key + ' ' + i/4)
+            delta += a+b
+          }
+          // Reassemble the two 16-bit octahedral normal components.
+          for (let j = i; j < i+2; j++) {
+            const error = 256*(normal[j] - n[j]) + normal[j+2] - n[j+2]
+            if (Math.abs(error) > 64) throw Error('Plant normal changed at ' + key + ' ' + i/4)
+          }
+        }
+      }
+      totals.push([pixels,delta/(pixels*8)])
+    }
+    return totals
+  })
+  if (!totals) return t.skip('No shader-f16 support on this adapter')
+  for (const [pixels,mean] of totals) {
+    assert.ok(pixels > 10000)
+    assert.ok(mean <= .05, String(mean))
+  }
+})
