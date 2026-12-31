@@ -88,7 +88,7 @@ function surfaces(bank: Images, size: Size, coarse: number, lighting: Lighting) 
     : bank.group('paths', halfSize, [half, half, half], false, true)
   const wave = () => bank.group('wavelet', halfSize, [half, half], false, true)
   let air: Target | undefined, other: Target | undefined, wet: Target | undefined
-  let pool: Target | undefined, halo: Target | undefined, lamps: Target | undefined
+  let pool: Target | undefined, halo: Target | undefined, lamps: Target | undefined, columns: Target | undefined
   return {
     w, h, main, lit, depth: main.depthStencilTexture!,
     paths,
@@ -102,6 +102,7 @@ function surfaces(bank: Images, size: Size, coarse: number, lighting: Lighting) 
     pools: () => pool ??= bank.group('lamp light', low, [half, half]),
     halos: () => halo ??= bank.single('halos', low),
     get core() { return lamps ??= bank.single('lamps', size) },
+    columns: () => columns ??= bank.single('haze columns', halfSize),
     shroud: () => air ??= bank.single('hot air', size, false, 1),
     after: (source: Target) => source === lit ? (other ??= bank.single('hazy', size)) : lit,
   }

@@ -22,7 +22,7 @@ if (process.argv.includes('--gpu'))
       const { installAtmosphere } = await import('/src/sandbox/optics/atmosphere.ts')
       const { valleyAir, airFor } = await import('/src/sandbox/view/weather.ts')
       const { registerDeck } = await import('/src/sandbox/optics/deck.ts')
-      const { flatDepth } = await import('/tests/gpu-depth-browser.mjs')
+      const { flatDepth, drawDepth } = await import('/tests/gpu-depth-browser.mjs')
       scene.useRightHandedSystem = true
       const camera = (scene.activeCamera = new FreeCamera('eye', new Vector3(0, 0, 1), scene))
       camera.setTarget(Vector3.Zero())
@@ -120,28 +120,29 @@ if (process.argv.includes('--gpu'))
       if (!field.followsJets) throw Error('Lift lost pressure-only handoff')
       async function run(hasDeck) {
         const dispose = installAtmosphere(light, camera, volume, field, hasDeck)
-        const { wrapper, apply, active } = light.veil
+        const { wrapper, apply, active, columns } = light.veil
         const { samplers, shaderLanguage } = wrapper.options
         if (shaderLanguage !== ShaderLanguage.WGSL || samplers.includes('turbulence') !== hasDeck)
           throw Error('Unexpected atmosphere program')
         if (samplers.includes('dustMap')) throw Error('Forward atlas still bound')
-        await wrapper.effect.whenCompiledAsync()
-        async function draw() {
-          engine.bindFramebuffer(rt)
+        await Promise.all([wrapper.effect.whenCompiledAsync(), columns.wrapper.effect.whenCompiledAsync()])
+        async function draw(target = rt, depth = (ground ? nearby : sceneDepth).depthStencilTexture, guide) {
+          engine.bindFramebuffer(target)
+          scene.setTransformMatrix(camera.getViewMatrix(), camera.getProjectionMatrix())
           quad.setViewport()
           quad.applyEffectWrapper(wrapper)
           const e = wrapper.effect
           e.setTexture('plate', plate)
-          e._bindTexture('sceneDepth', (ground ? nearby : sceneDepth).depthStencilTexture)
-          apply(e)
+          e._bindTexture('sceneDepth', depth)
+          apply(e, guide)
           if (!hasDeck && pulse === 2) {
             const array = (v) => [...v, ...Array(56).fill(0)]
             e.setArray4('jetStart', array([0, 0, -2, 1.24])).setArray4('jetSpan', array([0, 0, -7, 3]))
             e.setFloat4('jetInfo', 1, 3, 1, 0).setFloat3('jetWind', 1, 0, 0.9)
           }
           quad.draw()
-          engine.unBindFramebuffer(rt)
-          const pixels = await read(rt.texture)
+          engine.unBindFramebuffer(target)
+          const pixels = await read(target.texture)
           if (
             pixels.some(
               (v, i) => !Number.isFinite(v) || (i % 4 === 3 && Math.abs(v - 213 / 255) > 0.001),
@@ -149,6 +150,65 @@ if (process.argv.includes('--gpu'))
           )
             throw Error('Invalid atmosphere plate')
           return pixels
+        }
+        if (hasDeck) {
+          inside = true
+          update(true)
+          if (columns.active()) throw Error('The sealed lift should keep its local ventilation')
+        } else {
+          // Near, two finite marching ranges, sky and a one-pixel foreground
+          // post. A rounded last row and column belong to this frame too.
+          const { ViewImages } = await import('/src/sandbox/light/images.ts')
+          const images = new ViewImages(engine, 'probe', 3, 'raysynapse')
+          const w = 49, h = 33, view = images.resize(w, h, { width: w, height: h })
+          const guide = view.columns()
+          if (guide.width !== 25 || guide.height !== 17) throw Error('Lost the last haze column')
+          const values = Float32Array.from({ length: w * h }, (_, i) => {
+            const x = i % w
+            const metres = x < 10 || x === 41 ? 5 : x < 20 ? 300 : x < 30 ? 1400 : camera.maxZ
+            return (1 - camera.minZ / metres) / (1 - camera.minZ / camera.maxZ)
+          })
+          const { device } = window.fixture
+          const source = device.createTexture({
+            size: [w, h], format: 'r32float', usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
+          })
+          device.queue.writeTexture({ texture: source }, values, { bytesPerRow: 4 * w }, [w, h])
+          await drawDepth(device, source.createView(), view.depth._hardwareTexture.underlyingResource)
+          source.destroy()
+          const exact = await draw(view.lit, view.depth)
+          if (!columns.active()) throw Error('Missing outdoor haze')
+          engine.bindFramebuffer(guide)
+          quad.setViewport()
+          quad.applyEffectWrapper(columns.wrapper)
+          const effect = columns.wrapper.effect
+          effect._bindTexture('sceneDepth', view.depth)
+          columns.apply(effect)
+          quad.draw()
+          engine.unBindFramebuffer(guide)
+          const paths = await read(guide.texture)
+          if (paths.some(v => !Number.isFinite(v)) || paths.at(-2) !== -1)
+            throw Error('Invalid haze field or missing sky in the final pixel')
+          let strongest = 0
+          for (let i = 0; i < paths.length; i += 4) {
+            const loss = paths[i], direct = paths[i + 1]
+            if (loss < 0 || loss > 1 || direct < 0 || direct > loss)
+              throw Error('The optical field created more direct light than extinction')
+            strongest = Math.max(strongest, loss)
+          }
+          if (strongest === 0) throw Error('The valley haze was empty')
+          const resolved = await draw(view.lit, view.depth, guide.texture)
+          // At every boundary the four guide samples include another
+          // layer. These pixels must use the original per-pixel integral.
+          let shared = 0
+          for (let i = 0; i < resolved.length; i++) {
+            const x = (i >> 2) % w
+            const delta = Math.abs(exact[i] - resolved[i])
+            if ((x <= 10 || [19, 20, 29, 30, 40, 41, 42].includes(x)) && delta > 0.0005)
+              throw Error('A foreground split blended neighbouring haze at ' + x)
+            if (delta > 0.0005) shared++
+          }
+          if (!shared) throw Error('The interior never used the optical field')
+          images.dispose()
         }
         const images = []
         for (const mode of hasDeck
@@ -160,6 +220,7 @@ if (process.argv.includes('--gpu'))
           ground = ['floor', 'ice'].includes(mode)
           pulse = mode === 'plume' ? 2 : Number(mode === 'dust' || mode === 'heavy')
           update(mode === 'haze')
+          if (columns.active() !== (mode === 'haze')) throw Error('Unexpected atmospheric integration')
           if (active() !== (hasDeck || mode === 'haze')) throw Error('Wrong atmosphere activation')
           images.push([mode, await draw()])
         }

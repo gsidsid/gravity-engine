@@ -73,7 +73,12 @@ import { COARSE, mistShader } from './haze.wgsl.ts'
 import { openWeb, type Web } from './web'
 
 /** A volume drawn over the shaded frame, such as valley haze. */
-export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
+export type Veil = {
+  wrapper: EffectWrapper
+  apply(effect: Effect, guide?: InternalTexture): void
+  active(): boolean
+  columns: { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
+}
 export type LightFrame = {
   snowField?: PortTheme
   site?: TransformNode
@@ -654,10 +659,12 @@ export class Pipeline {
     }
   }
   private bind(name: keyof Pipeline['stages'], target: RenderTargetWrapper | null) {
-    const { engine, quad } = this,
-      wrapper = this.stages[name]
     this.drawn_.name = name
     this.drawn_.target = target
+    return this.applyWrapper(this.stages[name], target)
+  }
+  private applyWrapper(wrapper: EffectWrapper, target: RenderTargetWrapper | null) {
+    const { engine, quad } = this
     if (target) engine.bindFramebuffer(target)
     else engine.restoreDefaultFramebuffer()
     quad.setViewport()
@@ -1115,17 +1122,22 @@ export class Pipeline {
       lit = mixed
     }
     if (this.veil?.active() && this.veil.wrapper.effect.isReady() && !this.view) {
+      const { columns } = this.veil
+      let guide: InternalTexture | undefined
+      if (columns.active() && columns.wrapper.effect.isReady()) {
+        const field = t.columns()
+        effect = this.applyWrapper(columns.wrapper, field)
+        effect._bindTexture('sceneDepth', t.depth)
+        columns.apply(effect)
+        this.quad.draw()
+        guide = field.texture!
+      }
       const veiled = t.after(lit)
-      engine.bindFramebuffer(veiled)
-      this.quad.setViewport()
-      engine.setAlphaMode(Constants.ALPHA_DISABLE)
-      this.quad.applyEffectWrapper(this.veil.wrapper)
-      engine.setDepthWrite(false)
-      effect = this.veil.wrapper.effect
+      effect = this.applyWrapper(this.veil.wrapper, veiled)
       effect._bindTexture('plate', lit.texture!)
       effect._bindTexture('sceneDepth', t.depth)
-      this.veil.apply(effect)
-      this.draw()
+      this.veil.apply(effect, guide)
+      this.quad.draw()
       lit = veiled
     }
     if (this.haze.active && !this.view) lit = this.airlight(lit)

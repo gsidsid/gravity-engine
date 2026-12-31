@@ -11,7 +11,6 @@ import type {PlanetWeather} from './planet'
 import {clamp} from '../simulation/frames'
 import { pipelineOf } from '../light/pipeline'
 import { installAtmosphere } from '../optics/atmosphere'
-import { propulsionFor } from '../optics/propulsion'
 import {observedAt} from '../transmission/observation.ts'
 import {smooth} from './navigation'
 
@@ -60,9 +59,6 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
  const field:Medium={
    origin:new Vector3(),sun:sun.clone(),amount:0,followsJets:false,
    bind(effect){
-     const engine=propulsionFor(scene)
-     if(engine)engine.bind(effect)
-     else effect.setFloat4('jetInfo',0,0,0,0)
      effect.setTexture('bottom',floor.texture)
      effect.setFloat2('surveyed',middleOf(region.east),middleOf(region.south))
      effect.setTexture('bank',volume)

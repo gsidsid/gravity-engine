@@ -2,13 +2,10 @@ import { liftVolume } from '../extraction/volume.wgsl.ts'
 import { sceneResponse } from '../light/response.wgsl.ts'
 import { refraction } from './refraction.wgsl.ts'
 
-/** One ray, one depth reconstruction and one lit plate per pixel. The lift
- * volume and its bindings are present only in worlds with an elevator. */
-export function airShader(hasDeck: boolean) {
-  return /* wgsl */ `
+// Both resolutions use this frame's camera and depth. A haze sample
+// carries only extinction and incident light, never filtered scene colour.
+const medium = /* wgsl */ `
 varying vUV: vec2f;
-var plate: texture_2d<f32>;
-var plateSampler: sampler;
 var sceneDepth: texture_depth_2d;
 var bank: texture_3d<f32>;
 var bankSampler: sampler;
@@ -24,10 +21,8 @@ uniform cameraWorld: mat4x4f;
 uniform weather: vec4f;
 uniform projection: vec4f;
 uniform altitudeMix: f32;
-uniform shown: f32;
 uniform beat: f32;
 uniform seaLevel: f32;
-${sceneResponse}
 fn linearDepth(uv: vec2f) -> f32 {
   let size = textureDimensions(sceneDepth);
   let p = min(vec2i(uv*vec2f(size)),vec2i(size)-1);
@@ -40,15 +35,36 @@ fn linearDepth(uv: vec2f) -> f32 {
 #endif
 }
 fn densityAt(p: vec3f) -> f32 { return textureSampleLevel(bank,bankSampler,p,0.).r; }
-${refraction}
-${hasDeck ? liftVolume : ''}
 
-// Integrate extinction and visible skylight separately. Only density and
-// the terrain horizon vary along a ray. Concentrate samples near the eye.
-fn valley(background: vec3f, ray: vec3f, range: f32, jitter: f32) -> vec3f {
-  if (range < 7.) { return background; }
-  let span = min(5450.,range);
-  let steps = select(select(10,7,span<1100.),4,span<225.);
+struct HazeRay { direction: vec3f, depth: f32, range: f32 }
+fn viewRay(uv: vec2f) -> HazeRay {
+  let projection = uniforms.projection;
+  let lensRay = vec3f((uv-projection.zw)/projection.xy,-1.);
+  let ray = normalize((uniforms.cameraWorld*vec4f(lensRay,0.)).xyz);
+  let depth = linearDepth(uv);
+  return HazeRay(ray,depth,depth*length(lensRay));
+}
+fn hazeJitter(pixel: vec2f) -> f32 {
+  return fract(52.9829189*fract(dot(pixel+5.588238*uniforms.beat,vec2f(.06711056,.00583715))));
+}
+
+const nearHaze = 225.;
+const middleHaze = 1100.;
+const lastHaze = 5450.;
+
+// The two shared marching intervals have opposite signs. The near
+// interval stays full resolution, and all rays beyond the last sample
+// have the same optical range. No interpolation across these boundaries.
+fn guideDistance(range: f32) -> f32 {
+  if (range < nearHaze) { return 0.; }
+  if (range >= lastHaze) { return -1.; }
+  return select(-range,range,range >= middleHaze);
+}
+
+fn integrate(ray: vec3f, range: f32, jitter: f32) -> vec2f {
+  if (range < 7.) { return vec2f(1.,0.); }
+  let span = min(lastHaze,range);
+  let steps = select(select(10,7,span<middleHaze),4,span<nearHaze);
   let inv = 1./f32(steps);
   let weather = uniforms.weather;
   let drift = uniforms.weatherDrift*vec3f(1.,.043,1.);
@@ -78,6 +94,64 @@ fn valley(background: vec3f, ray: vec3f, range: f32, jitter: f32) -> vec3f {
     trans = next;
     if (trans < .02) { break; }
   }
+  return vec2f(trans,direct);
+}
+`
+
+export const hazeColumns = /* wgsl */ `
+${medium}
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let full = vec2f(textureDimensions(sceneDepth));
+  let pixel = min(2.*input.position.xy,full-.5);
+  let ray = viewRay(pixel/full);
+  let key = guideDistance(ray.range);
+  var path = vec2f(1.,0.);
+  if (key != 0.) { path = integrate(ray.direction,ray.range,hazeJitter(pixel)); }
+  // Store loss for half-float precision in thin haze.
+  fragmentOutputs.color = vec4f(1.-path.x,path.y,key,1.);
+}
+`
+
+/** The lit plate, plume refraction, ventilation and scattering phase
+ * always use the full camera grid, including on a half-size haze pass. */
+export function airShader(hasDeck: boolean) {
+  return /* wgsl */ `
+${medium}
+${sceneResponse}
+var plate: texture_2d<f32>;
+var plateSampler: sampler;
+var columns: texture_2d<f32>;
+var columnsSampler: sampler;
+uniform guided: f32;
+uniform shown: f32;
+${refraction}
+${hasDeck ? liftVolume : ''}
+
+fn opticalPath(ray: HazeRay, pixel: vec2f) -> vec2f {
+  let key = guideDistance(ray.range);
+  var weight = 0.;
+  var path = vec2f(0.);
+  if (uniforms.guided > .5 && key != 0.) {
+    let size = vec2f(textureDimensions(columns));
+    let uv = clamp(pixel*.5,vec2f(.5),size-.5)/size;
+    // Check all four contributors, including a thin foreground silhouette
+    // that would disappear in an averaged depth. Feather back to tracing
+    // before the largest range mismatch reaches five percent.
+    let delta = abs(textureGather(2,columns,columnsSampler,uv)-key);
+    let error = max(max(delta.x,delta.y),max(delta.z,delta.w))/abs(key);
+    weight = 1.-smoothstep(.0275,.05,error);
+    let light = textureSampleLevel(columns,columnsSampler,uv,0.);
+    path = vec2f(1.-light.x,light.y);
+    if (weight >= 1.) { return path; }
+  }
+  return mix(integrate(ray.direction,ray.range,hazeJitter(pixel)),path,weight);
+}
+
+fn valley(background: vec3f, ray: vec3f, path: vec2f) -> vec3f {
+  let trans = path.x;
+  let direct = path.y;
+  let weather = uniforms.weather;
   if (trans > .99999) { return background; }
   let day = smoothstep(-.16,.14,uniforms.sun.y);
   let mu = clamp(dot(uniforms.sun,ray),-1.,1.);
@@ -96,18 +170,13 @@ fn valley(background: vec3f, ray: vec3f, range: f32, jitter: f32) -> vec3f {
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
   let uv = input.vUV;
-  let projection = uniforms.projection;
-  let lensRay = vec3f((uv-projection.zw)/projection.xy,-1.);
-  let ray = normalize((uniforms.cameraWorld*vec4f(lensRay,0.)).xyz);
-  let depth = linearDepth(uv);
-  let range = depth*length(lensRay);
-  let sampleAt = refractUV(uv,ray,range);
+  let ray = viewRay(uv);
+  let sampleAt = refractUV(uv,ray.direction,ray.range);
   var color = textureSampleLevel(plate,plateSampler,sampleAt,0.);
-  ${hasDeck ? 'if (uniforms.inside > .5) { color = ventilate(color,uv,depth,input.position.xy); }' : ''}
+  ${hasDeck ? 'if (uniforms.inside > .5) { color = ventilate(color,uv,ray.depth,input.position.xy); }' : ''}
   if (uniforms.altitudeMix >= .001) {
-    // Vary the pattern across frames to prevent a weave in the distant haze.
-    let jitter = fract(52.9829189*fract(dot(input.position.xy+5.588238*uniforms.beat,vec2f(.06711056,.00583715))));
-    color = vec4f(encode(valley(decode(color.rgb),ray,range,jitter)),color.a);
+    let haze = opticalPath(ray,input.position.xy);
+    color = vec4f(encode(valley(decode(color.rgb),ray.direction,haze)),color.a);
   }
   fragmentOutputs.color = color;
 }
