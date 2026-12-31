@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util'
 import { observeCanvas, observeGPU, softwareWebGPU, webGPUArgs } from './gpu-observer.mjs'
 import { observeCommands, report as controls } from './flight-controls.mjs'
 import { pairs, pageFor } from './raysynapse-play-report.mjs'
+import { pixelChanges, readPictures } from './raysynapse-stability.mjs'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -27,6 +28,7 @@ export const routes = {
   marsh: 'flight=marsh',
   alpine: 'flight=alpine',
   spaceport: 'flight=spaceport',
+  tanker: 'flight=spaceport&follow=tanker',
   ice: 'flight=ice',
   badlands: 'flight=badlands',
   cockpit: 'flight=station&camera=cockpit',
@@ -36,7 +38,7 @@ export function options(args) {
   const str = { type: 'string' }, flag = { type: 'boolean' }
   const { values: o } = parseArgs({ args, options: {
     dist: str, baseline: str, out: str, scenes: str, repeat: str, width: str, height: str, dpr: str,
-    seconds: str, warm: str, 'min-fps': str, 'max-p95': str, smoke: flag, checks: flag, 'checks-only': flag,
+    seconds: str, warm: str, 'min-fps': str, 'max-p95': str, smoke: flag, checks: flag, 'checks-only': flag, stability: flag,
   } })
   const viewport = { width: +(o.width ?? 1280), height: +(o.height ?? 720) }
   const dpr = +(o.dpr ?? 1), repeat = +(o.repeat ?? 1), warm = +(o.warm ?? 2)
@@ -53,7 +55,7 @@ export function options(args) {
   assert(!o['checks-only'] || !(o.scenes || o.baseline || o.repeat || o['min-fps'] || o['max-p95']),
     'Use --checks to combine checks and timing')
   return { dist: resolve(o.dist ?? join(root, 'dist')), baseline: o.baseline && resolve(o.baseline), out: o.out,
-    run: { scenes: o['checks-only'] ? [] : scenes, repeat, viewport, dpr, seconds, warm, minFps, maxP95,
+    run: { scenes: o['checks-only'] ? [] : scenes, repeat, viewport, dpr, seconds, warm, minFps, maxP95, stability: !!o.stability,
       checks: !!(o.smoke || o.checks || o['checks-only']) } }
 }
 
@@ -62,7 +64,7 @@ export function options(args) {
 export function cadence(frames, start, end) {
   const first = frames.findLastIndex(({ t }) => t <= start)
   const last = frames.findIndex(({ t }) => t > end)
-  assert(start < end && first >= 0 && last > first + 1, 'Need a canvas submission before, during and after thrust')
+  assert(start < end && first >= 0 && last > first + 1, 'Need a canvas submission before, during and after the sample')
   const sizes = {}, intervals = []
   for (let i = first + 1; i <= last; i++) {
     const { t, size } = frames[i], delta = t - frames[i - 1].t
@@ -160,7 +162,7 @@ function watchInput() {
 function state() {
   const canvas = document.querySelector('#space'), flight = document.querySelector('main.sandbox').dataset
   const { mission, stand, clock, fuel, start, at, view, navigation, status, weather, rain, snow, clearance } = flight
-  return { mission, stand, clock, fuel, start, at, view, navigation, status, weather, rain, snow, clearance,
+  return { mission, stand, clock, fuel, start, at, view, navigation, status, weather, rain, snow, clearance, follow: flight.follow,
     canvas: { ...canvas.dataset }, output: [canvas.width, canvas.height], graphics: window.gpuProbe.info(),
     graph: { ...window.flightGraph } }
 }
@@ -215,6 +217,62 @@ async function pause(page) {
   return page.evaluate(state)
 }
 
+async function pilot(page, run, row) {
+  const monitor = await page.evaluateHandle(watchInput)
+  const begin = performance.now(), duration = run.seconds * 1000
+  await page.keyboard.down('Space')
+  await wait(duration / 3)
+  await page.keyboard.down('KeyD')
+  await wait(Math.min(450, duration / 4))
+  await page.keyboard.up('KeyD')
+  await wait(Math.max(0, duration - (performance.now() - begin)))
+  await page.keyboard.up('Space')
+  await page.waitForFunction(() => window.releaseCommand !== undefined &&
+    window.__flightCommands.slice(window.releaseCommand).some(c => c.throttle === 0 && c.next < window.__canvasFrames.length),
+  null, { timeout: 5000, polling: 40 }).catch(() => row.errors.push('No pilot release observed'))
+  const data = await monitor.evaluate(stop => stop())
+  await monitor.dispose()
+  const first = data.samples[0], last = data.samples.at(-1)
+  row.timing = cadence(data.canvas, first.t, last.t)
+  const input = controls({ ...data, config: { key: 'KeyD', response: true }, ready: { visible: 'visible' }, slow: [], errors: [] })
+  row.input = { heldMs: input.elapsedMs, turn: input.turn, clockRate: input.clockRate, response: input.response,
+    raf: input.rafCallbacks, callbacksWithoutNewPicture: data.noNewPicture }
+  row.errors.push(...input.problems)
+  assert(+last.fuel < +first.fuel, 'Thrust did not consume fuel')
+  return data
+}
+
+// A manual thrust or turn immediately abandons the roadside camera.
+// Follow a real vehicle through the active fleet instead. Confirm that
+// the flight clock moves and the camera keeps its subject throughout.
+async function track(page, run, row) {
+  assert.equal(row.paused.follow, 'tanker')
+  await page.keyboard.press('KeyP')
+  await button(page, 'Pause flight').waitFor()
+  const { first, last, lost } = await page.evaluate(async ms => {
+    const main = document.querySelector('main.sandbox')
+    const sample = () => ({ clock: +main.dataset.clock, follow: main.dataset.follow, t: performance.now() })
+    const first = sample()
+    let lost = false
+    const camera = new MutationObserver(changes => {
+      if (main.dataset.follow !== first.follow || changes.some(c => c.oldValue !== first.follow)) lost = true
+    })
+    camera.observe(main, { attributeFilter: ['data-follow'], attributeOldValue: true })
+    await new Promise(resolve => setTimeout(resolve, ms))
+    camera.disconnect()
+    return { first, last: sample(), lost }
+  }, run.seconds * 1000)
+  assert.equal(first.follow, 'tanker')
+  assert.equal(last.follow, 'tanker')
+  assert(!lost, 'Tracking camera lost its subject during the sample')
+  assert(last.clock > first.clock, 'Fleet was paused')
+  await page.waitForFunction(t => window.__canvasFrames.at(-1)?.t > t, last.t)
+  const data = await page.evaluate(() => ({ canvas: window.__canvasFrames, graph: window.flightGraph }))
+  row.timing = cadence(data.canvas, first.t, last.t)
+  row.input = { follow: first.follow, clockRate: 1000 * (last.clock - first.clock) / (last.t - first.t) }
+  return data
+}
+
 async function fly(page, url, run, row, out, native) {
   row.query = routes[row.scene]
   const { setup, problem } = launchParameters(row.query)
@@ -237,34 +295,28 @@ async function fly(page, url, run, row, out, native) {
   row.paused = await pause(page)
   await photograph(page, join(out, id + '-start.jpg'))
   row.initialImage = id + '-start.jpg'
+  if (run.stability) {
+    // Let the native jitter order and material resolution settle. Take
+    // the sample before inputs, then release it before the timed warmup.
+    const count = await page.evaluate(() => window.__canvasFrames.length)
+    await page.waitForFunction(n => window.__canvasFrames.length >= n + 80, count)
+    const [w, h] = row.paused.output
+    const n = Math.min(15, Math.max(3, Math.floor(96 * 1024 ** 2 / (Math.ceil(w / 64) * 256 * h))))
+    const monitor = await page.evaluateHandle(pixelChanges)
+    try { row.stability = await monitor.evaluate(readPictures, n) }
+    finally { await monitor.dispose() }
+    assert(row.stability.brightest > row.stability.darkest, 'Uniform canvas during stability check')
+  }
   await wait(run.warm * 1000)
   const before = await page.evaluate(() => ({ ...window.flightGraph, count: window.__canvasFrames.length }))
-  const monitor = await page.evaluateHandle(watchInput)
-  const begin = performance.now(), duration = run.seconds * 1000
-  await page.keyboard.down('Space')
-  await wait(duration / 3)
-  await page.keyboard.down('KeyD')
-  await wait(Math.min(450, duration / 4))
-  await page.keyboard.up('KeyD')
-  await wait(Math.max(0, duration - (performance.now() - begin)))
-  await page.keyboard.up('Space')
-  await page.waitForFunction(() => window.releaseCommand !== undefined &&
-    window.__flightCommands.slice(window.releaseCommand).some(c => c.throttle === 0 && c.next < window.__canvasFrames.length),
-  null, { timeout: 5000, polling: 40 }).catch(() => row.errors.push('No pilot release observed'))
-  const data = await monitor.evaluate(stop => stop())
-  await monitor.dispose()
-  const first = data.samples[0], last = data.samples.at(-1)
-  const timing = row.timing = cadence(data.canvas, first.t, last.t)
-  const input = controls({ ...data, config: { key: 'KeyD', response: true }, ready: { visible: 'visible' }, slow: [], errors: [] })
-  row.input = { heldMs: input.elapsedMs, turn: input.turn, clockRate: input.clockRate, response: input.response,
-    raf: input.rafCallbacks, callbacksWithoutNewPicture: data.noNewPicture }
-  row.errors.push(...input.problems)
+  const data = row.scene === 'tanker' ? await track(page, run, row) : await pilot(page, run, row)
+  const { timing } = row
   row.end = await pause(page)
   row.channels = await photograph(page, join(out, id + '.jpg'))
   row.image = id + '.jpg'
   row.motionDifference = await difference(join(out, row.initialImage), join(out, row.image))
-  assert(row.motionDifference > 0, 'No picture change after thrust and turn')
-  assert(+last.fuel < +first.fuel, 'Thrust did not consume fuel')
+  assert(row.motionDifference > 0, 'No picture change during the flight')
+  if (row.scene === 'tanker') assert.equal(row.end.follow, 'tanker')
   assert.equal(row.end.canvas.state, 'ready')
   if (native) {
     verifyGraph(data.graph, before, data.canvas.length - before.count)
@@ -372,14 +424,32 @@ async function exercise(page, url, row, out) {
   await photograph(page, join(out, 'liftoff.jpg'))
 }
 
-async function assets(dist) {
+const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+
+// Workers share chunks with the client build. Changing, for example, the
+// packing of a tree can move a dependency without changing the flight entry.
+// Keep the original hash and the actual references alongside the comparison.
+export function workerEntry(source) {
+  const imports = []
+  const body = source.replace(/\b(?:from\s*"|import\(`)(\.\/[\w.-]+)-([\w-]{8})\.js(?=["`])/g, (match, path, stamp) => {
+    imports.push(path + '-' + stamp + '.js')
+    return match.replace('-' + stamp + '.js', '.js')
+  })
+  return { code: hash(body), imports }
+}
+
+export async function assets(dist) {
   const paths = await readdir(join(dist, 'assets'))
   const result = {}
   for (const name of ['gravity_bg', 'flight.worker', 'sandbox', 'raysynapse']) {
     const ext = name === 'sandbox' || name === 'flight.worker' ? '.js' : '.wasm'
     const file = paths.find(f => f.startsWith(name + '-') && f.endsWith(ext))
     assert(file || name === 'raysynapse', 'Missing production asset ' + name)
-    if (file) result[name] = createHash('sha256').update(await readFile(join(dist, 'assets', file))).digest('hex')
+    if (file) {
+      const bytes = await readFile(join(dist, 'assets', file))
+      result[name] = hash(bytes)
+      if (name === 'flight.worker') result.entry = workerEntry(bytes.toString())
+    }
   }
   return result
 }
@@ -403,13 +473,20 @@ async function play({ dist, baseline, out, run }) {
   const dir = await mkdtemp(join(folder, 'flight-'))
   console.log('Flight evidence', dir)
   const report = { run, softwareRequested: softwareWebGPU, assets: { candidate: await assets(dist) }, results: [],
-    metrics: 'Submitted distinct flight canvas images between the pictures surrounding thrust. ' +
+    metrics: 'Submitted distinct flight canvas images across the timed window. The tanker route tracks a service vehicle. Other routes apply thrust and turn. ' +
       'No OS scanout or pixel equality is inferred. 1% low is the reciprocal mean of the slowest 1% of intervals.' }
   assert(report.assets.candidate.raysynapse, 'Build the RaySynapse candidate before testing')
+  if (run.stability) report.metrics += ' Paused spikes count pixels at least 12/255 brighter or darker than both adjacent pictures, including rain, wind and other effects. Readbacks precede the timed warmup.'
   if (baseline) {
     report.assets.baseline = await assets(baseline)
-    for (const key of ['gravity_bg', 'flight.worker'])
-      assert.equal(report.assets.baseline[key], report.assets.candidate[key], 'Comparison requires the same ' + key)
+    const { baseline: a, candidate: b } = report.assets
+    assert.equal(a.gravity_bg, b.gravity_bg, 'Comparison requires the same simulation Wasm')
+    assert.equal(a.entry.code, b.entry.code, 'Comparison requires the same flight worker entry code')
+    if (a['flight.worker'] !== b['flight.worker']) {
+      const note = 'Simulation Wasm and worker entry code match. Shared dependency builds differ. See the asset hashes in report.json.'
+      report.metrics += ' ' + note
+      console.log(note)
+    }
   }
   const servers = {}, plan = schedule(run, !!baseline)
   if (run.checks) plan.push({ build: 'candidate', check: 'unsupported' }, { build: 'candidate', check: 'exercise' })
@@ -475,7 +552,7 @@ if (import.meta.main) {
     'Run a production build via loopback in Chromium, defaulting to Chrome.',
     'node scripts/raysynapse-play.mjs [--dist dist] [--out DIR] [--baseline PREVIOUS_DIST]',
     '  [--seconds 8] [--warm 2] [--repeat 1] [--width 1280 --height 720 --dpr 1]',
-    '  [--scenes station,forest] [--min-fps N] [--max-p95 MS] [--checks]',
+    '  [--scenes station,forest] [--min-fps N] [--max-p95 MS] [--checks] [--stability]',
     'Use --smoke for three short flights plus recovery and travel. Use --checks-only to skip timing.',
     'The default run measures all scenes, without the recovery checks.',
     'Choose scenes from ' + Object.keys(routes).join(', '),

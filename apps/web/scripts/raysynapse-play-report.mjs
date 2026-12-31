@@ -54,7 +54,8 @@ function trial({ baseline, candidate, scene, round, delta }) {
   }
   const summary = rows.filter(r => r.timing).map(row => {
     const sizes = Object.entries(row.timing.sizes).map(([size, n]) => size + ' × ' + n).join(', ')
-    return label(row) + ' ' + sizes + ' · ' + fmt(row.input?.clockRate) + '× clock'
+    const spikes = row.stability ? ' · ' + (100 * row.stability.reversal.over12).toFixed(3) + '% paused spikes' : ''
+    return label(row) + ' ' + sizes + ' · ' + fmt(row.input?.clockRate) + '× clock' + spikes
   }).join('  /  ')
   return '<section><h2>' + esc(title) + '</h2>' + (delta ?
     '<p>Change from baseline &nbsp; ' + signed(delta.fps) + ' FPS &nbsp; ' + signed(delta.low1Fps) +
@@ -62,7 +63,7 @@ function trial({ baseline, candidate, scene, round, delta }) {
     '<div class="scroll"><table><thead><tr><th>Build</th><th>FPS</th><th>1% low</th><th>p50 ms</th>' +
     '<th>p95 ms</th><th>p99 ms</th><th>Max ms</th><th>Over 25 ms</th></tr></thead><tbody>' +
     rows.map(timing).join('') + '</tbody></table></div><small>' + esc(summary) + '</small><div class="pair">' +
-    illustration('initialImage', 'Paused start', 'paused') + illustration('image', 'After turn', 'end') + '</div></section>'
+    illustration('initialImage', 'Paused start', 'paused') + illustration('image', scene === 'tanker' ? 'Following tanker' : 'After turn', 'end') + '</div></section>'
 }
 
 function behavior(row) {
@@ -96,7 +97,7 @@ img+img{position:absolute;inset:0;clip-path:inset(0 0 0 var(--cut))}i{position:a
 input{width:100%;margin:8px 0;accent-color:#8ce1df}figcaption,small{display:block;font-size:14px;margin-top:7px}
 </style>
 <header><small>GRAVITY ENGINE &nbsp; / &nbsp; FLIGHT SANDBOX</small><h1>RaySynapse flights</h1>
-<p>${width} × ${height} CSS pixels · ${run.dpr}× scale · ${run.seconds} s thrust · Chromium ${esc(report.browser)}
+<p>${width} × ${height} CSS pixels · ${run.dpr}× scale · ${run.seconds} s per run · Chromium ${esc(report.browser)}
 ${report.softwareRequested ? ' · software allowed' : ' · hardware required'}</p>
 <p>${esc(report.metrics)} Drag the slider or use its arrow keys. Captures use the same launch settings.
 Flight clocks and camera poses can differ after real inputs.</p>

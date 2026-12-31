@@ -123,6 +123,7 @@ export function observeCanvas(selector) {
       const frame = { t, size: c.dataset.renderSize ?? c.width + 'x' + c.height }
       if (selector) frame.view = c.dataset.ship ?? c.parentElement.dataset.navigation
       frames.push(frame)
+      window.__recordFlightImage?.(image, frame.size)
       window.__recordUploads?.(t, c.dataset.state)
     }
   }

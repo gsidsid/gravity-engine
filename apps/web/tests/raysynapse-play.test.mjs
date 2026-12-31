@@ -2,17 +2,55 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { pairs, pageFor } from '../scripts/raysynapse-play-report.mjs'
-import { cadence, options, routes, schedule } from '../scripts/raysynapse-play.mjs'
+import { cadence, options, routes, schedule, workerEntry } from '../scripts/raysynapse-play.mjs'
+import { pixelChanges } from '../scripts/raysynapse-stability.mjs'
+
+test('temporal measurement separates isolated bright and dark spikes from gradual exposure changes', () => {
+  const monitor = pixelChanges()
+  const take = (a,b,c) => {
+    const data = new Uint8Array(256).fill(255)
+    for (const [i, n] of [a,b,c].entries()) data.fill(n, 4*i, 4*i + 3)
+    monitor.sample(data, 3, 1, 256, true)
+  }
+  take(20, 30, 1)
+  take(40, 12, 32)
+  assert.throws(() => monitor.report())
+  take(28, 28, 64)
+  take(27, 49, 85)
+  const { delta, reversal, brightest } = monitor.report()
+  assert.equal(brightest, 85)
+  assert.equal(delta.p99, 32)
+  assert.equal(reversal.mean, (12 + 16) / 6)
+  assert.equal(reversal.n, 6)
+  assert.equal(reversal.over12, 2 / 6)
+  assert.equal(reversal.p999, 16)
+  assert.throws(() => monitor.sample(new Uint8Array(256), 2, 1, 256, true))
+  assert.equal(options(['--stability']).run.stability, true)
+})
+
+test('a worker comparison retains import names, bindings, simulation code and the original asset references', () => {
+  const source = 'import{l as sa}from"./far-DV2qO0ws.js";import{x}from"./field-CLZxY-bt.js";sa(x,1)'
+  const a = workerEntry(source)
+  const b = workerEntry(source.replace('DV2qO0ws', 'hGu2WBtB'))
+  assert.equal(a.code, b.code)
+  assert.deepEqual(a.imports, ['./far-DV2qO0ws.js', './field-CLZxY-bt.js'])
+  assert.notDeepEqual(a.imports, b.imports)
+  assert.equal(workerEntry('import(`./field-CLZxY-bt.js`)').code, workerEntry('import(`./field-BDl-CZCq.js`)').code)
+  assert.notEqual(workerEntry('fetch(`./field-CLZxY-bt.js`)').code, workerEntry('fetch(`./field-BDl-CZCq.js`)').code)
+  for (const change of [source.replace('far', 'other'), source.replace('l as', 'k as'), source.replace('x,1', 'x,2')])
+    assert.notEqual(a.code, workerEntry(change).code)
+})
 
 test('the production RaySynapse tour launches real flight destinations and weather', () => {
   for (const [name, query] of Object.entries(routes)) {
     const { setup, problem, band } = launchParameters(query)
     assert.equal(problem, undefined, name)
-    const mission = { night: 'dustport', orbit: 'forest', ocean: 'meadow', cockpit: 'station' }[name] ?? name
+    const mission = { night: 'dustport', orbit: 'forest', ocean: 'meadow', cockpit: 'station', tanker: 'spaceport' }[name] ?? name
     assert.equal(setup.mission, mission)
     if (name === 'cockpit') assert.equal(band, 'cockpit')
     if (name === 'snowport') assert.equal(setup.weather, 90)
     if (name === 'ocean') assert.equal(setup.weather, 100)
+    if (name === 'tanker') assert.equal(new URLSearchParams(query).get('follow'), 'tanker')
     if (name === 'night') assert.equal(setup.stand, 'C4')
     if (name === 'orbit') assert.equal(setup.start, 'orbit')
   }
