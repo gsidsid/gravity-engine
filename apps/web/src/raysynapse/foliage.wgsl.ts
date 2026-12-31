@@ -1,9 +1,26 @@
+// Past 1 km forestLight() already shades the continuous canopy with
+// seasonal colour, relief, glades, bank coverage and crown shadows. Hand
+// small closed crowns over to it by projected size. Give even a sapling
+// the full transition. Telephoto views retain the original survey edge.
+export const standDetail = /* wgsl */ `
+fn standEnd(heightInPixelsAtOneMetre: f32) -> f32 {
+  return clamp(heightInPixelsAtOneMetre/3.5,1350.,3860.);
+}
+`
+
 // RaySynapse v0.1.0-alpha.14 engine/device/shaders/clusters.slang::fits,
 // specialised for a rigid site and a perspective lens. See assets/LICENSE.
 // Gravity grows its trees in flight. The coarse representation is an
 // existing survey of the same tree, so changing detail never uploads a
 // new model, changes its depth plane or requires a worker round trip.
 export const crownDetail = /* wgsl */ `
+${standDetail}
+fn standShare(tall: f32, grain: f32, d: f32) -> f32 {
+  let pixels = tall/max(1e-7,grain);
+  let begin = clamp(pixels/12.,720.,2900.);
+  return smoothstep(begin,standEnd(pixels),d);
+}
+
 fn profileShare(centreW: f32, radius: f32, height: f32, grain: f32, elevation: f32) -> f32 {
   // Nearest point on the bounding sphere. Inverse pixels per metre is
   // grain * depth. The smallest lobe we drop is about 1/30 of a tree.

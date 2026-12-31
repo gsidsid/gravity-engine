@@ -72,14 +72,15 @@ export function misses(edges: Float64Array, x: number, y: number, z: number, pad
     edges[9] * x + edges[10] * y + edges[11] * z < -pad
 }
 // Share the existing byte per plant. Zero always draws, small codes give
-// shrub widths in eighths of a metre, the last 64 hold reed distances.
+// shrub widths in eighths of a metre, then closed crowns and 64 reed ranges.
 export const firstReed = 192
+export const closedCrown = firstReed - 1
 
 /** Upper bound on plantSpan in kinds.ts. Unusually large shrubs stay. */
 export function shrubSpan(height: number, spread: number) {
   // The shader rounds species dimensions to four decimal places.
   const code = Math.ceil(8 * height * Math.max(1, 2 * spread + 0.0002))
-  return code > 0 && code < firstReed ? code : 0
+  return code > 0 && code < closedCrown ? code : 0
 }
 
 /** Layer zero in foliage.ts clips every vertex at tag * 16 m. Round

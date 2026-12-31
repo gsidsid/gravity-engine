@@ -203,11 +203,17 @@ fn plant() {
   let foot = (uniforms.world*vec4f(base,1.)).xyz;
   let d = length(uniforms.cameraPosition - foot);
   if (tag.y > 0.) { coverage *= 1. - smoothstep(tag.y*16. - 320.,tag.y*16.,d); }
-  let height = origin.w*(1. - smoothstep(2900.,3860.,d));
+  var height = origin.w*(1. - smoothstep(2900.,3860.,d));
   if (coverage <= 0. || height <= 0.) { return; }
   let i = clamp(i32(detail.w + .5),0,${natives.length-1});
   let genes = i >= ${grown};
   let tree = select(i < 4 && origin.w >= 4.5,PlantKinds.kindForm[i].w > .5,genes);
+  // Keep reeds, individual bushes and open fronds at their surveyed
+  // ranges. Only closed trees have a matching far canopy on the land.
+  if (tree && (!genes || PlantKinds.kindForm[i].y >= -.5)) {
+    height = origin.w*(1. - standShare(origin.w,uniforms.detailGrain,d));
+    if (height <= 0.) { return; }
+  }
   let stage = 2.5*fract(detail.w);
   let turn = PlantKinds.kindTraits[i].x*saturate(1.3*stage - .3*fract(seed*29.3));
   let bare = .97*smoothstep(.35,.95,turn);

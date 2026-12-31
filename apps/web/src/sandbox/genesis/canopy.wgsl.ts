@@ -1,12 +1,14 @@
+import { standDetail } from '../../raysynapse/foliage.wgsl.ts'
+import { forms } from '../view/forms.ts'
 import { compact } from '../visibility/compact.wgsl.ts'
-import { crownFar, firstReed, pageSize } from './order.ts'
+import { closedCrown, crownFar, firstReed, pageSize } from './order.ts'
 
 // Only the current lens moves. Roots are the resident RGBA pairs sampled
 // by the crown vertex shader. A page contains up to 256 consecutive IDs.
 // Each stand retains its exact scatter order, even when many overlap.
 export const canopySelection = /* wgsl */ `
 struct View {
-  eye: vec3f, scale: f32,
+  eye: vec3f, pixels: f32,
   edges: array<vec4f,4>,
   count: u32, indices: u32, travel: f32, swing: f32,
   pages: array<vec2u>,
@@ -19,6 +21,7 @@ struct Block { bits: u32, start: u32 }
 @group(0) @binding(4) var<storage, read_write> args: array<u32>;
 @group(0) @binding(5) var<storage, read_write> picks: array<f32>;
 
+${standDetail}
 fn visible(i: u32) -> bool {
   let width = textureDimensions(records).x / 2u;
   let tree = textureLoad(records,vec2u(i % width * 2u,i / width),0);
@@ -27,7 +30,10 @@ fn visible(i: u32) -> bool {
   // when even the horizontal lower bound exceeds their screen-space limit.
   let code = (ranges[i / 4u] >> ((i & 3u) * 8u)) & 255u;
   if (code > 0u) {
-    let limit = select(max(47.,f32(code)*view.scale),64.*(f32(code)-${firstReed - 1}.),code >= ${firstReed}u);
+    let shrub = max(47.,f32(code)*view.pixels*${1/(8*forms.shrub.forms[1].until)});
+    let reed = 64.*(f32(code)-${firstReed - 1}.);
+    let limit = select(select(shrub,reed,code >= ${firstReed}u),
+      standEnd(tree.w*view.pixels),code == ${closedCrown}u);
     let radius = limit + view.travel + 1.;
     if (dot(p.xz,p.xz) > radius*radius) { return false; }
   }

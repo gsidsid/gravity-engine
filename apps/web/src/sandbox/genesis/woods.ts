@@ -13,7 +13,7 @@ import { branchEnd, branchLead, branchLimits, branchSurvey, type Selection, type
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
 import { canopyGPU } from './canopyGPU.ts'
-import { ahead, inFrame, misses, passage, reedSpan, shrubSpan, turn, type Eye } from './order'
+import { ahead, closedCrown, inFrame, misses, passage, reedSpan, shrubSpan, turn, type Eye } from './order'
 import { cameraEdges } from './sight'
 import { grain } from '../view/detail'
 import { flightDetail } from '../renderer/motionDetail.ts'
@@ -162,8 +162,10 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (moving) all_[k + 4] += 2 * rankTag(p, j - start)
       for (let c = 0; c < 4; c++) places[j * 4 + c] = all_[k + c]
       const species = all_[k + 7]
-      if (forest(species, all_[k + 3])) kind[j] = natives[species].form === 'boughs' ? 1 : 2
-      else if (species >= firstGrown && natives[species]?.tree === false) spans[j] = shrubSpan(all_[k + 3], spread[species])
+      if (forest(species, all_[k + 3])) {
+        kind[j] = natives[species].form === 'boughs' ? 1 : 2
+        if (kind[j] === 1) spans[j] = closedCrown
+      } else if (species >= firstGrown && natives[species]?.tree === false) spans[j] = shrubSpan(all_[k + 3], spread[species])
       else if (bank && bank[j - start]) spans[j] = reedSpan(bank[j - start])
       all_[k + 7] += dry(all_[k + 7], all_[k], all_[k + 2])
     }

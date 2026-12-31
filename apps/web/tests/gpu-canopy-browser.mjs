@@ -2,7 +2,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { afterDraws } from '../src/gpu/commands.ts'
 import { canopyGPU, canopyReady } from '../src/sandbox/genesis/canopyGPU.ts'
-import { reedSpan, shrubSpan } from '../src/sandbox/genesis/order.ts'
+import { closedCrown, reedSpan, shrubSpan } from '../src/sandbox/genesis/order.ts'
 
 // One submission holds a turn, a zoom, an empty view and a return. Inspect
 // both the real indexed draw and every selected source ID in stable order.
@@ -34,12 +34,20 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
     { x:0, z:650, start:0, end:32769, yMin:0, yMax:17 },
     { x:0, z:-650, start:32769, end:33027, yMin:0, yMax:17 },
     { x:0, z:1200, start:33027, end:34625, yMin:0, yMax:17 },
+    { x:0, z:2300, start:34625, end:34882, yMin:0, yMax:20 },
   ]
   const count = stands.at(-1).end
   const rows = Math.ceil(count / 1024)
   const info = new Float32Array(rows * 1024 * 8), ranges = new Uint8Array(count)
   for (const s of stands) {
     for (let i = s.start; i < s.end; i++) {
+      if (s.z === 2300) {
+        // At this lens only the small closed trees have already given
+        // way to the terrain. Keep open trees even at the same height.
+        info.set([i % 10,0,s.z,i % 3 === 0 ? 18 : 5.5],8*i)
+        ranges[i] = i % 3 === 2 ? 0 : closedCrown
+        continue
+      }
       info.set([i % 10,0,s.z,i % 4 === 0 ? .42 : 12],8*i)
       ranges[i] = i % 4 === 0 ? shrubSpan(.42,.4) : i % 4 === 1 ? reedSpan(16) : 0
     }
@@ -106,7 +114,9 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
     const ids = []
     for (const s of stands) {
       if (z || s.z * sign < 0) continue
-      for (let i=s.start; i<s.end; i++) if (i%4 >= 2 || i%4 === 0 && pixel < .001) ids.push(i)
+      for (let i=s.start; i<s.end; i++) {
+        if (s.z === 2300 ? i%3 !== 1 || pixel < .001 : i%4 >= 2 || i%4 === 0 && pixel < .001) ids.push(i)
+      }
     }
     expected.push(ids)
   }

@@ -5,7 +5,6 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { compute, submission } from '../../gpu/commands.ts'
 import { gpu } from '../../gpu/device.ts'
 import { lightView } from '../light/dispatch.ts'
-import { forms } from '../view/forms.ts'
 import { canopyPages, inFrame, pageSize, type Bank, type Eye } from './order.ts'
 import { canopySelection } from './canopy.wgsl.ts'
 
@@ -109,7 +108,8 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
       data[0] = eye.x
       data[1] = eye.y
       data[2] = eye.z
-      data[3] = eye.pixel ? zoom / (8 * forms.shrub.forms[1].until * eye.pixel) : 1e9
+      // Largest focal length allowed before the next classification.
+      data[3] = eye.pixel ? zoom / eye.pixel : 1e9
       for (let i = 0; i < 12; i++) data[4 + i + Math.floor(i / 3)] = eye.edges?.[i] ?? 0
       words[20] = pages * pageSize
       words[21] = indices

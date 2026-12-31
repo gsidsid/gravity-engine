@@ -1,7 +1,7 @@
 // Delayed CPU views remain a cross-check for coverage across cuts and zooms.
 // Flight dispatches its own current-lens GPU selection before each draw.
 import { forms } from '../src/sandbox/view/forms.ts'
-import { ahead, firstReed, misses, turn, type Eye } from '../src/sandbox/genesis/order.ts'
+import { ahead, closedCrown, firstReed, misses, turn, type Eye } from '../src/sandbox/genesis/order.ts'
 export * from '../src/sandbox/genesis/order.ts'
 const steps = 256
 function cardRanges(pixel: number, travel = ahead) {
@@ -10,7 +10,10 @@ function cardRanges(pixel: number, travel = ahead) {
   ranges[0] = Infinity
   // No shrub gives up its close shape before 47 m. Keep a metre for
   // rounding plus the whole allowance for motion between replies.
-  for (let i = 1; i < firstReed; i++) ranges[i] = (Math.max(47, i * metres) + travel + 1) ** 2
+  for (let i = 1; i < closedCrown; i++) ranges[i] = (Math.max(47, i * metres) + travel + 1) ** 2
+  // The coarse glance has only stand bounds. Retain every closed
+  // crown there and use its height for per-plant selection below.
+  ranges[closedCrown] = Infinity
   for (let i = firstReed; i < ranges.length; i++) ranges[i] = (64 * (i - firstReed + 1) + travel + 1) ** 2
   return ranges
 }
@@ -69,6 +72,8 @@ export function order(trees: Float32Array, eye: Eye, far: number, spans?: Uint8A
       // The shader may snap the foot to different terrain. Only horizontal
       // distance is a safe lower bound on the distance it will measure.
       if (ranges && x * x + z * z > ranges[spans![i]]) continue
+      if (ranges && spans![i] === closedCrown &&
+          x*x + z*z > (Math.max(1350, Math.min(3860, h * 1.01 / (3.5 * eye.pixel!))) + travel + 1) ** 2) continue
       const d = Math.sqrt(x * x + y * y + z * z)
       if (d > endOfView || (!edges && x * gaze.x + y * gaze.y + z * gaze.z < open * d - wide * h - h)) continue
       // The dot product with an edge normal can change by at most
