@@ -5,6 +5,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera.js'
 import type { LightFrame } from '../sandbox/light/pipeline'
 import { Navigation } from './navigation.ts'
 import { flightShader } from './display.ts'
+import { exterior, FlightShutter, halfStreak, shutterShader } from './shutter.ts'
 import { FlightShot, SurfacePass, type Fields, type Lens } from './raster.ts'
 import { AdaptiveScale, daylightExposure, daylightMinimum, LightingHistory, readLens } from './view.ts'
 import type { frameBudget } from '../sandbox/optics/budget.ts'
@@ -15,7 +16,10 @@ type FlightRenderer = Renderer & { selectFlightView(): void }
  * flight. WebGPU is borrowed from the scene's asset and geometry adapter.
  * The hooks are installed in this instance's Wasm imports by the SDK port. */
 export class RaySynapse {
-  readonly shader = flightShader
+  readonly shader = (name: string, source: string) => shutterShader(name, flightShader(name, source))
+  private readonly shutter = new FlightShutter()
+  private readonly blur = new URLSearchParams(globalThis.location?.search).get('motionBlur') !== '0'
+  private readonly reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
   readonly shot = 1
   private readonly eye = new FlightShot()
   readonly device: GPUDevice
@@ -168,10 +172,16 @@ export class RaySynapse {
     finish.filmic = !view
     finish.sharpen = view ? 0 : scale === 'native' ? .3 : .52
     finish.bloom = view ? 0 : Math.min(1, 4 * frame.bloom)
+    const ms = this.engine.getDeltaTime()
+    const host = this.canvas.parentElement?.dataset
+    const active = this.blur && this.canvas.dataset.state === 'ready' &&
+      exterior(host?.view, host?.band, frame.running, frame.cabin, view, !!this.reduced?.matches)
+    finish.maxBlurPixels = halfStreak
+    finish.shutter = this.shutter.advance(width, height, ms, active, cut || scale !== previous)
     this.layers = layers
     this.supplied = this.entered = this.completed = false
     try {
-      const seconds = frame.running ? Math.min(.1, Math.max(0, this.engine.getDeltaTime() / 1000)) : 0
+      const seconds = frame.running ? Math.min(.1, Math.max(0, ms / 1000)) : 0
       r.render(seconds)
       if (!this.entered || this.encoder || this.commands)
         throw Error('RaySynapse did not submit the flight camera')
