@@ -710,7 +710,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const {creep,airborne,weather:lies}=lumen!.frame
      creep.dry=0
      const [ex,ez]=[eye.x+east,eye.z+south]
-     if(active&&a&&data&&sheltered<1&&eye.y+craft.altitude_m+foot-elevation(data,ex,ez)<highest_m){
+     const aboveBed=active&&a&&data&&sheltered<1?eye.y+craft.altitude_m+foot-elevation(data,ex,ez):Infinity
+     if(a&&data&&aboveBed<highest_m){
+       creep.clearance=aboveBed
        const high=a.steady_m_s??a.wind_m_s,lift=-craft.altitude_m-foot,soil=world.globe?soilsOf(data):undefined,ground=data
        const fresh=clamp(lies.snowDepth/.03),sandy=chart.theme==='dune'||chart.theme==='badlands'?1:0
        creep.at=[east,south];creep.lift=lift;creep.wind=[...a.ground_wind_m_s??[high[0],high[2]] as const]

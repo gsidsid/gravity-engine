@@ -54,7 +54,7 @@ import { frostShader, grainShader } from './crystals.wgsl.ts'
 import { settleShader } from './settle.wgsl.ts'
 import { SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
-import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
+import { cell_m, cells, driftFade, grainSize, grainTile, lay, stillGround, stirs, wrap, type Creeping } from './creep'
 import { Drifts } from './drifts'
 import { Flakes, stillSky, type Airborne } from './flakes'
 import { cloudCoverOf } from '../sky/cloudscape'
@@ -808,11 +808,10 @@ export class Pipeline {
   /** Snow and sand that run low over the ground (see creep.ts). */
   private creeping(effect: Effect) {
     const { creep: c } = this.frame,
-      eye = this.scene.activeCamera!.globalPosition,
       { creep: map, at, lift, run, wind } = c,
-      on = stirs(c) && eye.y - lift - map.base < highest_m
+      fade = driftFade(c.clearance)
     effect.setFloat4('creepAt', 0, 0, 0, 0)
-    if (!on) {
+    if (fade >= 1 || !stirs(c)) {
       effect._bindTexture('creepGrain', this.engine.emptyTexture)
       effect._bindTexture('creepMap', this.engine.emptyTexture)
       return
@@ -830,7 +829,7 @@ export class Pipeline {
     }
     const speed = Math.hypot(...wind)
     effect.setFloat4('creepAt', map.corner[0] * cell_m - at[0], map.corner[1] * cell_m - at[1], lift + map.base, c.dry)
-    effect.setFloat4('creepWind', wind[0] / speed, wind[1] / speed, speed, 0)
+    effect.setFloat4('creepWind', wind[0] / speed, wind[1] / speed, speed, fade)
     effect.setFloat2('creepRun', wrap(at[0] - run[0]), wrap(at[1] - run[1]))
     const threads = lay(c)
     effect.setArray4('creepWay', threads.way)

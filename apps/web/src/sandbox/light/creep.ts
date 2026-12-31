@@ -18,6 +18,9 @@ const ease = (a: number, b: number, x: number) => {
   const t = clamp((x - a) / (b - a))
   return t * t * (3 - 2 * t)
 }
+/** Fade on the actual height of the eye over the terrain. The moving map
+ * can still be based on the other side of a ridge during a climb. */
+export const driftFade = (clearance: number) => ease(240, highest_m, clearance)
 export const wrap = (x: number, by = repeat_m) => x - by * Math.floor(x / by)
 
 /** Wind ten metres up that lifts dry snow, m/s. It clings most just below
@@ -104,6 +107,7 @@ export type Creeping = {
   /** Of the craft on the chart, and the height of the chart's zero, in the picture. */
   at: [number, number]
   lift: number
+  clearance: number
   /** How far the wind has blown, metres east and south. */
   run: [number, number]
   /** Wind ten metres up, and what it takes to lift snow and sand. */
@@ -114,7 +118,7 @@ export type Creeping = {
   dry: number
 }
 export const stillGround = (): Creeping => ({
-  creep: new Creep(), at: [0, 0], lift: 0, run: [0, 0], wind: [0, 0], snow_m_s: 8, sand_m_s: liftsSand, dry: 0,
+  creep: new Creep(), at: [0, 0], lift: 0, clearance: 0, run: [0, 0], wind: [0, 0], snow_m_s: 8, sand_m_s: liftsSand, dry: 0,
 })
 
 /** Directions that the threads can lie along. The wind turns between two of

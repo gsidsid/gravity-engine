@@ -112,7 +112,8 @@ export async function plates(fixture) {
       e.setFloat4('cloudStyle', 0.73, 0.59, 0.32, 0.6)
         .setFloat4('cloudKind', 0.4, 0.3, 0.5, 0.2)
         .setFloat3('cloudLens', 0, 0, 0)
-      e.setFloat4('creepAt', -576, -576, 0, dust ? 1 : 0).setFloat4('creepWind', 1, 0, 16, 0)
+      e.setFloat4('creepAt', -576, -576, 0, dust || mode.startsWith('drift') ? 1 : 0)
+        .setFloat4('creepWind', 1, 0, 16, mode === 'driftHigh' ? 1 : mode === 'driftMid' ? .5 : 0)
       e.setFloat2('creepRun', 3, 1).setFloat2('creepLifts', 0.5, 2).setFloat2('creepBlown', 1, 3)
       e.setArray4('creepWay', [1, 0, 0.4, 0, 0.8, 0.6, 0.6, 0]).setArray4(
         'creepShift',
@@ -172,6 +173,9 @@ export async function exercise(fixture) {
       ship: difference(hot, 64, 80),
       land: difference(hot, 8, 64),
       drift: Math.min(...dust.filter((_, i) => i % 4 === 3)),
+      low: difference(await draw(fx, 'driftLow')),
+      mid: difference(await draw(fx, 'driftMid')),
+      high: difference(await draw(fx, 'driftHigh')),
       dust: difference(dust),
       storm: difference(await draw(fx, 'storm')),
       night: difference(await draw(fx, 'night')),

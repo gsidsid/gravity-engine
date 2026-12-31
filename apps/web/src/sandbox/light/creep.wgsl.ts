@@ -68,7 +68,9 @@ fn wisps(q: vec2f, px: f32, rule: f32) -> f32 {
 
 fn creepOver(s: Surface, distanceM: f32, solid: bool, sunny: f32, lamplit: vec3f) -> vec4f {
   let at = uniforms.creepAt;
-  if (at.w<=0.) { return clearGround; }
+  // Beyond the useful radius of the 12 m height field even a small
+  // error drapes the moving threads down entire walls of a valley.
+  if (at.w<=0. || distanceM>=510.) { return clearGround; }
   let q = s.p.xz;
   let cell = ${(1 / cell_m).toFixed(6)};
   let g = (q-at.xy)*cell;
@@ -86,9 +88,10 @@ fn creepOver(s: Surface, distanceM: f32, solid: bool, sunny: f32, lamplit: vec3f
   if (total<.01) { return clearGround; }
   let slope = vec2f(mix(b.x-a.x,e.x-c.x,f.y),mix(c.x-a.x,e.x-b.x,f.x))*cell;
   let height = s.p.y-at.z-here.x;
-  let grounded = solid && s.n.y>.35 && height<1.8+5.*length(slope);
+  let grade = length(slope);
+  let grounded = solid && s.n.y>.35 && height<1.8+5.*grade;
   let over = select(max(0.,height-.15),0.,grounded);
-  if (over>3.) { return clearGround; }
+  if (over>3. || grade>=1.55) { return clearGround; }
 
   let rise = max(.012,s.v.y-dot(slope,s.v.xz));
   let px = distanceM*.0018*inverseSqrt(clamp(rise,.03,1.));
@@ -120,7 +123,11 @@ fn creepOver(s: Surface, distanceM: f32, solid: bool, sunny: f32, lamplit: vec3f
   let path = tall/rise*exp(-over/tall)*(1.-exp(-rise*distanceM/tall));
   let low = .62-.15*min(1.,drive);
   let veil = .003+.1*max(0.,drive-.9);
-  let gain = (.7+.8*much)*left;
+  // Loose material circulates over the bed and thins on steep faces.
+  // Apply visibility to optical depth, leaving the wind and grain phase
+  // unchanged as the eye crosses the altitude or distance bands.
+  let presence = (1.-wind.w)*(1.-smoothstep(235.,510.,distanceM))*(1.-smoothstep(.7,1.55,grade));
+  let gain = (.7+.8*much)*left*presence;
   var sum = 0.;
   // Snow leaps higher than sand. In a gale the streamers close into a sheet.
   for (var j=0; j<3; j++) {
