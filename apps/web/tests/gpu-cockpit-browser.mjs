@@ -1,4 +1,7 @@
 import { shellSkin, bakeUnits } from '../src/sandbox/cockpit/shell.wgsl.ts'
+import { glassChips } from '../src/sandbox/cockpit/chips.ts'
+import { glassContact } from '../src/sandbox/vessel/windscreen.ts'
+import { partsOf } from '../src/sandbox/simulation/airframe.ts'
 import { canopy } from '../src/sandbox/cockpit/window.wgsl.ts'
 
 // Exercise a single pane and a cut from the console in eye space. These
@@ -14,15 +17,19 @@ export async function deck({ engine, scene, fragment, RawTexture, RawCubeTexture
     Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
   const clear = guide(12), covered = guide(-.7)
   const rows = []
+  const hits = partsOf()[6].points_m.map(at_m => ({ part: 6, at_m, way:[0,-1,0], size_m:1, speed_m_s:42 }))
+  const front = hits.find(m => m.at_m[2] > 0 && glassContact(m)?.pane === 0)
+  const side = hits.find(m => glassContact(m)?.pane === 1)
+  let pristine
   for (const skin of [false,true]) {
     const source = skin ? shellSkin : canopy
     const fx = await fragment({
-      name: skin ? 'Panel' : 'Canopy', width:48, height:32,
+      name: skin ? 'Panel' : 'Canopy', width:skin ? 48 : 192, height:skin ? 32 : 128,
       source:source.fragmentSource, vertexShader:source.vertexSource,
       shaderLanguage:ShaderLanguage.WGSL,
       attributeNames:['position','normal','uv',...skin ? ['color','uv2','bent','transfer'] : []],
       uniforms:['world','worldViewProjection','eye','sun','sunLight','stretch','reveal',
-        ...skin ? ['entry','power','lights','tones'] : ['flux','surfaceState']],
+        ...skin ? ['entry','power','lights','tones'] : ['flux','surfaceState','chips','chipCount']],
       samplers:['instrumentsLight','maneuverLight',...skin ? [] : ['outside','surfaceGuide','canopyFilm','thickness','rime']],
       outputs:['rgba16float',...skin ? ['rgba8unorm','rgba8unorm','rgba8unorm'] : []],
     })
@@ -42,7 +49,7 @@ export async function deck({ engine, scene, fragment, RawTexture, RawCubeTexture
       attribute('bent',()=>[0,1,0])
       attribute('transfer',()=>[.2,.22,.31])
     }
-    async function render(name, kind, wet = [0,0,0,0], reveal = 1) {
+    async function render(name, kind, wet = [0,0,0,0], reveal = 1, hit) {
       if (skin) attribute('uv2',()=>[.45,kind])
       fx.draw(e => {
         engine.bindBuffers(buffers,index,e)
@@ -55,18 +62,26 @@ export async function deck({ engine, scene, fragment, RawTexture, RawCubeTexture
           e.setArray4('lights',[0,.5,-.7,.2,1,.4,-.8,.11])
           e.setArray4('tones',[1,.8,.6,2,1,.2,.1,3])
         } else {
+          glassChips(e)(hit ? { setup:{}, hardware:{ marks:[hit] } } : undefined)
           e.setFloat2('flux',.8,0).setFloat4('surfaceState',...wet)
           e.setTexture('outside',horizon)
           e.setTexture('canopyFilm',coating)
           e.setTexture('rime',coating)
           e.setTexture('thickness',lamp)
-          e.setTexture('surfaceGuide',name==='covered' ? covered : clear)
+          e.setTexture('surfaceGuide',name.startsWith('covered') ? covered : clear)
         }
       }, {clear:[0,0,0,0],indexCount:6})
       const pixels = await fx.read()
       const tags = skin ? [...new Set((await fx.read(3)).filter((_,i)=>i%4===3))] : []
       const sum = n => pixels.reduce((a,x,i)=>a+(i%4===n?x:0),0)
-      rows.push({name, finite:pixels.every(Number.isFinite), energy:sum(0)+sum(1)+sum(2), alpha:sum(3), tags})
+      if (name==='clear') pristine = pixels
+      let changed = 0, wrongSide = 0
+      if (!skin) for (let k=3; k<pixels.length; k+=4) {
+        if (pixels[k]===pristine[k]) continue
+        changed++
+        if ((k>>2)%192<96) wrongSide++
+      }
+      rows.push({name, changed, wrongSide, finite:pixels.every(Number.isFinite), energy:sum(0)+sum(1)+sum(2), alpha:sum(3), tags})
     }
     if (skin) {
       for (const [name,kind] of [['shell',.58],['glass',5.5],['cloth',6.4],['lamp',2],['hot',.58]])
@@ -74,6 +89,11 @@ export async function deck({ engine, scene, fragment, RawTexture, RawCubeTexture
       await render('rehearsal',.58,undefined,.0001)
     } else {
       await render('clear')
+      await render('strike',0,undefined,1,front)
+      await render('repeat',0,undefined,1,front)
+      await render('otherPane',0,undefined,1,side)
+      await render('coveredStrike',0,undefined,1,front)
+      await render('restored')
       await render('rain',0,[1,0,0,0])
       await render('frost',0,[0,1,0,0])
       await render('dust',0,[0,0,.7,.9])

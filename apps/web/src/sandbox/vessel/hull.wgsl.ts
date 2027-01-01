@@ -212,7 +212,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     testHullCoverage();
   }
   s.base = pow(max(s.base,vec3f(0.)),vec3f(2.2));
-  let mark = scarOf(p,body,px,uniforms.pieceFrame.y);
+  let mark = scarOf(p,body,px,uniforms.pieceFrame.y,kind>2.5 && kind<3.125);
   if (uv.x>=0.) {
     // Jittered paint samples reconstruct on the display grid. Keep the
     // original derivatives for the finish, damage and plating underneath.
@@ -231,7 +231,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let energy = select(1.,detail.y,detail.x> -1.5 && detail.x<0. && detail.y>0.);
     s = Finish(vec3f(.1),.3,0.,1.,body,s.base*k*k*6.*energy,1.);
   } else if (kind>2.5) {
-    s = Finish(vec3f(.01,.013,.016),select(.12,.02,kind<3.125),0.,s.ao,body,s.glow,2.);
+    let pane = kind<3.125;
+    let chip = select(0.,mark.chip,pane);
+    s = Finish(vec3f(.01,.013,.016)+chip*vec3f(.27,.31,.35),
+               select(.12,.02,pane)+.68*chip,0.,s.ao,body,s.glow,2.);
   } else {
     if (kind>1.5) {
       let k = p*vec3f(21.,23.,23.);

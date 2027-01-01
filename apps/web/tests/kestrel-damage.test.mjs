@@ -3,6 +3,9 @@ import test from 'node:test'
 import { registerHooks } from 'node:module'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { partsOf } from '../src/sandbox/simulation/airframe.ts'
+import { pressureBody, defaultHull, mix } from '../src/sandbox/vessel/shape.ts'
+import { glassContact, windscreen, brow, mullion } from '../src/sandbox/vessel/windscreen.ts'
+import { glassChips } from '../src/sandbox/cockpit/chips.ts'
 import { withGPU } from './gpu-fixture.mjs'
 
 const hooks = registerHooks({
@@ -16,6 +19,7 @@ const hooks = registerHooks({
 })
 const { createWreckage } = await import('../src/sandbox/particles/wreckage.ts')
 const { createFolds } = await import('../src/sandbox/vessel/folds.ts')
+const { pressure } = await import('../src/sandbox/vessel/skin.ts')
 const { createScars } = await import('../src/sandbox/vessel/scars.ts')
 hooks.deregister()
 
@@ -116,6 +120,58 @@ test('only damaged parts occupy the scar field and a reset clears the contact co
   scars.update()
   assert.equal(uniforms.scarCount, 0)
   assert.equal(uniforms.scarHits, 0)
+})
+
+test('only upper glass strikes reach the corresponding cockpit pane, including a refitted hull', () => {
+  function markAt(a, u, side = 1, shape = defaultHull, depth = -.034) {
+    const at = pressure(pressureBody(shape), side)
+    const x = mix(windscreen(a), brow(a), u)
+    const way = [0, -Math.cos(a), -side * Math.sin(a)]
+    return { part: 6, at_m: at(x, a, depth), way, size_m: .62 }
+  }
+  const forward = markAt(.26, .61), port = markAt(.26, .61, -1)
+  assert.equal(glassContact(forward).pane, 0)
+  assert.ok(glassContact(forward).x > .5 && glassContact(port).x < .5)
+  assert.equal(glassContact(port).x + glassContact(forward).x, 1)
+  const shape = { ...defaultHull, crown: .73 }
+  for (const side of [-1, 1]) {
+    const hit = markAt(1.06, .18, side, shape)
+    assert.equal(glassContact(hit, shape).pane, side)
+    assert.equal(glassContact(hit), undefined)
+  }
+  for (const frame of [markAt(.01,.5), markAt(.55,.31), markAt(1.19,.41), markAt(.3,.98),
+                       markAt(.26, mullion(.26) + .02), markAt(.26,.61,1,defaultHull,-.55),
+                       { ...forward, way:[0,1,0] }, mark(11)]) assert.equal(glassContact(frame), undefined)
+  const rings = partsOf()[6].points_m
+  assert.deepEqual(new Set(rings.map(at_m => glassContact({ ...forward, at_m })?.pane)), new Set([0,-1,1,undefined]))
+})
+
+test('the same direct glass hits weather both views and reset on repair without replay', () => {
+  const arrays=[], uniforms={}
+  const sink = {
+    setFloat(name, value) { uniforms[name] = value; return this },
+    setArray4(name, raw) { arrays.push(name); uniforms[name] = [...raw]; return this },
+  }
+  const update = glassChips(sink), scars = createScars(sink)
+  const direct = partsOf()[6].points_m.map(at_m => ({...mark(6), at_m})).find(m => glassContact(m)?.pane === 0)
+  const sample = { setup: {}, hardware: { marks: [mark(0), direct], parts: partsOf().map(()=>({})) } }
+  update(sample)
+  scars.update(sample)
+  assert.equal(uniforms.chipCount, 1)
+  assert.ok(uniforms.scarMark[3] > 0 && uniforms.scarMark[7] < 0)
+  const { x, y, pane, size } = glassContact(direct)
+  assert.deepEqual(uniforms.chips.slice(0,4), [x,y,pane,size])
+  arrays.length = 0
+  update(structuredClone(sample))
+  assert.deepEqual(arrays, [])
+  sample.hardware.parts[6].away = 1
+  update(sample)
+  assert.equal(uniforms.chipCount, 0)
+  delete sample.hardware.parts[6].away
+  update(sample)
+  assert.equal(uniforms.chipCount, 1)
+  update()
+  assert.equal(uniforms.chipCount, 0)
 })
 
 test('a detached wing retains its bend without following changes to the intact wing lift', () => {

@@ -3,6 +3,7 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Vector2, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { laminate, rimeMap, waterMap } from '../canopy/film'
 import { beadField } from '../canopy/water'
+import { glassChips } from './chips.ts'
 import { glazing } from '../canopy/weather'
 import type { Tick } from '../simulation/schema'
 import type { Pipeline } from '../light/pipeline'
@@ -11,7 +12,7 @@ import type { Pipeline } from '../light/pipeline'
 // moving water directly to the outer ply, where the depth guide can mask
 // occupied pixels. No postprocess after the film, no second set of drops.
 export function pressureGlass(scene: Scene, pane: ShaderMaterial, pipeline: Pipeline) {
-  const model = glazing(), water = beadField()
+  const model = glazing(), water = beadField(), chips = glassChips(pane)
   const coat = laminate(scene), thickness = waterMap(scene), rime = rimeMap(scene)
   const canvas = scene.getEngine().getRenderingCanvas()
   const layer = new Vector4(), flux = new Vector2()
@@ -22,6 +23,7 @@ export function pressureGlass(scene: Scene, pane: ShaderMaterial, pipeline: Pipe
     const { weather } = pipeline.frame
     const t = Math.max(0, Math.min(1, (panel - .005) / .215))
     const show = 1 - t*t*(3 - 2*t)
+    chips(show > 0 ? sample : undefined)
     const state = sample && model.sample(sample, shelter)
     const f = state?.frame
     const time = f?.time ?? weather.time

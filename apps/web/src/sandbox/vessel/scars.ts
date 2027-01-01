@@ -1,11 +1,13 @@
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { fracture } from './fracture.wgsl.ts'
+import { glassContact, markLimit } from './windscreen.ts'
 import { partsOf } from '../simulation/airframe'
 import type { Hardware } from '../simulation/schema'
 import type { HullShape } from './shape'
 
 // Part wear and individual strikes stay in the axes in which the hull was
 // built. Only worn regions and actual contacts occupy shader loop iterations.
-const partLimit = 24, markLimit = 8
+const partLimit = 24
 export const scarUniforms = ['scarCount', 'scarHits', 'scarLow', 'scarHigh', 'scarFrom', 'scarMark', 'scarWay']
 
 export const scarFragment = /* wgsl */ `
@@ -17,8 +19,9 @@ uniform scarFrom: array<vec4f,${partLimit}>;
 uniform scarMark: array<vec4f,${markLimit}>;
 uniform scarWay: array<vec4f,${markLimit}>;
 
-struct Scar { damage: f32, hit: f32, soot: f32, bump: vec3f }
-fn scarOf(at: vec3f, face: vec3f, px: f32, hinge: f32) -> Scar {
+${fracture}
+struct Scar { damage: f32, hit: f32, soot: f32, bump: vec3f, chip: f32 }
+fn scarOf(at: vec3f, face: vec3f, px: f32, hinge: f32, pane: bool) -> Scar {
   var s: Scar;
   if (uniforms.scarCount+uniforms.scarHits<.5) { return s; }
   for (var i=0; i<i32(uniforms.scarCount); i++) {
@@ -38,7 +41,10 @@ fn scarOf(at: vec3f, face: vec3f, px: f32, hinge: f32) -> Scar {
   }
   for (var i=0; i<i32(uniforms.scarHits); i++) {
     let mark = uniforms.scarMark[i];
-    let q = (at-mark.xyz)/max(.001,mark.w);
+    // Negative radius identifies a direct glazing strike. A broad scuff
+    // across the metal frame must not chip the adjacent or opposite pane.
+    let size = max(.001,abs(mark.w));
+    let q = (at-mark.xyz)/size;
     if (dot(q,q)>10.24) { continue; }
     let way = uniforms.scarWay[i];
     // The contact normal points into the skin. Leave the far side of a
@@ -46,11 +52,25 @@ fn scarOf(at: vec3f, face: vec3f, px: f32, hinge: f32) -> Scar {
     let incidence = dot(face,way.xyz);
     let depth = (1.-smoothstep(.06,.48,incidence))*way.w;
     if (depth<=0.) { continue; }
+    if (pane) {
+      if (mark.w<0. && at.z*mark.z>0.) {
+        let radius = min(.36,size*.33);
+        let d = at-mark.xyz;
+        if (dot(d,d)<radius*radius) {
+          let across = cross(face,vec3f(1.,0.,0.));
+          let u = across*inverseSqrt(max(.00001,dot(across,across)));
+          let offset = vec2f(dot(d,u),dot(d,cross(face,u)));
+          let chip = spall(offset/radius,px/radius,hash(mark.xy*73.));
+          s.chip = max(s.chip,sqrt(depth)*chip);
+        }
+      }
+      continue;
+    }
     let slide = way.xyz-face*incidence;
     let p = q+way.xyz*dot(q,way.xyz)-.75*slide*dot(q,slide);
     let r = length(p);
     if (r>2.6) { continue; }
-    let footprint = px/max(.001,mark.w);
+    let footprint = px/size;
     let mid = mix(mottling(at*3.1),.5,smoothstep(.07,.29,px));
     let rays = mix(mottling(p/max(.05,r)*6.+mark.xyz),.5,smoothstep(.03,.16,footprint));
     let cut = 1.-smoothstep(.08,.74,r+(rays-.5)*.41+(mid-.5)*.35);
@@ -72,7 +92,9 @@ export function createScars(material: ShaderMaterial) {
     marks = new Array<number>(markLimit * 4).fill(0),
     ways = new Array<number>(markLimit * 4).fill(0)
   let boxes: { low: number[]; high: number[]; hinge: number }[]
+  let shape: HullShape | undefined
   function place(hull?: HullShape) {
+    shape = hull
     boxes = partsOf(hull).map(({ points_m, hinge }, i) => ({
       low: [0, 1, 2].map(k => Math.min(...points_m.map(p => p[k]))),
       high: [0, 1, 2].map(k => Math.max(...points_m.map(p => p[k]))),
@@ -112,7 +134,7 @@ export function createScars(material: ShaderMaterial) {
       if (hits) for (const hit of hits) {
         if (hit.size_m <= 0 || m === markLimit) continue
         const damage = parts?.[hit.part]?.damage ?? 0
-        put(marks, m, hit.at_m, hit.size_m)
+        put(marks, m, hit.at_m, glassContact(hit, shape) ? -hit.size_m : hit.size_m)
         put(ways, m++, hit.way, Math.min(1, .37 + damage * 1.4))
       }
       if (count !== n) material.setFloat('scarCount', n)

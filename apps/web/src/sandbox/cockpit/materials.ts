@@ -61,7 +61,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
   surfaceMaterial(shell, 'solid')
   const pane = overlay('Flight deck · laminated glass', scene, canopy, {
     attributes: ['position', 'normal', 'uv'],
-    uniforms: [...frame, 'flux', 'surfaceState'],
+    uniforms: [...frame, 'flux', 'surfaceState', 'chips', 'chipCount'],
     samplers: [...screens, 'outside', 'surfaceGuide', 'canopyFilm', 'thickness', 'rime'],
   }, Constants.ALPHA_PREMULTIPLIED)
   const surfaces = [shell, pane]

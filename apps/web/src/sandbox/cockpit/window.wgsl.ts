@@ -1,3 +1,5 @@
+import { fracture } from '../vessel/fracture.wgsl.ts'
+import { markLimit } from '../vessel/windscreen.ts'
 import { rehearsalCoverage } from './travel.ts'
 import { instruments } from './instruments.wgsl.ts'
 
@@ -37,6 +39,20 @@ var rime: texture_2d<f32>;
 var rimeSampler: sampler;
 uniform surfaceState: vec4f;
 uniform flux: vec2f;
+uniform chipCount: f32;
+uniform chips: array<vec4f,${markLimit}>;
+
+${fracture}
+fn crazing(uv: vec2f, pane: f32, pixel: f32) -> f32 {
+  var frost = 0.;
+  for (var i=0; i<i32(uniforms.chipCount); i++) {
+    let hit = uniforms.chips[i];
+    if (hit.z!=pane) { continue; }
+    let q = (uv-hit.xy)/hit.w;
+    if (dot(q,q)<1.) { frost = max(frost,spall(q,pixel/hit.w,hash(hit.xy*73.))); }
+  }
+  return frost;
+}
 
 fn beyond(d: vec3f, level: f32) -> vec3f {
   let ray = outward(d)*vec3f(1.,-1.,-1.);
@@ -113,11 +129,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let scene = around*.3+.004;
   var veil = vec4f(encode(light+scene)-encode(scene),saturate(hold+dirt*.5));
 
-  // Dry glass never fetches the depth guide, ice distribution or water.
+  // Intact dry glass never fetches the depth guide, ice distribution or water.
   // No deposits inside the frame. The signed guide distinguishes the
   // housing from ground at the same distance.
   let state = uniforms.surfaceState;
-  if (any(state>vec4f(.003))) {
+  if (uniforms.chipCount>0. || any(state>vec4f(.003))) {
+    let pixel = max(length(dpdx(input.coords)),length(dpdy(input.coords)));
     let at = min(vec2i(input.position.xy*.5),vec2i(textureDimensions(surfaceGuide))-1);
     let z = textureLoad(surfaceGuide,at,0).z;
     if (z>=0. || z<=-4.) {
@@ -159,6 +176,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         let grain = .7*slope+.34*(speck-.5)+.2*(clump-.5);
         let relief = (.8+.3*ice.y)*(1.+grain*(1.-.7*wet))*(1.-.22*wet*(1.-smoothstep(0.,.09,age)));
         veil = mix(veil,vec4f(encode(scatter*relief),.9),cover);
+      }
+      if (uniforms.chipCount>0.) {
+        let pane = select(0.,sign(stock.x),abs(input.face.x)>.001);
+        let frost = crazing(input.coords,pane,pixel);
+        let flake = encode((.42*around+.08*solar)*vec3f(.86,.94,1.));
+        veil = mix(veil,vec4f(flake*.83,.83),frost);
       }
     }
   }
