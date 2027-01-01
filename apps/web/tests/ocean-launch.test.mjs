@@ -11,14 +11,18 @@ if (process.argv.includes('--gpu')) for (const dry of [true, false]) {
     }, dry, { width: 64, height: 64 })
     const { first, blocked, linked, ready, coast, requests, layouts, changes, late, sea } = result
     const diagnostic = JSON.stringify(result)
-    assert.equal(requests, 4, diagnostic)
+    assert.equal(requests, 6, diagnostic)
     assert.deepEqual(layouts.sort(), [
-      [0, 15, 15, 15, 15], [0, 15, 15, 15, 15], [8, 0, 0, 0, 0], [8, 0, 0, 0, 0],
+      [0, 15, 15, 15, 15], [0, 15, 15, 15, 15], [0, 15, 15, 15, 15],
+      [8, 0, 0, 0, 0], [8, 0, 0, 0, 0], [8, 0, 0, 0, 0],
     ], diagnostic)
-    assert.notEqual(changes[0].id, changes[1].id, diagnostic)
-    for (const [i, selected] of changes.entries()) {
-      assert.equal(selected.open, i % 2 === 0, diagnostic)
-      assert.deepEqual(selected, changes[i % 2], diagnostic)
+    assert.deepEqual(changes.map(c => c.variant), [
+      'open', 'full', 'open', 'full', 'open', 'full', 'open', 'full', 'open',
+      'wake', 'full', 'wake', 'full', 'wake', 'open',
+    ], diagnostic)
+    assert.equal(new Set(changes.map(c => c.id)).size, 3, diagnostic)
+    for (const selected of changes) {
+      assert.deepEqual(selected, changes.find(c => c.variant === selected.variant), diagnostic)
       assert.deepEqual(selected.samplers, changes[0].samplers, diagnostic)
     }
     assert.deepEqual(late, [], diagnostic)

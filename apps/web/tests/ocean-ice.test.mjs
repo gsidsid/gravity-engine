@@ -29,10 +29,15 @@ if (process.argv.includes('--gpu')) test('opaque ice skips water shading without
   assert(rows.some(row => row.metres < .2 && row.shadow > 100))
   assert(rows.some(row => row.tags[6] > 0))
   const open = rows.flatMap(row => row.open)
+  const wake = rows.flatMap(row => row.wake)
   assert.equal(open.length, 4)
-  for (const [glow, normals, colour, material] of open) {
-    assert.equal(colour.changed + material.changed, 0)
-    for (const plane of [glow, normals]) {
+  assert.equal(wake.length, 4)
+  for (const [, , colour] of open) assert.equal(colour.changed, 0)
+  for (const [glow, normals, colour, material] of [...open,...wake]) {
+    // The wet colour can also move by one code under an active plume.
+    // Surface identity, Fresnel and coverage still match bit for bit.
+    assert.equal(material.changed, 0)
+    for (const plane of [glow, normals, colour]) {
       assert(plane.largest <= 1 && plane.changed < plane.length / 1000, JSON.stringify(plane))
     }
   }

@@ -83,6 +83,29 @@ test('release and disposal cancel unpublished contact surveys', t => {
   assert.equal(uploads(), 1)
 })
 
+test('only a fully bounded coarse chart can defer the depth survey', t => {
+  const { maps, water } = setup(t)
+  const shallow = () => water._floats.shallowShelf
+  assert.equal(shallow(), 0)
+  const land = sample(0, 0)
+  maps.set(land, 29.75)
+  assert.equal(shallow(), 1)
+  // A moving contact grid never changes the coarse chart's proof.
+  maps.set(sample(12, 8, -200), 29.75, true)
+  assert.equal(shallow(), 1)
+  for (const [slot, value] of [[0, -1], [12, -3], [24, -100], [4, 40000], [8, NaN]]) {
+    const deep = sample(0, 0)
+    deep.vertices[slot * 4] = value
+    maps.set(deep, 29.75)
+    assert.equal(shallow(), 0)
+    maps.set(land, 12)
+    assert.equal(shallow(), 1)
+  }
+  maps.set(undefined, 12)
+  assert.equal(shallow(), 0)
+  maps.dispose()
+})
+
 test('a moving sea reuses storage with fresh axes, depth and context restoration data', t => {
   const { maps, water } = setup(t)
   maps.set(sample(-40, 12), 30, true)

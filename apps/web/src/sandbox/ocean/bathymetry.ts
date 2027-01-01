@@ -13,6 +13,17 @@ import { coordinateIndex, type Elevations } from '../simulation/relief'
 const intervals = 4096
 type Chart = { texture: RawTexture; window: Vector4; cells: Float32Array }
 
+// Only the coarse chart needs this proof, once per change of landscape.
+// The triangles interpolate convex combinations. Bound both ends and
+// reserve 25 cm for f32 subtraction, products and sums at 32 km relief.
+function shallowShelf({ vertices }: Elevations, mean: number) {
+  for (let k = 0; k < vertices.length; k += 4) {
+    const d = mean - vertices[k]
+    if (!(d >= -32768 && d <= 29.75)) return false
+  }
+  return true
+}
+
 function seabed(scene: Scene, surface: Elevations, mean: number, previous?: Chart): Chart {
   const { east, south, vertices } = surface,
     n = east.length
@@ -75,6 +86,7 @@ export function bathymetry(scene: Scene, water: ShaderMaterial, root: TransformN
     water.setVector4(name + 'Box', map?.window ?? none)
   }
   set('shelf')
+  water.setFloat('shallowShelf', 0)
   set('shallows')
   function detailAt(base: Elevations | undefined, mean: number) {
     pending = undefined
@@ -97,6 +109,7 @@ export function bathymetry(scene: Scene, water: ShaderMaterial, root: TransformN
       } else {
         const next = base?.east.length ? seabed(scene, base, mean) : undefined
         set('shelf', next)
+        water.setFloat('shallowShelf', base?.east.length && shallowShelf(base, mean) ? 1 : 0)
         coast?.texture.dispose()
         coast = next
       }
@@ -124,8 +137,13 @@ fn bedGrid(map: texture_2d<f32>, p: vec2f, bounds: vec4f) -> vec2f {
   let n = i32(bounds.w);
   let a = clamp((p-bounds.xy)*bounds.z,vec2f(0.),vec2f(.999999))*${intervals}.;
   let i = vec2i(a);
-  let x = textureLoad(map,vec2i(i.x%n,n+i.x/n),0).xy;
-  let z = textureLoad(map,vec2i(i.y%n,n+i.y/n),0).zw;
+  // Move to the centre of each entry before dividing. For all 4096
+  // entries the half-cell margin exceeds the f32 quotient error by
+  // over two orders of magnitude, even on a non-power-of-two chart.
+  let row = vec2i((vec2f(i)+.5)/bounds.w);
+  let column = i-row*n;
+  let x = textureLoad(map,vec2i(column.x,n+row.x),0).xy;
+  let z = textureLoad(map,vec2i(column.y,n+row.y),0).zw;
   return min(vec2f(bounds.w-1.0001),mix(vec2f(x.x,z.x),vec2f(x.y,z.y),fract(a)));
 }
 fn depthHere(map: texture_2d<f32>, p: vec2f, bounds: vec4f) -> f32 {

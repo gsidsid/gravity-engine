@@ -52,8 +52,8 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
     const first = await draw(), blocked = await draw()
     // A new WGSL module may not be ready until a later task. Keep the
     // same launch panel up while its pipeline requests reach the driver.
-    for (let i = 0; i < 50 && requests.length < 4; i++) { await next(); await draw() }
-    if (requests.length < 4) throw Error('Missing water layouts ' + JSON.stringify(layouts))
+    for (let i = 0; i < 50 && requests.length < 6; i++) { await next(); await draw() }
+    if (requests.length < 6) throw Error('Missing water layouts ' + JSON.stringify(layouts))
     release.resolve()
     await Promise.all(requests)
     await next()
@@ -70,7 +70,8 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
     let firstIce = 0
     function inspect() {
       if (!active) throw Error('Water omitted on a visible material change')
-      changes.push({ id: active.uniqueId, open: active.defines.includes('OPEN_WATER'),
+      const variant = active.defines.includes('OPEN_WATER') ? 'open' : active.defines.includes('ACTIVE_WAKE') ? 'wake' : 'full'
+      changes.push({ id: active.uniqueId, variant,
         references: active._refCount, samplers: active.getSamplers().slice().sort() })
     }
     inspect()
@@ -90,6 +91,19 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
       active = undefined
       lake.splice(-4, 4, 1e6, 1e6, 200, state)
       sheet.material.setArray4('lake', lake)
+      await draw()
+      inspect()
+    }
+    // Cross the ice and lake boundaries with a splash in progress. A
+    // resting frame can still contain the last pressure and foam field.
+    const material = sheet.material, saved = material._vectors4
+    const impact = saved.impact.clone(), ice = saved.ice.clone()
+    for (const [splash, frozen, pool] of [[1,0,0], [1,1,0], [1,0,0], [1,0,1], [1,0,0], [0,0,0]]) {
+      active = undefined
+      material.setVector4('impact', impact.clone().set(.31,splash,0,0))
+      material.setVector4('ice', ice.clone().set(0,.01*frozen,0,frozen))
+      lake[lake.length - 1] = pool
+      material.setArray4('lake', lake)
       await draw()
       inspect()
     }

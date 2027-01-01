@@ -248,6 +248,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'impact',
         'contactPoint',
         'shelfBox',
+        'shallowShelf',
         'shallowsBox',
         'contactBand', 'interiorDepth',
         'shoreOrigin',

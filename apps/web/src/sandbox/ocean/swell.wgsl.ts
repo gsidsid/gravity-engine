@@ -10,6 +10,51 @@ import { sheet, patchLift } from './sheet.ts'
 import { span } from './wash.ts'
 import { swellCount } from './waves.ts'
 
+export const shoreSounding = /* wgsl */ `
+uniform seaLevel: f32;
+uniform shallowShelf: f32;
+uniform contactBand: vec4f; // survey origin, full/visible width or zero, contact weight
+${seabedSource}
+${terrainHeight}
+
+// Use the drawn ground rather than the coarser survey at the shoreline.
+fn shoreDepth(at: vec2f) -> f32 {
+  let p = at+uniforms.shoreOrigin;
+  let box = uniforms.shelfBox;
+  if (box.w==0.) { return 100.; }
+  let level = uniforms.seaLevel;
+  var base = select(100.,level,level>0.);
+  let within = edgeDistance(p,box)>0.;
+  let near = uniforms.shallowsBox;
+  let rim = edgeDistance(p,near);
+  let close = near.w>0. && rim>0.;
+  // Without the 30 m cutoff or a contact blend a drawn tile always
+  // wins. Defer the inverse shelf map until an actual gap in the tiles.
+  if (!within || (!close && uniforms.shallowShelf>0.)) {
+    let tile = drawnHeight(p,-1e30);
+    if (tile> -1e30) { return level-tile; }
+    if (within) { base = depthHere(shelf,p,box); }
+    return level-(level-base);
+  }
+  var share = 0.;
+  var detail = 0.;
+  if (close) { detail = depthHere(shallows,p,near); }
+  // A survey can arrive before its supporting tiles. Use the ground
+  // mesh's feather only when both origins agree.
+  let band = uniforms.contactBand;
+  if (close && band.z>0. && all(near.xy==band.xy)) {
+    share = band.w*smoothstep(0.,${rimWidth},.5-(.5-rim)*band.z);
+    base = detail;
+  } else {
+    base = depthHere(shelf,p,box);
+    if (close) { base = mix(base,detail,smoothstep(0.,.09,rim)); }
+    if (base>30. || (close && rim>.045)) { return base; }
+  }
+  if (share>=1.) { return base; }
+  return mix(level-drawnHeight(p,level-base),base,share);
+}
+`
+
 // One wave field drives mesh displacement, contact with the shore and
 // per-pixel normals. Keep the solver's phase even for a moving chart.
 export const water = /* wgsl */ `
@@ -24,8 +69,6 @@ uniform roller: f32;        // swell from far storms in metres
 uniform surf: vec4f;        // period, height, gravity, foam lifetime
 uniform patchAt: array<vec4f,3>;
 uniform lake: array<vec4f,${lakeCount}>;
-uniform seaLevel: f32;
-uniform contactBand: vec4f; // survey origin, full/visible width or zero, contact weight
 uniform ice: vec4f;         // coverage, growth per metre, thickness in metres
 
 var washMap: texture_2d<f32>;
@@ -42,38 +85,7 @@ varying location: vec3f;
 varying worldPoint: vec3f;
 varying blow: vec4f;
 
-${seabedSource}
-${terrainHeight}
-
-// Use the drawn ground rather than the coarser survey at the shoreline.
-fn shoreDepth(at: vec2f) -> f32 {
-  let p = at+uniforms.shoreOrigin;
-  let box = uniforms.shelfBox;
-  if (box.w==0.) { return 100.; }
-  let level = uniforms.seaLevel;
-  var base = select(100.,level,level>0.);
-  var share = 0.;
-  if (edgeDistance(p,box)>0.) {
-    let near = uniforms.shallowsBox;
-    let rim = edgeDistance(p,near);
-    let close = near.w>0. && rim>0.;
-    var detail = 0.;
-    if (close) { detail = depthHere(shallows,p,near); }
-    // A survey can arrive before its supporting tiles. Use the ground
-    // mesh's feather only when both origins agree.
-    let band = uniforms.contactBand;
-    if (close && band.z>0. && all(near.xy==band.xy)) {
-      share = band.w*smoothstep(0.,${rimWidth},.5-(.5-rim)*band.z);
-      base = detail;
-    } else {
-      base = depthHere(shelf,p,box);
-      if (close) { base = mix(base,detail,smoothstep(0.,.09,rim)); }
-      if (base>30. || (close && rim>.045)) { return base; }
-    }
-  }
-  if (share>=1.) { return base; }
-  return mix(level-drawnHeight(p,level-base),base,share);
-}
+${shoreSounding}
 
 fn iced(chart: vec2f) -> f32 { return saturate(uniforms.ice.x+dot(chart,uniforms.ice.yz)); }
 

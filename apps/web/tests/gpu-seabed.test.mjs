@@ -85,3 +85,17 @@ if (process.argv.includes('--gpu'))
     }
     assert.deepEqual(samples[2], samples[0])
   })
+
+if (process.argv.includes('--gpu'))
+  test('every inverse chart address and deferred depth match through tile and contact changes', async () => {
+    const rows = await withGPU(async () => {
+      const { compare } = await import('/tests/gpu-seabed-browser.mjs')
+      return compare(window.fixture)
+    }, undefined, {width:64,height:64})
+    assert.deepEqual(rows, [
+      [0,0,6,4,6,12,6],
+      [0,0,6,4,6,12,9],
+      [0,0,6,4,6,12,7.5],
+      [0,0,53,53,6,12,53],
+    ])
+  })

@@ -11,6 +11,9 @@ import { cameraReady } from '../../gpu/warmup.ts'
 import { oceanDepthBias } from '../renderer/ocean-depth.ts'
 import { prepareWaveMips } from './mipmaps.ts'
 
+const variants = ['full', 'wake', 'open'] as const
+type Variant = (typeof variants)[number]
+
 /** A float shelf can change a pipeline key on a core WebGPU device.
  * Use the same textures as the sheet, including an arriving survey. */
 export class SeaMaterial extends ShaderMaterial {
@@ -19,12 +22,23 @@ export class SeaMaterial extends ShaderMaterial {
   // rule out a local effect. A survey can arrive between flight updates.
   private readonly features = new Set(['ice', 'lake', 'seaState', 'stir', 'impact'])
 
+  private variant(): Variant {
+    if (this.features.has('ice') || this.features.has('lake')) return 'full'
+    return this.features.size ? 'wake' : 'open'
+  }
+
+  private select(variant: Variant) {
+    this.setDefine('OPEN_WATER', variant === 'open')
+    this.setDefine('ACTIVE_WAKE', variant === 'wake')
+  }
+
   private feature(name: string, active: boolean) {
-    const previous = this.features.size === 0
+    if (active === this.features.has(name)) return
+    const previous = this.variant()
     if (active) this.features.add(name)
     else this.features.delete(name)
-    const open = this.features.size === 0
-    if (open !== previous) this.setDefine('OPEN_WATER', open)
+    const next = this.variant()
+    if (next !== previous) this.select(next)
   }
 
   override setVector4(name: string, v: IVector4Like) {
@@ -42,15 +56,19 @@ export class SeaMaterial extends ShaderMaterial {
   // Without a submesh ShaderMaterial retains one reference to each
   // compiled effect. Leave the actual camera wrapper untouched.
   programs(mesh: Mesh) {
-    const open = !this.features.size
-    this.setDefine('OPEN_WATER', !open)
-    let other
+    const current = this.variant()
+    const others = []
     try {
-      if (this.isReady(mesh, false)) other = this._drawWrapper.effect
+      for (const variant of variants) {
+        if (variant === current) continue
+        this.select(variant)
+        if (this.isReady(mesh, false) && this._drawWrapper.effect) others.push(this._drawWrapper.effect)
+      }
     } finally {
-      this.setDefine('OPEN_WATER', open)
+      this.select(current)
     }
-    if (this.isReady(mesh, false) && this._drawWrapper.effect && other) return [this._drawWrapper.effect, other]
+    if (this.isReady(mesh, false) && this._drawWrapper.effect && others.length === variants.length - 1)
+      return [this._drawWrapper.effect, ...others]
   }
 
   override isReadyForSubMesh(mesh: AbstractMesh, part: SubMesh, copies?: boolean) {
@@ -102,7 +120,7 @@ export function seaLaunch(mesh: Mesh, water: SeaMaterial, light: { readonly opaq
     const sheets = programs.map(effect => ({ mesh, subMesh: part, effect, cullEnabled: water.backFaceCulling, textures }))
     const pending = engine.createRenderPipelineAsync(sheets)
     // The masked prepass must use the same linked vertex program as the
-    // colour draw. Warm its two layouts before the first visible switch.
+    // colour draw. Warm every layout before the first visible switch.
     const bias = engine.getZOffsetUnits()
     try {
       engine.setZOffsetUnits(oceanDepthBias)

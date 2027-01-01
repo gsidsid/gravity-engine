@@ -52,7 +52,7 @@ fn froth(at: WaterSample, s: Shore, wind: Wind, waves: Bands, swell: Swell, wave
   }
   var churn = 0.;
   let hit = uniforms.impact;
-  if (hit.y>0.) {
+  if (disturbances && hit.y>0.) {
     let contact = uniforms.contactPoint;
     let h = saturate(dot(p,contact)/max(.01,dot(contact,contact)));
     churn = hit.y*exp(-hit.x*.32)*exp(-length(p-h*contact)/(5.+2.4*hit.x));

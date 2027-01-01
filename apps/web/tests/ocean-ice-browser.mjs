@@ -42,13 +42,14 @@ export async function compare({ scene, fragment, RawTexture, Constants }, captur
   chart('coast', 64, 64, 40000.5)
   chart('shelf', 64, 128, 6)
   for (const name of ['terrain', 'shallows']) chart(name, 1, 1, 0)
-  textures.washMap = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
+  textures.washMap = RawTexture.CreateRGBATexture(new Uint8Array([63, 107, 0, 0]), 1, 1, scene)
   const render = (source, defines) => fragment({
     name: 'Ice study', source, width, height, shaderLanguage, defines,
     outputs: ['rgba16float', 'rgba8unorm', 'rgba8unorm', 'rgba8unorm'],
     samplers: Object.keys(textures),
     uniforms: ['shelfBox','absorbs','scatters','bed','sun','patchAt','surf','roller','metres',
-      'cameraPosition','body','seaState','airflow','seaLevel','ice','shoreOrigin','rain','detailGrain'],
+      'cameraPosition','body','seaState','airflow','seaLevel','ice','shoreOrigin','rain','detailGrain',
+      'impact','contactPoint','stir','washOrigin'],
     vertexShader: `
       attribute position: vec2f;
       varying location: vec3f;
@@ -80,7 +81,7 @@ export async function compare({ scene, fragment, RawTexture, Constants }, captur
     [1, 0, 0, [0, 0, 0, 0], false],
   ]) {
     const sun = low ? [.96,.15,.236] : [.3,.94,.16]
-    async function sample(fx, pitch = metres, rain = 0, grazing = low) {
+    async function sample(fx, pitch = metres, rain = 0, grazing = low, disturbed = false) {
       fx.draw(e => {
         for (const name in textures) e.setTexture(name, textures[name])
         e.setFloat4('shelfBox', -100000, -100000, .000005, 64).setFloat('seaLevel', 0)
@@ -88,7 +89,9 @@ export async function compare({ scene, fragment, RawTexture, Constants }, captur
         e.setFloat3('bed', ...sea.bed).setFloat3('sun', ...sun)
         e.setArray4('patchAt', patchAt).setFloat4('surf', 7.5, .25, sea.gravity, sea.foams).setFloat('roller', 1)
         e.setFloat4('body', ...waves.layers.map(l => l.cascade.variance), sea.index)
-        e.setFloat4('seaState', 0, 17, 12.53, 0).setFloat2('airflow', 11, 6)
+        e.setFloat4('seaState', 0, 17, 12.53, +disturbed).setFloat2('airflow', 11, 6)
+        e.setFloat4('impact', .37, +disturbed, 0, 0).setFloat2('contactPoint', .1, -.9)
+        e.setFloat4('stir', -.8, .8, 2, .45 * disturbed).setFloat3('washOrigin', 0, 0, 1/256)
         e.setFloat('metres', pitch).setFloat4('ice', ...ice).setFloat2('shoreOrigin', x, z)
         e.setFloat('rain', rain).setFloat('detailGrain', .001)
         e.setFloat3('cameraPosition', 0, (grazing ? 50 : 350) * pitch, (grazing ? -240 : 0) * pitch)
@@ -117,30 +120,38 @@ export async function compare({ scene, fragment, RawTexture, Constants }, captur
     }
     // Compare matching camera samples before reconstruction. Exercise the
     // finest visible rain rings and their transition to roughness at range.
-    const open = []
+    const open = [], wake = []
     if (!ice[0]) {
       const compact = await render(fragmentSource, '#define OPEN_WATER true')
+      const spray = await render(fragmentSource, '#define ACTIVE_WAKE true')
       for (const [pitch, rain, grazing] of [[.04, 28, true], [.2, 0, false], [1, 28, true], [14, 28, false]]) {
-        const full = await sample(ordered, pitch, rain, grazing)
+        const quiet = await sample(ordered, pitch, rain, grazing)
+        const active = await sample(ordered, pitch, rain, grazing, true)
+        if (pitch < 1 && !quiet[1].some((v, i) => v !== active[1][i]))
+          throw Error('Wake did not change a visible normal')
         const quick = await sample(compact, pitch, rain, grazing)
+        const stirred = await sample(spray, pitch, rain, grazing, true)
         // A different program can contract multiply-adds differently.
         // Measure in stored codes, including the half-float glow channel.
         const codes = a => new Uint16Array(Float16Array.from(a).buffer)
-        open.push(full.map((plane, i) => {
-          const a = i ? plane : codes(plane), b = i ? quick[i] : codes(quick[i])
+        const compare = (full, test) => full.map((plane, i) => {
+          const a = i ? plane : codes(plane), b = i ? test[i] : codes(test[i])
           let changed = 0, largest = 0
           for (let k = 0; k < a.length; k++) {
-            if (!Number.isFinite(plane[k] + quick[i][k])) throw Error('Non-finite water attachment')
+            if (!Number.isFinite(plane[k] + test[i][k])) throw Error('Non-finite water attachment')
             if (a[k] !== b[k]) changed++
             largest = Math.max(largest, Math.abs(a[k] - b[k]))
           }
           return { changed, largest, length: a.length }
-        }))
+        })
+        open.push(compare(quiet, quick))
+        wake.push(compare(active, stirred))
       }
       compact.dispose()
+      spray.dispose()
     }
     const planes = capture && next.map(a => new Uint8Array(a.buffer,a.byteOffset,a.byteLength).toBase64())
-    reports.push({ metres, x, z, low, tags, exact, shadow, planes, open })
+    reports.push({ metres, x, z, low, tags, exact, shadow, planes, open, wake })
   }
   original.dispose()
   ordered.dispose()
