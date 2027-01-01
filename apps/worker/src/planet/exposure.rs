@@ -126,8 +126,13 @@ impl Column {
         // continuously near the top of the atmosphere's mixing layer.
         let local = 1. - ease(2. * height / mixing_m - 1.);
         let blend = |old: f64, new: f64| old + (new - old) * local;
-        let sky = level * (1. + 0.75 * (1. - level) * w.cloud) * (1. - 0.78 * dry);
+        let cover = |cloud: f64| level * (1. + 0.75 * (1. - level) * cloud) * (1. - 0.78 * dry);
+        let sky = cover(w.cloud);
         w.cloud = blend(w.cloud, sky);
+        let (drops, base, top) = w.local_cloud;
+        let wet = cover(drops);
+        let cloud = blend(drops, wet);
+        w.local_cloud.0 = cloud;
         w.layers.middle.cover = blend(
             w.layers.middle.cover,
             level * w.layers.middle.cover.max(0.8 * sky),
@@ -167,8 +172,8 @@ impl Column {
 
         // Suppress falling water above the local cloud. Keep the natural
         // variations in its supply, with a dry lower quarter of the dial.
-        let depth = (w.cloud_top_m - w.cloud_base_m).max(1.);
-        let falling = ease((w.cloud_top_m - height) / depth);
+        let depth = (top - base).max(1.);
+        let falling = ease((top - height) / depth);
         let force = ease((level - 0.25) / 0.75);
         let rate =
             force * force.sqrt() * (25. + 7. * w.precipitation) * falling * thin * (1. - dry);
@@ -187,19 +192,19 @@ impl Column {
             * (1. - ease(rate / 2.))
             * (1. - ease(above / 3000.))
             * thin;
-        w.humidity = blend(w.humidity, 0.35 * w.humidity + 0.65 * sky);
+        w.humidity = blend(w.humidity, 0.35 * w.humidity + 0.65 * wet);
         w.fog *= blend(1., level * (1. - w.precipitation));
 
         // Water, extinction and visibility use the same terrestrial fall
         // speeds and coefficients as the planetary sampler.
-        let inside = ease((height - w.cloud_base_m) / 200.) * ease((w.cloud_top_m - height) / 200.);
-        w.water_kg_m3 = 7.2e-5 * w.rain_mm_h.powf(0.88) + 3e-4 * w.cloud * inside * thin;
+        let inside = ease((height - base) / 200.) * ease((top - height) / 200.);
+        w.water_kg_m3 = 7.2e-5 * w.rain_mm_h.powf(0.88) + 3e-4 * cloud * inside * thin;
         w.snow_kg_m3 = w.snow_mm_h / 3600.;
         let extinction = 0.365e-3 * w.rain_mm_h.powf(0.63)
             + 4e-3 * w.snow_mm_h.powf(0.9)
             + 600. * w.dust_kg_m3
             + 0.028 * w.fog.powi(2) * (-2. * above / w.fog_top_m.max(1.)).exp();
-        w.visibility_m = 1. / (1. / 74000. + thin * w.cloud / 62000. + extinction / 3.912);
+        w.visibility_m = 1. / (1. / 74000. + thin * cloud / 62000. + extinction / 3.912);
         w.severity *= activity;
         w.storm = w.storm.filter(|_| w.severity > 0.01);
         w.severity = w
@@ -334,6 +339,41 @@ mod tests {
         let below = clear.observe(&world, at(sea, high - 0.1), 0).unwrap().1;
         assert!((above.fog - below.fog).abs() < 1e-4);
         assert!((above.cloud - below.cloud).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_weather_dial_does_not_make_the_entire_anvil_rain() {
+        let world = island().resolve().unwrap();
+        let up = world.seat.unwrap().up;
+        let r = world.planet.definition().radius_m;
+        let level = WeatherLevel(Some(100));
+        let sample = |h: f64| level.observe(&world, up * (r + h), 0).unwrap().1;
+        let low = sample(100.);
+        assert!(low.precipitation > 0.);
+        for h in [low.cloud_top_m + 1., low.cloud_top_m + 500., 15_000.] {
+            let w = sample(h);
+            assert_eq!(w.rain_mm_h + w.snow_mm_h + w.precipitation, 0.);
+            assert!((w.cloud_top_m - low.cloud_top_m).abs() < 1e-5);
+            assert!(
+                serde_json::to_value(w)
+                    .unwrap()
+                    .get("local_cloud")
+                    .is_none()
+            );
+        }
+        // A taller optical column cannot change local cooling or icing.
+        let mut sky = world.observe(up * (r + 1200.), 0).unwrap().1;
+        let mut taller = sky;
+        taller.cloud_top_m += 4000.;
+        taller.cloud_base_m += 800.;
+        let storm = Column::new(&world.planet, up, 100).unwrap();
+        for w in [&mut sky, &mut taller] {
+            storm.apply(1200., w);
+        }
+        assert_eq!(sky.precipitation, taller.precipitation);
+        assert_eq!(sky.temperature_k, taller.temperature_k);
+        assert_eq!(sky.water_kg_m3, taller.water_kg_m3);
+        assert_eq!(sky.snow_kg_m3, taller.snow_kg_m3);
     }
 
     #[test]

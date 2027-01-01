@@ -101,6 +101,35 @@ pub struct Strike {
     pub strength: f64,
 }
 
+/// Cover from nearby storms. Wet systems set a weighted height for
+/// the bank, including its thinner outskirts beyond the rain.
+#[derive(Default)]
+pub(super) struct Shroud {
+    pub cover: f64,
+    pub strength: f64,
+    sum_m: f64,
+    weight: f64,
+}
+
+impl Shroud {
+    fn include(&mut self, kind: &StormKind, top_m: f64, share: f64) {
+        self.cover = self.cover.max(kind.cloud * share);
+        if kind.wet() {
+            self.strength = self.strength.max(share);
+            let part = share.powi(4);
+            self.weight += part;
+            self.sum_m += part * top_m;
+        }
+    }
+    pub fn top_m(&self) -> f64 {
+        if self.weight > 0. {
+            self.sum_m / self.weight
+        } else {
+            0.
+        }
+    }
+}
+
 /// Effect of all storms at one point.
 #[derive(Default)]
 pub(super) struct Mix {
@@ -111,16 +140,15 @@ pub(super) struct Mix {
     pub showers_mm_h: f64,
     pub snow_mm_h: f64,
     pub dust_kg_m3: f64,
-    pub cloud: f64,
     pub turbulence: f64,
     pub severity: f64,
     /// Strength of the tallest thunderstorm.
     pub tower: f64,
     pub cloud_top_m: f64,
-    /// How far the clouds of a storm have closed over a place, and their top.
-    /// They come nearer over most of an hour and never step.
-    pub shroud: f64,
-    pub shroud_top_m: f64,
+    /// The strength of the storm at the observer governs falling water.
+    pub local: Shroud,
+    /// The same storm seen in full, even when viewed from above.
+    pub column: Shroud,
     pub kind: Option<Kind>,
 }
 
@@ -561,7 +589,7 @@ impl Planet {
         t: i64,
     ) -> Mix {
         let mut m = Mix::default();
-        let (mut clear, mut shake, mut worst, mut parts) = (1., 0., 0., 0.);
+        let (mut clear, mut shake, mut worst) = (1., 0., 0.);
         let Some(kinds) = self.spec.weather.as_ref().map(|w| &w.kinds) else {
             return m;
         };
@@ -573,23 +601,34 @@ impl Planet {
         self.each_storm(body.up, ring, t, |s, away| {
             // A storm shows long before it arrives and stays in sight after it.
             let depth = 1. - fade(altitude / s.top_m);
+            let mut column = s.strength;
             if ring > 0. {
                 let inner = 0.4 * s.radius_m;
                 let near = 1. - fade((away - inner) / (s.radius_m + ring - inner));
-                let shroud = near * s.strength * depth * fade(4. * s.severity);
-                m.cloud = m.cloud.max(kinds[s.row].cloud * shroud);
-                if kinds[s.row].wet() {
-                    m.shroud = m.shroud.max(shroud);
-                    let part = shroud.powi(4);
-                    parts += part;
-                    m.shroud_top_m += part * s.top_m;
-                }
+                let spread = near * s.strength;
+                let mature = fade(4. * s.severity);
+                let kind = &kinds[s.row];
+                m.local.include(kind, s.top_m, spread * depth * mature);
+                // A deep tower takes as long to build as to dissipate.
+                // The wind and rain retain their faster initial rise.
+                column = fade(s.age / 0.25) * fade((1. - s.age) / 0.25);
+                m.column.include(kind, s.top_m, near * column * mature);
             }
             let x = away / s.radius_m;
             let bump = (1. - x * x).max(0.).powi(2);
             let k = &kinds[s.row];
             let force = s.severity * s.strength;
             let level = force * bump * depth;
+            if k.lightning > 0. {
+                // A thunderhead's anvil still spreads above the same
+                // cells when the observer has cleared the storm.
+                let strength = if ring > 0. {
+                    column * s.severity
+                } else {
+                    force * depth
+                };
+                m.tower = m.tower.max(strength * fade(bump * 6.));
+            }
             if level <= 0. {
                 return;
             }
@@ -618,17 +657,13 @@ impl Planet {
                     m.burst[2] += out * hold * z / r;
                 }
             }
-            if k.lightning > 0. {
-                // The ice of its top spreads wider than its rain.
-                m.tower = m.tower.max(force * depth * fade(bump * 6.));
-            }
             m.showers_mm_h += k.showers_mm_h * level * level;
             m.snow_mm_h += k.snow_mm_h * level.powf(1.5);
             m.dust_kg_m3 += k.dust_kg_m3 * level * level;
             shake += (k.gusts_m_s * level).powi(2);
             // Cloud covers the sky before the wind arrives.
             if ring == 0. {
-                m.cloud = m.cloud.max(k.cloud * fade(force * bump * 4.));
+                m.local.cover = m.local.cover.max(k.cloud * fade(force * bump * 4.));
             }
             clear *= 1. - level;
             if level > worst {
@@ -637,9 +672,6 @@ impl Planet {
                 m.cloud_top_m = s.top_m;
             }
         });
-        if parts > 0. {
-            m.shroud_top_m /= parts;
-        }
         m.turbulence = shake.sqrt();
         m.severity = 1. - clear;
         m

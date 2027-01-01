@@ -245,6 +245,57 @@ fn rain_and_snow_end_inside_the_cloud_even_in_the_mixing_layer() {
 }
 
 #[test]
+fn a_thunderhead_keeps_its_shape_as_the_observer_descends() {
+    let mut d = gravity_environment::planet::terra(2026, recipe(None).air).unwrap();
+    d.weather = Some(only(Kind::Thunder, 1.));
+    let up = Vec3::x();
+    let radius = d.radius_m;
+    let spin = d.spin_rad_s;
+    let p = d.build().unwrap();
+    let direction = Rotation::from_axis_angle(&Vec3::z_axis(), NOON as f64 * 1e-6 * spin) * up;
+    let sample = |h: f64| p.observe(direction * (radius + h), NOON).unwrap();
+    let (_, low) = sample(300.);
+    assert!(low.cloud_top_m > 6000. && low.precipitation > 0.);
+    // The aircraft leaves the wet core while the anvil is still visible.
+    let (_, within) = sample(4000.);
+    let (_, clear) = sample(8000.);
+    assert!(within.snow_mm_h > 0. && within.severity > clear.severity);
+    assert!(clear.cloud_top_m > 8000. && clear.local_cloud.2 < 8000.);
+    assert_eq!(
+        clear.precipitation + clear.water_kg_m3 + clear.snow_kg_m3,
+        0.
+    );
+    for h in [
+        low.cloud_top_m + 1000.,
+        low.cloud_top_m,
+        8000.,
+        6000.,
+        4000.,
+        300.,
+    ] {
+        let (_, w) = sample(h);
+        for (actual, expected) in [
+            (w.cloud, low.cloud),
+            (w.cloud_base_m, low.cloud_base_m),
+            (w.cloud_top_m, low.cloud_top_m),
+            (w.cloud_kg_m3, low.cloud_kg_m3),
+            (w.cloud_cell_m, low.cloud_cell_m),
+            (w.layers.anvil, low.layers.anvil),
+        ] {
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{h} m: {actual} vs {expected}"
+            );
+        }
+        if h >= low.cloud_top_m {
+            assert_eq!(w.rain_mm_h + w.snow_mm_h + w.precipitation, 0.);
+            assert_eq!(w.water_kg_m3 + w.snow_kg_m3, 0.);
+            assert!(w.severity < low.severity);
+        }
+    }
+}
+
+#[test]
 fn weather_follows_the_atmosphere() {
     let mut d = recipe(Some(only(Kind::Dust, 1.)));
     d.air.layers.clear();
