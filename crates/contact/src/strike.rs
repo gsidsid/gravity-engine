@@ -1,6 +1,5 @@
-//! A moving body of convex parts against things that stand still. For a caller
-//! that integrates the motion itself and only asks what it runs into, and with
-//! which blow.
+//! A moving body of convex parts against obstacles or another moving body.
+//! Callers integrate the motion and ask what is hit and with which blow.
 use super::*;
 use rapier3d_f64::parry::{
     bounding_volume::{BoundingSphere, BoundingVolume},
@@ -111,6 +110,72 @@ pub struct Touch {
     pub speed_m_s: f64,
 }
 
+fn motion(path: &Path) -> NonlinearRigidMotion {
+    NonlinearRigidMotion::new(
+        path.from,
+        Point::origin(),
+        path.to.translation.vector - path.from.translation.vector,
+        (path.to.rotation * path.from.rotation.inverse()).scaled_axis(),
+    )
+}
+
+struct Cast<'a> {
+    id: usize,
+    shape: &'a SharedShape,
+    motion: &'a NonlinearRigidMotion,
+    path: Option<&'a Path>,
+}
+
+/// Require a measured contact and closing motion, including when the
+/// shapes start a step overlapping. Speeds refer to the original frame.
+fn cast(a: Cast, b: Cast, first: &mut Option<Touch>) -> Result<(), String> {
+    let Some(hit) = crate::query::sweep(
+        (a.motion, a.shape),
+        (b.motion, b.shape),
+        first.map_or(1., |t| t.fraction),
+    )?
+    else {
+        return Ok(());
+    };
+    let fraction = hit.time_s;
+    let (normal, point, depth_m) = match (hit.normal_a, hit.contact_a, hit.contact_b) {
+        (Some(n), Some(a), Some(b)) => (-n, nalgebra::center(&a, &b), 0.),
+        _ => {
+            // No normal for an initial overlap or a tentative time of impact.
+            let Some(c) = contact(
+                &a.motion.position_at_time(fraction),
+                a.shape.as_ref(),
+                &b.motion.position_at_time(fraction),
+                b.shape.as_ref(),
+                1e-5,
+            )
+            .map_err(|_| "unsupported swept contact")?
+            else {
+                return Ok(());
+            };
+            (
+                -c.normal1.into_inner(),
+                nalgebra::center(&c.point1, &c.point2),
+                (-c.dist).max(0.),
+            )
+        }
+    };
+    let closing = |c: &Cast| c.path.map_or(0., |p| p.closing(fraction, &point, &normal));
+    let speed_m_s = closing(&a) - closing(&b);
+    if speed_m_s > 1e-6 && first.is_none_or(|t| fraction < t.fraction || depth_m > t.depth_m) {
+        *first = Some(Touch {
+            fraction,
+            part: a.id,
+            obstacle: b.id,
+            point,
+            normal,
+            depth_m,
+            speed_m_s,
+        });
+    }
+    Ok(())
+}
+
 /// Continuous version for thin convex obstacles. Keep the broad phase
 /// outside Rapier and cast each candidate along the same translation and
 /// short rotation as `Path::at`. Cast time is a *fraction*, whereas the
@@ -119,13 +184,8 @@ pub fn swept(parts: &[Part], path: &Path, obstacles: &[Obstacle]) -> Result<Opti
     if obstacles.is_empty() || parts.is_empty() {
         return Ok(None);
     }
-    let motion = NonlinearRigidMotion::new(
-        path.from,
-        Point::origin(),
-        path.to.translation.vector - path.from.translation.vector,
-        (path.to.rotation * path.from.rotation.inverse()).scaled_axis(),
-    );
-    let mut first: Option<Touch> = None;
+    let moving = motion(path);
+    let mut first = None;
     for part in parts {
         let (low, high) = part.swept_bounds(path);
         for (obstacle, other) in obstacles.iter().enumerate() {
@@ -133,57 +193,97 @@ pub fn swept(parts: &[Part], path: &Path, obstacles: &[Obstacle]) -> Result<Opti
             if (0..3).any(|k| high[k] < bounds.mins[k] || low[k] > bounds.maxs[k]) {
                 continue;
             }
-            let target = NonlinearRigidMotion::constant_position(other.place);
-            let Some(hit) = crate::query::sweep(
-                (&motion, &part.shape),
-                (&target, &other.shape),
-                first.map_or(1., |t| t.fraction),
-            )?
-            else {
-                continue;
-            };
-            let fraction = hit.time_s;
-            let (normal, point, depth_m) = match (hit.normal_a, hit.contact_a, hit.contact_b) {
-                (Some(n), Some(a), Some(b)) => (-n, nalgebra::center(&a, &b), 0.),
-                _ => {
-                    // The cast deliberately leaves out the normal for an
-                    // initial overlap or a tentative time of impact. Only a
-                    // measured contact can exchange impulse in this case.
-                    let Some(c) = contact(
-                        &path.at(fraction),
-                        part.shape.as_ref(),
-                        &other.place,
-                        other.shape.as_ref(),
-                        1e-5,
-                    )
-                    .map_err(|_| "unsupported swept contact")?
-                    else {
-                        continue;
-                    };
-                    (
-                        -c.normal1.into_inner(),
-                        nalgebra::center(&c.point1, &c.point2),
-                        (-c.dist).max(0.),
-                    )
-                }
-            };
-            let speed_m_s = path.closing(fraction, &point, &normal);
-            if speed_m_s > 1e-6
-                && first.is_none_or(|t| fraction < t.fraction || depth_m > t.depth_m)
-            {
-                first = Some(Touch {
-                    fraction,
-                    part: part.id,
-                    obstacle,
-                    point,
-                    normal,
-                    depth_m,
-                    speed_m_s,
-                });
-            }
+            cast(
+                Cast {
+                    id: part.id,
+                    shape: &part.shape,
+                    motion: &moving,
+                    path: Some(path),
+                },
+                Cast {
+                    id: obstacle,
+                    shape: &other.shape,
+                    motion: &NonlinearRigidMotion::constant_position(other.place),
+                    path: None,
+                },
+                &mut first,
+            )?;
         }
     }
     Ok(first)
+}
+
+/// Encounter of two moving bodies. Both turn about their respective
+/// mass centres. The obstacle ID is the second body's part ID. Remove
+/// common translation for precision in planetary and orbital frames.
+pub fn encounter(
+    (parts, a): (&[Part], &Path),
+    (others, b): (&[Part], &Path),
+) -> Result<Option<Touch>, String> {
+    let local = |p: &Path| {
+        let mut leg = *p;
+        leg.from.translation.vector -= a.from.translation.vector;
+        leg.to.translation.vector -= a.to.translation.vector;
+        leg
+    };
+    let (left, right) = (local(a), local(b));
+    let (ma, mb) = (motion(&left), motion(&right));
+    let mut first = None;
+    for other in others {
+        let (min, max) = other.swept_bounds(&right);
+        for part in parts {
+            let (low, high) = part.swept_bounds(&left);
+            if (0..3).any(|k| high[k] < min[k] || low[k] > max[k]) {
+                continue;
+            }
+            cast(
+                Cast {
+                    id: part.id,
+                    shape: &part.shape,
+                    motion: &ma,
+                    path: Some(&left),
+                },
+                Cast {
+                    id: other.id,
+                    shape: &other.shape,
+                    motion: &mb,
+                    path: Some(&right),
+                },
+                &mut first,
+            )?;
+        }
+    }
+    if let Some(t) = &mut first {
+        t.point += a
+            .from
+            .translation
+            .vector
+            .lerp(&a.to.translation.vector, t.fraction);
+    }
+    Ok(first)
+}
+
+/// Independent charge of a contact after a joint opens. Convex hulls
+/// can overlap their neighbours on an intact assembly.
+pub fn separated(
+    (parts, a): (&[Part], &Isometry<f64>),
+    (others, b): (&[Part], &Isometry<f64>),
+    gap_m: f64,
+) -> Result<bool, String> {
+    for other in others {
+        let mut bounds = other.shape.compute_aabb(b);
+        bounds.loosen(gap_m);
+        for part in parts {
+            if part.shape.compute_aabb(a).intersects(&bounds)
+                && contact(a, part.shape.as_ref(), b, other.shape.as_ref(), gap_m)
+                    .map_err(|_| "unsupported separation test")?
+                    .is_some()
+            {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// The first touch on the way, of a part that moves into an obstacle. A part
@@ -424,6 +524,42 @@ mod tests {
             "{hit:?}"
         );
         assert!((hit.point.x + 0.5).abs() < 1e-4, "{hit:?}");
+    }
+
+    #[test]
+    fn meet_head_on_in_a_fast_moving_orbital_frame() {
+        let fin = [Part::convex(8, &block([0.005, 1., 2.], Vec3::zeros())).unwrap()];
+        let wing = [Part::convex(6, &block([0.005, 0.5, 3.], Vec3::zeros())).unwrap()];
+        let path = |x: f64, dx: f64| {
+            let mut p = straight(Vec3::new(dx, 8300., 0.), 0.01);
+            let at = Vec3::new(13_050_200. + x, 4_500_000., -2_700_000.);
+            p.from.translation.vector += at;
+            p.to.translation.vector += at;
+            p
+        };
+        let (a, b) = (path(0., 6000.), path(45., -3000.));
+        assert!(separated((&fin, &a.from), (&wing, &b.from), 0.01).unwrap());
+        let t = encounter((&fin, &a), (&wing, &b)).unwrap().unwrap();
+        assert_eq!((t.part, t.obstacle), (8, 6));
+        assert!((t.speed_m_s - 9_000.).abs() < 1e-4, "{t:?}");
+        assert!((t.fraction * 90. - 44.99).abs() < 1e-5, "{t:?}");
+        assert!((t.point.x - 13_050_200. - 60. * t.fraction - 0.005).abs() < 1e-5);
+        assert!(!separated((&fin, &a.at(t.fraction)), (&wing, &b.at(t.fraction)), 0.01).unwrap());
+    }
+
+    #[test]
+    fn a_rotating_target_can_strike_a_comoving_point_and_leave_again() {
+        let target = [Part::convex(0, &block([0.1; 3], Vec3::z() * 10.)).unwrap()];
+        let part = [Part::convex(3, &block([0.5, 1., 0.3], Vec3::z() * 10.)).unwrap()];
+        let a = straight(Vec3::new(100., 200., -300.), 0.1);
+        let mut b = a;
+        b.from.rotation = Rotation::from_scaled_axis(-Vec3::y() * 0.8);
+        b.to.rotation = Rotation::from_scaled_axis(Vec3::y() * 0.8);
+        b.spin = Vec3::y() * 16.;
+        let t = encounter((&part, &a), (&target, &b)).unwrap().unwrap();
+        assert!(t.normal.x > 0.99 && t.speed_m_s > 150., "{t:?}");
+        assert!((0.45..0.5).contains(&t.fraction));
+        assert!(separated((&part, &a.to), (&target, &b.to), 0.1).unwrap());
     }
 
     #[test]
