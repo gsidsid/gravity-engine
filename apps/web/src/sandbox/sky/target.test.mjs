@@ -24,8 +24,9 @@ if (process.argv.includes('--gpu'))
           fragmentOutputs.fragData1 = vec4f(.011,0.,.011,1.)*brightness;
         }
       `, ['brightness'], [], layer)
-      const picture = make('local'), bank = make('banks')
+      const picture = make('local'), bank = make('banks'), planet = make('planet')
       const histories = () => Object.keys(engine._compiledEffects).filter(k => k.includes('+gravityCloudHistory@'))
+      const planets = () => Object.keys(engine._compiledEffects).filter(k => k.includes('+gravityPlanetHistory@'))
       const way = createWay(scene, ['tileRelief', 'tileShare', 'baseRelief'])
       const main = engine.createMultipleRenderTarget({ width: 32, height: 24 }, {
         textureCount: 4, generateDepthBuffer: false, generateMipMaps: false,
@@ -67,7 +68,11 @@ if (process.argv.includes('--gpu'))
       await ready(() => bank.prepare(camera, () => { throw Error('Repeated orbital trial') }))
       if (bank.texture.getInternalTexture() || bank.away.getInternalTexture()) throw Error('Trial published a history')
       await ready(() => bank.draw(camera, place, e => e.setFloat('brightness', .25)))
+      await ready(() => planet.draw(camera, place, e => e.setFloat('brightness', .625)))
       if (histories().length !== 1) throw Error('Expected one compiled cloud history effect')
+      if (planets().length !== 1) throw Error('Expected a separate planetary history')
+      planet.dispose()
+      if (planets().length !== 0 || histories().length !== 1) throw Error('Retained or shared planetary history')
       const first = picture.texture.getInternalTexture()
       await interrupt(set => picture.draw(camera, place, set))
       if (picture.texture.getInternalTexture() !== first) throw Error('Interrupted history was published')

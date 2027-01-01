@@ -10,13 +10,14 @@ if (process.argv.includes('--gpu'))
       const { cloudHistory, historyVertex, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
       const { scene, fragment, Matrix, RawTexture, Constants, ShaderLanguage } = window.fixture
       const samplers = ['newLight', 'oldLight', 'newBeside', 'oldBeside']
-      const fx = await fragment({
+      const options = {
         source: cloudHistory, shaderLanguage: ShaderLanguage.WGSL, width: side, height: side, outputs: ['rgba8unorm', 'rgba8unorm'], samplers,
         uniforms: ['fromScreen', 'before', 'turned', 'known', 'went', 'layer', 'turn'],
         // Every phase sees the same descending ray. No change in colour or opacity
         // gives away the error if the distance from the previous eye survives.
         vertexShader: historyVertex.replace('vertexInputs.position * .5 + .5', 'vec2f(.5)'),
-      })
+      }
+      let fx = await fragment(options)
       // Scale the old and new distances together to fit the byte target.
       const inputs = []
       function input(unit, pixels) {
@@ -165,8 +166,33 @@ if (process.argv.includes('--gpu'))
         opening: await between(-48, true),
       }
       fx.dispose()
+
+      // A clear orbital ray still carries shaded sunlight when any
+      // neighbour is cloudy. Exercise all eight positions in the four
+      // alpha gathers and the fully clear interior on the same device.
+      fx = await fragment({ ...options, width: 3 * side, height: 3 * side })
+      row(1, [0, 255])
+      row(3, [0, 0])
+      const field = (channel, masked) => {
+        const bytes = new Uint8Array(36)
+        for (let i = 0; i < 9; i++) if (i !== masked) bytes[i * 4 + channel] = 255
+        return RawTexture.CreateRGBATexture(bytes, 3, 3, scene, false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE)
+      }
+      inputs[2].dispose()
+      inputs[2] = field(2)
+      result.interior = []
+      for (const hidden of [-1, 0, 1, 2, 3, 5, 6, 7, 8]) {
+        inputs[0].dispose()
+        inputs[0] = field(3, hidden)
+        render(0, 0, 0, false)
+        result.interior.push((await fx.read(1, { x: side, y: side, width: 1, height: 1 }))[2])
+      }
+      fx.dispose()
+      for (const texture of inputs) texture.dispose()
       return result
     }, cloudBlock)
+    assert.equal(rows.interior[0], 255)
+    for (const indirect of rows.interior.slice(1)) assert.ok(Math.abs(indirect - 128) <= 1, JSON.stringify(rows.interior))
     assert.equal(rows.stable, 174)
     assert.equal(rows.distant, rows.stable)
     assert.ok(rows.closeUp < rows.distant - 20)

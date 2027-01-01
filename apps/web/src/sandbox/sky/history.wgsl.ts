@@ -44,7 +44,7 @@ fn main(input: VertexInputs) -> FragmentInputs {
  * Light is premultiplied, with transmission in alpha. The second target holds
  * weighted range, ice cover, the local front (or orbital sunlight), and the
  * unexposed opacity to carry into a single subsequent exposure. */
-export const cloudHistory = /* wgsl */ `
+const history = (surface: boolean) => /* wgsl */ `
 ${historyInputs}
 uniform fromScreen: mat4x4f;
 uniform before: mat4x4f;
@@ -53,7 +53,7 @@ uniform turn: vec2i;
 uniform known: f32;
 uniform layer: i32;
 const localBank = ${skyLayer.local};
-const planet = ${skyLayer.planet};
+const surface = ${surface};
 var newLightSampler: sampler;
 var newLight: texture_2d<f32>;
 var newBesideSampler: sampler;
@@ -124,7 +124,6 @@ fn globe(ray: Ray, uv: vec2f, low: vec4f, high: vec4f, share: f32) -> Ray {
 }
 
 fn reconstruct(p: vec2i, uv: vec2f) -> Ray {
-  let surface = uniforms.layer == planet;
   let block = select(${cloudBlock}, 2, surface);
   let size = vec2i(textureDimensions(newLight));
   let s = clamp(p / block, vec2i(0), size - 1);
@@ -150,24 +149,33 @@ fn reconstruct(p: vec2i, uv: vec2f) -> Ray {
   // supplies a closer reprojection depth for its subpixel rim.
   let local = uniforms.layer == localBank;
   let body = 1. - light.a - select(0., info.g, local);
+  let middle = vec2i(floor(at * vec2f(size)));
+  // Four gathers cover the same nine transmissions. On clear interiors
+  // this avoids every range read and the RGB envelope. Use the clamped
+  // path at the outer rim, independent of sampler address mode.
+  if (!surface && light.a > .9995 && all(middle > vec2i(0)) && all(middle < size - 1)) {
+    let cell = vec2f(middle);
+    let texel = 1. / vec2f(size);
+    let a = textureGather(3, newLight, newLightSampler, cell * texel);
+    let b = textureGather(3, newLight, newLightSampler, (cell + vec2f(1., 0.)) * texel);
+    let c = textureGather(3, newLight, newLightSampler, (cell + vec2f(0., 1.)) * texel);
+    let d = textureGather(3, newLight, newLightSampler, (cell + 1.) * texel);
+    if (all(min(min(a, b), min(c, d)) > vec4f(.9995)) && prior(uv).a > .9995) {
+      return Ray(light, info);
+    }
+  }
   var closer = 0.;
   var low = light;
   var high = light;
-  var soft = vec4f(0.);
-  var weight = 0.;
-  let middle = vec2i(floor(at * vec2f(size)));
+  let interior = smoothstep(.08, .8, body);
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let q = clamp(middle + vec2i(x,y), vec2i(0), size - 1);
       let v = textureLoad(newLight, q, 0);
       low = min(low, v);
       high = max(high, v);
-      if (surface) { continue; }
-      let off = vec2f(q) + .5 - at * vec2f(size);
-      let k = exp(-.9 * dot(off, off));
-      soft += k * v;
-      weight += k;
-      if (v.a < .98) {
+      // Opaque interiors use only their own reprojection range.
+      if (!surface && interior < 1. && v.a < .98) {
         let n = textureLoad(newBeside, q, 0);
         let much = 1. - v.a - select(0., n.g, local);
         if (much > .02) { closer = max(closer, 1. / distanceToCloud(n, much)); }
@@ -182,7 +190,7 @@ fn reconstruct(p: vec2i, uv: vec2f) -> Ray {
   // the actual column using the same front and mean as the flight camera.
   // Otherwise a single near wisp can move a whole 3×3 footprint with it.
   let point = distanceToCloud(info, max(.002, body));
-  let anchor = mix(closer, 1. / point, smoothstep(.08, .8, body));
+  let anchor = mix(closer, 1. / point, interior);
   let was = uniforms.before * vec4f(d + uniforms.went * anchor, 0.);
   let ndc = was.xy / max(1e-6, was.w);
   if (was.w <= 0. || any(abs(ndc) >= vec2f(1.))) { return Ray(light, info); }
@@ -191,7 +199,23 @@ fn reconstruct(p: vec2i, uv: vec2f) -> Ray {
   let drift = (seat * 2. - 1. - still.xy / max(1e-6, still.w)) * .5 * vec2f(textureDimensions(oldLight));
   let pixels = length(drift);
   let rush = smoothstep(4., 18., pixels) * smoothstep(.002, .04, body);
-  soft /= weight;
+  let travel = length(uniforms.went);
+  // A slow translation and a clear ice channel never use the blurred
+  // samples. Keep the same filter for rapid parallax and moving ice.
+  var soft = vec4f(0.);
+  if (rush > 0. || (local && info.g > 0. && travel > .002)) {
+    var weight = 0.;
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        let q = clamp(middle + vec2i(x,y), vec2i(0), size - 1);
+        let off = vec2f(q) + .5 - at * vec2f(size);
+        let k = exp(-.9 * dot(off, off));
+        soft += k * textureLoad(newLight, q, 0);
+        weight += k;
+      }
+    }
+    soft /= weight;
+  }
   light = mix(light, soft, rush);
 
   // Newly visible points begin soft. Retaining the full history there
@@ -203,7 +227,6 @@ fn reconstruct(p: vec2i, uv: vec2f) -> Ray {
   let apart = abs(old - kept) / vec4f(.1 + high.rgb, 1.);
   let delta = max(max(apart.r, apart.g), max(apart.b, apart.a));
   kept = mix(kept, light, min(1., smoothstep(.02, .2, delta) + .7 * rush));
-  let travel = length(uniforms.went);
   if (local && uniforms.known > .5) {
     // A vertical descent can move the eye tens of metres while a distant
     // bank barely moves across the image. Keep its reprojected samples.
@@ -243,7 +266,7 @@ fn reconstruct(p: vec2i, uv: vec2f) -> Ray {
 // Only the dense side of a crossing can be the bank passing the eye.
 // Store unexposed opacity so a gap cannot echo a second frame later.
 fn expose(ray: Ray, uv: vec2f) -> Ray {
-  if (uniforms.layer == planet) { return ray; }
+  if (surface) { return ray; }
   var r = ray;
   let local = uniforms.layer == localBank;
   let body = max(0., 1. - ray.light.a - select(0., ray.info.g, local));
@@ -296,3 +319,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   fragmentOutputs.fragData1 = result.info;
 }
 `
+
+// Keep one program for both cloud layers. A separate constant lets the
+// GPU omit cloud reprojection entirely from the four-phase terrain pass.
+export const cloudHistory = history(false)
+export const planetHistory = history(true)

@@ -9,7 +9,7 @@ import { Matrix, type Vector3, type Vector4 } from '@babylonjs/core/Maths/math.v
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import { Effect } from '@babylonjs/core/Materials/effect'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
-import { cloudHistory, historyVertex, skyLayer } from './history.wgsl.ts'
+import { cloudHistory, historyVertex, planetHistory, skyLayer } from './history.wgsl.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import { drawSkyPass, skyTrial } from './target.ts'
 import { cloudBlock, cloudContinuity, cloudGrid, cloudTurns } from './handoff.ts'
@@ -72,8 +72,8 @@ export type CloudPlace = { axes?: readonly (readonly number[])[]; lens: readonly
  * new, and those of its neighbours between them. */
 export const paced = (count: number, all = cloudBlock * cloudBlock) => Math.floor(count / all) + (count % all) / all / 0.61803399
 
-// The three layers differ in how they trace fresh rays. One WGSL
-// reconstruction program carries them across frames with separate histories.
+// Each layer carries its own history. The local and orbital cloud passes
+// share a reconstruction program while the terrain uses a four-phase grid.
 export function createCloudPicture(
   scene: Scene,
   fragmentShader: string,
@@ -97,8 +97,9 @@ export function createCloudPicture(
     samplerNames: samplers,
     useShaderStore: false,
   })
-  const history = 'gravityCloudHistory'
-  Effect.RegisterShader(history, cloudHistory, historyVertex, ShaderLanguage.WGSL)
+  const surface = layer === 'planet'
+  const history = surface ? 'gravityPlanetHistory' : 'gravityCloudHistory'
+  Effect.RegisterShader(history, surface ? planetHistory : cloudHistory, historyVertex, ShaderLanguage.WGSL)
   const keeper = new EffectWrapper({
     engine,
     name: `${name}, kept`,
