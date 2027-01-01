@@ -252,8 +252,16 @@ if (process.argv.includes('--gpu')) test('native motion carries each receiver ac
     close(tap(frames[name],0)[2],16,.01)
   assert.equal(tap(frames.jump,0)[2],0)
   assert.deepEqual(tap(frames.steady,0),[0,0,16,18])
-  // Only a frozen tree/land overlap requests the native coverage
-  // path. Its sign marks the previous depth and never changes D32.
+  // A paused gale freezes displacement even at grazing incidence.
+  // Sign marks the previous depth and never changes D32.
+  close(tap(frames.pausedSoil,0)[2],-16,.01)
+  close(tap(frames.pausedSoil,0,5)[2],-10,.01)
+  close(tap(frames.pausedSoil,1,5)[2],-40,.04)
+  close(tap(frames.pausedReturn,1,5)[2],-46,.05)
+  close(tap(frames.pausedSoil,2,5)[2],2.1,.01)
+  close(tap(frames.pausedSoil,3,5)[2],97,.1)
+  for (const x of [2,3,4,5,6,7,8,9]) assert(tap(frames.pausedSoil,x)[2] >= 0)
+  close(frames.pausedSoil.depth, (1 - .25/18) / (1 - .25/50000), .000001)
   for (const x of [0,1,8]) {
     const tree = tap(frames.crown,x)[3], slope = tap(frames.slope,x)[3]
     close(tree, 512, .52)
@@ -264,7 +272,9 @@ if (process.argv.includes('--gpu')) test('native motion carries each receiver ac
     assert.equal(tap(frames.canopy,x)[2], -slope)
   }
   close(frames.slope.depth, (1 - .25/600) / (1 - .25/50000), .000001)
-  for (const x of [2,3,4,5,6,7,9]) assert(tap(frames.slope,x)[2] >= 0, 'invalid crown support ' + x)
+  for (const x of [2,3,4,5,6,7]) assert(tap(frames.slope,x)[2] >= 0, 'invalid crown support ' + x)
+  close(tap(frames.slope,9)[2],-16,.01)
+  close(tap(frames.resume,9)[2],18,.01)
   for (const name of ['crown','resume','frozen','sweep','stop','newShot'])
     assert(tap(frames[name],0)[2] >= 0, name)
   const h = 500000, radius = 6371000

@@ -145,17 +145,17 @@ function temporalResolve(source: string) {
     if (observed) { iD *= .14; }
   ` + trust)
 
-  // At native size a narrow canopy repeatedly exposes its background.
+  // At native size a narrow canopy or blade repeatedly exposes its background.
   // The edge resolver would select a different nearby surface at each
-  // sample. Decode the signed previous depth from crownMotion for both
+  // sample. Decode the signed previous depth from foliageMotion for both
   // the centre and any neighbours that see it. The SDK's own -2 marker
   // remains untouched. Only a frozen overlap can take the centre path.
   const resolved = reduced
-    .replace(neighbour, neighbour + 'if (l.z <= -128.) { l.z = -l.z; }')
+    .replace(neighbour, neighbour + 'if (l.z < -2.) { l.z = -l.z; }')
     .replace(native, /* wgsl */ `
-      let crown = ac.z <= -128. && !im;
-      if (crown) { ac.z = -ac.z; }
-      let frozen = crown && all(ac.xy == vec2f(0.)) && cG.w > .995 &&
+      let plant = ac.z < -2. && !im;
+      if (plant) { ac.z = -ac.z; }
+      let frozen = plant && all(ac.xy == vec2f(0.)) && cG.w > .995 &&
         b.bt.x >= .82 && abs(abs(b.bt.w) - 1.) < .01;
     ` + native)
     // re uses derivatives. Evaluate it even on a frozen pixel.

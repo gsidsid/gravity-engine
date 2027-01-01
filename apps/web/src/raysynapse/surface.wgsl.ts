@@ -133,8 +133,8 @@ fn crownMotion(index: u32, z: f32, tree: bool, motion: vec4f) -> vec4f {
 
 // Jitter can exchange a blade with the soil behind it while the camera
 // and both surfaces stand still. Predict the actual depth of the last
-// sample only for that overlap. The ordinary native depth test, current
-// depth, hardware depth and colour rejection all remain in force.
+// sample only for that overlap. Leave the depth test, current depth
+// and hardware depth alone. Use the still colour resolve only on pause.
 // Positive is thin vegetation, negative is local porous ground tagged
 // by land/appearance.wgsl.ts. Zero clears coverage for all other pixels.
 fn foliageMotion(index: u32, p: vec2i, hit: Receiver, prior: f32, alpha: f32, motion: vec4f) -> vec4f {
@@ -143,7 +143,7 @@ fn foliageMotion(index: u32, p: vec2i, hit: Receiver, prior: f32, alpha: f32, mo
   if ((hit.code == 3 || hit.code == 1) && !hit.ship && !hit.cloud && alpha > .995 &&
       z >= 2. && z < 8500. && motion.z > 0. && abs(prior - z) < .0001 * z &&
       all(abs(motion.xy * camera.display) < vec2f(.003))) {
-    if (z < 96. && camera.gale < 2.) {
+    if (z < 96. && (camera.stationary > .5 || camera.gale < 2.)) {
       if (hit.code == 3) { here = z; }
       else if (textureLoad(emission, p, 0).a == .25) { here = -z; }
     } else if (camera.stationary > .5 && z >= 128.) {
@@ -159,8 +159,15 @@ fn foliageMotion(index: u32, p: vec2i, hit: Receiver, prior: f32, alpha: f32, mo
   blades[index] = here;
   if (last != 0. && (last > 0. || here > 0.)) {
     let before = abs(last);
-    if (abs(before - z) < min(5., .25 * min(before, z))) {
-      return vec4f(0., 0., before, motion.w);
+    let near = min(before, z);
+    // At grazing incidence the next tuft or soil can lie many
+    // metres behind the same straw. Only bridge that gap when wind,
+    // camera and time are frozen. Keep clear of the -2 SDK sentinel
+    // even after conversion to the half-float motion attachment.
+    let frozen = camera.stationary > .5 && before > 2.01;
+    let extent = select(min(5., .25 * near), min(16., .5 * near), frozen);
+    if (abs(before - z) < extent) {
+      return vec4f(0., 0., select(before, -before, frozen), motion.w);
     }
   }
   return motion;
@@ -241,7 +248,7 @@ fn bevel(p: vec2i, c: vec3f, kind: i32) -> vec3f {
   // rejects a disocclusion even when the new pixel has the same colour.
   var velocity = vec4f(0., 0., 0., select(rangeKey(hit.depth), 65000., hit.distant));
   if (camera.reset == 0. && clip.w > 1e-5 && !broken(clip) && owner != ${restless} &&
-      sample.a > .8 && hit.apart < 1.25 && !(hit.code == 3 && camera.gale > 24.)) {
+      sample.a > .8 && hit.apart < 1.25 && !(hit.code == 3 && camera.gale > 24. && camera.stationary < .5)) {
     let old = clip.xy / clip.w * .5 + .5;
     let shift = old - (hit.centre - camera.jitter / camera.full);
     if (all(abs(shift) < vec2f(1.))) {

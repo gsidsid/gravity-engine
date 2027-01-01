@@ -232,7 +232,10 @@ export async function camera() {
     // too far behind the tree, a moving receiver and a close blade.
     lens.foliage = true
     f.stationary = true
-    f.gale = 13
+    f.gale = 32
+    await leaf('pausedBlade', false)
+    await leaf('pausedSoil', true)
+    await leaf('pausedReturn', false)
     async function canopy(name, tree) {
       const marks = [.125,.125,0,.125,.125,.125,.125,.125,.125,.25]
       const codes = [1,1,1,5,1,1,17,1,1,1]

@@ -201,7 +201,7 @@ export class SurfacePass {
     const { width, height, phase } = lens
     const size = 4 * width * height
     // A paused simulation freezes wind displacement, even in a storm.
-    // Only distant crown coverage may use that exception in the shader.
+    // Blades and distant crowns can then share their last depth.
     const enabled = lens.foliage && !f.debug && !f.reset && (f.gale < 2 || f.stationary) &&
       (f.jitter[0] !== 0 || f.jitter[1] !== 0) && width === f.lit.width && height === f.lit.height &&
       size <= Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize) && stillGround(f)
