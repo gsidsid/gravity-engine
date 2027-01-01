@@ -15,6 +15,10 @@ impl Shape {
     /// Under a flat part the force acts under its mass, not at an arbitrary
     /// corner. Off an edge the same reaction naturally tips the part over.
     fn underside(&self, up: Vec3) -> Vec3 {
+        self.support(up, 0.003).0
+    }
+
+    fn support(&self, up: Vec3, band: f64) -> (Vec3, f64) {
         let mut arm = self.vertices[0];
         for &p in &self.vertices[1..] {
             if p.dot(&up) < arm.dot(&up) {
@@ -30,7 +34,7 @@ impl Shape {
             let residual = arm - target;
             let mut step = Vec3::zeros();
             for &p in &self.vertices {
-                if p.dot(&up) <= bottom + 0.003 && (p - arm).dot(&residual) < step.dot(&residual) {
+                if p.dot(&up) <= bottom + band && (p - arm).dot(&residual) < step.dot(&residual) {
                     step = p - arm;
                 }
             }
@@ -39,7 +43,7 @@ impl Shape {
             }
             arm += step * (-step.dot(&residual) / step.norm_squared()).min(1.);
         }
-        arm
+        (arm, bottom)
     }
 }
 
@@ -134,6 +138,45 @@ impl Scene<'_> {
         Ok(Some((hit, g.velocity, g.water)))
     }
 
+    /// A wall cast resolves the first closing point. On a flat roof the
+    /// other corners of a thin panel can still sink during the same leg.
+    /// Verify the surface below the centre of mass before treating it as
+    /// a support patch. Do not reach up to an overpass, or across a gap.
+    fn roof_support(
+        &self,
+        shape: &Shape,
+        pose: Isometry<f64>,
+        time: f64,
+    ) -> Result<Option<Sample>, String> {
+        let p = pose.translation.vector;
+        let Some(w) = self.world.as_ref().filter(|w| w.surveyed(p, time, 0.)) else {
+            return Ok(None);
+        };
+        let g = w.support_for(p, time, 0.)?;
+        let height = p.norm() - self.pull.r - g.height;
+        if !g.obstruction || !(0. ..=shape.radius + GAP_M).contains(&height) {
+            return Ok(None);
+        }
+        let normal = p.normalize();
+        let up = pose.rotation.inverse_transform_vector(&normal);
+        // The contact impulse saw only the first corner. Reconcile the
+        // other corners within contact slop, using the actual lowest
+        // point for clearance so no part of the patch sinks into the slab.
+        let (support, bottom) = shape.support(up, GAP_M);
+        let arm = pose.rotation * support;
+        let clearance = height + bottom;
+        if !(-2. * GAP_M..GAP_M).contains(&clearance) {
+            return Ok(None);
+        }
+        Ok(Some(Sample {
+            clearance,
+            normal,
+            arm,
+            velocity: self.pull.turn().cross(&(p + arm)),
+            water: false,
+        }))
+    }
+
     pub(super) fn finish(
         &self,
         group: &mut Group,
@@ -154,14 +197,21 @@ impl Scene<'_> {
         }
         let spin = self.pull.turn();
         let mut supported = leg.supported;
-        let mut balanced = leg.supported;
+        let mut balanced = false;
         let mut fluid = false;
         let near = self.world.as_ref().map_or_else(
             || row.at_m.norm() <= self.pull.r + shape.radius + GAP_M,
             |w| !w.clear_segment(row.at_m, time, 0., shape.radius + GAP_M),
         );
         if near {
-            let sample = self.sample(shape, pose, time)?;
+            let mut sample = self.sample(shape, pose, time)?;
+            if leg.supported
+                && sample.clearance >= GAP_M
+                && (row.velocity_m_s - spin.cross(&row.at_m)).norm_squared() < 4.
+                && let Some(roof) = self.roof_support(shape, pose, time)?
+            {
+                sample = roof;
+            }
             if sample.clearance < 0. {
                 // Project only the residual rotation/curvature error. No
                 // extra normal velocity from the depth of penetration.

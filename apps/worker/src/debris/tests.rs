@@ -351,3 +351,57 @@ fn a_tumbling_piece_conserves_inertial_angular_momentum_and_stays_bounded() {
         assert!((spin.dot(&momentum) - energy).abs() / energy < 0.005);
     }
 }
+
+/// The Range 04 industrial podium catches loose panels above the apron.
+/// A 3 m wide wing with its centre 1.2 m past the north lip must tip.
+/// The gap between pylons and the space below the first skybridge remain
+/// open at the same places where the piloted craft can pass.
+#[test]
+fn thin_panels_settle_on_roofs_but_tip_off_edges_and_fall_through_gaps() {
+    let mut q = released();
+    q["world"] = json!({"theme":"alpine","seed":2026,"port":true,
+        "place":[45309500,118462900],"globe":true});
+    q["globe"] = json!(true);
+    let key: WorldKey = serde_json::from_value(q["world"].clone()).unwrap();
+    let w = key.resolve().unwrap();
+    let pull = Pull::GLOBE;
+    let drop = |x: f64, z: f64, height: f64, sink: f64, hz: i32, frames: i32| {
+        let mut q = q.clone();
+        let up = w.on_planet(Vec3::new(pull.r, x, -z).normalize());
+        let south = w.on_planet(Vec3::y()).cross(&up).normalize();
+        let turn = Rotation::from_matrix(&Matrix3::from_columns(&[up.cross(&south), up, south]));
+        let p = up * (pull.r + height);
+        let row = &mut q["debris"][0];
+        row["turn"] = json!(canonical(&turn));
+        row["at_m"] = json!(p);
+        row["velocity_m_s"] = json!(pull.turn().cross(&p) - up * sink);
+        row["spin_rad_s"] = json!(turn.inverse_transform_vector(&pull.turn()));
+        let dt = 1. / f64::from(hz);
+        q["step_s"] = json!(dt);
+        for k in 0..frames {
+            q["time_s"] = json!(f64::from(k) * dt);
+            q["debris"] = run(&q)["debris"].take();
+            if q["debris"][0]["resting"] == true {
+                break;
+            }
+        }
+        let row = &q["debris"][0];
+        (row["resting"] == true, v(&row["at_m"]).norm() - pull.r)
+    };
+    for hz in [30, 60, 120] {
+        let (asleep, h) = drop(1502., -997., 209.099, 0.5, hz, hz);
+        assert!(
+            asleep && (h - 209.1).abs() < GAP_M,
+            "roof {hz} Hz h={h} asleep={asleep}"
+        );
+        let (asleep, h) = drop(1502., -1082.2, 209.099, 0.08, hz, hz / 6);
+        assert!(!asleep && h < 209.09, "ledge {hz} Hz h={h} asleep={asleep}");
+    }
+    for h in [255., 446.1] {
+        let (asleep, end) = drop(1237., -989., h, 0.08, 60, 12);
+        assert!(
+            !asleep && end < h - 0.15,
+            "opening h={h} end={end} asleep={asleep}"
+        );
+    }
+}
