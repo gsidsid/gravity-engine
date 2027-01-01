@@ -263,6 +263,36 @@ async function reentry(t, page) {
     }
   })
 
+  await t.test('changing cell size leaves distant middle-cloud erosion fixed to the chart', async () => {
+    // Isolate fine erosion by feeding an analytic three-dimensional
+    // field to the march. Across the strip the regional cell spacing
+    // changes by only half a metre, 460 km from the chart origin.
+    // Each fourth of the strip exercises an octave or a blend. The
+    // second group straddles the octave boundary at 900 metres.
+    const cell = `(array(.725,.9,1.12,1.4)[u32(fragmentInputs.position.x)/64u]
+      +.0005*(fract(fragmentInputs.position.x/64.)-.5))`
+    const source = clouds
+      .replaceAll('uniforms.cloudCell', cell)
+      .replace(/fn billow\(([^)]*)\) -> vec4f \{[^}]+\}/,
+        'fn billow($1) -> vec4f { return vec4f(.5+.35*sin(70.*q.x)); }')
+    assert.ok(source.includes('sin(70.*q.x)'))
+    const rows = await strip(page, source + `
+      @fragment
+      fn main(input: FragmentInputs) -> FragmentOutputs {
+        let middle=vec4f(3.929,4.244,.65,.82);
+        let eye=vec3f(460.,7.6,0.);
+        let bank=allClouds(eye,eye,vec3f(0.,-1.,0.),1e3,.5,
+          SkyLight(vec3f(1.),vec3f(.24),vec3f(.1),vec3f(0.,1.,0.),0.,68.,false),middle);
+        fragmentOutputs.color=vec4f(1.-bank.light.a,bank.light.r,bank.away*(1.-bank.light.a)/eye.y,1.);
+      }`, { middle: true, density: 155 })
+    const light = rows.filter((_, i) => i % 4 === 1)
+    assert.ok(Math.max(...light) > 15)
+    for (let i = 0; i < light.length; i += 64) {
+      const group = light.slice(i, i + 64)
+      assert.ok(Math.max(...group) - Math.min(...group) <= 2)
+    }
+  })
+
   await t.test('a sparse sheet keeps openings as they recede into orbit', async () => {
     for (const density of [125, 155]) {
       const rows = await strip(page, clouds + `

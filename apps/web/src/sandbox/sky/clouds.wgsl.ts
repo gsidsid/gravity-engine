@@ -56,6 +56,15 @@ fn sheetLight(water: f32, sunside: f32, thick: f32, heaps: f32, air: SkyLight, d
   return vec4f(body*light,1.-body);
 }
 
+fn sculpt(head: vec3f, walk: f32, t: f32) -> vec4f {
+  var n = billow(head*vec3f(.42,.5,.42),clamp(log2(max(walk*12.,t*.25)),0.,5.));
+  if (walk<.7) {
+    let f = wisp(head*1.5,clamp(log2(walk*5.),0.,3.));
+    n.b = mix(n.b,.55*f.r+.45*f.g,.75*(1.-smoothstep(.3,.7,walk)));
+  }
+  return n;
+}
+
 // Trace a middle cloud over the nearest twenty kilometres. Interpolate
 // the regional folds over three strides and retake an overshot edge.
 fn middleLight(origin: vec3f, d: vec3f, interval: vec2f, used: ptr<function,i32>,
@@ -74,6 +83,13 @@ fn middleLight(origin: vec3f, d: vec3f, interval: vec2f, used: ptr<function,i32>
   let surround = .82*full*smoothstep(0.,.075,min(y-deck.bottom,deck.top-y));
   let depth = vec2f(mix(.05,.25,full),mix(.05,.24,full));
   let cell = uniforms.cloudCell;
+  // Match the two fixed chart octaves in waterOver. Scaling absolute
+  // positions by an evolving cell size moves both erosion and shading
+  // across the sky, faster with distance from the chart origin.
+  let fine = clamp(deck.cell/9.,.5,1.4);
+  let coarse = clamp(deck.cell*(2./9.),.5,1.4);
+  let size = select(fine,coarse,deck.part==1.);
+  let between = fine<coarse && deck.part>0. && deck.part<1.;
   let sun = air.sun;
   var ahead = (start+.25)*grow*grow*grow-.25;
   var here = placeAt(origin.xz+d.xz*start,deck);
@@ -113,16 +129,14 @@ fn middleLight(origin: vec3f, d: vec3f, interval: vec2f, used: ptr<function,i32>
     let h = ((q.y-deck.bottom)/deep-lift)/(1.-lift);
     if (h<=0.) { continue; }
     let curl = vec3f(place.fold.r,place.fold.b,place.wide.a)-.5;
-    let head = q/clamp(cell,.5,1.4)+1.25*curl;
-    var n = billow(head*vec3f(.42,.5,.42),clamp(log2(max(walk*12.,t*.25)),0.,5.));
+    let head = q/size+1.25*curl;
+    let broad = q/coarse+1.25*curl;
+    var n = sculpt(head,walk,t);
+    if (between) { n = mix(n,sculpt(broad,walk,t),deck.part); }
     let lumps = saturate((.55*n.r+.45*n.g-.38)*3.2);
     let crown = mix(.45+.5*lumps,.2+.45*w+.42*lumps,heaps);
     let foot = mix(.22-.2*lumps*w,.42-.18*w-.42*lumps*w,heaps);
     let room = select((.35-h)/max(depth.y,.35-foot),(h-.35)/max(depth.x,crown-.35),h>.35);
-    if (walk<.7) {
-      let f = wisp(head*1.5,clamp(log2(walk*5.),0.,3.));
-      n.b = mix(n.b,.55*f.r+.45*f.g,.75*(1.-smoothstep(.3,.7,walk)));
-    }
     let body = 1.1*w+.05-.45*(1.-w)*heaps-mix(.7,.5,full)*room*room
       -(1.-n.b)*mix(.5*(1.-.5*w),1.15*(1.-.35*w),heaps)+.3*heaps;
     let near = 1.-smoothstep(5.,18.,t);
@@ -147,7 +161,11 @@ fn middleLight(origin: vec3f, d: vec3f, interval: vec2f, used: ptr<function,i32>
       let scale = vec3f(.7,.84,.7);
       let a = head*scale;
       let level = clamp(log2(max(walk*16.,t*.4)),0.,5.);
-      let contrast = billow(a,level).rg-billow(a+sun*(.11*scale),level).rg;
+      var contrast = billow(a,level).rg-billow(a+sun*(.11*scale),level).rg;
+      if (between) {
+        let b = broad*scale;
+        contrast = mix(contrast,billow(b,level).rg-billow(b+sun*(.11*scale),level).rg,deck.part);
+      }
       let sideLight = mix(.5+.65*smoothstep(-.16,.16,dot(contrast,vec2f(.6,.4))),.825,scatter);
       light *= mix(1.,sideLight,near*mix(.4,1.,heaps));
     }
