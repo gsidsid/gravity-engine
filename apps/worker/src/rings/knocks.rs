@@ -348,6 +348,7 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         let here = own.at(t.fraction);
         let into = |v: Vec3| here.rotation.inverse_transform_vector(&v);
         hits.push(Hit {
+            fraction: ((gone + left * t.fraction) / q.step_s).clamp(0., 1.),
             part: t.part,
             at_m: into(t.point.coords - here.translation.vector),
             normal: into(t.normal),

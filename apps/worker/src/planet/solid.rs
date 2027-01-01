@@ -79,6 +79,7 @@ struct Tree {
 /// One hit on the hull, in body axes.
 #[derive(Debug, Serialize)]
 pub(crate) struct Hit {
+    pub fraction: f64,
     pub part: usize,
     pub at_m: Vec3,
     /// Into the ship.
@@ -459,7 +460,7 @@ fn fracture(bulk: Bulk, blow: &mut Blow, work: f64) {
 /// Mirror the authority's wear only while resolving an actual impact.
 /// A snapped wing takes its hinges along, and the remaining path can still
 /// strike a load-bearing part of the same ship. No wear state is cached.
-struct Joints {
+pub(crate) struct Joints {
     design: Rc<airframe::Design>,
     wear: harm::Harm,
     dry_kg: f64,
@@ -468,29 +469,38 @@ struct Joints {
 impl Joints {
     fn new(q: &Input, dry_kg: f64) -> Result<Self, String> {
         let design = airframe::design(q.parts.get())?;
-        let mut wear = harm::Harm::new(&design.frame, &q.wear, &[], [1.; harm::NODES])?;
+        let mut joints = Self::of(design, &q.wear, dry_kg)?;
         for &i in &q.lost {
-            if let Some(part) = wear.parts.get_mut(i)
+            if let Some(part) = joints.wear.parts.get_mut(i)
                 && part.away == 0
             {
                 part.away = u8::MAX;
             }
         }
+        Ok(joints)
+    }
+    pub(crate) fn of(
+        design: Rc<airframe::Design>,
+        levels: &[harm::Level],
+        dry_kg: f64,
+    ) -> Result<Self, String> {
+        let wear = harm::Harm::new(&design.frame, levels, &[], [1.; harm::NODES])?;
         Ok(Self {
             design,
             wear,
             dry_kg,
         })
     }
-    fn limit(&self, part: usize, normal: Vec3) -> Option<f64> {
+    pub(crate) fn limit(&self, part: usize, normal: Vec3) -> Option<f64> {
         self.design
             .frame
             .break_j(part, self.wear.parts[part], normal, self.dry_kg)
     }
-    fn apply(&mut self, hit: &Hit, parts: &mut Vec<Part>) {
+    pub(crate) fn apply(&mut self, hit: &Hit, parts: &mut Vec<Part>) {
         self.wear.hit(
             &self.design.frame,
             &harm::Hit {
+                fraction: Some(hit.fraction),
                 part: hit.part,
                 at_m: hit.at_m,
                 normal: hit.normal,
@@ -645,6 +655,11 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
             falls = false;
         }
         let hit = Hit {
+            fraction: if q.step_s == 0. {
+                0.
+            } else {
+                (1. - left / q.step_s * (1. - t.fraction)).clamp(0., 1.)
+            },
             part: t.part,
             at_m: body(t.point.coords - here.translation.vector),
             normal,

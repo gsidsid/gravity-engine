@@ -165,10 +165,13 @@ pub(crate) struct Blow {
     pub support_m: f64,
 }
 
-/// A tree or a rock that one part ran into.
+/// A physical strike in the axes of the struck craft.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Hit {
+    /// Time within the step. Older callers report end-of-step blows.
+    #[serde(default)]
+    pub fraction: Option<f64>,
     pub part: usize,
     pub at_m: Vec3,
     /// Points into the craft.
@@ -186,6 +189,7 @@ impl Hit {
     pub fn check(&self, frame: &Frame) -> Result<(), String> {
         let numbers = [self.speed_m_s, self.energy_j, self.width_m];
         if self.part < frame.pieces.len()
+            && self.fraction.is_none_or(|f| (0.0..=1.).contains(&f))
             && self.at_m.iter().all(|v| v.is_finite())
             && (self.normal.norm() - 1.).abs() < 1e-3
             && numbers.iter().all(|v| v.is_finite() && *v >= 0.)
