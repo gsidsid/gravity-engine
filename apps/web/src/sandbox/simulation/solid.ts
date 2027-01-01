@@ -2,6 +2,7 @@ import { bump, bump_nearby, rubble_plan, solid_rock_epoch, solid_rocks } from '.
 import { person } from '../genesis/far.ts'
 import { grow } from '../genesis/grow.ts'
 import { wooded } from '../genesis/natives.ts'
+import { chartVelocity } from '../land/prediction.ts'
 import { offSite } from '../land/rubble.ts'
 import { type Felled, type Hit, type Level, type Pose, type State } from './schema.ts'
 import { decodeSite } from './sites.ts'
@@ -92,15 +93,12 @@ function scout(from: RockSurvey, x: number, z: number, reach: number) {
   }
 }
 
-/** A cold low launch can need dozens of squares on its first thrust.
- * Fill one per idle turn, nearest first, in the same worker as contact.
- * A live step always surveys its complete footprint, even if interrupted. */
-export function launchRocks(world: WorldKey, state: State, over: number, reach: number) {
-  if (world.port || world.theme === 'ocean' || !(over < reach + 2 * largest && reach > 0 && reach <= 64)) return
-  const [x, z] = offsetOn(world.place, state)
+/** Fill one missing square per idle turn, nearest first. A live step
+ * always surveys its complete footprint, even if interrupted. */
+function idleSquares(from: RockSurvey, x: number, z: number, reach: number, limit = Infinity) {
   if (!Number.isFinite(x + z)) return
-  const from = rubbleOf(world, JSON.stringify(world))
   const cells = squares(x, z, reach + largest + square).filter(([, i, j]) => !from.squares.has(i + ' ' + j))
+  if (cells.length > limit) cells.length = limit
   if (!cells.length) return
   let at = 0
   return () => {
@@ -109,6 +107,29 @@ export function launchRocks(world: WorldKey, state: State, over: number, reach: 
     find(from, i, j)
     return at < cells.length
   }
+}
+
+/** A cold low launch can need dozens of squares on its first thrust. */
+export function launchRocks(world: WorldKey, state: State, over: number, reach: number) {
+  if (world.port || world.theme === 'ocean' || !(over < reach + 2 * largest && reach > 0 && reach <= 64)) return
+  const [x, z] = offsetOn(world.place, state)
+  if (!Number.isFinite(x + z)) return
+  return idleSquares(rubbleOf(world, JSON.stringify(world)), x, z, reach)
+}
+
+/** Rising ground can close the last few centimetres under horizontal
+ * flight without any descent. Only extend an existing survey, at most
+ * four missing squares per pilot reply, two cells ahead of the hull. */
+export function approachRocks(world: WorldKey, state: State, over: number, reach: number) {
+  const gap = over - (reach + 2 * largest)
+  if (!rubble || world.port || world.theme === 'ocean' || !(reach > 0 && reach <= 64 && gap >= 0 && gap < .25)) return
+  const [vx, , vz] = chartVelocity(world.place, state)
+  const speed = Math.hypot(vx, vz)
+  if (!(speed > 1 && gap < .01 * speed) || rubble.key !== JSON.stringify(world)) return
+  const [x, z] = offsetOn(world.place, state)
+  const lead = Math.min(1, 2 * square / speed)
+  refresh(rubble)
+  return idleSquares(rubble, x + vx * lead, z + vz * lead, reach, 4)
 }
 
 const grown = new Map<string, number[][]>()

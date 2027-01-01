@@ -82,7 +82,7 @@ test('a cold rock survey yields per square, never replaces a live sweep and foll
     },
   })
   t.after(() => hooks.deregister())
-  const {launchRocks,survey} = await import('../src/sandbox/simulation/solid.ts?cold')
+  const {launchRocks,approachRocks,survey} = await import('../src/sandbox/simulation/solid.ts?cold')
   const world = { theme:'alpine', seed:8, port:false }
   // Hover over the initial square as the planet turns.
   const here = time_s => ({position_m:[(RADIUS+8)*Math.cos(time_s*spin),(RADIUS+8)*Math.sin(time_s*spin),0],time_s})
@@ -133,4 +133,36 @@ test('a cold rock survey yields per square, never replaces a live sweep and foll
   assert.throws(()=>sweep(world), /no ground/)
   fail = false
   assert.deepEqual(sweep(world),cold)
+
+  // Skim just above the rock threshold. Measure movement on the ground
+  // chart, so an inertially moving hover never opens a forecast.
+  const coast = (speed, over=19.1, site=world) => approachRocks(site, {
+    position_m:[RADIUS+over,0,0], velocity_m_s:[0,spin*(RADIUS+over)+speed,0], time_s:0,
+  },over,10)
+  epoch++; known.clear()
+  const before = calls.length
+  assert.equal(coast(0,19),undefined)
+  assert.equal(coast(5),undefined)
+  assert.equal(coast(95,18.99),undefined)
+  assert.equal(coast(95,19.25),undefined)
+  assert.equal(coast(95,19.1,other),undefined)
+  assert.equal(coast(95,19.1,{...world,port:true}),undefined)
+  const crossing=coast(95)
+  assert.equal(calls.length,before)
+  retire.add(before+2)
+  for(let i=1;i<=4;i++){
+    assert.equal(crossing(),i<4)
+    assert.equal(calls.length,before+i)
+    const [x,z]=calls.at(-1)
+    assert.ok(Math.hypot(x+4-16,z+4)<6,'nearest cells two squares ahead')
+  }
+  assert.equal(crossing(),false)
+  assert.equal(calls.length,before+4)
+  assert.deepEqual(sweep(world),cold)
+  assert.ok(cold.every(([id])=>known.has(id)))
+  epoch++
+  const pending=coast(95)
+  assert.ok(pending())
+  warm(other)
+  assert.equal(pending(),false)
 })

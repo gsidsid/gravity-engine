@@ -33,7 +33,7 @@ import {unpack,unseat,grain,soilBytes,seating} from './survey.ts'
 import {decodeSite} from './sites.ts'
 import {neighborOf} from '../view/neighbor.ts'
 import {spread} from '../genesis/natives.ts'
-import {collide,launchRocks,survey,type Bump} from './solid.ts'
+import {approachRocks,collide,launchRocks,survey,type Bump} from './solid.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
 import {storeRoads,takeRoads} from './releasedRoads.ts'
@@ -185,7 +185,7 @@ function aside(){
 // on the way are worked out between the steps, one at a time. It changes no result.
 const AHEAD=2
 let coming=false
-let flightRevision=0,firstRocks:ReturnType<typeof launchRocks>
+let flightRevision=0,idleRocks:((world:WorldKey)=>boolean)|undefined
 function lookAhead(){
  coming=false
  const world=now&&worldFor(now.setup),craft=now?.craft.state
@@ -196,11 +196,11 @@ function lookAhead(){
    return
   }
  }catch(e){lost=e;return}
- if(firstRocks){
+ if(idleRocks){
   try{
-   if(firstRocks()){watchAhead();return}
+   if(idleRocks(world)){watchAhead();return}
   }catch{ /* An uncached square is retried by the live collision sweep. */ }
-  firstRocks=undefined
+  idleRocks=undefined
  }
 }
 function watchAhead(){
@@ -1211,7 +1211,7 @@ self.onmessage=({data:q}:MessageEvent<Request|{kind:'cancel-load'}>)=>{
  if(q.kind==='trees'){trees=q;regrown=true;return}
  // A landing notification can ask for a systems refresh while paused.
  // Flight input or a newer launch takes priority over any speculative work.
- if(q.kind!=='systems'){firstRocks=undefined;flightRevision++}
+ if(q.kind!=='systems'){idleRocks=undefined;flightRevision++}
  if(q.kind==='cancel-load'){incoming.reset();return}
  const selected=flightRevision
  pending=pending.then(async()=>{
@@ -1224,12 +1224,15 @@ self.onmessage=({data:q}:MessageEvent<Request|{kind:'cancel-load'}>)=>{
    if(reply.kind==='tick'){
      const {setup,air,craft}=reply.tick
      if(!aboveSite(setup,air)){
-       if(selected===flightRevision&&(q.kind==='reset'||q.kind==='restore')&&air&&!air.crashed&&!air.landed&&air.ground_m!==undefined){
-         const world=worldFor(setup)
+       const warm=q.kind==='reset'||q.kind==='restore'?launchRocks:
+         q.kind==='pilot'&&q.dt>0&&!reply.tick.hardware?.failed&&!air?.failed?approachRocks:undefined
+       if(selected===flightRevision&&warm&&air&&!air.crashed&&!air.landed&&air.ground_m!==undefined){
          const over=craft.altitude_m-air.ground_m
-         if(world)firstRocks=()=>{
-           firstRocks=launchRocks(world,craft.state,over,reachOf(airframeOf(setup.hull)))
-           return firstRocks?.()??false
+         // Even selection waits for a spare turn after terrain preparation.
+         idleRocks=world=>{
+           const next=warm(world,craft.state,over,reachOf(airframeOf(setup.hull)))
+           idleRocks=next
+           return next?.()??false
          }
        }
        watchAhead()
