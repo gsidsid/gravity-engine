@@ -20,19 +20,23 @@ function paired(name:string,left:boolean,right:boolean){
 export function damageWarning(h?:Hardware){
   const levels=h?.parts
   if(!levels || h.failed)return
-  if(!levels.some(p=>lost(p)||p.damage>=.1))return
+  // The airframe limit is 32 parts. A later control surface can come
+  // off while the same major loss still owns the short cockpit label.
+  const lossMask=levels.reduce((bits,p,i)=>lost(p)?bits|(1<<i):bits,0)
+  if(!lossMask&&!levels.some(p=>p.damage>=.1))return
+  const warning=(title:string,urgent:boolean)=>({title,urgent,lossMask})
   const missing=(id:number)=>lost(levels[id])
   const wings=paired('wing',missing(9),missing(10))
   const engines=paired('engine',missing(nacelleIds[0]),missing(nacelleIds[1]))
   const major=[wings,engines,missing(0)?'Centre engine':undefined].filter(Boolean)
-  if(major.length)return {title:major.join(' · ')+' lost',urgent:true}
+  if(major.length)return warning(major.join(' · ')+' lost',true)
   for(const [name,a,b] of pairs){
     const parts=paired(name,missing(a),missing(b))
-    if(parts)return {title:parts+' lost',urgent:true}
+    if(parts)return warning(parts+' lost',true)
   }
   const index=levels.findIndex(lost)
-  if(index>=0)return {title:(singles[index]??'Part')+' lost',urgent:false}
-  return {title:'Airframe damage',urgent:false}
+  if(index>=0)return warning((singles[index]??'Part')+' lost',false)
+  return warning('Airframe damage',false)
 }
 
 export function damageReport(h?:Hardware){

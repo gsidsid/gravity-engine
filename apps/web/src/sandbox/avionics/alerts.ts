@@ -1,4 +1,5 @@
-import { airAt, dryOf, type Air, type Tick } from '../simulation/schema.ts'
+import { airAt, massWithoutFuel, type Air, type Tick } from '../simulation/schema.ts'
+import { liftReserve } from '../simulation/installation.ts'
 import { equipment } from './vehicle.ts'
 import { clearance, fuelFraction } from './telemetry.ts'
 import { body, clamp, dot, surfaceVelocity, unit } from '../simulation/frames.ts'
@@ -39,6 +40,8 @@ export type Warning = {
   quiet: boolean
   /** The condition has cleared but the panel still holds the message. */
   cleared?: boolean
+  /** All lost assemblies and controls, including those behind the top line. */
+  lossMask?: number
   confirmMs?: number
 }
 export type Warnings = readonly Warning[]
@@ -51,7 +54,7 @@ export const warningLabel = (w: Warning, mixed: boolean) =>
 const priority = (w: Warning) => w.cleared ? 5 : w.quiet ? 4 :
   (w.acknowledged ? 2 : 0) + (w.urgent ? 0 : 1)
 
-const identity=(w:Pick<Warning,'code'|'title'>)=>w.code==='damage'?w.title:w.code
+const identity=(w:Warning)=>w.code==='damage' ? w.lossMask ?? w.title : w.code
 const family=(code:WarningCode)=>code.startsWith('sea')||code.startsWith('shoal')?'sea':
   code==='dry'||code==='critical'||code==='reserve'?'fuel':
   code==='jets'||code==='trim'?'rcs':code
@@ -149,7 +152,7 @@ function waterApproach(t: Tick, a: Air, closing: number): WarningCode {
 export function flightMonitor(policy = standardAlerts,clock=()=>performance.now()) {
   let active: Warnings = []
   const lamps=panelLamps()
-  const mutedUntil=new Map<string,number>()
+  const mutedUntil=new Map<string|number,number>()
   let indication:Warnings=[],lastPanel:Warnings=[],nextExpiry=Infinity
   const muted=(w:Warning,now:number)=>(mutedUntil.get(identity(w))??-Infinity)>now
   function refresh(list:Warnings,now:number){
@@ -203,10 +206,11 @@ export function flightMonitor(policy = standardAlerts,clock=()=>performance.now(
       const timeToGo = h / Math.max(.01, closing)
       const lateGear = fit.gear && gear < 1 &&
         (!t.systems?.switches.down || timeToGo < (1 - gear) * fit.gear.travelS + .4)
-      const mass = dryOf(t.setup, t.hardware) + (t.setup.shield ?? 0) + t.craft.state.fuel_kg
+      const mass = massWithoutFuel(t.setup, t.hardware, air) + t.craft.state.fuel_kg
       const rated = fit.airControl ? fit.engines.liftN : fit.engines.mainN
-      const installed = fit.airControl ? t.hardware?.pod?.integrity : t.hardware?.thrust_fraction
-      const braking = Math.max(1, rated * (installed ?? 1) / mass - 9.81)
+      const installed = fit.airControl ? liftReserve(t.hardware) : t.hardware?.thrust_fraction ?? 1
+      const powered = t.craft.state.fuel_kg > 0 ? installed : 0
+      const braking = Math.max(1, rated * powered / mass - 9.81)
       const stop = closing * (.8 + closing / (2 * braking))
       const urgent = (cannotLand || lateGear) && (
         closing > .3 && (timeToGo < limit('terrain', policy.terrainS) || h < stop) ||
@@ -226,8 +230,7 @@ export function flightMonitor(policy = standardAlerts,clock=()=>performance.now(
     else if (ratio <= limit('critical', policy.critical)) add('critical', true)
     const damage = t.setup.vehicle==='kestrel' && damageWarning(t.hardware)
     if (damage) {
-      // A second lost engine must rearm a previously silenced warning.
-      const acknowledged = !!active.find(w=>w.code==='damage' && w.title===damage.title)?.acknowledged
+      const acknowledged = active.some(w=>w.code==='damage' && w.lossMask===damage.lossMask && w.acknowledged)
       next.push({code:'damage',...damage,acknowledged,quiet:false})
     }
     if (t.pose.rcs_kg <= 0) add('trim')
@@ -245,7 +248,7 @@ export function flightMonitor(policy = standardAlerts,clock=()=>performance.now(
     }
     const same = next.length === active.length && next.every((v, i) =>
       v.code === active[i].code && v.quiet === active[i].quiet && v.title === active[i].title &&
-      v.confirmMs===active[i].confirmMs)
+      v.confirmMs===active[i].confirmMs && v.lossMask===active[i].lossMask)
     if (!same) active = next
     const now=clock()
     active=refresh(active,now)

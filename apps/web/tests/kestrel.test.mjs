@@ -124,6 +124,33 @@ test('acknowledging a later warning leaves an earlier one on its original timer'
   assert.ok(m.panel().every(w=>!w.acknowledged))
 })
 
+test('a second lost control rearms the damage lamp even when the wing still owns the title',()=>{
+  let now=0
+  const m=flightMonitor(standardAlerts,()=>now)
+  const parts=Array.from({length:19},()=>({damage:0}))
+  const sample=()=>{
+    m.sample({...sensors(),hardware:{parts}})
+    return m.panel()
+  }
+  parts[9].away=parts[13].away=1
+  const wing=sample()
+  assert.equal(sounding(wing).title,'Left wing lost')
+  m.silence(wing)
+  now=500
+  parts[14].damage=.42
+  assert.equal(code(sample()),undefined,'ordinary wear cannot reset the mute')
+  parts[14].away=2
+  const control=sample()
+  assert.equal(control.length,1)
+  assert.equal(sounding(control).title,'Left wing lost')
+  assert.ok(sounding(control).urgent)
+  m.silence(control)
+  now=60_000
+  assert.equal(code(sample()),undefined,'the first timer cannot expire the second mute')
+  now=60_500
+  assert.equal(code(m.panel()),'damage')
+})
+
 test('the overhead lamp follows the sounding hazard when a silenced emergency overlaps a caution',()=>{
   let now=0
   const m=flightMonitor(standardAlerts,()=>now)
@@ -241,6 +268,16 @@ test('radar altitude, stable flare, gear lock time, rising terrain and hysteresi
   m.sample(sensors({ height: 35, speed: 90 }))
   assert.equal(code(m.sample(sensors({ time: .4, ground: 149, height: 26, speed: 90 }))), 'terrain')
   assert.deepEqual(m.sample({ ...sensors(), air: undefined }), [])
+})
+
+test('pull-up uses the remaining lift margin and cannot count thrust from an empty tank',()=>{
+  const falling={height:80,rate:-20}
+  const alarm=(fuel,integrity)=>code(flightMonitor().sample({
+    ...sensors({...falling,fuel}),hardware:{pod:{integrity}},
+  }))
+  assert.equal(alarm(1350,1),undefined)
+  assert.equal(alarm(1350,.4),'terrain')
+  assert.equal(alarm(0,1),'terrain')
 })
 
 test('audio cadence uses the audio clock and cancels scheduled tones', () => {
