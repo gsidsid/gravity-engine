@@ -89,6 +89,8 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
     restoreAxis,
     finishHeights,
     placeWater: water.place,
+    hasPool: water.hasPool,
+    liquidAt: water.liquidAt,
     release(tile: Drawn) {
       const slot = held.of.get(tile)
       if (slot !== undefined) {

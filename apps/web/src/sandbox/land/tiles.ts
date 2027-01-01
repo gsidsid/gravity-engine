@@ -455,7 +455,7 @@ export function createTiles(
     if (d.position) for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
     let live = heights
     n.drawn = {
-      level: n.level, x: n.x, z: n.z, shape: d.shape,
+      level: n.level, x: n.x, z: n.z, shape: d.shape, climate: d.climate,
       get heights() { return this.spring?.read() ?? live },
       set heights(value) { live = value },
     }

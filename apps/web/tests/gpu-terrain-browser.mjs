@@ -12,7 +12,7 @@ import { fragmentSource } from '../src/sandbox/land/appearance.wgsl.ts'
 // inputs. Read every output so a missing draw or routing error cannot look
 // like successful simplification. The direct controls are physical inputs,
 // e.g. a flooded vs dry wood, not a second implementation of the shader.
-export async function exercise({ engine, scene, fragment, Matrix, RawTexture, RawTexture2DArray, Constants, ShaderLanguage }, air = false, profiles) {
+export async function exercise({ engine, scene, fragment, Matrix, RawTexture, RawTexture2DArray, Constants, ShaderLanguage }, air = false, profiles, pool) {
   const index = engine.createIndexBuffer([0,1,2,0,2,3])
   const corners = [[-1,-1],[1,-1],[1,1],[-1,1]]
   const uv = [0,0,0,0]
@@ -33,7 +33,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
     forest:texel(187,160,131,37), forestKinds:texel(44,83,41,130),
     crags:new RawTexture2DArray(Uint8Array.of(168,133,170,210,135,115,166,104),1,1,2,
       Constants.TEXTUREFORMAT_RGBA,scene,false,false,1),
-    terrain:zero, guideways:zero,
+    terrain:zero, guideways:zero, ...(pool ? {poolWake:zero} : {}),
   }
   // Orthogonal flyover, height goes to clip-space Z.
   const vp = Matrix.FromArray([1,0,0,0, 0,0,1,0, 0,1,0,0, 0,0,0,1])
@@ -44,7 +44,8 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
     const program = await fragment({
       name: tiled ? 'Terrain • streamed' : 'Terrain • contact',
       vertexShader:vertexSource, source:fragmentSource, shaderLanguage:ShaderLanguage.WGSL,
-      defines:['#define GLOBE',air ? '#define TERRAIN_AIR' : '#define STREETS','#define SHORE 0.0',tiled ? '#define TILED' : '#define CONTACT_GROUND'],
+      defines:['#define GLOBE',air ? '#define TERRAIN_AIR' : '#define STREETS','#define SHORE 0.0',tiled ? '#define TILED' : '#define CONTACT_GROUND',
+        ...(pool ? ['#define POOL_WASH'] : [])],
       outputs:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
       width:12, height:12, attributeNames:fields, samplers:Object.keys(textures),
     })
@@ -70,7 +71,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
       damp:{rain:true}, covered:{rain:true,roof:240}, wash:{rain:true,tide:2}, frozen:{rain:true,cold:true},
     })
     for (const [key, settings] of Object.entries(cases)) {
-      if (!tiled && settings.depth) continue
+      if (!tiled && settings.depth && !pool) continue
       const { height=.5, range=60, east=0, along=0, normal=[0,1,0], cold, woods=0 } = settings
       const data = {
         climate:[settings.moist ?? .72,.07,tiled ? ((cold ? 260 : 298) - 200) / 127.5 : cold ? 260 : 298,woods],
@@ -124,6 +125,12 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
         for (const [name,v] of Object.entries(meadowFrame(settings.place))) effect.setFloat4(name,...v)
         if (settings.wind) effect.setFloat4('prevailing',...settings.wind)
         if (settings.field) effect.setTexture('skin',detail)
+        if (pool) {
+          effect.setTexture('terrain',pool.terrain)
+          effect.setTexture('poolWake',settings.wake ?? pool.wake)
+          effect.setFloat3('poolAtlas',...(settings.atlas ?? [0,0,0]))
+          effect.setFloat4('poolBlast',...(settings.blast ?? [0,0,0,0]))
+        }
         effect.setFloat2('lay',1,0)
         effect.setFloat('viewDistance',70000)
         if (profiles) {

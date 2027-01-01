@@ -40,7 +40,7 @@ type TileFields = {
    * vertex of the grid, for whatever is placed on the ground. */
   crest: Int8Array
   /** Per vertex: share of the range's full height, how much this is a cliff,
-   * share of the ground under fallen rock, and one unused byte. */
+   * share of the ground under fallen rock, and signed still-water depth. */
   shape: Uint8Array
   /** Meadow, forest, riparian, steppe. */
   pasture: Uint8Array

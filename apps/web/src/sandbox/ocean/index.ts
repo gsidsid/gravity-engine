@@ -282,9 +282,9 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   let above: ((x: number, z: number, reach: number, floor: number) => boolean) | undefined
   const fromScreen = new Matrix()
   const hidden = (state: OceanFrame) => {
-    const camera = scene.activeCamera
+    const camera = scene.activeCamera, env = state.tick?.air?.environment
     if (!camera || !above || !shelf || detailActive || state.clearance < 200 || state.contact ||
-        state.power || state.tick?.air?.environment?.water || scene.activeCameras?.length) return false
+        state.power || (env?.water && !env.pool_m) || scene.activeCameras?.length) return false
     camera.getViewMatrix().getRotationMatrixToRef(fromScreen)
     const eye = camera.globalPosition
     if (Math.hypot(eye.x, eye.z) > 300) return false
@@ -364,7 +364,9 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     }
     if (contact) point.set(contactAt.x - offset[0], contactAt.y - offset[1])
     else point.setAll(0)
-    const wash = spindrift.update(state, packed, blasts())
+    // A flooded terrace may be visible along with the ocean. Its hull
+    // and thrusters disturb only the upper water surface.
+    const wash = spindrift.update(state, packed, state.tick?.air?.environment?.pool_m ? [] : blasts())
     wind.set(...state.wind)
     const strength = contact ? Math.min(1.68, 0.43 + Math.abs(contact.speed) * 0.084) : 0
     impact.set(age, strength, contactHeight, clearance)

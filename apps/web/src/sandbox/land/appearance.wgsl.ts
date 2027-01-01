@@ -2,6 +2,7 @@ import { routes } from '../districts/routes.wgsl.ts'
 import { encodeNormal } from '../light/normal.wgsl.ts'
 import { roofSize, roofTexel, tints } from '../genesis/forest.ts'
 import { extinction } from './extinction.wgsl.ts'
+import { inland } from './inland.wgsl.ts'
 import { meadow } from './meadow.wgsl.ts'
 import { relief } from './relief.wgsl.ts'
 import { pool, terrainInputs } from './surface.wgsl.ts'
@@ -277,6 +278,7 @@ ${relief}
 ${canopy}
 ${paving}
 ${extinction}
+${inland}
 
 fn reflected(n: vec3f, surface: Surface, range: f32) -> vec3f {
   let sun = max(0.,dot(n, uniforms.sun)) * surface.sun;
@@ -318,8 +320,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #else
   let pooled = fragmentInputs.site.w;
 #endif
-  // Finish implicit derivatives above. An opaque lake still receives
-  // the shadow map, but needs no soil or relief below its surface.
+  // Finish implicit derivatives above. Deep water receives shadows
+  // and computes its bed colour directly from the survey.
   let light = fragmentInputs.illumination;
   let plain = Surface(vec3f(.116,.098,.076),vec3f(0.),.88,light.x,light.y,0.,0.);
   var surface = plain;
@@ -341,15 +343,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #endif
   }
   if (pooled > -.09) {
-    let water = lake * (1. - crowns);
-    let lid = 1. - smoothstep(272.,274.,fragmentInputs.biome.z);
-    let shallow = 1. - smoothstep(.012,.39,pooled);
-    let marsh = mix(vec3f(.017,.036,.035),vec3f(.046,.052,.025) * (.66 + .77 * mid.w),shallow);
-    let tint = mix(marsh,vec3f(.318,.43,.5),lid);
-    surface.tone = mix(surface.tone,tint,water);
-    surface.roughness = mix(surface.roughness,mix(.09 + .17 * shallow,.28,lid),water);
-    surface.slope = mix(surface.slope,vec3f(.032 * (fine.x - .5),0.,.032 * (fine.y - .5)),water);
-    surface.water = water * (1. - lid);
+    flooded(p.xz,pooled,lake,1.-crowns,view,dx.xz,dy.xz,mid,fine,&surface);
   }
   // Absorb rain in bare ground at its own material scale. The weather
   // pass gets only the fraction of open water with a resolvable edge.

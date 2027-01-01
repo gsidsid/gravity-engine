@@ -26,6 +26,8 @@ type Frame = Pick<OceanFrame, 'offset' | 'wind' | 'time'>
 
 type Chine = Omit<Impact,'kind'> & {kind:'hull'; trail: Point}
 type Source = Impact | Chine
+export type DepthAt = (x:number,z:number) => number
+export type SprayLevel = (x:number,z:number) => number | undefined
 
 /** A successful ditch slows to a stop on buoyancy. Reaching that state
  * is not a new impact. Retain the short, radial splash for real wrecks. */
@@ -70,7 +72,8 @@ function displacement(t: Tick, hits: Source[]) {
 
 export function emitters(frame: OceanFrame): readonly Source[] {
   const { tick, clearance, power } = frame
-  if (frame.contact || tick?.air?.environment?.water === false) return []
+  const env = tick?.air?.environment
+  if (frame.contact || env?.water === false || env?.pool_m) return []
   if (tick) {
     const hits: Source[] = impingement(tick, clearance, power)
     displacement(tick,hits)
@@ -80,6 +83,25 @@ export function emitters(frame: OceanFrame): readonly Source[] {
   return force > 0.001
     ? [{ east: 0, south: 0, force, radius: 1.55 + 0.115 * clearance, kind: 'drive', u: 0, w: 0 }]
     : []
+}
+
+/** Unlike open sea, opposite jets can strike different shores of the
+ * same narrow channel. Receive each source on its own visible triangle. */
+export function inlandEmitters(frame: OceanFrame, depthAt: DepthAt) {
+  const { tick, offset:[x,z] } = frame
+  if (!tick || frame.contact || frame.clearance>98) return []
+  const hits: Source[] = impingement(tick,frame.clearance,frame.power)
+  if (tick.air?.environment?.pool_m) displacement(tick,hits)
+  let count = 0
+  for (const hit of hits) {
+    const depth = depthAt(x + hit.east,z + hit.south)
+    if (!(depth>0)) continue
+    // A thin film entrains fewer drops than the full water column.
+    hit.force *= Math.min(1,depth/.24)
+    hits[count++] = hit
+  }
+  hits.length = count
+  return hits
 }
 
 export class Wash {
@@ -243,7 +265,7 @@ export class Wash {
   }
 
   // Rings run out from all exhaust together. They start and die within a second.
-  private follows(hits: readonly Source[], blasts: readonly Blast[], dt: number) {
+  private follows(hits: readonly Source[], blasts: readonly Blast[], dt: number, x:number, z:number) {
     let weight = 0,
       east = 0,
       south = 0,
@@ -260,9 +282,16 @@ export class Wash {
       add(x, z, 2 + 0.3 * height, Math.min(1, (push / height / 25) ** 2))
     const ease = 1 - Math.exp(-dt / 0.6)
     if (weight > 0) {
-      const at = [east / weight, south / weight, size / weight],
-        share = this.stir[3] > 0.01 ? ease : 1
+      const at = [east / weight, south / weight, size / weight]
+      // A separate ignition on a distant bank must not sweep old waves
+      // all the way across the channel.
+      if (Math.hypot(at[0]-this.stir[0],at[1]-this.stir[1]) > at[2]+this.stir[2]) this.stir[3] = 0
+      const share = this.stir[3] > 0.01 ? ease : 1
       for (let i = 0; i < 3; i++) this.stir[i] += (at[i] - this.stir[i]) * share
+    } else if (this.stir[3] > .01) {
+      // Hold the last pressure source on the water as the ship departs.
+      this.stir[0] += this.x - x
+      this.stir[1] += this.z - z
     }
     this.stir[3] += (Math.min(1, 1.6 * Math.sqrt(weight)) - this.stir[3]) * ease
   }
@@ -313,7 +342,7 @@ export class Wash {
       }
   }
 
-  private eject(hit: Source, state: Frame, waves: readonly number[], fraction: number) {
+  private eject(hit: Source, state: Frame, waves: readonly number[], fraction: number, level?: SprayLevel) {
     const [x, z] = state.offset
     const speed = Math.sqrt(
       Math.min(1, hit.force * (hit.kind === 'drive' ? 3 : hit.kind === 'lift' ? 4 : 1)),
@@ -324,7 +353,9 @@ export class Wash {
     const east = this.x + fraction * (x - this.x) + hit.east + Math.cos(turn) * r
     const south = this.z + fraction * (z - this.z) + hit.south + Math.sin(turn) * r
     const born = this.last + fraction * (state.time - this.last)
-    let height = 0
+    // An edge of the spray cone can extend onto dry ground or ice.
+    let height = level ? level(east,south) : 0
+    if (height === undefined) return
     for (let j = 0; j < waves.length; j += 4) {
       const angle = (east - x) * waves[j] + (south - z) * waves[j + 1] + waves[j + 3]
       height += waves[j + 2] * Math.sin(angle)
@@ -351,7 +382,7 @@ export class Wash {
     this.next = (this.next + 1) % particles
   }
 
-  update(state: Frame, hits: readonly Source[], waves: readonly number[], blasts: readonly Blast[] = []) {
+  update(state: Frame, hits: readonly Source[], waves: readonly number[], blasts: readonly Blast[] = [], level?: SprayLevel) {
     const { time, offset, wind } = state
     const [x, z] = offset
     this.emitted = false
@@ -390,7 +421,7 @@ export class Wash {
     }
     const steps = Math.max(1, Math.ceil(distance / 1.35))
     const whip = this.whipped(dt / steps)
-    this.follows(hits, blasts, dt)
+    this.follows(hits, blasts, dt, x, z)
     for (const blast of blasts) {
       this.lastJet = time
       // The reach is wide, so a few places along the way are enough.
@@ -422,7 +453,7 @@ export class Wash {
         let target = this.random() * force
         let at = 0
         while (at < hits.length - 1 && target > hits[at].force) target -= hits[at++].force
-        this.eject(hits[at], state, waves, (i + 1 - this.owed) / amount)
+        this.eject(hits[at], state, waves, (i + 1 - this.owed) / amount, level)
       }
       this.owed += amount - count
     }

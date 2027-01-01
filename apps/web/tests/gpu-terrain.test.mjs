@@ -59,3 +59,96 @@ if (process.argv.includes('--gpu')) test('both terrain grids shade local climate
   assert.ok(rows['tile.pond'].base[3] < dry.base[3] * .5)
   assert.ok(rows['tile.probe'].light[0] > 0)
 })
+
+if (process.argv.includes('--gpu')) test('both terrain grids carry moving, refracting pools and accept only local lift wash', async () => {
+  const probe = await withGPU(async () => {
+    const { scene, Vector3, RawTexture } = window.fixture
+    const { exercise } = await import('/tests/gpu-terrain-browser.mjs')
+    const { waterPeriod } = await import('/src/sandbox/land/inland.wgsl.ts')
+    const { footings } = await import('/src/sandbox/land/footings.ts')
+    const { inlandWater } = await import('/src/sandbox/ocean/inland.ts')
+    const { inlandEmitters } = await import('/src/sandbox/ocean/wash.ts')
+    const { quads } = await import('/src/sandbox/land/tile.ts')
+    // A real depth page, including its shoal. Both grids must find the
+    // same bed on either side of a landing patch at every phase.
+    const bank = footings(scene)
+    const side = quads+1
+    const shape = new Uint8Array(side*side*4), climate = new Uint8Array(shape.length).fill(196)
+    for (let i=0; i<side*side; i++) shape[4*i+3] = i%side < 48 ? 151 : 80
+    bank.show([{x:0,z:0,level:-2,shape,climate,heights:new Float32Array(side*side).fill(.5)}])
+    bank.placeWater(-64,-64)
+    const water = inlandWater(scene,bank.liquidAt,() => 147)
+    const h = Math.SQRT1_2, up = new Vector3(0,1,0)
+    const tick = {
+      craft:{altitude_m:154, state:{position_m:[6371154,0,0],fuel_kg:1234}},
+      air:{ground_m:147,environment:{water:true,pool_m:bank.liquidAt(64,64),wind_m_s:[0,0,0]}},
+      systems:{switches:{rcs:false}},pose:{attitude_xyzw:[0,0,-h,h],jets:[0,0,0],rcs_kg:0},
+      actuators:{main:0,ventral:0,trim:[0,0,0],vanes:[0,0]},
+    }
+    let wake, atlas, blast
+    const ground = {hasPool:bank.hasPool,setPoolWake(map,x,z,scale,stir) {
+      wake=map
+      atlas=map && [x,z,scale]
+      blast=stir?.asArray()
+    }}
+    const run = t => water.update(ground,tick,t,64,64,0,0,up,0)
+    run(0)
+    const mist = () => scene.getMeshByName('Inland spray')
+    const idle = !mist()
+    tick.actuators.ventral=.78
+    for (let i=1;i<=40;i++) run(i/30)
+    const sprayed = mist()?.isEnabled() && mist().forcedInstanceCount
+    const source = inlandEmitters({tick,offset:[64,64],clearance:7,power:0},bank.liquidAt)[0]
+    const east = 64+source.east, along = 64+source.south
+    const patch = {field:true,east,along,depth:bank.liquidAt(east,along),wind:[0,0,0,8]}
+    const pool = {terrain:bank.texture,wake}
+    const foam = {...patch,atlas,blast}
+    const ring = {...foam,east:76,along:64}
+    // Equal momentum and foam at both origins. The extra noise bytes are
+    // different there, as when the real field rolls by twelve cells.
+    const row = new Uint8Array(256*4)
+    for(let x=0;x<256;x++) row.set([96,144,255*(x>134),255*(x<134)],4*x)
+    const varied = RawTexture.CreateRGBATexture(row,256,1,scene,false,false,2)
+    const centre = {...ring,wake:varied}
+    water.restart(ground)
+    const clear = !mist()?.isEnabled() && !wake && !blast
+    const rows = await exercise(window.fixture,false,{
+      still:patch, moved:{...patch,wind:[0,0,.33,8]}, held:patch,
+      wrapped:{...patch,wind:[0,0,waterPeriod,8]},
+      ice:{...patch,cold:true}, icy:{...foam,cold:true,wind:[0,0,.33,8]},
+      centre, shifted:{...centre,atlas:[76,64,1/256]},
+      front:ring, absent:{...ring,blast:undefined}, cycle:{...ring,wind:[0,0,waterPeriod,8]},
+      wash:foam, clear:{...patch,atlas:wake ? atlas : undefined},
+      shoal:{...patch,east:104,depth:bank.liquidAt(104,along)},
+      shore:{...foam,east:104,depth:bank.liquidAt(104,along)},
+    },pool)
+    varied.dispose()
+    bank.texture.dispose()
+    water.dispose()
+    return {rows,idle,sprayed,clear}
+  })
+  const { rows } = probe
+  assert.ok(probe.idle && probe.sprayed > 30 && probe.clear,'spray allocation, launch or reset failed')
+  const high = row => row.slope.slice(0,2)
+  for (const grid of ['tile','contact']) {
+    const at = name => rows[grid + '.' + name]
+    assert.deepEqual(at('still'),at('held'))
+    assert.deepEqual(high(at('still')),high(at('wrapped')))
+    assert.notDeepEqual(high(at('still')),high(at('moved')))
+    assert.deepEqual(at('ice'),at('icy'))
+    assert.deepEqual(at('still'),at('clear'))
+    assert.deepEqual(at('shoal'),at('shore'))
+    assert.deepEqual(at('centre'),at('shifted'),grid+' foam jumped on recenter')
+    assert.notDeepEqual(high(at('front')),high(at('absent')),grid+' lost the radial pressure wave')
+    assert.deepEqual(at('front'),at('cycle'),grid+' broke the phase wrap')
+    assert.ok(at('shoal').base[0] > at('still').base[0]+.045,grid+' lost the shallow bed')
+    assert.ok(at('wash').base[0] > at('still').base[0]+.1,grid+' lost entrained foam')
+    assert.ok(at('wash').base[3] > at('still').base[3]+.08,grid+' has glossy foam')
+    assert.equal(Math.round(255*at('wash').meta[3]),5)
+    assert.equal(Math.round(255*at('ice').meta[3]),1)
+  }
+  for (const name of ['still','moved','ice','wash','front','shoal']) {
+    assert.deepEqual(rows['tile.'+name].base,rows['contact.'+name].base,name+' changed at the contact rim')
+    assert.deepEqual(high(rows['tile.'+name]),high(rows['contact.'+name]),name+' slope changed at the contact rim')
+  }
+})

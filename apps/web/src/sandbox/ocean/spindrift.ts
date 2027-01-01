@@ -9,12 +9,12 @@ import { spray } from './spray.wgsl'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { cells, emitters, particles, span, Wash, type Blast } from './wash.ts'
+import { cells, emitters, particles, span, Wash, type Blast, type SprayLevel } from './wash.ts'
 import type { OceanFrame } from './waves.ts'
 
-export function createSpindrift(scene: Scene, root: TransformNode, water: ShaderMaterial, life?: number) {
+export function createSpindrift(scene: Scene, root: TransformNode, water?: ShaderMaterial, life?: number) {
   const wake = new Wash(life)
-  const mesh = new Mesh('Entrained water', scene)
+  const mesh = new Mesh(water ? 'Entrained water' : 'Inland spray', scene)
   const seed = new Float32Array(particles * 3)
   let s = 9397
   const random = () => (s = (s * 16807) % 2147483647) / 2147483647
@@ -34,7 +34,7 @@ export function createSpindrift(scene: Scene, root: TransformNode, water: Shader
     Texture.BILINEAR_SAMPLINGMODE,
   )
   map.wrapU = map.wrapV = Texture.WRAP_ADDRESSMODE
-  water.setTexture('washMap', map)
+  water?.setTexture('washMap', map)
   const shader = overlay('Suspended spray', scene, spray, {
     attributes: ['position', 'seed', 'launch', 'impulse', 'carried'],
     uniforms: ['worldView', 'projection', 'origin', 'sun', 'air'],
@@ -65,12 +65,16 @@ export function createSpindrift(scene: Scene, root: TransformNode, water: Shader
     lastX = NaN,
     lastZ = NaN
   return {
+    map, stir,
+    get east() { return wake.east },
+    get south() { return wake.south },
     restart() {
       last = NaN
       wake.restart()
       mesh.setEnabled(false)
     },
-    update(frame: OceanFrame, waves: readonly number[], blasts: readonly Blast[] = []) {
+    update(frame: OceanFrame, waves: readonly number[], blasts: readonly Blast[] = [],
+           pool?: { hits: ReturnType<typeof emitters>; level: SprayLevel }) {
       const {
         offset: [x, z],
         time,
@@ -80,7 +84,7 @@ export function createSpindrift(scene: Scene, root: TransformNode, water: Shader
         last = time
         lastX = x
         lastZ = z
-        wake.update(frame, emitters(frame), waves, blasts)
+        wake.update(frame, pool?.hits ?? emitters(frame), waves, blasts, pool?.level)
         if (wake.active) map.update(wake.pixels)
         if (wake.emitted) {
           mesh.forcedInstanceCount = wake.count
@@ -95,8 +99,10 @@ export function createSpindrift(scene: Scene, root: TransformNode, water: Shader
           .setVector3('origin', origin.set(x - wake.originX, time - wake.start, z - wake.originZ))
           .setVector2('air', air.set(wake.airX, wake.airZ))
           .setVector3('sun', sun)
-      water.setVector4('stir', stir.set(...(wake.stir as [number, number, number, number])))
-      water.setVector3('washOrigin', place.set(x - wake.east, z - wake.south, 1 / span))
+      // Open-sea vertices are vessel-relative. The bank mesh uses the chart.
+      if (pool) stir.set(x+wake.stir[0],z+wake.stir[1],wake.stir[2],wake.stir[3])
+      water?.setVector4('stir', stir.set(...(wake.stir as [number, number, number, number])))
+      water?.setVector3('washOrigin', place.set(x - wake.east, z - wake.south, 1 / span))
       return wake.active ? 1 : 0
     },
     dispose() {

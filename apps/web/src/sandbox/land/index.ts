@@ -52,6 +52,7 @@ import { sharedSurvey } from './shared'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { vertexSource } from './surface.wgsl.ts'
 import { fragmentSource } from './appearance.wgsl.ts'
+import { waterPeriod } from './inland.wgsl.ts'
 import { pipelineOf } from '../light/pipeline'
 
 export type { LandDetail } from './detail'
@@ -249,6 +250,9 @@ export function createLand(
   let contactShare = 0
   let lastClearance: number | undefined
   const aperture = new Vector4()
+  const inland = !!(data.globe && ledger)
+  const poolAtlas = new Vector3(), poolBlast = new Vector4()
+  let poolWake: RawTexture | undefined
   // The lit ocean has the full survey, even when its wide outer strips
   // have given way to a settled, finer grid. Share the live footprint.
   const contactBand = rays && data.theme !== 'ice' && data.sea !== undefined ? new Vector4() : undefined
@@ -266,6 +270,7 @@ export function createLand(
       'shoreLevel',
       ...(openCountry ? airUniforms : []),
       'waterLimits',
+      ...(inland ? ['poolAtlas','poolBlast'] : []),
       'shelterAt',
       'lay',
       'season',
@@ -294,6 +299,7 @@ export function createLand(
           ...(tiled && axis && pipeline ? ['#define TILE_STREAM'] : []),
           ...(cut ? ['#define CUT'] : []),
           ...(openCountry ? ['#define TERRAIN_AIR'] : []),
+          ...(inland ? ['#define POOL_WASH'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
@@ -317,6 +323,7 @@ export function createLand(
           'gravel',
           'strewn',
           'pebbled',
+          ...(inland ? ['poolWake'] : []),
           ...(duff ? ['litter', 'loam'] : []),
           ...(guide ? ['guideways'] : []),
         ],
@@ -324,6 +331,7 @@ export function createLand(
     )
     surfaceMaterial(slopes, 'ground')
     slopes.setFloat('shoreLevel', data.sea ?? 0)
+    if (inland) slopes.setTexture('poolWake',open).setVector3('poolAtlas',poolAtlas).setVector4('poolBlast',poolBlast)
     if (site) {
       const [x, z, width, depth] = site.apron
       slopes
@@ -370,6 +378,16 @@ export function createLand(
   const contact = geology('Contact ecology')
   const tileMaterials = [slopes]
   const contacts = [contact]
+  function setPoolWake(map?:RawTexture, x=0, z=0, scale=0, blast?:Vector4) {
+    if (!inland) return
+    poolAtlas.set(x,z,scale)
+    if (blast) poolBlast.copyFrom(blast)
+    else poolBlast.setAll(0)
+    if (poolWake === map) return
+    poolWake = map
+    slopes.setTexture('poolWake',map ?? open)
+    contact.setTexture('poolWake',map ?? open)
+  }
   // Prefer the fine surface at coplanar overlap without displacing any
   // sampled height. This keeps the outer 4m cells free of depth stripes.
   for (const material of contacts) {
@@ -536,6 +554,7 @@ export function createLand(
   const sky = Vector3.FromArray(colors[data.theme]),
     air = new Vector3(),
     wind = new Vector4(),
+    surfaceWind = new Vector4(),
     direction = new Vector2()
   const materials: ShaderMaterial[] = []
   const curvature = fall(1, bodyOf(data).radius_m)
@@ -728,13 +747,16 @@ export function createLand(
       time,
       Math.hypot(east, south),
     )
+    // Fold the scrolling phase before converting to 32-bit shader time.
+    // Leaves and blowing snow use their original, continuous clock.
+    surfaceWind.set(0,0,time % waterPeriod,wind.w)
     direction.set(east, south).normalize()
     air.set(weather.cloud, weather.precipitation, weather.visibility_m * 0.001)
     for (const material of materials)
       material
         .setVector2('direction', direction)
         .setVector3('sun', sun)
-        .setVector4('prevailing', wind)
+        .setVector4('prevailing', material === slopes || material === contact ? surfaceWind : wind)
         // Counts pictures, not time: a paused world still gets its smooth edges.
         .setFloat('tick', scene.getFrameId() % 64)
         .setVector3('climateAir', air)
@@ -798,6 +820,9 @@ export function createLand(
     },
     /** Heights of the drawn tiles, for whatever meets the ground. */
     heights: ledger?.texture,
+    hasPool: ledger?.hasPool,
+    liquidAt: ledger?.liquidAt,
+    setPoolWake,
     // Start the orbital fade only after the atlas has a displayed grid.
     get basin() { return terrain?.owner === root && terrain.tiles.handoff.shown.size ? basin : undefined },
     above: tiles?.above,

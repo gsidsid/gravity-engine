@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { frequency, seas } from '../src/sandbox/ocean/liquids.ts'
-import { cells, emitters, foamLife, particles, span, Wash, waterStrike } from '../src/sandbox/ocean/wash.ts'
+import { cells, emitters, inlandEmitters, foamLife, particles, span, Wash, waterStrike } from '../src/sandbox/ocean/wash.ts'
 import { packWaves, rippleCurrent } from '../src/sandbox/ocean/waves.ts'
 import { packPatches, patches } from '../src/sandbox/ocean/cascades.ts'
 
@@ -57,6 +57,22 @@ test('Throttle cut releases pressure first. Old drops, bubbles and world positio
   wake.update(frame(100.1), [drive], [])
   assert.ok(wake.mist)
   assert.equal(wake.impulse[200 * 4 + 1], 0, 'spent particles remain disabled')
+})
+
+test('the last exhaust waves stay on the bank after departure and do not skate to a new ignition', () => {
+  const w = run([{ ...drive, east:4, south:-2 }])
+  const strength = w.stir[3]
+  w.update(frame(1.1,[12,3]), [], [])
+  close(12+w.stir[0],4)
+  close(3+w.stir[1],-2)
+  close(w.stir[3],strength*Math.exp(-.1/.6))
+  w.update(frame(1.2,[24,6]), [], [])
+  close(24+w.stir[0],4)
+  close(6+w.stir[1],-2)
+  w.update(frame(1.3,[36,9]), [drive], [])
+  close(w.stir[0],0)
+  close(w.stir[1],0)
+  assert.ok(w.stir[3]>0 && w.stir[3]<.2)
 })
 
 test('Gust reversals carry airborne drops farther than bubbles. Recentring copies only whole water cells.', () => {
@@ -149,7 +165,8 @@ test('A main engine parallel to the sea cannot create a fake ring. Hover and tri
   tick.actuators.ventral = 0
   tick.actuators.trim = [0, 0.8, 0]
   const trim = emitters(state)
-  assert.equal(trim[0].kind, 'jet')
+  assert.equal(trim.length,4)
+  assert.ok(trim.every(p=>p.kind==='jet' && Math.abs(p.east)>8 && Math.abs(p.south)>2))
   assert.ok(measure(run(hover)).mass > measure(run(trim)).mass)
   assert.ok(measure(run(trim)).mass > 0)
   tick.actuators.trim = still
@@ -446,4 +463,44 @@ test('sparse wake updates clear vacated texels without touching the spray noise 
   for (let k=0; k<pixels.length; k+=4) {
     if (pixels[k+2]!==noise[k+2] || pixels[k+3]!==noise[k+3]) assert.fail('noise at '+k)
   }
+})
+
+test('a gliding hull disturbs only the upper water body, with no marks projected onto a lower sea', () => {
+  const s = {...planing(),...frame(0,[76,-28])}
+  const ocean = emitters(s)
+  s.tick.air.environment.pool_m = .84
+  assert.deepEqual(emitters(s),[])
+  assert.deepEqual(inlandEmitters(s,()=>.84),ocean)
+  const marsh = inlandEmitters(s,(_x,z)=>z<-28?.12:0)
+  assert.equal(marsh.length,1)
+  close(marsh[0].force,ocean[0].force*.5)
+  s.tick.air.ditching.settled = true
+  assert.deepEqual(inlandEmitters(s,()=>.84),[])
+})
+
+test('a bank between lift jets takes spray only on the liquid side, at the actual surface height', () => {
+  const s = {...planing(),...frame(0,[119,411]),clearance:7}
+  delete s.tick.air.ditching
+  s.tick.air.environment.water = false
+  s.tick.actuators.ventral = .7
+  const pool = (x,z)=>x>119 && z<411 ? .61:0
+  const hits = inlandEmitters(s,pool)
+  assert.equal(hits.length,1)
+  assert.equal(hits[0].kind,'lift')
+  const w = new Wash(4)
+  const level=(x,z)=>pool(x,z)>0?147+.008*(x-119):undefined
+  for(let i=0;i<=60;i++)w.update({...s,time:i/60},hits,[],[],level)
+  assert.ok(w.mist && w.active && w.count>15)
+  for(let i=0;i<w.count*4;i+=4){
+    const x=w.launch[i]+w.originX, z=w.launch[i+2]+w.originZ
+    assert.ok(pool(x,z)>0)
+    close(w.launch[i+1],level(x,z),.0001)
+  }
+  const foam = measure(w,1)
+  assert.ok(foam.x>119 && foam.z<411)
+  w.restart()
+  w.update(s,[],[],[],level)
+  assert.equal(w.count,0)
+  assert.equal(w.active,false)
+  assert.equal(measure(w,1).mass,0)
 })

@@ -31,6 +31,7 @@ import {webOf} from '../light/web'
 import {substances} from '../light/substance'
 import {createOcean} from '../ocean'
 import {waterStrike} from '../ocean/wash.ts'
+import {inlandWater} from '../ocean/inland'
 import {inClimate,seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
@@ -123,6 +124,18 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  const soilsOf=(of:Region)=>(soils?.of===of?soils:soils={of,read:reading(groundData(chart,of))}).read
  let data:Region|undefined,land:ReturnType<typeof createLand>|undefined,
      port:Built<typeof createPort>|undefined,ocean:ReturnType<typeof createOcean>|undefined
+ // Ebb water belongs to the sea mesh. Higher still pools have their
+ // own free surface at the height of the visible terrain triangles.
+ function poolLevel(x:number,z:number){
+   if(!data)return
+   const h=land?.displayedHeight(x,z)??elevation(data,x,z)
+   return h>data.sea+1.6?h:undefined
+ }
+ function poolAt(x:number,z:number){
+   const depth=land?.liquidAt?.(x,z)
+   return depth&&poolLevel(x,z)!==undefined?depth:0
+ }
+ const pools=world.globe?inlandWater(scene,poolAt,(x,z)=>land?.liquidAt?.(x,z)?poolLevel(x,z):undefined):undefined
  let transit:Built<typeof regionalTransit>|undefined
  let boroughs:Built<typeof neighbourhoods>|undefined
  let flights:Built<typeof airTraffic>|undefined
@@ -224,6 +237,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const from=offsetOn(chart.place,state),to=offsetOn(next.world.place,state)
      slip[0]+=to[0]-from[0];slip[1]+=to[1]-from[1]
    }
+   pools?.restart(land)
    chart=next.world;turns++
    const neighbor=neighborOf(chart,world)
    seen=neighbor?.home?neighbor:undefined
@@ -684,6 +698,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       port?.update(time)
       flights?.update(time)
    }
+   pools?.update(active?land:undefined,sample,time,east,south,foot,power,sun,stoppedAt)
    if(ocean&&data&&a&&wet){
      if(!land&&!same&&clearance<roamingHeight)advance(sample,east,south,[0,0,0])
      // Contact stops the physical clock. Continue just the spray and outgoing
@@ -691,7 +706,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      ocean.root.position.set(0,data.sea-craft.altitude_m-foot,0)
      ocean.update({tick:sample,time,offset:[east,south],
        clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,ice:data.ice,sun,waves:data.waves,
-       contact:waterStrike(air,stoppedAt)})
+       contact:a.pool_m?undefined:waterStrike(air,stoppedAt)})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,chart.theme,sun)
    const lumen=pipelineOf(scene)
@@ -789,6 +804,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     slip[0]=slip[1]=0
     fallout?.restart()
     ocean?.restart()
+    pools?.restart(land)
     issued=t.craft.state.time_s;turnaround=priorDelay=0
     const offset=t.air?.environment?.offset_m
     // The camera reads sounding before the next update. A patch at the
@@ -822,11 +838,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
   },
   /** Warm ground that steams, 0 to 1, on the axes of the chart. */
   heatAt(east:number,south:number){if(!data||!world?.globe)return 0;const soil=soilsOf(data);soil.go(east,south);return soil.heat()},
+  poolAt,
   get sounding(){return sounding},get displayedHeight(){return land?.displayedHeight},get fleet(){
     return port&&chart.port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
     retired=true;removePort();coming?.stop?.();coming?.land?.dispose();coming?.settlement?.guide?.dispose();workers.dispose()
-    airlight?.dispose();fallout?.dispose();land?.dispose();ocean?.dispose()
+    airlight?.dispose();fallout?.dispose();land?.dispose();pools?.dispose();ocean?.dispose()
  }}
 }
 export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void){
