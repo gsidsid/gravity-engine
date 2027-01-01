@@ -6,7 +6,7 @@ import test from 'node:test'
 import { initSync } from '../src/pkg/gravity.js'
 import { horizonPose } from '../src/sandbox/flightdeck/regulation.ts'
 import { RADIUS, spin } from '../src/sandbox/simulation/body.ts'
-import { add, cross, mag, scale, surfaceVelocity } from '../src/sandbox/simulation/frames.ts'
+import { add, cross, mag, rotate, scale, sub, surfaceVelocity } from '../src/sandbox/simulation/frames.ts'
 import { preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { directionOn, vectorOn } from '../src/sandbox/simulation/stations.ts'
 
@@ -29,7 +29,7 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   const site = JSON.parse(reply.roads.site)
   const [x,z,w,d,h] = site.central[138]
   assert.deepEqual([x,z,w,d,h],[1237,-989,52,51,266])
-  const pilot = (throttle=0) => send({kind:'pilot', dt:1/60, throttle, axes:[0,0,0], assist:true, samples:false})
+  const pilot = (throttle=0,hz=60) => send({kind:'pilot', dt:1/hz, throttle, axes:[0,0,0], assist:true, samples:false})
   async function place(side, runup=55, speed=160, slope=0) {
     const save = structuredClone(initial)
     assert.equal(save.craft.time_s,0)
@@ -90,31 +90,55 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   assert(powered.craft.thrust_n>105000 && powered.craft.thrust_n<115000)
   assert(Math.abs(powered.pose.omega_rad_s[1])>.05)
 
-  // A shallower pass sends the wing back across the tail after clearing
-  // its mount. Save immediately before it hits the opposite nacelle.
-  let fast = await place(-d-5.6,18,230,.01)
-  for(let i=0;i<8;i++) fast=await pilot(1)
-  assert.deepEqual(detached(fast.hardware),[10,12,14,16,18])
-  const passage = structuredClone(saveFrame(fast))
-  assert(validSave(passage))
-  const replay = async save => {
-    await send({kind:'restore',save})
-    await pilot(1)
-    return pilot(1)
+  // The wing scrapes along the wall as the mount clears it. At one
+  // wall impulse per tick it used to jump into the opposite nacelle
+  // only at 30 and 60 Hz. Check the same physical instant at each rate.
+  const tip = tick => tick.debris.find(d=>d.parts.includes(10))
+  async function glance(hz) {
+    let fast = await place(-d-5.6,18,230,.01)
+    for(let i=0;i<.3*hz;i++) fast=await pilot(1,hz)
+    assert.deepEqual(detached(fast.hardware),[10,12,14,16,18])
+    assert.deepEqual(fast.hardware.marks.map(m=>m.part),[10,18])
+    assert.ok(tip(fast).armed)
+    return fast
   }
-  const struck = await replay(structuredClone(passage))
-  assert(!struck.hardware.failed)
-  assert.equal(struck.hardware.marks.at(-1).part,17)
-  assert(struck.hardware.marks.at(-1).speed_m_s>30)
-  assert.deepEqual(struck.actuators.outlets.main,[0,0,1])
-  assert(struck.craft.thrust_n>30000 && struck.craft.thrust_n<35000)
+  const fast = await glance(60)
+  for(const hz of [30,120]) {
+    const other = await glance(hz)
+    assert.ok(mag(sub(tip(fast).at_m,tip(other).at_m))<1)
+  }
+  // Isolate a real return strike from the wall scrape. Start the
+  // separated panel on a closing trajectory behind the other motor.
+  // Keep every other part, the building and the flight unchanged.
+  const passage = structuredClone(saveFrame(fast))
+  const back = tip(passage)
+  const inertial = v => rotate(passage.pose.attitude_xyzw,v)
+  back.at_m = add(passage.craft.position_m,inertial([-23,0,-4.55]))
+  back.velocity_m_s = add(passage.craft.velocity_m_s,inertial([85,0,0]))
+  back.turn = [...passage.pose.attitude_xyzw]
+  back.spin_rad_s = [0,0,0]
+  assert(validSave(passage))
+  const replay = async (save,hz=60) => {
+    let tick = await send({kind:'restore',save})
+    for(let i=0;i<.2*hz;i++) tick = await pilot(1,hz)
+    return tick
+  }
   // Remove only the free wing from the checkpoint. The same building,
   // same damaged ship and same powered motor now pass without that hit.
-  passage.debris = passage.debris.filter(d=>!d.parts.includes(10))
-  const passed = await replay(passage)
+  const cleared = structuredClone(passage)
+  cleared.debris = cleared.debris.filter(d=>!d.parts.includes(10))
+  const passed = await replay(cleared)
   assert.deepEqual(detached(passed.hardware),[10,12,14,16,18])
   assert.deepEqual(passed.actuators.outlets.main,[0,1,1])
-  assert(passed.craft.thrust_n>struck.craft.thrust_n+80000)
+  for(const hz of [30,60,120]){
+    const struck = await replay(structuredClone(passage),hz)
+    assert(!struck.hardware.failed)
+    assert.equal(struck.hardware.marks.at(-1).part,17)
+    assert(struck.hardware.marks.at(-1).speed_m_s>30)
+    assert.deepEqual(struck.actuators.outlets.main,[0,0,1])
+    assert(struck.craft.thrust_n>30000 && struck.craft.thrust_n<35000)
+    assert(passed.craft.thrust_n>struck.craft.thrust_n+80000)
+  }
 
   const direct = await approach(0)
   assert(direct.hardware.failed)

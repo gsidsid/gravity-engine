@@ -361,6 +361,14 @@ impl Scene<'_> {
                 }
                 let force = !r.resting
                     && (r.powered() || self.world.is_some() && r.at_m.norm() - self.pull.r < AIR_M);
+                // A sheared panel can still be sliding along the obstacle
+                // that broke its joint. One wall impulse per video frame
+                // then sends it back across the ship at some frame rates.
+                // Resolve repeated contacts until the panel clears its
+                // parent. Distant pieces and orbital coasts keep long legs.
+                if force && !r.armed && self.world.is_some() {
+                    limit = limit.min(1. / 240.);
+                }
                 if near || force {
                     limit = limit
                         .min(0.4 / r.spin_rad_s.norm().max(0.01))
