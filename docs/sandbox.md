@@ -53,9 +53,11 @@ The gold wings are fixed to your nose. The green circle marks your velocity, the
 
 ## Landing and saving
 
-Kestrel has wings, elevons and rudders sized from its hull in the shipyard. Above about 60 m/s the stick moves the surfaces. RCS jets take over when the air thins, the ship slows or it flies tail first. With **T** off the surfaces follow the stick directly. Raise the nose too far and the wings stall. Cancel sideways drift before touchdown. Aim for under 5 m/s total speed and within 15° of level.
+Kestrel has wings, elevons and rudders sized from its hull in the shipyard. Steering depends on air density, speed and the angle of the airflow. RCS jets help when the air thins, the ship slows or it flies tail first. With **T** off the surfaces follow the stick directly. Raise the nose too far and the wings stall. Cancel sideways drift before touchdown. Aim for under 5 m/s total speed and within 15° of level.
 
-The three ports have solid buildings. Collision boxes can be slightly larger than the visible structure. Small fixtures, moving cranes and cargo traffic are scenery. Up to nine cargo craft fly over each port. Their routes depend on the site plan and the simulation clock.
+The main engines and the downward lift engines share the main fuel tank. **RCS jets** draw from a separate 100 kg tank for turning and fine translation. The **velocity brake** uses drag and steers the lift engines first. In the atmosphere it eases off automatic RCS trim below 20 kg and leaves the last 5 kg for steering and guided maneuvers. Allow extra room to stop when the tank is low. The lift engines can still brake a hover with RCS off or empty.
+
+Watch the deck, supports and overhead girders as you fly beneath elevated streets. Banked wings and the dorsal fin need extra headroom. The three ports use simplified collision volumes, so allow a margin around the visible structure. Small fixtures, moving cranes and cargo traffic are scenery. Up to nine cargo craft fly over each port. Their routes depend on the site plan and the simulation clock.
 
 **Save checkpoint** in the **⋯** menu keeps one browser-local return point, including a safe landing. Restoring pauses the flight and retains attitude, propellants, temperatures, time and weather.
 

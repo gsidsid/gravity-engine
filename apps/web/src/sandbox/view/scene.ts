@@ -45,6 +45,9 @@ import {fogOf,sightWithout,withoutDust} from '../light/dust'
 import {guide} from '../simulation/guidance'
 import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
+import {headLook,locateControls,turnEye} from '../cockpit/glance'
+import {fullPlate} from '../cockpit/regions'
+import type {Override} from '../flightdeck/selectors'
 import {leaveSeat,rehearsalCoverage} from '../cockpit/travel'
 import {instrument} from './navball'
 import {offsetOn,sameChart} from '../simulation/stations'
@@ -83,7 +86,7 @@ const plainAir=new Color3()
 const outOfRings=Quaternion.RotationAxis(new Vector3(1,0,0),-Math.PI/2)
 
 export type {Camera} from './navigation'
-export type Controls={worldPanel?:boolean,surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
+export type Controls={override?:Override,worldPanel?:boolean,surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
 export type EntryFrame={altitude:number,time:number,angle:number,pitch:number,heat:number,skin:number,shield:number,failed:boolean}
 const V=Vector3,tau=2*Math.PI
 const from=(a:Triple)=>new V(...a)
@@ -146,6 +149,8 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  camera.inputs.removeByType('ArcRotateCameraMouseWheelInput')
  const still=calm(),motion=cameraMotion(camera)
  const host=canvas.parentElement!
+ const positionControls=locateControls(host)
+ const head=headLook()
  let route=navigation(),arc=orbitArc()
  const roadside=trackside(scene,camera,canvas)
  const ribbon=trajectory(document.querySelector<HTMLCanvasElement>('#wake')??document.createElement('canvas'))
@@ -253,6 +258,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     camera.radius=lens.radius
  }
  function focus(){
+   head.clear()
    const view=mode()
    const destination=sample&&ctrl.view==='flight'&&(ctrl.camera==='track'||ctrl.camera==='pilot')&&selectedStand(sample.setup)
    // Every placed ship has the same chase framing. Preserve the overhead
@@ -313,6 +319,14 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   if(mode()!==previousView||forceFocus)focus()
   // The lens, terrain requests and draw must agree on this frame's pose.
   camera.upperBetaLimit=mapInput&&!globe.planet?mapTilt(craft.altitude_m):Math.PI-.025
+  let turn:Quaternion|undefined
+  if(flight&&level<=1.38){
+    const delta=camera.movement.rotationAccumulatedPixels
+    const gain=camera.angularSensibilityY/Math.max(320,h)
+    turn=head.step(level,-delta.x*gain,-delta.y*gain,dt,still.matches)
+    delta.set(0,0)
+    motion.reset()
+  }else head.clear()
   motion.step(still.matches)
   const earlyCamera=ready&&updateFlightCamera(camera)
   if(ctrl.hull!==form){form=ctrl.hull;vessel.reshape(form)}
@@ -454,6 +468,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
    // Focal height correction is also a function of travel, never a mode switch.
    const targetY=following?0:approach?.048+.066*smooth(28,116,clearance):site&&cam==='track'?.155:world&&cam==='track'?.048:mode()==='track'?0:.045
    const shift=targetY*smooth(1.62,2,level)*(1-smooth(2,2.86,level))
+   if(turn&&!fixed)lens.view=turnEye(lens.view,turn)
    camera.seat=frameAbove(lens.view,camera.fov,fixed?0:shift)
    camera.targetScreenOffset.set(0,0)
   }else{
@@ -486,8 +501,14 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     const r=vibration?.rotation??zero, a=vibration?.position??zero
     cockpit.root.position.set(a[0]*k,a[1]*k,.11*lens.panel+a[2]*k)
     leaveSeat(cockpit.root.position,lens.seat)
-    cockpit.root.rotation.set(lens.angle+r[0]*k,r[1]*k,r[2]*k)
+    const rotation=Quaternion.RotationYawPitchRoll(r[1]*k,lens.angle+r[0]*k,r[2]*k)
+    if(turn&&!fixed){
+      const inverse=turn.conjugate()
+      cockpit.root.position.applyRotationQuaternionInPlace(inverse)
+      cockpit.root.rotationQuaternion=inverse.multiply(rotation)
+    }else cockpit.root.rotationQuaternion=rotation
   }
+  positionControls(w,h,level,camera.fov,lens.angle,seated?lens.seat:0,lens.panel,turn)
   const rehearsing=beheld&&!rehearsed&&flight
   cockpit?.root.setEnabled(seated||rehearsing)
   floor.setEnabled(hangar)
@@ -669,7 +690,8 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     const cover=env?.cloud??0,closed=smooth(.7,1,cover)
     const direct=daylight*Math.exp(-under*(2.05*closed*cover**2+2.4*clamp((env?.precipitation??0))))
     sunlight.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleInPlace(sun.intensity*direct)
-    cockpit.update(power,sunDir,seat,stream.shock,sunlight,sample,lane?.inside?1:0,seated?lens.panel:1)
+    const mounted=fullPlate(w,h)
+    cockpit.update(power,sunDir,seat,stream.shock,sunlight,sample,lane?.inside?1:0,seated?lens.panel:1,mounted)
     let refresh=dirty
     if(dirty&&(seated||screens)){
       const steering=ctrl.align?guide(sample):undefined
@@ -687,7 +709,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     if(seated||screens)computers??=createShipComputers(scene,camera,cockpit.root,globeCanvas)
       computers?.update(sample,{
           throttle:ctrl.throttle??0,assist:!!ctrl.assist,steering:!!ctrl.steering,
-          align:!!ctrl.align,power,seat,panel:seated?lens.panel:0
+          align:!!ctrl.align,power,seat,panel:seated?lens.panel:0,override:ctrl.override,plate:mounted
       },sunDir,refresh,daylight)
     if(toGlass||rehearsing&&screens>1){
       screen??=createManeuverScreen(scene,camera,cockpit.root,chart)
@@ -798,7 +820,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
       lens.eciEye,surfaceMap,ctrl.surfacePin,lens.eciBack,coastFor(sample))
   }else if(oldMap)plot.reset()
   oldMap=map
-  ribbon.draw(sample,flight&&!localMap?ctrl.cue:undefined,project,projectWorld,lens,flight&&hudVisible(host))
+  ribbon.draw(sample,flight&&!localMap?ctrl.cue:undefined,project,projectWorld,lens,flight&&hudVisible(host),turn)
   const mark=flight&&!localMap&&sample.setup.mission==='station'&&atStation&&lens.range<85000
   pin.hidden=!mark
   if(mark){
@@ -872,7 +894,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  // route owns the precise zoom, velocity and destination. The arc remembers
  // which way around the globe the lens was travelling during a transition.
  const checkpoint=()=>({
-   route,arc,clock,elapsed,storedPath,entry,
+   route,arc,clock,elapsed,storedPath,entry,head,
    exterior:{...exterior},globe:{...globe},aimed,mapInput,priorBand,previousView,forceFocus,
    camera:{
      alpha:camera.alpha,beta:camera.beta,radius:camera.radius,bank:camera.bank,fov:camera.fov,
@@ -884,7 +906,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   // Apply after observe(), which treats a new device's first sample as a
   // teleport. Keep a more recent trajectory received during the outage.
   resume(state:ReturnType<typeof checkpoint>){
-    ;({route,arc,clock,elapsed,entry,exterior,globe,aimed,mapInput,priorBand,previousView,forceFocus}=state)
+    ;({route,arc,clock,elapsed,entry,head,exterior,globe,aimed,mapInput,priorBand,previousView,forceFocus}=state)
     if(!storedPath.length)storedPath=state.storedPath
     Object.assign(camera,state.camera)
   },
