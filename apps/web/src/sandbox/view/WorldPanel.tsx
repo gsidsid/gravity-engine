@@ -107,7 +107,8 @@ export function WorldPanel({setup,jump,current,close,problem,waiting}:Props){
     runwayOptions(airfield,setup.start==='final').find(r=>r.heading===setup.heading&&samePlace(r.place,setup.startPlace!)):undefined
   const initial=end?airfield!:setup.globe&&setup.place?atPlace(setup.startPlace??setup.place):current?atPlace(current):startingCity
   const [site,select]=useState(initial)
-  const [start,mode]=useState<Exclude<Start,'final'>>(setup.start==='final'?'air':setup.start??(setup.globe&&setup.place?'air':close?'orbit':'air'))
+  const [start,mode]=useState<Exclude<Start,'final'|'ditch'>>(setup.start==='final'||setup.start==='ditch'?'air':setup.start??(setup.globe&&setup.place?'air':close?'orbit':'air'))
+  const [approach,waterApproach]=useState(setup.start==='ditch')
   const [stand,assign]=useState(end?.id??setup.stand??firstStand(initial))
   const [air,alt]=useState(String(setup.start==='air'?setup.height:initial===island?133:450))
   const [orbit,radius]=useState(String(setup.start==='orbit'?setup.height!/1000:200))
@@ -154,9 +155,10 @@ export function WorldPanel({setup,jump,current,close,problem,waiting}:Props){
   const valid=coordinates(lat,lon)
   const runways=space?[]:runwayOptions(site,start==='air')
   const runway=runways.find(r=>r.id===stand)
-  const launch=runway?.start??start
+  const ditch=approach&&sea&&start==='air'
+  const launch=ditch?'ditch':runway?.start??start
   const levels=heightRange[launch],units=space?1000:1
-  const height=runway?.height??(space?Number(orbit)*1000:start==='air'?Number(air):0)
+  const height=ditch?heightRange.ditch[0]:runway?.height??(space?Number(orbit)*1000:start==='air'?Number(air):0)
   const target=valid&&minutes!==undefined&&(space||runway||heading!=='')&&day!==''?placeShip({place:runway?.place??valid,start:launch,height,day:Number(day),minutes,weather,
     stand:space||runway?undefined:stand,heading:space?undefined:runway?.heading??Number(heading)},setup):undefined
   const issue=minutes===undefined?'Choose a local time.':!valid?'Latitude must be between −90 and 90 and longitude between −180 and 180.':
@@ -197,7 +199,12 @@ export function WorldPanel({setup,jump,current,close,problem,waiting}:Props){
               {site.stands.map(s=><option value={s.id} key={s.id}>{standLabel(s)}</option>)}
             </select><ChevronDown/></div>
           </label>}
-          {!runway&&start!=='landed'&&<label>{space?'Orbit altitude':'Height'}
+          {sea&&start==='air'&&<label>Approach
+            <div className="world-select"><select aria-label="Approach" value={ditch?'ditch':'air'} onChange={e=>waterApproach(e.target.value==='ditch')}>
+              <option value="air">Hover</option><option value="ditch">Ditching</option>
+            </select><ChevronDown/></div>
+          </label>}
+          {!ditch&&!runway&&start!=='landed'&&<label>{space?'Orbit altitude':'Height'}
             <div className="world-number"><input aria-label={space?'Orbit altitude':'Height'} required type="number" min={levels[0]/units} max={levels[1]/units}
               step="any" value={space?orbit:air} onChange={e=>(space?radius:alt)(e.target.value)}/><span>{space?'km':'m'}</span></div>
           </label>}
@@ -207,6 +214,7 @@ export function WorldPanel({setup,jump,current,close,problem,waiting}:Props){
           runway?'Takeoff roll releases the brake and applies full power. Steer with A / D. Pull back with S.':
           site.stands?'Gear down. Use Lift off to depart.':'Gear down on nearby level ground. Wet or unsafe sites are rejected.':
           runway?'Short final at 92 m/s. Hold K to descend. Press B when the wheels touch down.':
+          ditch?'36 m/s, gear up, nose 6° high. Resume at idle. Keep the wings level and watch the waves.':
           site===island?'Height above the waves. Heading 278° faces the island.':'Height to ship centre above the ground or deck. Starts paused.'}</p>
         <div className="world-conditions">
           <div className="world-time">

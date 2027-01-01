@@ -53,6 +53,7 @@ export function firstStand(d:Destination) {
 export type Placement = {place: Place, start: Start, height: number, stand?: string, day?: number, heading?: number, minutes?:number, weather?:number}
 export function placeShip(p:Placement, previous?:Setup): Setup | undefined {
   const site = atPlace(p.place)
+  if (p.start==='ditch' && (p.stand!==undefined || site.kind!=='Ocean'))return
  if (p.start==='final' && (p.stand!==undefined ||
     !ports.some(port=>samePlace(p.place,thresholdFinal(port.layout,port.place,p.heading===180).place)))) return
   if (p.start==='landed' && site.kind==='Ocean') return

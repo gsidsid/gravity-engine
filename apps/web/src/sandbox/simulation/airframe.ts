@@ -1,4 +1,6 @@
 import {flatFin,flatWing,wing} from '../vessel/foils.ts'
+import {nacelle,nacelleCut,nacelleOffset,nacelleStations} from '../vessel/nacelle.ts'
+import {drives} from '../thrusters/layout.ts'
 import {clamp,pressureBody,resolveHull,type HullShape} from '../vessel/shape.ts'
 import {cross,dot,rotate} from './frames.ts'
 import type {Pose,Quat,Triple} from './schema.ts'
@@ -9,6 +11,7 @@ import type {Pose,Quat,Triple} from './schema.ts'
 export type Part={points_m:Triple[],lifting?:boolean,
   /** Installation and relative dry mass. Omit both for an uninstrumented hull. */
   system?:'hull'|'cockpit'|'tank'|'engine'|'fairing',mass_share?:number,
+  thrust_share?:number,release_j_kg?:number,
   /** Part that it hangs on. The others are joined where they touch. */on?:number,
   hinge?:{ends_m:[Triple,Triple],travel_rad:[number,number],rate_rad_s:number}}
 export type Patch={offset_m:Triple,normal:Triple,area_m2:number,radius_m:number,rating_pa:number}
@@ -25,6 +28,8 @@ export type Loads={
 }
 export type Airframe={
   parts:Part[]
+  centers_m:Triple[]
+  gyration_m2:Triple[]
   /** Turning force of full stick about each axis, for 1 Pa of dynamic pressure. */
   reach_m3:Triple
   /** Stiffness of the weathercock in pitch and yaw, for 1 Pa. */
@@ -54,18 +59,42 @@ function body(shape:HullShape):Part[]{
     return Array.from({length:20},(_,i)=>{
       const a=(i+.5)*Math.PI/10,c=Math.cos(a),b=Math.sin(a)
       const r=(Math.abs(c)**n+Math.abs(b)**n)**(-1/n)
-      return point(x,center+height*.5*r*c,width*.5*r*b)
+      const limit=nacelleCut(x)
+      return point(x,center+height*.5*r*c,clamp(width*.5*r*b,-limit,limit))
     })
   }
   const cuts=[-9.32,-7.6,-4.5,0,4,7.4,9.3,10.6,11.4,11.883]
   // Structural bays from the exhausts to the radome. The two nose
   // fairings can be stripped without opening the pressure cabin.
-  const occupants=['engine','engine','tank','tank','hull','cockpit','cockpit','fairing','fairing'] as const
-  const dry=[9,11,13,13,12,10,6,3,1]
-  return cuts.slice(1).map((x,i)=>({points_m:[...ring(cuts[i]),...ring(x)],system:occupants[i],mass_share:dry[i]}))
+  const occupants=['engine','fairing','tank','tank','hull','cockpit','cockpit','fairing','fairing'] as const
+  const dry=[6,6,12,12,10,9,6,2,1]
+  return cuts.slice(1).map((x,i)=>({points_m:[...ring(cuts[i]),...ring(x)],system:occupants[i],mass_share:dry[i],
+    thrust_share:i===0?drives[2][1]**2:undefined}))
 }
-/** Wings hang on the pod, fins on the engine bay. `first` is the number of the first foil. */
-const stems=[2,2,1,1]
+/** The side engines are appended to preserve the part numbers of saved flights. */
+export const nacelleIds=[17,18] as const
+const stems=[...nacelleIds,...nacelleIds]
+function outboard(shape:HullShape,side:-1|1):Part{
+  const points_m:Triple[]=[]
+  for(const x of nacelleStations){
+    const {center,width,height,curvature:n}=nacelle(shape,x)
+    const z=nacelleOffset(x),cut=nacelleCut(x)
+    if(z+width/2<=cut)continue
+    // Circumferential samples and the two exact inboard seam points.
+    for(let i=0;i<10;i++){
+      const a=i*Math.PI/5,c=Math.cos(a),s=Math.sin(a)
+      const r=(Math.abs(c)**n+Math.abs(s)**n)**(-1/n)
+      const b=z+width*.5*r*c
+      if(b>cut)points_m.push(point(x,center+height*.5*r*s,side*b))
+    }
+    if(z-width/2<=cut){
+      const h=height*.5*(1-Math.abs(2*(cut-z)/width)**n)**(1/n)
+      for(const k of [-1,1])points_m.push(point(x,center+k*h,side*cut))
+    }
+  }
+  // A frangible attachment lets go before the engine itself shatters.
+  return {points_m,system:'engine',mass_share:7,on:1,release_j_kg:142,thrust_share:drives[side>0?0:1][1]**2}
+}
 function foils(shape:HullShape,first:number):Part[]{
   const fixed:Part[]=[],turned:Part[]=[]
   const list=[-1,1].map(s=>[flatWing(s,shape),elevon] as const).concat([-1,1].map(s=>[flatFin(s),rudder] as const))
@@ -93,7 +122,7 @@ export function partsOf(hull:HullShape=standard):Part[]{
   if(!parts){
     const shape=resolveHull(hull)
     const slices=body(shape)
-    listed.set(hull,parts=[...slices,...foils(shape,slices.length)])
+    listed.set(hull,parts=[...slices,...foils(shape,slices.length),outboard(shape,-1),outboard(shape,1)])
   }
   return parts
 }

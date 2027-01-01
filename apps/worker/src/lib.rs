@@ -80,6 +80,14 @@ pub fn steer(input: &str) -> Result<String, String> {
 
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod airframe;
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+mod debris;
+/// Release or advance the separated assemblies of a flight.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn debris(input: &str) -> Result<String, String> {
+    debris::debris(input)
+}
 #[cfg(feature = "surface")]
 mod harm;
 

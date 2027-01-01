@@ -1,3 +1,4 @@
+import {validDitching,type Ditching} from './ditching.ts'
 import {validRollout,type Rollout} from './rollout.ts'
 import {validDebris,type Debris} from './debris.ts'
 import {knownVehicle} from '../avionics/vehicle.ts'
@@ -44,12 +45,12 @@ export type Flight={
 }
 export type Pose={attitude_xyzw:Quat,omega_rad_s:Triple,rcs_kg:number,jets:Triple}
 export type Thermal={skin_k:number,core_k:number,coating_kg:number}
-export type Air={rollout?:Rollout,state:State,thermal:Thermal,heat_w:number,dynamic_pressure_pa:number,airspeed_m_s:number,
+export type Air={ditching?:Ditching,rollout?:Rollout,state:State,thermal:Thermal,heat_w:number,dynamic_pressure_pa:number,airspeed_m_s:number,
  vertical_m_s:number,horizontal_m_s:number,thrust_n:number,failed:boolean,landed:boolean,crashed:boolean,ground_m?:number,support_m?:number,ventral_n?:number,tilt_deg?:number,on_pad?:boolean,environment?:Environment,airframe?:Loads}
-export type Start='air'|'landed'|'orbit'|'final'
+export type Start='air'|'landed'|'orbit'|'final'|'ditch'
 export type Setup={mission:Mission,start?:Start,startPlace?:Place,noon?:number,weather?:number,heading?:number,vehicle?:Vehicle,stand?:string,hull?:HullShape,seed?:number,place?:Place,globe?:true,day?:number,height?:number,pod:Pod,fuel:number,shield?:number}
 /** Placement in normal play always addresses the same physical planet. */
-export const heightRange={landed:[0,0],air:[10,20_000],orbit:[125_000,500_000],final:[16,16]} as const
+export const heightRange={landed:[0,0],air:[10,20_000],orbit:[125_000,500_000],final:[16,16],ditch:[3.8,3.8]} as const
 export function validStart(s:Setup){
  const {height,start,mission,heading}=s
  if(s.weather!==undefined&&(!s.globe||!Number.isInteger(s.weather)||s.weather<0||s.weather>100))return false
@@ -65,8 +66,9 @@ export function validStart(s:Setup){
 }
 export function canDepart(t:Tick){
  const a=t.air
- return t.setup.globe===true&&t.setup.vehicle==='kestrel'&&t.systems?.gear===1&&!!a?.landed&&
-  !a.failed&&!a.crashed&&!!a.environment&&!a.environment.water&&!a.environment.obstruction&&
+ return t.setup.vehicle==='kestrel'&&!!t.systems&&!!a?.landed&&
+  !a.failed&&!a.crashed&&!!a.environment&&!a.environment.obstruction&&
+  (a.environment.water?a.ditching?.settled===true:t.setup.globe===true&&t.systems.gear===1)&&
   !t.hardware?.failed&&t.craft.state.fuel_kg>0
 }
 /** Outside of the ship, one entry for each name in `skinNames`. */
@@ -95,7 +97,7 @@ export const DEBRIS=255
 export type Mark={part:number,at_m:Triple,way:Triple,size_m:number,speed_m_s?:number}
 /** What the hull ran into, in body axes. `normal` points into the ship, `energy_j` is
  * what the ship takes of the blow, and `width_m` is how wide the thing is. */
-export type Hit={part:number,at_m:Triple,normal:Triple,speed_m_s:number,energy_j:number,width_m:number,kind:'trunk'|'rock'|'ice'|'structure'|'water'|'wheel'|'debris'}
+export type Hit={part:number,at_m:Triple,normal:Triple,speed_m_s:number,energy_j:number,width_m:number,fraction?:number,kind:'trunk'|'rock'|'ice'|'structure'|'water'|'wheel'|'debris'}
 /** A tree that a ship broke: its place east and south, the way it falls, and the
  * speed and time of the blow. */
 export type Felled={at:[number,number],height_m:number,way:[number,number],speed_m_s:number,time_s:number}
@@ -202,6 +204,8 @@ export function validSave(data:unknown):data is Save{
  a.airspeed_m_s,a.vertical_m_s,a.horizontal_m_s,a.thrust_n].every(Number.isFinite)||a.thermal.skin_k<=0||
  a.thermal.core_k<=0||a.thermal.coating_kg<0||a.thermal.coating_kg>(s.shield??0)||
  ![a.failed,a.landed,a.crashed].every(v=>typeof v==='boolean')))return false
+ if(a?.ditching!==undefined&&(!validDitching(a.ditching)||a.rollout||s.vehicle!=='kestrel'||
+   !a.environment?.water||a.environment.obstruction||a.landed!==a.ditching.settled||a.crashed!==a.ditching.capsized))return false
  if(a?.rollout!==undefined&&(!validRollout(a.rollout)||a.failed||a.landed||a.crashed||
    s.vehicle!=='kestrel'||s.systems?.gear!==1||!worldFor(s)?.port))return false
  const f=a?.airframe

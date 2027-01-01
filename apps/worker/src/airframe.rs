@@ -24,13 +24,17 @@ struct Part {
     lifting: bool,
     #[serde(default)]
     hinge: Option<Line>,
-    /// The part before this one that it hangs on. Otherwise it is joined where it touches.
+    /// Attachment parent, independent of mesh export order.
     #[serde(default)]
     on: Option<usize>,
     /// The occupant of this part. Independent of its thermal station.
     system: Option<System>,
     /// Relative dry mass. Omit on every part to infer from exposed area.
     mass_share: Option<f64>,
+    /// Work in J per kg at which the mounting bolts shear.
+    release_j_kg: Option<f64>,
+    /// Relative full-power rating of a propulsion bank.
+    thrust_share: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -145,8 +149,18 @@ impl Design {
         if !(1..=32).contains(&parts.len()) {
             return Err("an airframe needs 1 to 32 parts".into());
         }
-        if (parts.iter().enumerate()).any(|(i, p)| p.on.is_some_and(|on| on >= i)) {
-            return Err("a part must hang on one before it".into());
+        // Exports may append a new parent (e.g. a nacelle) without
+        // renumbering old parts in flight records and saved damage.
+        for i in 0..parts.len() {
+            let mut walk = Some(i);
+            let mut visited = 0u32;
+            while let Some(j) = walk {
+                if j >= parts.len() || visited & (1 << j) != 0 {
+                    return Err("unknown or cyclic attachment parent".into());
+                }
+                visited |= 1 << j;
+                walk = parts[j].on;
+            }
         }
         if parts.iter().any(|p| p.mass_share.is_some())
             && !parts
@@ -155,12 +169,23 @@ impl Design {
         {
             return Err("supply positive mass shares for every part or none".into());
         }
+        if parts.iter().any(|p| {
+            p.release_j_kg
+                .is_some_and(|j| p.on.is_none() || !(1.0..400.).contains(&j))
+                || p.thrust_share.is_some_and(|w| {
+                    p.system != Some(System::Engine) || !(1e-9..=1e12).contains(&w)
+                })
+        }) {
+            return Err("invalid mount strength or engine rating".into());
+        }
         let shapes = parts.iter().map(|p| Shape {
             points_m: p.points_m.clone(),
             foil: p.lifting,
             on: p.on,
             system: p.system,
             mass_share: p.mass_share,
+            release_j_kg: p.release_j_kg,
+            thrust_share: p.thrust_share,
         });
         let shapes = shapes.collect();
         let blocks: Vec<Block> = parts
@@ -209,7 +234,14 @@ impl Design {
         };
         let read = |flow: Vec3, stick: Vec3| {
             let turns: Vec<f64> = self.hinges.iter().map(|h| h.target(stick)).collect();
-            let r = self.read([still; 5], flow * 100., Vec3::zeros(), &turns, None)?;
+            let r = self.read(
+                [still; 5],
+                flow * 100.,
+                Vec3::zeros(),
+                &turns,
+                None,
+                Vec3::zeros(),
+            )?;
             let q = r.dynamic_pressure_pa;
             Ok::<_, String>((r.load.force_n / q, r.load.torque_nm / q))
         };
@@ -278,7 +310,7 @@ impl Design {
             let moment = |stick: Vec3| {
                 let turns: Vec<_> = self.hinges.iter().map(|h| h.target(stick)).collect();
                 let speed = Vec3::x() * (air.sound_m_s * MACH[i]);
-                let r = self.read([air; 5], speed, Vec3::zeros(), &turns, None)?;
+                let r = self.read([air; 5], speed, Vec3::zeros(), &turns, None, Vec3::zeros())?;
                 Ok::<_, String>(r.load.torque_nm / r.dynamic_pressure_pa)
             };
             let mut reach = Vec3::zeros();
@@ -371,6 +403,7 @@ impl Design {
         spin: Vec3,
         turns_rad: &[f64],
         loss: Option<&Loss>,
+        center: Vec3,
     ) -> Result<Reading, String> {
         let [rear, middle, front, left, right] = air;
         // Air that rises on one side and sinks on the other rolls the craft
@@ -382,7 +415,7 @@ impl Design {
             [&rear, &middle, &front],
             velocity,
             spin + Vec3::x() * curl,
-            Vec3::zeros(),
+            center,
             now,
         )
     }
@@ -392,6 +425,10 @@ impl Design {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
+    #[serde(default)]
+    center_m: Vec3,
+    #[serde(default)]
+    servo: Vec<f64>,
     /// Blend in the equivalent blunt forebody during entry. A general
     /// airframe does not carry the Kestrel's entry panel.
     #[serde(default)]
@@ -426,6 +463,8 @@ pub(crate) struct Loads {
 }
 
 pub(crate) struct Airframe {
+    center_m: Vec3,
+    servo: Vec<f64>,
     pub entry_panel: bool,
     design: Rc<Design>,
     attitude: Rotation,
@@ -447,6 +486,13 @@ impl Airframe {
             return Err("airframe attitude, stick or inertia outside limits".into());
         }
         let design = design(q.parts.get())?;
+        if q.center_m.norm() > 100.
+            || !q.servo.is_empty()
+                && (q.servo.len() != design.hinges.len()
+                    || q.servo.iter().any(|s| !(0. ..=1.).contains(s)))
+        {
+            return Err("invalid mass centre or hinge reserve".into());
+        }
         let stick = Vec3::from(q.stick);
         let targets = || design.hinges.iter().map(|h| h.target(stick)).collect();
         let flaps_rad: Vec<f64> = q.flaps_rad.unwrap_or_else(targets);
@@ -460,6 +506,8 @@ impl Airframe {
         }
         Ok(Self {
             entry_panel: q.entry_panel,
+            center_m: q.center_m,
+            servo: q.servo,
             attitude,
             omega: q.omega_rad_s.into(),
             stick,
@@ -473,9 +521,11 @@ impl Airframe {
     pub fn flaps(&self, elapsed: f64) -> Vec<f64> {
         let hinges = self.design.hinges.iter().zip(&self.flaps_rad);
         hinges
-            .map(|(h, &a)| {
-                let reach = h.rate_rad_s * elapsed;
-                a + (h.target(self.stick) - a).clamp(-reach, reach)
+            .enumerate()
+            .map(|(i, (h, &a))| {
+                let drive = self.servo.get(i).copied().unwrap_or(1.);
+                let reach = h.rate_rad_s * elapsed * drive;
+                a + (h.target(self.stick) * drive - a).clamp(-reach, reach)
             })
             .collect()
     }
@@ -507,18 +557,28 @@ impl Airframe {
         });
         let velocity = turn.inverse_transform_vector(&velocity);
         let flaps = self.flaps(elapsed);
-        let r = self
-            .design
-            .read(air, velocity, self.omega, &flaps, self.loss.as_deref())?;
+        let r = self.design.read(
+            air,
+            velocity,
+            self.omega,
+            &flaps,
+            self.loss.as_deref(),
+            self.center_m,
+        )?;
         let (mut force, mut torque) = (turn * r.load.force_n, r.load.torque_nm);
         if let Some((share, panel)) = entry {
             // Replace only the *neutral* load. The correction is the
             // difference made by the shield, not another layer of drag.
             // The moving hinges, rotational damping, gusts and lost parts
             // retain their own measured differences at every Mach number.
-            let neutral = self
-                .design
-                .read([air[1]; 5], velocity, Vec3::zeros(), &[], None)?;
+            let neutral = self.design.read(
+                [air[1]; 5],
+                velocity,
+                Vec3::zeros(),
+                &[],
+                None,
+                self.center_m,
+            )?;
             force += (panel - turn * neutral.load.force_n) * share;
             torque -= neutral.load.torque_nm * share;
         }
@@ -558,5 +618,29 @@ impl Airframe {
 
 /// Compile the parts of a craft and describe how the air holds and steers it.
 pub(super) fn run(input: &str) -> Result<String, String> {
-    serde_json::to_string(&design(input)?.summary).map_err(|e| e.to_string())
+    // Share Parry's exact convex mass integrals with the control mixer.
+    // Only compiled once per design, never a vertex pass in the pilot loop.
+    let design = design(input)?;
+    let parts = crate::planet::solid::hull(input)?;
+    let mut centers = Vec::new();
+    let mut inertia = Vec::new();
+    for part in parts.iter() {
+        let mut mass = part.shape.mass_properties(1.);
+        mass.set_mass(1., true);
+        centers.push(mass.local_com.coords);
+        inertia.push(mass.reconstruct_inertia_matrix().diagonal());
+    }
+    #[derive(Serialize)]
+    struct Description {
+        #[serde(flatten)]
+        summary: Summary,
+        centers_m: Vec<Vec3>,
+        gyration_m2: Vec<Vec3>,
+    }
+    serde_json::to_string(&Description {
+        summary: design.summary,
+        centers_m: centers,
+        gyration_m2: inertia,
+    })
+    .map_err(|e| e.to_string())
 }

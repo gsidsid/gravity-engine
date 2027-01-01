@@ -21,9 +21,12 @@ export type Instruments={
  // Ventral is a rated fraction. Trim asks for inertial acceleration (m/s²).
  ventral?:number,trim?:Triple
 }
-export type Nozzles={main:number,ventral:number,trim:Triple,vanes:[number,number],balance?:Balance}
+export type Nozzles={main:number,ventral:number,trim:Triple,vanes:[number,number],balance?:Balance,
+  /** Actual fractions by installation, in drives, motors and layout order. */
+  outlets?:{main:number[],lift:number[],jets:number[]}}
 export type Propulsion={
  attitude_xyzw:Pose['attitude_xyzw'],belly:boolean,extension:number,ventral:number,trim_n:Triple,vanes:[number,number]
+ jet_force_n?:Triple
 }
 
 // Existing controls and tests import the standard installation's ratings.
@@ -115,6 +118,7 @@ export function flightActive(mode:Switches['mode'],vehicle:Vehicle,altitude:numb
 }
 
 type Input={craft:State,altitude:number,mass:number,pose:Pose,hardware?:Hardware,air?:Air,
+  liftReserve?:number,
   axes:Triple,dt:number,power:number,vehicle:Vehicle,controls:Instruments,station?:State}
 export function dispatch(before:FlightState,p:Input){
  const {dt,craft,pose,hardware,vehicle,altitude,air,controls,station}=p
@@ -131,8 +135,9 @@ export function dispatch(before:FlightState,p:Input){
  const vy=dot(v,up),flat=tangent(v,up)
  const h=altitude-(air?.ground_m??0)-(air?.support_m??0)
  const mass=p.mass
- const drive=craft.fuel_kg>0?hardware?.thrust_fraction??1:0
- const main=p.power*drive
+ const forward=craft.fuel_kg>0?hardware?.thrust_fraction??1:0
+ const drive=aero&&craft.fuel_kg>0?p.liftReserve??forward:forward
+ const main=p.power*forward
  const out:FlightState={...before,active,switches:s,limited:false}
  const axes=[...p.axes] as Triple
  const down=!!gear&&(s.down||!!final)
@@ -303,7 +308,7 @@ export function observe(state:FlightState,start:State,end:State,vertical:number,
  const {up}=local(start.position_m)
  const axis=body({attitude_xyzw:support.attitude_xyzw,omega_rad_s:zero,rcs_kg:0,jets:zero})
  const thrust=unit(add(axis.roof,add(scale(axis.nose,support.vanes[0]),scale(axis.right,support.vanes[1]))))
- const drive=add(scale(axis.nose,main*mainN),add(scale(thrust,support.ventral*liftN),support.trim_n))
+ const drive=add(scale(axis.nose,main*mainN),add(scale(thrust,support.ventral*liftN),add(support.trim_n,support.jet_force_n??zero)))
  if(track)state.drift=add(state.drift,scale(drive,dt/mass))
  if(state.datum===null)return
  const r=mag(start.position_m)

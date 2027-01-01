@@ -61,7 +61,7 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
   const s=state.switches,inAir=clearanceM!==undefined
   const active=state.active&&!stopped, envelope=flightEnvelope(t)
   const fault=state.limited||!t.craft.state.fuel_kg&&active||trimKg<=0||bank.brake.lamp==='wait'&&!override
-  const prompt=stopped?'PARKED':t.air?.rollout?'RUNWAY':state.limited?'LIFT LIMIT':trimKg<=0?'RCS DEPLETED':!s.rcs?'RCS OFF':
+  const prompt=t.air?.ditching?'AFLOAT':stopped?'PARKED':t.air?.rollout?'RUNWAY':state.limited?'LIFT LIMIT':trimKg<=0?'RCS DEPLETED':!s.rcs?'RCS OFF':
     override?'AUTO':active?(s.hold?'ALT HOLD':'FLIGHT'):inAir?'MANUAL':'ORBIT'
   const primary=target?.part==='gear'?'down':target?.part==='lights'?'lights':target?.part==='lift'?'hold':undefined
   const row=(id:Contact,quick=false)=>{
@@ -123,7 +123,10 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
       </button>
       <footer><span>RCS {pretty(trimKg,1)} kg</span><span>{inAir?'Lift '+pretty(lift*100)+'%':'Δv '+pretty(t.craft.delta_v_m_s??0)+' m/s'}</span></footer>
       <div className="flight-instruction">
-        {stopped?'Landing lights are available on the ground. Lift off to use flight controls.':
+        {t.air?.rollout?'B toggles wheel brakes. Steer with A and D. Pull back with S at speed.':
+          t.air?.ditching?'Let the hull settle. Lift off uses the main tank.':
+          stopped&&runwayStart(t,1,false)?'Release the brake with B and hold Space to roll. Pull back with S at speed.':
+          stopped?'Landing lights are available on the ground. Lift off to use flight controls.':
           override?'A flight program has control. Changing any switch except lights returns control to you.':
           active?state.limited?'Insufficient lift. Reduce bank or speed.':s.hold?'Release climb or descent to hold altitude.':'Altitude free. Hold climb or descent for lift.':envelope}
       </div>

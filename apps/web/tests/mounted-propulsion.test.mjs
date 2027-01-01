@@ -1,0 +1,193 @@
+// All checks use the production convex hull and web worker. Synthetic
+// loads are applied through the hardware authority to isolate a single
+// installation before the free-flight integrations below.
+import { readFileSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { initSync, hardware, steer, airframe } from '../src/pkg/gravity.js'
+import { launchParameters } from '../src/sandbox/simulation/launch.ts'
+import { airframeOf } from '../src/sandbox/simulation/airModel.ts'
+import { mag, sub, dot, body, zero } from '../src/sandbox/simulation/frames.ts'
+import { dryOf, PODS, preset, saveFrame, validSave, canDepart } from '../src/sandbox/simulation/schema.ts'
+import { installation, powered, valvePowers, wrench, kestrel, separation } from '../src/sandbox/simulation/installation.ts'
+
+initSync({module:readFileSync(new URL('../src/pkg/gravity_bg.wasm',import.meta.url))})
+let answer
+const old=globalThis.self
+globalThis.self={postMessage(v){ if(v.kind!=='landing')answer=structuredClone(v) }}
+after(()=>{if(old===undefined)delete globalThis.self;else globalThis.self=old})
+await import('../src/sandbox/simulation/flight.worker.ts')
+
+async function request(command){
+  answer=undefined
+  await globalThis.self.onmessage({data:structuredClone(command)})
+  assert.equal(answer?.kind,'tick',answer?.message)
+  const t=answer.tick
+  assert.ok(validSave(saveFrame(t)), 'flight stays checkpointable')
+  return t
+}
+const frame=airframeOf()
+const dry=12600
+const frameParts=frame.parts
+const pristine=()=>frameParts.map(()=>({damage:0,soot:0,from:zero}))
+const near=(a,b,tol=1e-7)=>assert.ok(Math.abs(a-b)<tol,a+' vs '+b)
+function harm(part,energy_j,prior,step_s=0){
+  const hit={part,energy_j,speed_m_s:110,normal:[-1,0,0],at_m:frame.centers_m[part],width_m:.3,kind:'structure'}
+  return JSON.parse(hardware(JSON.stringify({
+    drive:'kestrel',prior,parts:frameParts,dry_kg:dry,step_s,nose:[1,0,0],roof:[0,1,0],velocity_m_s:zero,
+    heat_w:0,dynamic_pressure_pa:0,fuel_kg:1000,burned_kg:0,coating_kg:0,ablated_kg:0,
+    hits:energy_j?[hit]:[],
+  })))
+}
+const fire=(dt,axes=zero,throttle=1,assist=false)=>request({kind:'pilot',dt,axes,throttle,assist,samples:false})
+const reset=()=>request({kind:'reset',setup:{...preset('station'),vehicle:'kestrel'}})
+const restore=t=>request({kind:'restore',save:saveFrame(t)})
+
+test('arbitrary mount position controls both translation and moment about the actual mass centre',()=>{
+  const nozzle={part:1,at_m:[0,2,0],force_n:[150,0,0],exhaust_m_s:300}
+  const opposed={...nozzle,part:2,at_m:[0,-2,0],force_n:[-150,0,0]}
+  const both=wrench([nozzle,opposed],[1,1],zero)
+  assert.deepEqual(both,{force:zero,torque:[0,0,-600],flow:1})
+  const remaining=wrench([nozzle,opposed],[1,0],[0,1,0])
+  assert.deepEqual(remaining,{force:[150,0,0],torque:[0,0,-150],flow:.5})
+})
+
+test('separation transfers only fuel in physically connected tanks and keeps the commanded valve opening',()=>{
+  const booster={part:2,at_m:[-3,0,5],force_n:[8000,0,0],exhaust_m_s:2000}
+  const kit={main:[booster],lift:[],attitude:[],fuel:[{part:0,share:8},{part:1,share:2}]}
+  const after=pristine()
+  after[1].away=1;after[2].away=1
+  const split=power=>separation(kit,undefined,after,100,{main:[power],lift:[]},[0,0])
+  const {retained,outlets}=split(.6)
+  assert.equal(retained,80)
+  assert.equal(outlets[0].fuel_kg,20)
+  assert.equal(outlets[0].force_n[0],4800)
+  assert.equal(split(0).outlets[0].force_n[0],0)
+  after[1].away=2
+  assert.ok(split(1).outlets.every(o=>mag(o.force_n)===0),'a severed feed cannot keep a nozzle running')
+  assert.deepEqual(separation(kit,after,after,80,{main:[1],lift:[]},[0,0]),{outlets:[],retained:80})
+})
+
+test('mass shares, attachment graphs and ratings are checked before compiling a flight',()=>{
+  assert.equal(frameParts.length,19)
+  near(frameParts.reduce((n,p)=>n+p.mass_share,0),100)
+  assert.equal(frame.centers_m.length,frameParts.length)
+  const attempt=patch=>()=>airframe(JSON.stringify(frameParts.map((p,i)=>i===0?{...p,...patch}:p)))
+  for(const patch of [{on:0},{on:999},{mass_share:-1},{mass_share:undefined},{release_j_kg:5},{thrust_share:0}])
+    assert.throws(attempt(patch))
+  const cycle=structuredClone(frameParts)
+  cycle[1].on=9
+  assert.throws(()=>airframe(JSON.stringify(cycle)))
+})
+
+test('pressure hull, cockpit, tank and destruction of the last engine are terminal, fairings are expendable',()=>{
+  for(const [id,expected] of [[2,'tank'],[4,'hull'],[5,'cockpit']]){
+    const result=harm(id,dry*frameParts[id].mass_share*4+1)
+    assert.equal(result.failure,expected,'part '+id)
+    assert.equal(result.thrust_fraction,0);assert.equal(result.rcs_fraction,0)
+    const saved=harm(id,0,{...result,failed:false,failure:undefined})
+    assert.equal(saved.failure,expected,'zero-time replay retains physical failure')
+  }
+  assert.equal(harm(8,dry*4+1).failed,false)
+  const left=harm(17,1e7),both=harm(18,1e7,left)
+  assert.ok(left.thrust_fraction>.55&&left.thrust_fraction<.59)
+  assert.ok(both.thrust_fraction>.15&&both.thrust_fraction<.17&&!both.failed)
+  assert.equal(harm(0,1e6,both).failure,'engine')
+})
+
+test('shearing one engine removes its load path, local jets, wing, fin and hinges, without collateral hull damage',()=>{
+  const h=harm(17,1e7),attached=h.parts.map((p,i)=>p.away?i:-1).filter(i=>i!==-1)
+  assert.deepEqual(attached,[9,11,13,15,17])
+  for(const i of attached)assert.equal(h.parts[i].away,h.parts[17].away)
+  for(const i of [0,2,4,5,6,18])assert.equal(h.parts[i].damage,0)
+  const profile=installation(frame,h,dry,dry*(1-h.shed)+3100)
+  assert.ok(profile.center[2]>0,'mass centre shifts to starboard')
+  assert.deepEqual(profile.servos,[0,1,0,1])
+  const load=powered(profile,h.thrust_fraction,.4,[0,0])
+  assert.deepEqual(load.main.map(x=>Math.round(x)),[1,0,1])
+  assert.ok(load.acceleration[1]>0)
+  near(load.throttle,h.thrust_fraction)
+  near(load.upward,.4)
+  for(const axes of [[1,0,0],[0,1,0],[0,0,1]]){
+    const valves=valvePowers(axes,profile)
+    assert.ok(valves.some(n=>n>0))
+    for (const [i,m] of kestrel.attitude.entries())if(m.part===17)assert.equal(valves[i],0)
+  }
+  assert.ok(profile.couples[0].flow<.5&&mag(profile.couples[0].force)>1000)
+  assert.equal(harm(17,1e7,h).shed,h.shed)
+})
+
+test('a missing jet partner changes trajectory and consumes only available gas',()=>{
+  const left=harm(17,1e7)
+  const profile=installation(frame,left,dry,12500)
+  const q={attitude_xyzw:[0,0,0,1],omega_rad_s:zero,axes:[1,0,0],assist:false,step_s:.02,rcs_kg:1}
+  const clean=JSON.parse(steer(JSON.stringify(q)))
+  const damaged=JSON.parse(steer(JSON.stringify({...q,couples:profile.couples})))
+  assert.equal(clean.jet_force_n,undefined)
+  assert.ok(mag(damaged.jet_force_n)>1000&&Math.abs(damaged.omega_rad_s[2])>1e-4)
+  near(damaged.rcs_kg,1-q.step_s*profile.couples[0].flow)
+  const empty=JSON.parse(steer(JSON.stringify({...q,couples:profile.couples,rcs_kg:.001})))
+  near(empty.rcs_kg,0);near(mag(empty.jet_force_n)*q.step_s,mag(profile.couples[0].force)*.001/profile.couples[0].flow)
+})
+
+test('loss of either nacelle reverses yaw under power in the actual pilot loop, while countersteering still works',async()=>{
+  const base=await reset()
+  for(const i of [17,18]){
+    const hardware=harm(i,1e7)
+    const t=await restore({...base,hardware})
+    const right=i===17?1:-1
+    const before=t.pose.rcs_kg
+    const next=await fire(.125)
+    assert.equal(next.hardware.failed,false)
+    assert.ok(next.pose.omega_rad_s[1]*right>.07,JSON.stringify(next.pose))
+    assert.equal(next.pose.rcs_kg,before)
+    near(next.craft.thrust_n,200000*hardware.thrust_fraction,1e-5)
+    near(next.actuators.outlets.main[i===17?1:0],0)
+    assert.ok(dryOf(next.setup,next.hardware)<PODS[next.setup.pod].dry)
+    await restore(t)
+    const opposed=await fire(.125,[0,-right,0])
+    assert.ok(opposed.pose.omega_rad_s[1]*right<next.pose.omega_rad_s[1]*right)
+    assert.ok(opposed.pose.rcs_kg<before)
+  }
+})
+
+test('jet force translates the craft in orbit, and no axis can leak a free impulse at zero gas',async()=>{
+  const base=await reset()
+  const hardware=harm(17,1e7)
+  const t=await restore({...base,hardware})
+  const coast=await fire(.1,zero,0)
+  await restore(t)
+  const turn=await fire(.1,[1,0,0],0)
+  assert.ok(mag(sub(turn.craft.state.velocity_m_s,coast.craft.state.velocity_m_s))>.025)
+  await restore({...t,pose:{...t.pose,rcs_kg:0}})
+  const off=await fire(.1,[1,0,0],0)
+  near(mag(sub(off.craft.state.velocity_m_s,coast.craft.state.velocity_m_s)),0,1e-6)
+  near(mag(off.pose.omega_rad_s),0)
+})
+
+test('older saved hulls acquire side engines without repairing old aft damage',async()=>{
+  const t=await reset()
+  const h={...t.hardware,parts:pristine().slice(0,17)}
+  h.parts[0].damage=.25
+  const s=await restore({...t,hardware:h})
+  assert.equal(s.hardware.parts.length,19)
+  for(const i of [17,18])near(s.hardware.parts[i].damage,.25)
+  near(s.hardware.thrust_fraction,.75)
+})
+
+test('a World water approach, splashdown and power departure all use the same live flight',async()=>{
+  const launch=launchParameters('?start=ditch&at=0,0,3.8&heading=0&weather=0&time=09:00','kestrel')
+  assert.equal(launch.problem,undefined)
+  let t=await request({kind:'reset',setup:launch.setup})
+  const s=t.craft.state
+  assert.ok(dot(body(t.pose).nose,s.position_m)>0)
+  assert.equal(t.systems.gear,0)
+  for(let i=0;i<135&&!t.air.landed&&!t.air.crashed;i++)t=await fire(.1,zero,0,true)
+  assert.ok(t.air.ditching?.settled&&canDepart(t))
+  assert.equal(t.craft.state.fuel_kg,s.fuel_kg)
+  const parked=await restore(t)
+  const up=await request({kind:'depart'})
+  assert.ok(!up.air.landed&&!up.air.ditching&&!up.air.crashed&&!up.hardware.failed)
+  assert.ok(up.craft.state.fuel_kg<parked.craft.state.fuel_kg)
+  assert.ok(up.air.vertical_m_s>0)
+})

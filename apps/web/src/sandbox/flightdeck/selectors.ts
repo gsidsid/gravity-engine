@@ -46,7 +46,7 @@ export function indications(t: Tick, override?: Override) {
   const mode = (id:'level'|'hold') => {
     if (final) return lamp(s[id], 'Auto', true)
     if (!s[id]) return lamp(false)
-    if (override || !state.active || t.air?.landed || t.air?.rollout) return lamp(true, 'Armed', true)
+    if (override || !state.active || t.air?.landed || t.air?.rollout || t.air?.ditching) return lamp(true, 'Armed', true)
     if (id === 'level' && t.actuators?.balance && t.actuators.ventral > 0 && fuelKg > 0)
       return lamp(true, 'Lift')
     if (id === 'hold') {

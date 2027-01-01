@@ -1,4 +1,4 @@
-import type { Level, Quat, Triple } from './schema.ts'
+import type { Hardware, Level, Quat, Triple } from './schema.ts'
 
 /** Force and attachment in the original design axes. Propellant here
  * belongs exclusively to the separated group. */
@@ -28,4 +28,12 @@ export function validDebris(rows:Debris[],parts?:Level[]){
       Number.isFinite(o.exhaust_m_s)&&o.exhaust_m_s>0&&Number.isFinite(o.fuel_kg)&&o.fuel_kg>=0)))return false
   }
   return true
+}
+
+/** Legacy builds kept both side engines on the same damage bay as
+ * the centre bell. Keep that bay's condition on each new assembly. */
+export function upgradeHardware(h?:Hardware):Hardware|undefined{
+  if(h?.parts?.length!==17)return h
+  const levels=h.parts
+  return {...h,parts:[...levels,{...levels[0]},{...levels[0]}]}
 }

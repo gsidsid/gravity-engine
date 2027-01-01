@@ -148,7 +148,10 @@ impl Hardware {
         [self.nose, self.cabin, self.pod, self.drive]
     }
 
-    fn with(self, harm: Harm, frame: &Frame) -> Self {
+    fn with(mut self, harm: Harm, frame: &Frame) -> Self {
+        if self.failed {
+            self.failure = harm.breach(frame).or(self.failure);
+        }
         let shed = harm.shed(frame);
         let (parts, marks) = if harm.is_none() {
             (vec![], vec![])
