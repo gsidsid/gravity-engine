@@ -114,6 +114,13 @@ struct Input {
     /// Only on the second call, after the hardware accepted new damage.
     #[serde(default)]
     release: bool,
+    /// The wheels or hull constrain a parked vehicle, but it can
+    /// still sustain a fresh hit from a returning piece.
+    #[serde(default)]
+    grounded: bool,
+    /// No piloted trajectory remains. Only loose bodies are active.
+    #[serde(default)]
+    orphaned: bool,
     #[serde(default)]
     prior: Vec<Level>,
     #[serde(default)]
@@ -261,6 +268,7 @@ impl Input {
         let fit = |l: &[Level]| l.is_empty() || l.len() == n;
         if !(end(&self.from)
             && end(&self.to)
+            && !(self.orphaned && (self.grounded || self.release))
             && self.time_s.abs() <= 1e11
             && (0. ..=120.001).contains(&self.step_s)
             && self.mass_kg > 0.
@@ -433,10 +441,11 @@ pub fn debris(input: &str) -> Result<String, String> {
         rows.iter().any(|r| {
             if r.resting && !r.powered() {
                 // A crewed craft can wake a grounded piece in this step.
-                (q.from.position_m - r.at_m).norm()
-                    <= 2. * ship.radius
-                        + (q.to.position_m - q.from.position_m).norm()
-                        + r.velocity_m_s.norm() * q.step_s
+                !q.orphaned
+                    && (q.from.position_m - r.at_m).norm()
+                        <= 2. * ship.radius
+                            + (q.to.position_m - q.from.position_m).norm()
+                            + r.velocity_m_s.norm() * q.step_s
             } else {
                 near(r.at_m, r.velocity_m_s, &r.outlets)
             }
@@ -465,7 +474,7 @@ pub fn debris(input: &str) -> Result<String, String> {
             groups.push(Group { row, shape });
         }
         groups.sort_by_key(|g| g.row.id);
-        scene.advance(Some(&mut ship), &mut groups, 0.)?;
+        scene.advance((!q.orphaned).then_some(&mut ship), &mut groups, 0.)?;
         rows = groups.into_iter().map(|g| g.row).collect();
     }
     let mut out = Outcome {
