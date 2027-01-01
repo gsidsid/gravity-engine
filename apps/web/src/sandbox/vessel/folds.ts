@@ -1,6 +1,6 @@
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Part } from '../simulation/airframe'
-import type { Triple } from '../simulation/schema'
+import type { Level, Triple } from '../simulation/schema'
 import { finStump, wingSpring } from './shape.ts'
 
 // Wings and fins that bend: a little and evenly under every load, and for good close
@@ -96,21 +96,22 @@ export function createFolds(material: ShaderMaterial) {
       })
       send()
     },
-    /** `bends` in the order of the parts, `flex` the angle of the wings under load. */
-    update(bends: (part: number) => Triple | undefined, flex: number) {
+    /** Keep permanent bends after separation. Only an attached wing
+     * responds to changes in the aircraft's lift. */
+    update(parts: readonly Level[] | undefined, flex: number) {
       let changed = false
       for (const f of list) {
         const wing = f.out[1] === 0
-        const bend = bends(f.part)
+        const state = parts?.[f.part]
         const axis = wing ? 1 : 2
-        const lasting = bend?.[axis] ?? 0
-        const all = lasting + (wing ? flex : 0)
+        const lasting = state?.bend?.[axis] ?? 0
+        const all = lasting + (wing && !state?.away ? flex : 0)
         const angle = Math.abs(all) < 1e-4 ? 0 : Math.abs(all)
         const up: Triple = [0, 0, 0]
         up[axis] = all < 0 ? -1 : 1
         // The lasting bend is a kink, the springy one runs along the whole span.
         const width = 1.1 + 1.9 * (1 - Math.min(1, Math.abs(lasting) / Math.max(angle, 1e-4)))
-        if (angle === f.angle && up[axis] === f.up[axis]) continue
+        if (angle === f.angle && up[axis] === f.up[axis] && width === f.width) continue
         Object.assign(f, { angle, up, width })
         changed = true
       }

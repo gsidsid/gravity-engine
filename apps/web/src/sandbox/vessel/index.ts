@@ -2,7 +2,7 @@ import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import { DetailMesh } from '../../raysynapse/detailMesh.ts'
 import { pipelineOf } from '../light/pipeline'
 import { webOf, type Painter } from '../light/web'
-import { registerReveal, setReveal, visibility } from './reveal'
+import { hinges, registerReveal, setReveal, visibility } from './reveal'
 import { attachCoating } from './environment'
 import { resolveHull, type HullShape } from './shape'
 export { defaultHull, resolveHull, type HullSection, type HullShape } from './shape'
@@ -58,8 +58,10 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     const canvas = scene.getEngine().getRenderingCanvas()
     if (canvas?.dataset) canvas.dataset.kestrel = packed ? 'stock' : 'generated'
     const lines = hingeLines(shape)
+    const firstFlap = partsOf(shape).length - moving.length
     surfaces = moving.map((shell, i) => {
       const mesh = uploadPlate(shell, hullParts[i + 1], root, scene, coat.material)
+      hinges.set(mesh, firstFlap + i + 1)
       const [from, to] = lines[i].map((p) => Vector3.FromArray(p))
       expose(mesh)
       return { mesh, pivot: from, axis: to.subtract(from).normalize(), angle: 0 }
@@ -249,12 +251,12 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   ) {
     const dt = seconds - elapsed
     const hardware = wounds?.hardware
-    scars.update(frame, wounds)
+    scars.update(wounds)
     flex += ((around?.flex ?? 0) - flex) * Math.min(1, 6 * frame)
     // Elastic wing triangles are pinned at every detail level. Permanent
     // bends or torn parts still need the complete authored geometry.
     intact = !hardware?.parts?.some(p => p.away || p.bend?.some(a => a !== 0))
-    const moved = folds.update((i) => hardware?.parts?.[i]?.bend, Math.abs(flex) < 1e-4 ? 0 : flex)
+    const moved = folds.update(hardware?.parts, Math.abs(flex) < 1e-4 ? 0 : flex)
     if (around) pieces.prepare(frame, hardware)
     const broke = pieces.update(hardware, around, shed)
     if (broke) for (const s of surfaces) s.at = undefined
@@ -264,7 +266,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       if (broke) strip(root, (p) => !away(p))
       plume.light((p) => (away(p) ? undefined : folds.move(p, [1, 0, 0])[0]))
     }
-    if (hardware?.parts) divide()
+    if (!intact) divide()
     sort(hardware)
     steer(dt > 0 && dt < 1 ? dt : 1, angles)
     elapsed = seconds

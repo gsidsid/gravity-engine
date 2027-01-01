@@ -69,6 +69,7 @@ ${scarFragment}
 ${coverage}
 uniform power: f32;
 uniform linerHeat: f32;
+uniform pieceFrame: vec2f;
 
 fn platingAt(skin: Finish, p: vec3f, uv: vec2f, sheet: vec3f, ceramic: bool,
              mark: Scar, px: f32, sides: mat2x3f) -> Finish {
@@ -130,18 +131,26 @@ fn platingAt(skin: Finish, p: vec3f, uv: vec2f, sheet: vec3f, ceramic: bool,
       s.n += vec3f(.058,-.054,.035)*amount;
     }
   }
-  s.base *= 1.-.86*saturate(mark.soot);
+  s.base *= (1.-.86*saturate(mark.soot))*(1.-.29*mark.damage);
+  s.rough += .16*mark.damage+.11*mark.soot;
   let loss = max(mark.damage,mark.hit);
   if (loss>0.) {
-    let torn = loss+.27*(stain-.5)+.3*(lot-.5)+edge*.21;
+    // A subpixel panel joint should not switch a patch between
+    // paint and torn metal as the display jitters over the seam.
+    let seam = edge*(1.-smoothstep(.013,.052,px));
+    let torn = loss+.27*(stain-.5)+.3*(lot-.5)+seam*.21;
     let roughness = weathered(p*12.,px*12.);
     let rip = smoothstep(.43,.65,torn+.33*(roughness-.5));
     let under = mix(vec3f(.18,.14,.088),vec3f(.018,.012,.01),smoothstep(.7,.91,torn));
     s.base = mix(s.base,under,rip);
     s.metal = mix(s.metal,.76,rip);
     s.ao *= 1.-.63*rip;
-    let hot = uniforms.scarHot*mark.hit*(.2+.8*rip);
-    s.glow += vec3f(1.,.2,.03)*hot*hot*1.7+vec3f(1.,.5,.16)*pow(hot,5.)*2.6;
+    // A contact peels the coating back to a rough lip of bare alloy.
+    // Persistent mechanical scars are not enduring light sources.
+    let lip = smoothstep(.13,.56,mark.hit)*(1.-smoothstep(.57,.86,mark.hit));
+    s.base = mix(s.base,vec3f(.38,.347,.286)*(.71+.44*roughness),lip);
+    s.rough = mix(s.rough,.32,lip);
+    s.metal = mix(s.metal,.88,lip);
   }
   return s;
 }
@@ -194,13 +203,16 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let frame = 0.;
   s = stationAt(s,p,detail.xy,kind,px);
 #else
-  let frame = 1.;
+  let attached = uniforms.pieceFrame.x<.5;
+  let frame = select(uniforms.pieceFrame.x,1.,attached);
   let uv = detail.xy;
   let ux = dpdx(uv);
   let uy = dpdy(uv);
-  testHullCoverage();
+  if (attached) {
+    testHullCoverage();
+  }
   s.base = pow(max(s.base,vec3f(0.)),vec3f(2.2));
-  let mark = scarOf(p,body);
+  let mark = scarOf(p,body,px,uniforms.pieceFrame.y);
   if (uv.x>=0.) {
     // Jittered paint samples reconstruct on the display grid. Keep the
     // original derivatives for the finish, damage and plating underneath.
@@ -254,6 +266,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let beam = smoothstep(-.12,.18,reach)*(1.-smoothstep(.64,2.51,reach));
     s.glow += vec3f(1.,.62,.3)*s.base*beam*.22*exp(-w*w-19.*d*d);
   }
+  // Disconnected optical strips, beacons and drive liners are unpowered.
+  // A local gouge can also sever a strip without releasing the wing.
+  s.glow *= select(0.,1.-smoothstep(.34,.9,max(mark.hit,mark.damage)),attached);
 #endif
   let r = uniforms.world;
   let n = normalize(mat3x3f(r[0].xyz,r[1].xyz,r[2].xyz)*s.n);

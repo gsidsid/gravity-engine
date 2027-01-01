@@ -224,13 +224,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  let sample:Tick|undefined,storedPath:Tick['craft']['path_m']=[],entry:EntryFrame|undefined
  const nightWatch=new URLSearchParams(location.search).get('watch')==='night'
  let vibration:Vibration|undefined
- let flown=0
- /** Sparks and dust where a piece tears off. */
- const shed=(at:Triple,velocity:Triple,size_m:number)=>{
-  effects.sparks(at,velocity,Math.round(14+30*size_m),{spread:3+5*size_m})
-  effects.sparks(at,velocity,Math.round(10+20*size_m),{spread:4,hot_k:0,size_m:.05})
-  if(sample?.air?.environment)effects.smoke(at,velocity.map(v=>v*.7) as Triple,{size_m:.5+.5*size_m,life_s:5})
- }
+ let flown=0,restoreDamage=true
  let ctrl:Controls={view:'flight',camera:'track',pod:'freight',power:0,running:true,shield:0}
  let form:Controls['hull']
  let loaded='',previousView='',elapsed=0,previous=performance.now(),ready=false,failed=false
@@ -489,7 +483,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const gearStroke=hangar?0:sample.systems?.gear??0
   gear.update(elapsed,{
     gear:gearStroke, distance:hangar?camera.radius:lens.range,
-    lift:flight&&!air?.landed&&!air?.crashed?sample.actuators?.ventral??0:0,
+    lift:gas?.lift??0,
     lights:flight&&!!sample.systems?.switches.lights,
     vanes:sample.actuators?.vanes,
     balance:sample.actuators?.balance,
@@ -545,7 +539,8 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     velocity_m_s:horizon.project(surfaceVelocity(craft.state)),gravity_m_s2:9.81,
     heightAt:(e:number,s:number)=>{const h=relief?soundingAt(relief,e,s):NaN;return relief?.sea===undefined?h:h>relief.sea?h:relief.sea},
     // The clock of the flight stands still once it is over. What broke off goes on.
-    restored:Math.abs(t-flown)>5,ended:down,adrift:!down&&(lostShip||!env),step_s:down||lostShip?(exposed?dt:0):clamp(t-flown,0,.25),blow_m_s:env?.speed_m_s??air?.airspeed_m_s??0,
+    omega_rad_s:sample.pose.omega_rad_s,
+    restored:restoreDamage||Math.abs(t-flown)>5,ended:down,adrift:!down&&(lostShip||!env),step_s:down||lostShip?(exposed?dt:0):clamp(t-flown,0,.25),blow_m_s:env?.speed_m_s??air?.airspeed_m_s??0,
     flex:.08*clamp((sample.air?.airframe?.lift_n??0)/560000)*Math.sign(sample.air?.airframe?.angle_rad[0]??0),
   }
   flown=t
@@ -572,8 +567,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     })
   }
   const wounds=!flight?undefined:(import.meta.env.DEV?(window as {__wounds?:Wounds}).__wounds:undefined)??sample
-  if(exposed&&air?.environment)wreckage.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s,vessel.carrier)
-  thrusters.update(elapsed,flight&&running?sample.pose.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
+  thrusters.update(elapsed,gas&&running?gas.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
   if(flight)propulsionFor(scene)?.observe(sample,power)
   heat.update(t,flight?stream.shock:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,
     flight&&!!air?.failed,from(stream.ahead),flight?lens.seat:0,false)
@@ -610,7 +604,16 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     rim.intensity+=(.105-rim.intensity)*dark
     fill.intensity+=(.131-fill.intensity)*dark
   }
-  vessel.update(elapsed,flight&&!down&&!lostShip?power:0,flight?sample.air?.airframe?.flaps_rad:undefined,wounds,dt,undefined,flight?around:undefined,shed)
+  vessel.update(elapsed,flight&&!down&&!lostShip?power:0,flight?sample.air?.airframe?.flaps_rad:undefined,wounds,dt,undefined,
+    flight?around:undefined,flight&&exposed?wreckage.shed:undefined)
+  if(flight){
+    // Resolve impacts only after the joints have moved to their new carriers.
+    wreckage.update(around.step_s,wounds?.hardware?.marks,around.blow_m_s,vessel.carrier,{
+      restored:around.restored||!exposed,ended:down||lostShip,
+      velocity_m_s:around.velocity_m_s,density_kg_m3:around.density_kg_m3,
+    })
+  }
+  restoreDamage=!flight
   port.update(t)
   // Babylon recompiles every fog-aware material when the mode changes. The
   // planet, ship and sky can all be missing for the first frames above the
@@ -925,7 +928,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     // A teleport may keep the same mission, seed and stand. Invalidate every
     // temporal cache and gate the first complete picture on explicit resets.
     if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
-      resetCadence();launch.reset();clock.reset();ready=false;canvas.dataset.state='loading'
+      resetCadence();launch.reset();clock.reset();ready=false;restoreDamage=true;canvas.dataset.state='loading'
       if(restart){
         lumen.restartWeather()
         effects.restart()

@@ -7,9 +7,12 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Part } from '../simulation/airframe'
-import { rotate } from '../simulation/frames'
+import { cross, rotate } from '../simulation/frames'
 import { DEBRIS, type Hardware as Condition, type Quat, type Triple } from '../simulation/schema'
 import { finish } from '../view/slices'
+import { pipelineOf } from '../light/pipelineRegistry.ts'
+import { restless } from '../light/motion.ts'
+import { looseFrames } from './reveal.ts'
 import { CHUNKS, cutHull, type Cuts, type Kind, pick, sizes, type Wreck } from './cuts'
 import { fall, type Ground, type Loose, loose } from './fall'
 
@@ -23,12 +26,14 @@ const MOST = 24
 const SETTLED_S = 16
 const kinds = Object.keys(sizes) as Kind[]
 
-type Hardware = Pick<Condition, 'parts'>
+type Hardware = Pick<Condition, 'parts' | 'marks'>
 
 export type Surroundings = Ground & {
   /** Place of the ship in the metres of the ground. */
   origin_m: Triple
   velocity_m_s: Triple
+  /** Angular velocity in the axes of the hull at separation. */
+  omega_rad_s?: Triple
   /** The clock jumped, as when a saved flight is opened. */
   restored: boolean
   /** The flight is over and the ship lies on the ground. */
@@ -50,6 +55,8 @@ type Piece = {
   parts: ReadonlySet<number>
   chunks?: readonly number[]
   age: number
+  frame: number
+  fresh: boolean
 }
 
 const chance = (seed: number) => {
@@ -85,6 +92,7 @@ export function createPieces(
     settling = false
   let main: Mesh | undefined, rest: Loose | undefined
   let pieces: Piece[] = []
+  let departed: readonly { away?: number }[] | undefined
 
   function stop() {
     clearTimeout(deadline)
@@ -203,6 +211,12 @@ export function createPieces(
   ) {
     const node = new TransformNode('Kestrel • ' + name, scene)
     const mesh = draw(name, node, wreck)
+    // Follow intact wings, flaps and large sections as rigid bodies.
+    // Loose shrapnel should not claim the entire traffic motion table.
+    const motion = pipelineOf(scene)?.motion
+    const frame = !wreck.chunks && motion ? motion.claim() : 0
+    looseFrames.set(node, frame || restless)
+    if (frame) node.onDisposeObservable.addOnce(() => motion!.release(frame))
     for (const l of own) l.mesh.parent = node
     const body = loose(points([mesh, ...own.map((l) => l.mesh)]), load)
     body.at = [...s.origin_m]
@@ -213,18 +227,23 @@ export function createPieces(
     const size = Math.sqrt(Math.max(...body.gyration) * 12)
     const bend = [...wreck.parts].map((i) => h.parts?.[i]?.bend).find(Boolean)
     if (s.ended) {
-      const speed = Math.min(60, s.blow_m_s)
-      body.speed = plus(out.map((v) => v * speed * (0.1 + 0.3 * chance(seed))) as Triple, [
-        0.35 * s.velocity_m_s[0],
-        speed * (0.05 + 0.25 * chance(seed + 5)),
-        0.35 * s.velocity_m_s[2],
-      ])
-      body.spin = around(seed).map((v) => (v * speed) / (1 + 0.4 * size)) as Triple
+      // A skidding wreck retains tangential speed, but only the
+      // closing component can drive a rebound off the struck surface.
+      const contact = h.marks?.find(m => wreck.parts.has(m.part))
+      const speed = Math.min(60, contact?.speed_m_s ?? Math.min(s.blow_m_s, Math.abs(s.velocity_m_s[1])))
+      const normal: Triple = contact ? rotate(body.turn, contact.way) : [0, 1, 0]
+      const slide: Triple = [0.35 * s.velocity_m_s[0], 0, 0.35 * s.velocity_m_s[2]]
+      const scatter = plus(slide, out, speed * (wreck.chunks ? .13 : .047) * chance(seed))
+      body.speed = plus(scatter, normal, speed * (.04 + .09 * chance(seed + 5)))
+      body.spin = around(seed).map((v) => (v * speed * .58) / (1 + .4 * size)) as Triple
     } else {
       const ahead: Triple = s.adrift ? [0, 0, 0] : s.velocity_m_s
-      body.speed = plus(ahead, out, 2 + 4 * chance(seed))
+      // A lost wing initially shares the craft's translation and spin.
+      // Unloading a bent root can impart recoil, but an unbent joint
+      // alone cannot fling the panel radially away from the craft.
+      body.spin = s.omega_rad_s ? rotate(body.turn, s.omega_rad_s) : [0, 0, 0]
+      body.speed = plus(ahead, cross(body.spin, away))
       if (bend) body.speed = plus(body.speed, rotate(body.turn, bend), 12)
-      body.spin = around(seed).map((v) => v * 4) as Triple
       if (bend)
         body.spin = plus(
           body.spin,
@@ -232,7 +251,7 @@ export function createPieces(
         )
     }
     // The body turns about its middle, while `at` is the origin of the ship.
-    pieces.push({ node, mesh, body, ...wreck, age: 0 })
+    pieces.push({ node, mesh, body, ...wreck, age: 0, frame, fresh: true })
     shed?.(away, body.speed, Math.min(2, 0.4 * size))
   }
 
@@ -243,6 +262,7 @@ export function createPieces(
       p.node.dispose()
     }
     pieces = []
+    departed = undefined
     main?.dispose()
     main = rest = undefined
     whole().isVisible = true
@@ -329,7 +349,7 @@ export function createPieces(
     nodeOf: (i: number, chunk: number) =>
       pieces.find((p) => p.parts.has(i) && (!p.chunks || p.chunks.includes(chunk)))?.node,
     /** Node that carries a part now. */
-    carrier: (i: number) => pieces.find((p) => p.parts.has(i))?.node ?? root,
+    carrier: (i: number) => departed?.[i]?.away ? pieces.find((p) => p.parts.has(i))?.node : root,
     /** Returns true when the ship broke or was made whole. */
     update(h: Hardware | undefined, s: Surroundings | undefined, shed?: Shed) {
       if (s?.restored) seen = false
@@ -346,6 +366,7 @@ export function createPieces(
         }
         // What left and has no piece any more would show inside the ship.
         for (const l of limbs()) l.mesh.setEnabled(l.mesh.parent !== root || !h?.parts?.[l.part].away)
+        departed = h?.parts
         key = now
         changed = true
       }
@@ -377,18 +398,25 @@ export function createPieces(
         rest.speed = [0.1 * s.velocity_m_s[0], 0, 0.1 * s.velocity_m_s[2]]
       }
       if (!s.ended) rest = undefined
-      const all = [...pieces.map((p) => p.body), ...(rest ? [rest] : [])]
       // Without the ground there is nothing to fall on yet.
       if (!s.ended || Number.isFinite(s.heightAt(x, z))) {
-        for (let t = settling ? SETTLED_S : 0; t > 0; t -= 1 / 60)
-          for (const b of all) fall(b, 1 / 60, air)
+        for (let t = settling ? SETTLED_S : 0; t > 0; t -= 1 / 60) {
+          for (const p of pieces) fall(p.body, 1 / 60, air)
+          if (rest) fall(rest, 1 / 60, air)
+        }
         settling = false
-        for (const b of all) fall(b, dt, air)
+        // Newly released bodies start at this frame's solved position.
+        // Advancing them immediately would teleport them a full flight
+        // step ahead, especially visible on a fast wing strike.
+        for (const p of pieces) if (!p.fresh) fall(p.body, dt, air)
+        if (rest) fall(rest, dt, air)
       }
       pieces = pieces.filter((p) => {
-        p.age += dt
+        if (!p.fresh) p.age += dt
+        p.fresh = false
         p.node.position.set(p.body.at[0] - x, p.body.at[1] - y, p.body.at[2] - z)
-        p.node.rotationQuaternion = new Quaternion(...p.body.turn)
+        p.node.rotationQuaternion ??= Quaternion.Identity()
+        p.node.rotationQuaternion.set(...p.body.turn)
         const lost = !s.ended && (p.age > 90 || p.node.position.length() > 6000)
         if (lost) {
           for (const l of limbs()) {
@@ -399,6 +427,7 @@ export function createPieces(
           p.mesh?.dispose()
           p.node.dispose()
         }
+        if (!lost && p.frame) pipelineOf(scene)?.motion.move(p.frame, p.node.computeWorldMatrix(true))
         return !lost
       })
       if (rest) {

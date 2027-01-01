@@ -15,6 +15,8 @@ function resolve(name, context, next) {
   return next(name, context)
 }
 const hooks = registerHooks({ resolve })
+const { pipelines } = await import('../src/sandbox/light/pipelineRegistry.ts')
+const { looseFrames } = await import('../src/sandbox/vessel/reveal.ts')
 const { createPieces } = await import('../src/sandbox/vessel/pieces.ts')
 const { cutHull, pick, sizes } = await import('../src/sandbox/vessel/cuts.ts')
 const { chassis } = await import('../src/sandbox/vessel/hull.ts')
@@ -160,4 +162,40 @@ test('a silent worker releases its lane and a restored break never needs a specu
   const air = { restored: true, ended: false, step_s: 0, origin_m: [0,0,0], heightAt: () => NaN }
   assert.equal(pieces.update(hardware, air), true)
   assert.deepEqual(pieces.cuts, finish(cutHull(source, parts)))
+})
+
+
+test('a released section starts on the hull, inherits velocity and spin and owns its motion history', t => {
+  const { pieces, mesh } = pending(t)
+  const moved = [], released = []
+  pipelines.set(mesh.getScene(), { motion: {
+    claim: () => 4,
+    move: (id, matrix) => moved.push([id, ...matrix.getTranslation().asArray()]),
+    release: id => released.push(id),
+  } })
+  const air = {
+    restored: false, ended: false, step_s: .05, origin_m: [0, 0, 0], heightAt: () => NaN,
+    velocity_m_s: [240, 0, 0], omega_rad_s: [0, 0, 1], density_kg_m3: 0, wind_m_s: [0, 0, 0],
+    gravity_m_s2: 0,
+  }
+  pieces.update({ parts: [{}, {}] }, air)
+  const cut = { parts: [{ away: 1 }, {}] }
+  const shed = []
+  pieces.update(cut, air, (...params) => shed.push(params))
+  const part = pieces.pieces[0]
+  assert.equal(shed.length, 1)
+  assert.equal(pieces.carrier(0), part.node)
+  assert.equal(pieces.carrier(1), mesh.parent)
+  assert.equal(looseFrames.get(part.node), 4)
+  assert.deepEqual(part.body.speed, [240 - part.body.center[1], part.body.center[0], 0])
+  assert.deepEqual(part.body.spin, [0, 0, 1])
+  assert.deepEqual(moved, [[4, 0, 0, 0]])
+  air.origin_m = [12, 0, 0]
+  pieces.update(cut, air, (...params) => shed.push(params))
+  assert.equal(shed.length, 1)
+  assert.equal(moved.length, 2)
+  assert.ok(Math.abs(moved[1][1]) < .05)
+  pieces.update(undefined, air)
+  assert.deepEqual(released, [4])
+  assert.equal(mesh.isVisible, true)
 })
