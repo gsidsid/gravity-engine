@@ -562,19 +562,36 @@ impl Hull {
         if air.density_kg_m3 <= 0. || speed < 1e-9 {
             return Reading::default();
         }
+        let s = &self.sections[section];
+        let mach = speed / air.sound_m_s;
+        let q = 0.5 * air.density_kg_m3 * speed * speed;
+        let mut out = Reading {
+            dynamic_pressure_pa: q,
+            mach,
+            ..Default::default()
+        };
+        // The planform in read() carries the entire low-speed wing load.
+        // Do not build the parent's pressure tables for directions only
+        // seen by a tumbling foil. Keep section pressure and Mach, even
+        // on missing parts, as those feed the extrema of the reading.
+        let faces = if s.lifting {
+            1. - law::winged(mach)
+        } else {
+            1.
+        };
+        let share = loss.map_or(1., |l| l.share[section]);
+        if faces == 0.
+            || share == 0. && loss.is_some_and(|l| s.parts.iter().all(|i| l.lost.contains(i)))
+        {
+            return out;
+        }
         // Everything below is in the frame that turns with a hinged part.
-        let part = self.sections[section].parts[0];
-        let hinge = self.sections[section]
-            .hinge
-            .and_then(|i| Some((i, self.pieces[part].hinge?)));
+        let part = s.parts[0];
+        let hinge = s.hinge.and_then(|i| Some((i, self.pieces[part].hinge?)));
         let angle = hinge.map_or(0., |(i, _)| now.turns_rad.get(i).copied().unwrap_or(0.));
         let turn = hinge.map_or(Rotation::identity(), |(_, h)| h.rotation(angle));
         let flow = turn.inverse_transform_vector(&(velocity / speed));
-        let mach = speed / air.sound_m_s;
-        let q = 0.5 * air.density_kg_m3 * speed * speed;
         let weights = weights(mach, law::knudsen(air.density_kg_m3, self.length_m()));
-        let s = &self.sections[section];
-        let share = loss.map_or(1., |l| l.share[section]);
         let mut sum = [0.; 6];
         for (node, part) in around(flow) {
             if part <= 0. || share <= 0. {
@@ -598,17 +615,6 @@ impl Hull {
                 None => take(&self.node(node)[section], part),
             }
         }
-        // A lifting part is a wing at low speed and a set of faces at high speed.
-        let faces = if s.lifting {
-            1. - law::winged(mach)
-        } else {
-            1.
-        };
-        let mut out = Reading {
-            dynamic_pressure_pa: q,
-            mach,
-            ..Default::default()
-        };
         let mut add = |sum: &[f64; 6], scale: f64, at: Vec3| {
             let force = turn * Vec3::new(sum[0], sum[1], sum[2]) * scale;
             let at = hinge.map_or(at, |(_, h)| h.moved(at, angle));
@@ -1060,4 +1066,92 @@ fn divide(pieces: &[Piece], patches: &mut [Patch]) -> Vec<Section> {
         s.at_m /= s.area_m2.max(1e-300);
     }
     sections
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn separated_foil_uses_only_its_planform_until_face_pressure_blends_in() {
+        let air = Air {
+            density_kg_m3: 1.,
+            sound_m_s: 300.,
+            temperature_k: 280.,
+            velocity_m_s: Vec3::zeros(),
+            until_us: i64::MAX,
+        };
+        let hinge = Hinge {
+            pivot_m: Vec3::z() * 4.,
+            axis: Vec3::z(),
+            travel_rad: [-0.4, 0.4],
+            rate_rad_s: 1.,
+            mix: None,
+        };
+        for moving in [false, true] {
+            let parts = vec![
+                Block {
+                    id: 1,
+                    pose: Pose::identity(),
+                    half_extents_m: Vec3::new(3., 1., 1.),
+                    lifting: false,
+                    form: None,
+                    hinge: None,
+                },
+                Block {
+                    id: 2,
+                    pose: Pose::translation(0., 0., 4.),
+                    half_extents_m: Vec3::new(1., 0.08, 2.),
+                    lifting: true,
+                    form: None,
+                    hinge: moving.then_some(hinge),
+                },
+            ];
+            let hull = Hull::compile(parts).unwrap();
+            let loss = hull.lose(&BTreeSet::from([1]));
+            let only = Condition {
+                loss: Some(&loss),
+                turns_rad: &[0.18],
+            };
+            let wing = hull.pieces[1].lift.as_ref().unwrap();
+            let section = hull.sections.iter().position(|s| s.lifting).unwrap();
+            let about = Vec3::z() * 4.;
+            let cold = || {
+                hull.nodes.iter().all(|n| n.get().is_none())
+                    && hull
+                        .turned
+                        .iter()
+                        .all(|h| h.nodes.iter().flatten().all(|n| n.get().is_none()))
+            };
+            for v in [
+                Vec3::new(220., -47., 10.),
+                Vec3::new(-40., 265., 12.),
+                Vec3::x() * 360.,
+            ] {
+                let out = hull.read([&air; 3], v, Vec3::zeros(), about, only).unwrap();
+                let expected = wing
+                    .read(&air, v, moving.then_some((hinge, 0.18)), |_| None, about)
+                    .unwrap();
+                assert_eq!(out.load.force_n, expected.load.force_n);
+                assert_eq!(out.load.torque_nm, expected.load.torque_nm);
+                assert!(out.load.force_n.norm() > 0.);
+                let intact = hull.section(section, v, &air, about, Condition::default());
+                assert_eq!(intact.load.force_n, Vec3::zeros());
+                assert_eq!(intact.mach, v.norm() / air.sound_m_s);
+                assert_eq!(intact.dynamic_pressure_pa, 0.5 * v.norm() * v.norm());
+                assert!(cold());
+            }
+            for mach in [1.8, 6.] {
+                let v = Vec3::new(1., -0.5, 0.).normalize() * (mach * air.sound_m_s);
+                assert!(
+                    hull.section(section, v, &air, about, only)
+                        .load
+                        .force_n
+                        .norm()
+                        > 0.
+                );
+                assert!(!cold());
+            }
+        }
+    }
 }
