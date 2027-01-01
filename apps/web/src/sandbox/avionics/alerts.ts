@@ -1,7 +1,7 @@
-import { airAt, dryOf, type Tick } from '../simulation/schema.ts'
+import { airAt, dryOf, type Air, type Tick } from '../simulation/schema.ts'
 import { equipment } from './vehicle.ts'
 import { clearance, fuelFraction } from './telemetry.ts'
-import { clamp } from '../simulation/frames.ts'
+import { body, clamp, dot, surfaceVelocity, unit } from '../simulation/frames.ts'
 import { runwayFlight } from '../simulation/rollout.ts'
 
 // Severity changes have their own identity. Silencing a low fuel chime
@@ -16,6 +16,14 @@ const messages = {
   reserve: 'Fuel low',
   jets: 'RCS low',
   low: 'Low altitude',
+  seaGear: 'Water · retract gear',
+  seaLock: 'Climb · gear locked',
+  seaSpeed: 'Water · slow to 40 m/s',
+  seaWings: 'Water · level wings',
+  seaSlip: 'Water · align with track',
+  seaSink: 'Water · ease descent',
+  seaPitch: 'Water · pitch +6°',
+  sea: 'Water · gear stowed',
 } as const
 export type WarningCode = keyof typeof messages
 export type Warning = {
@@ -42,6 +50,23 @@ export const standardAlerts: AlertPolicy = {
   fuel: [.15, .17], critical: [.05, .065], trimKg: [10, 12],
   lowM: [30, 38], gearM: [40, 48], terrainS: [3, 4.5],
 }
+
+// Aligned, slow and slightly nose-high is the lower-risk entry. Use
+// water-relative sink and surface track. A side wind is not sideslip.
+function waterApproach(t: Tick, a: Air, closing: number): WarningCode {
+  if (t.systems?.gear === 1 && clearance(t) <= (equipment(t.setup.vehicle).gear?.lockHeightM ?? 0))
+    return 'seaLock'
+  if (t.systems?.switches.down || t.systems?.gear !== 0) return 'seaGear'
+  if (a.horizontal_m_s > 45) return 'seaSpeed'
+  if (closing > 5) return 'seaSink'
+  const { nose, right, roof } = body(t.pose), up = unit(a.state.position_m)
+  if (Math.abs(dot(right, up)) > .12 || dot(roof, up) < .94) return 'seaWings'
+  const v = surfaceVelocity(a.state)
+  if (Math.abs(dot(right, v)) > 3 || dot(nose, v) < -2) return 'seaSlip'
+  if (a.horizontal_m_s > 8 && (dot(nose, up) < .02 || dot(nose, up) > .2)) return 'seaPitch'
+  return 'sea'
+}
+
 export function flightMonitor(policy = standardAlerts) {
   let active: Warnings = []
   let last: { time: number, ground: number, rise: number } | undefined
@@ -59,6 +84,8 @@ export function flightMonitor(policy = standardAlerts) {
     const h = clearance(t), env = air?.environment
     const gear = t.systems?.gear ?? 1
     const runway = runwayFlight(t,h)
+    const sea = env?.water && !env.obstruction && t.setup.vehicle==='kestrel'
+    let advice: WarningCode | undefined
     if (air && !air.landed && !air.crashed && !air.failed) {
       const ground = air.ground_m ?? 0, time = t.craft.state.time_s
       const dt = time - (last?.time ?? time)
@@ -81,19 +108,24 @@ export function flightMonitor(policy = standardAlerts) {
       const urgent = (cannotLand || lateGear) && (
         closing > .3 && (timeToGo < limit('terrain', policy.terrainS) || h < stop) ||
         h < 1.5 && (speed > fit.contact.maxSpeedMps || closing > .1))
-      if (urgent && !runway) add('terrain', true)
+      const afloat = sea && !!air.ditching && !air.ditching.capsized
+      const rising = sea && air.vertical_m_s > 1 && closing === 0
+      if (sea && !afloat && !rising && h < policy.gearM[Number(active.some(w => w.code.startsWith('sea')))])
+        advice = waterApproach(t, air, closing)
+      if (urgent && !runway && !afloat && !rising && advice !== 'sea') add('terrain', true)
     } else last = undefined
 
     if (ratio <= 0) add('dry', true)
     else if (ratio <= limit('critical', policy.critical)) add('critical', true)
     if (t.pose.rcs_kg <= 0) add('trim')
-    if (air && h < limit('gear', policy.gearM) && fit.gear && gear < 1 && !t.systems?.switches.down)
+    if (advice) add(advice, false, advice === 'sea')
+    if (air && !sea && h < limit('gear', policy.gearM) && fit.gear && gear < 1 && !t.systems?.switches.down)
       add('gear')
     if (air && t.systems?.limited) add('lift')
     if (ratio > 0 && !next.some(w => w.code === 'critical') && ratio <= limit('reserve', policy.fuel))
       add('reserve')
     if (t.pose.rcs_kg > 0 && t.pose.rcs_kg <= limit('jets', policy.trimKg)) add('jets')
-    if (air && !runway && h < limit('low', policy.lowM) && !next.some(w => w.code === 'terrain' || w.code === 'gear')) {
+    if (air && !runway && !sea && h < limit('low', policy.lowM) && !next.some(w => w.code === 'terrain' || w.code === 'gear')) {
       // Keep the indication on a deliberate approach, without sounding
       // an altitude chime throughout a stable flare.
       add('low', false, gear === 1 && air.vertical_m_s >= -3 && air.horizontal_m_s < fit.contact.maxSpeedMps)

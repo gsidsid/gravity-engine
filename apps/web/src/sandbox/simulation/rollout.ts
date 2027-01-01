@@ -106,6 +106,11 @@ export function wheelPose(pose: Pose, craft: State, wheels: Rollout, axes: Tripl
   const target = .16*Math.max(0,axes[2])*clamp((speed-25)/50)
   const rotation = clamp((target-pitch)*Math.min(1/dt,6),-.28,.21)*clamp(wheels.load/.45)
   const rates: Triple = [clamp(bank/dt,-.4,.4),yaw,rotation]
+  return contactPose(pose,rates,dt)
+}
+
+/** Advance a body under a surface reaction, without commanding jets. */
+export function contactPose(pose: Pose, rates: Triple, dt: number): Pose {
   const half = Math.hypot(...rates)*dt/2
   const k = half ? Math.sin(half)*dt/(2*half) : 0
   const x=rates[0]*k, y=rates[1]*k, z=rates[2]*k, w=Math.cos(half)
