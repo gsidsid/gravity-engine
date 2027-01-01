@@ -2,8 +2,9 @@
 //! outlines that are drawn. What it moves or breaks lives on in a [`Fray`], where
 //! pieces hit each other too.
 use super::{KINDS, angle, outline, rings, unit};
-use crate::planet::solid::{Balance, End, Hit, Motion, hull};
-use gravity_contact::strike::{self, Bulk, Isometry, Obstacle, Part, Path, SharedShape};
+use crate::harm;
+use crate::planet::solid::{Balance, End, Hit, Joints, Motion, hull};
+use gravity_contact::strike::{self, Blow, Bulk, Isometry, Obstacle, Part, Path, SharedShape};
 use gravity_cosmos::debris::{Fray, Name, Piece, Puff, mesh};
 use gravity_spatial::{Point, Rotation, Vec3};
 use serde::{Deserialize, Serialize};
@@ -154,6 +155,11 @@ struct Input {
     reach_m: f64,
     /// Parts that are no longer there.
     lost: Vec<usize>,
+    /// The original mass sizes each attachment. The current loaded
+    /// mass above determines the acceleration of what is still attached.
+    dry_kg: Option<f64>,
+    #[serde(default)]
+    wear: Vec<harm::Level>,
     /// What the step before gave back.
     #[serde(default)]
     loosened: Option<String>,
@@ -180,6 +186,43 @@ struct Near {
     at: Vec3,
     speed: Vec3,
     body: Option<Obstacle>,
+}
+
+/// Start with the impulse against a wall, then account for the ice
+/// recoiling and the small rebound. The energy is shared by both bodies.
+fn exchange(
+    response: &strike::Response,
+    speed_m_s: f64,
+    ship_kg: f64,
+    ice_kg: f64,
+    capacity_j: Option<f64>,
+) -> Blow {
+    let closing = response.closing_j();
+    let stiff = speed_m_s.powi(2) / (2. * closing);
+    let given = stiff / (stiff + 1. / ice_kg);
+    let wall = response.blow(None, FRICTION);
+    let mut scale = given * (1. + BOUNCE);
+    let mut loss = closing * given * (1. - BOUNCE * BOUNCE);
+    if let Some(capacity) = capacity_j {
+        // Include sliding work in the joint load. Scaling the entire
+        // impulse by s removes s * work - s² * kinetic, including the
+        // equal and opposite impulse on the ice. A sheared joint stops
+        // transferring momentum at the first root, before rebound.
+        let ship = response.kinetic_j(wall.velocity, wall.spin);
+        let work = wall.energy_j + ship;
+        let kinetic = ship + (wall.velocity * ship_kg).norm_squared() / (2. * ice_kg);
+        loss = (scale * (work - scale * kinetic)).max(0.);
+        let limit = capacity / SHARE;
+        if loss >= limit && work > 0. {
+            scale = 2. * limit / (work + (work * work - 4. * kinetic * limit).max(0.).sqrt());
+            loss = limit;
+        }
+    }
+    Blow {
+        velocity: wall.velocity * scale,
+        spin: wall.spin * scale,
+        energy_j: loss,
+    }
 }
 
 /// The outline that is drawn, turned as in the middle of the step.
@@ -227,6 +270,8 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         && q.step_s <= 1.001
         && (0.0..=1e12).contains(&q.time_s)
         && q.mass_kg > 0.
+        && q.dry_kg.is_none_or(|m| m > 0.)
+        && (q.wear.is_empty() || q.dry_kg.is_some())
         && q.inertia_kg_m2 > 0.
         && q.balance.is_none_or(Balance::valid)
         && (0.1..=1000.).contains(&q.reach_m);
@@ -306,9 +351,12 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
     let mut close: Vec<Near> = close.into_iter().map(|c| c.1).collect();
 
     let whole = hull(q.parts.get())?;
-    let parts: Vec<Part> = whole
+    if !q.wear.is_empty() && q.wear.len() != whole.len() {
+        return Err("ring wear does not match hull".into());
+    }
+    let mut parts: Vec<Part> = whole
         .iter()
-        .filter(|p| !q.lost.contains(&p.id))
+        .filter(|p| !q.lost.contains(&p.id) && q.wear.get(p.id).is_none_or(|l| l.away == 0))
         .cloned()
         .collect();
     let bulk = Bulk {
@@ -316,6 +364,7 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         inertia_kg_m2: q.inertia_kg_m2,
     };
     let motion = Motion::new(&start, q.omega_rad_s, q.balance);
+    let mut joints = None;
     let mut gone = 0.;
     let mut hits = vec![];
     for _ in 0..BLOWS {
@@ -339,28 +388,42 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         }
         let Some((i, t, own)) = first else { break };
         let n = &mut close[i];
-        // `blow` stops the ship at a wall. A piece gives way as its mass allows.
-        let response = motion.response(bulk, &own, &t);
-        let closing = response.closing_j();
-        let stiff = t.speed_m_s.powi(2) / (2. * closing);
-        let given = stiff / (stiff + 1. / n.piece.mass_kg);
-        let blow = response.blow(None, FRICTION);
-        let scale = given * (1. + BOUNCE);
-        let (kick, twist) = (blow.velocity * scale, blow.spin * scale);
-        let lost_j = closing * given * (1. - BOUNCE * BOUNCE);
-
         let here = own.at(t.fraction);
         let into = |v: Vec3| here.rotation.inverse_transform_vector(&v);
-        hits.push(Hit {
+        let normal = into(t.normal);
+        // Most passes meet nothing. Mirror the flight's wear only on the
+        // first actual hit, and keep it just for this sequence of recasts.
+        if joints.is_none()
+            && let Some(dry) = q.dry_kg
+        {
+            joints = Some(Joints::for_hull(q.parts.get(), &q.wear, &q.lost, dry)?);
+        }
+        let response = motion.response(bulk, &own, &t);
+        let Blow {
+            velocity: kick,
+            spin: twist,
+            energy_j: lost_j,
+        } = exchange(
+            &response,
+            t.speed_m_s,
+            q.mass_kg,
+            n.piece.mass_kg,
+            joints.as_ref().and_then(|j| j.limit(t.part, normal)),
+        );
+        let hit = Hit {
             fraction: ((gone + left * t.fraction) / q.step_s).clamp(0., 1.),
             part: t.part,
             at_m: into(t.point.coords - here.translation.vector),
-            normal: into(t.normal),
+            normal,
             speed_m_s: t.speed_m_s,
             energy_j: lost_j * SHARE,
             width_m: 2. * n.piece.radius_m,
             kind: "ice",
-        });
+        };
+        if let Some(joints) = &mut joints {
+            joints.apply(&hit, &mut parts);
+        }
+        hits.push(hit);
 
         // The piece had its new motion since the clock of the fray, so to say.
         let when = gone + left * t.fraction;
@@ -472,28 +535,39 @@ mod tests {
         loosened: Option<&Value>,
         balance: Option<Value>,
     ) -> Value {
+        let mut input = leg(at, speed, step_s);
+        input["time_s"] = json!(time_s);
+        input["loosened"] = json!(loosened);
+        input["balance"] = json!(balance);
+        match bump(&input.to_string()).unwrap() {
+            Some(text) => serde_json::from_str(&text).unwrap(),
+            None => {
+                let mut next = input["to"].take();
+                next["hits"] = json!([]);
+                next["loosened"] = Value::Null;
+                next
+            }
+        }
+    }
+    fn slab(low: f64, high: f64) -> Vec<[f64; 3]> {
+        (0..8)
+            .map(|k| {
+                let side = |axis: usize, half: f64| if k >> axis & 1 == 0 { -half } else { half };
+                [side(0, 6.), side(1, 2.), if k < 4 { low } else { high }]
+            })
+            .collect()
+    }
+    fn leg(at: Vec3, speed: Vec3, step_s: f64) -> Value {
         let look = *rings().unwrap().drift.look();
         let pull = -at * (look.mu_m3_s2 / at.norm().powi(3));
         let next = at + speed * step_s + pull * (0.5 * step_s * step_s);
-        let corners: Vec<[f64; 3]> = (0..8)
-            .map(|k| {
-                let side = |axis: usize, half: f64| if k >> axis & 1 == 0 { -half } else { half };
-                [side(0, 6.), side(1, 2.), side(2, 3.)]
-            })
-            .collect();
         let end = |r: Vec3, v: Vec3| json!({ "position_m": r, "velocity_m_s": v, "attitude_xyzw": [0., 0., 0., 1.] });
-        let input = json!({
-            "time_s": time_s, "step_s": step_s,
+        json!({
+            "time_s": 0., "step_s": step_s,
             "from": end(at, speed), "to": end(next, speed + pull * step_s),
             "omega_rad_s": [0., 0., 0.], "mass_kg": DRY_KG, "inertia_kg_m2": 3e5,
-            "balance": balance,
-            "reach_m": 7., "lost": [], "loosened": loosened, "parts": [{ "points_m": corners }],
-        });
-        match bump(&input.to_string()).unwrap() {
-            Some(text) => serde_json::from_str(&text).unwrap(),
-            None => json!({ "position_m": next, "velocity_m_s": speed + pull * step_s,
-                "attitude_xyzw": [0., 0., 0., 1.], "hits": [], "loosened": null }),
-        }
+            "reach_m": 7., "lost": [], "parts": [{ "points_m": slab(-3., 3.) }],
+        })
     }
     fn vector(v: &Value) -> Vec3 {
         serde_json::from_value(v.clone()).unwrap()
@@ -553,6 +627,85 @@ mod tests {
             let left = state(steps.last().unwrap()).fray;
             assert!(!left.taken.is_empty());
             assert_eq!(left.loose.values().any(|l| l.depth > 0), breaks);
+        }
+    }
+
+    #[test]
+    fn a_worn_mount_releases_its_foil_and_flap_before_the_same_ice_meets_the_hull() {
+        let piece = target(&rings().unwrap().drift, 1.5);
+        let at = piece.position_m + Vec3::z() * (piece.radius_m + 4.);
+        let speed = piece.velocity_m_s - Vec3::z() * 120.;
+        let mut input = leg(at, speed, 0.075);
+        input["dry_kg"] = json!(DRY_KG);
+        // The same box as in fall(), in order of impact: foil, flap, hull.
+        input["parts"] = json!([
+            {"points_m":slab(0., 3.), "system":"cockpit", "mass_share":98.},
+            {"points_m":slab(-3., -2.), "lifting":true, "on":0, "mass_share":1., "release_j_kg":20.},
+            {"points_m":slab(-2., 0.), "lifting":true, "on":1, "mass_share":1.}
+        ]);
+        let mut wear = [harm::Level::default(); 3];
+        let cast = |input: &Value| -> Value {
+            let out = bump(&input.to_string()).unwrap().unwrap();
+            serde_json::from_str(&out).unwrap()
+        };
+        for damage in [0., 0.04] {
+            wear[1].damage = damage;
+            input["wear"] = json!(wear);
+            let made = cast(&input);
+            let hits = made["hits"].as_array().unwrap();
+            let capacity = (20. - 400. * damage) * DRY_KG * 0.01;
+            assert_eq!(hits[0]["part"], 1);
+            assert!((hits[0]["energy_j"].as_f64().unwrap() - capacity).abs() < 1e-7);
+            assert!(
+                hits.len() >= 2 && hits[1..].iter().all(|h| h["part"] == 0),
+                "{hits:?}"
+            );
+            assert!(hits[1]["fraction"].as_f64() > hits[0]["fraction"].as_f64());
+        }
+        // The next call gets actual prior wear, even if a legacy lost
+        // list was omitted by the recorder.
+        wear[1].away = 1;
+        wear[2].away = 1;
+        input["wear"] = json!(wear);
+        assert_eq!(cast(&input)["hits"][0]["part"], 0);
+        input["wear"] = json!([wear[0]]);
+        assert!(bump(&input.to_string()).is_err());
+    }
+
+    #[test]
+    fn a_sliding_fracture_limits_the_total_work_on_both_moving_bodies() {
+        let path = Path {
+            from: Isometry::identity(),
+            to: Isometry::identity(),
+            velocity: [Vec3::new(70., 4., -120.); 2],
+            spin: Vec3::zeros(),
+        };
+        let touch = strike::Touch {
+            fraction: 0.,
+            part: 1,
+            obstacle: 0,
+            point: Point::new(2., -3., -1.),
+            normal: Vec3::z(),
+            depth_m: 0.,
+            speed_m_s: 120.,
+        };
+        let ship = Bulk {
+            mass_kg: DRY_KG,
+            inertia_kg_m2: 3e5,
+        };
+        let response = ship
+            .at(&path, &touch)
+            .about(Vec3::new(1., 0., 2.), Vec3::new(2.6e5, 4.5e5, 3.3e5));
+        let ice = 900.;
+        for capacity in [800., 4_000., 5e5] {
+            let hit = exchange(&response, touch.speed_m_s, DRY_KG, ice, Some(capacity));
+            let recoil = -hit.velocity * (DRY_KG / ice);
+            let lost = response.kinetic_j(path.velocity[0], path.spin)
+                - response.kinetic_j(path.velocity[0] + hit.velocity, hit.spin)
+                - 0.5 * ice * recoil.norm_squared();
+            assert!(hit.velocity.x < 0. && hit.velocity.z > 0.);
+            assert_eq!(hit.energy_j * SHARE, capacity);
+            assert!((lost - hit.energy_j).abs() < 1e-6);
         }
     }
 

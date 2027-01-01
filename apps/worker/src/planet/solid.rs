@@ -541,10 +541,14 @@ pub(crate) struct Joints {
 }
 
 impl Joints {
-    fn new(q: &Input, dry_kg: f64) -> Result<Self, String> {
-        let design = airframe::design(q.parts.get())?;
-        let mut joints = Self::of(design, &q.wear, dry_kg)?;
-        for &i in &q.lost {
+    pub(crate) fn for_hull(
+        parts: &str,
+        wear: &[harm::Level],
+        lost: &[usize],
+        dry_kg: f64,
+    ) -> Result<Self, String> {
+        let mut joints = Self::of(airframe::design(parts)?, wear, dry_kg)?;
+        for &i in lost {
             if let Some(part) = joints.wear.parts.get_mut(i)
                 && part.away == 0
             {
@@ -718,7 +722,7 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
         if joints.is_none()
             && let Some(dry) = q.dry_kg
         {
-            joints = Some(Joints::new(&q, dry)?);
+            joints = Some(Joints::for_hull(q.parts.get(), &q.wear, &q.lost, dry)?);
         }
         let mut energy_j = blow.energy_j * share;
         let mut broke = false;
