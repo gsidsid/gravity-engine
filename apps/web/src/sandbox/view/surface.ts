@@ -54,7 +54,7 @@ import {reveal,type Part} from './reveal'
 import {fall} from '../land/curve'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {Built} from './slices'
-import {trackFlight} from '../renderer/motionDetail'
+import {trackFlight,viewCourse,type TrackedCourse} from '../renderer/motionDetail'
 import {overlapGrass} from '../renderer/grassFlight'
 import {clamp,local} from '../simulation/frames'
 import {airColours,transport} from '../simulation/weather'
@@ -541,7 +541,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(sounding)sounding.detail=undefined
    if(data)ocean?.setSeabed(undefined,data.sea,true)
  }
- function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,stoppedAt=sample.craft.state.time_s,path?:LensPath){
+ function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,stoppedAt=sample.craft.state.time_s,path?:LensPath,tracked?:TrackedCourse){
    const {air,craft}=sample
    if(world.port)workers.departure(low&&scene.getEngine().getRenderingCanvas()?.dataset.launch==='preparing')
    if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
@@ -663,7 +663,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         metadata.doorCycle=port.receiving.progress
       }
       const velocity=chartVelocity(chart.place,craft.state)
-      trackFlight(scene,craft.state.time_s,velocity)
+      // The display follows its subject. Contact, the survey handoff and
+      // the pilot's flight below continue to use the craft's own velocity.
+      const observed=viewCourse(velocity,tracked)
+      trackFlight(scene,craft.state.time_s,observed)
       const altitude=craft.altitude_m+foot+lift
       for(const ground of [land,coming?.land]){
         if(!ground)continue
@@ -676,7 +679,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         const origin=ground.root.position
         if(origin.x!==-x||origin.y!==-altitude||origin.z!==-z)origin.set(-x,-altitude,-z)
         observer.set(eye.x+x,eye.y+altitude,eye.z+z)
-        course.set(...(other?chartVelocity(other.place,craft.state):velocity))
+        course.set(...(other?chartVelocity(other.place,craft.state):observed))
         ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight(),course,path)
         ground.update(time,weather,sun)
       }

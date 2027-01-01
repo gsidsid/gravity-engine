@@ -2,6 +2,7 @@ import { assignVehicle } from '../port/traffic'
 import { copperShift } from '../dispatch/duties'
 import { type Motion, type Yard, type Pose, slab, arc, marker, running } from '../port/fabrication'
 import { motor, fleet } from '../motorpool/index'
+import { motorDetail } from '../port/apronModel'
 import { outfit, type Station } from '../port/groundOps'
 import { type Works, steel, carbon, tile, aluminium } from '../port/kit'
 import { workfaces, circuits, vehicleLevel } from './plan'
@@ -161,7 +162,7 @@ export function transit(y: Yard) {
       ...groups[i],
       ...parked,
     )
-    y.detail(key, (g) => motor(g, options.role, { ...options, detail: 'near' }), 68)
+    y.detail(key, motorDetail(options.role, { ...options, detail: 'near' }), 68)
     for (const [x, h, z, turn = 0] of waiting[i])
       y.imprints.push([x, h, z, turn, 3.42, options.role === 'carrier' ? 12.6 : 9.6])
   }

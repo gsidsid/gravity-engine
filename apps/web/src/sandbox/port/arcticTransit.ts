@@ -7,6 +7,7 @@ import { westBend } from '../districts/entrances'
 import { assignVehicle } from './traffic'
 import { add } from '../vessel/geometry'
 import { motor, fleet } from '../motorpool/index'
+import { motorDetail } from './apronModel'
 import { type Motion, type Yard, type Pose, handrail, truss, course, slab } from './fabrication'
 import { type Works, tile, tau } from './kit'
 import { frost, railStops } from './arcticPlan'
@@ -218,7 +219,7 @@ export function buildRoad(y: Yard) {
     const { role } = stock
     const name = 'Frost • ' + role + ' ' + i
     y.motion(name, (g) => motor(g, role, { ...stock, detail: 'road' }), ...groups[i])
-    y.detail(name, (g) => motor(g, role, { ...stock, detail: 'near' }), 53)
+    y.detail(name, motorDetail(role, { ...stock, detail: 'near' }), 53)
   }
   inspections(y, calls)
   return routes

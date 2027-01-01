@@ -1,4 +1,5 @@
 import type { Imprint } from './contact'
+import type { ApronModel } from './apronModel'
 import type { Prepared } from './prepared'
 import { type V, add, mul, sub, along } from '../vessel/geometry'
 import { Works, coat, tile, carbon, steel, aluminium, safety, blue } from './kit'
@@ -18,6 +19,7 @@ export type Pose = [
   grade?: number,
 ]
 type Part = (g: Works) => void
+type Drawing = { create: Part; model: ApronModel }
 type Approach = (nearestSquared: number, required: boolean) => Prepared | undefined
 export type BuiltPart = { part: Prepared, faces: Works['faces'] }
 type Order = { create: Part; poses: Pose[] }
@@ -91,7 +93,7 @@ export class Yard {
   readonly liftedImprints: { marks: Imprint[], height: () => number }[] = []
   private readonly orders = new Map<string, Order>()
   private readonly paths = new Map<string, Motion[]>()
-  private readonly levels = new Map<string, { create: Part; radius: number; approach?: Approach }>()
+  private readonly levels = new Map<string, { create: Part; radius: number; approach?: Approach; model?: ApronModel }>()
   // Absolute-time tracks make machinery reversible through replay seeks.
   // Only these prototypes need a writeable transform buffer or moving optics.
   readonly movingLights = new Works()
@@ -103,10 +105,10 @@ export class Yard {
   }
   /** Supply a more detailed prototype for individual nearby instances.
    * The original lamps remain authoritative so the lighting does not pop. */
-  detail(name: string, create: Part, radius = 150, approach?: Approach) {
+  detail(name: string, drawing: Part | Drawing, radius = 150, approach?: Approach) {
     if (!this.orders.has(name) || radius <= 0 || !Number.isFinite(radius))
       throw new Error('Invalid yard detail range ' + name)
-    this.levels.set(name, { create, radius, approach })
+    this.levels.set(name, typeof drawing === 'function' ? { create: drawing, radius, approach } : { ...drawing, radius })
   }
   motion(name: string, create: Part, ...tracks: Motion[]) {
     // Multiple branches of a timetable may share the same prototype.

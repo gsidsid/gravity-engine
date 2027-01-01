@@ -1,4 +1,5 @@
 import { flightDetail, type DetailTier } from '../renderer/motionDetail.ts'
+import { apronWork } from './apronWork'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -284,7 +285,10 @@ class Raised {
         // shutters and the apron on the wider capture bounds.
         const shell = !!web && !!fixed && !pavement && !road && !mesh.metadata.movingRoof
         // An approach hook needs the nearest distance even behind us.
-        const staticSite = shell && fixed && poses.length >= 32 && !detail?.approach
+        const stock = detail?.model
+        const workshop = stock && apronWork(scene)
+        if (workshop && stock) mesh.onDisposeObservable.addOnce(() => workshop.forget(stock))
+        const staticSite = shell && fixed && poses.length >= 32 && !detail?.approach && !stock
           ? this.blocks.register(fixed, modelRange, detail?.radius ?? 0)
           : undefined
         const close = detail ? new Float32Array(buffer.length) : undefined
@@ -332,6 +336,9 @@ class Raised {
             const source = fixed ?? buffer
             const bend = lensOnly ? fall(1) : 0
             const approach = !hero && detail?.approach
+            // Inspections and simultaneous views still construct the
+            // requested mesh immediately, outside the live flight path.
+            const waiting = !hero && this.culling && this.focal > 0 && stock
             // Keep the complete ordinary prototype for near fly-bys. Do
             // not synchronously construct a detailed cabin for a fraction
             // of a second. Moving poses and lights still use absolute time.
@@ -352,7 +359,7 @@ class Raised {
               const dy = world[1] * x + world[5] * y + world[9] * z + world[13] - p.y
               const dz = world[2] * x + world[6] * y + world[10] * z + world[14] - p.z
               const distance2 = dx * dx + dy * dy + dz * dz
-              if ((approach || pass) && distance2 < nearest) nearest = distance2
+              if ((approach || waiting || pass) && distance2 < nearest) nearest = distance2
               if (promote && close && distance2 < promote.radius ** 2) {
                 if (tracks && pose && closeDrive)
                   writeDrive(tracks[i / 16], seconds, pose, closeDrive, near / 4, closeDemand)
@@ -403,8 +410,11 @@ class Raised {
               simple.thinInstanceCount = used / 16
               if (used) upload()
             }
-            const ready = approach && approach(this.preparing ? Infinity : nearest, near > 0)
-            if (near && !hero && detail && close) {
+            const distance = this.preparing && !near ? Infinity : nearest
+            const ready = waiting && workshop && detail
+              ? workshop.approach(waiting, detail.radius, distance, near > 0, scene.getFrameId())
+              : approach && approach(distance, near > 0)
+            if (near && !hero && detail && close && (!waiting || ready !== undefined)) {
               if (ready) hero = installWorks(ready, surface, root, name + ' • close')
               else {
                 const high = new Works()
@@ -415,24 +425,23 @@ class Raised {
               hero.alwaysSelectAsActiveMesh = true
               uploadClose = placements(hero, close, closeDrive, closeDemand)
             }
-            if (hero) {
-              // A newly visited part can require a shader permutation the
-              // driver hasn't linked yet. Until it can actually draw, keep
-              // the full set on the ordinary prototype. This also works if
-              // several active vehicles exit the close radius mid-compile.
-              if (!compiled && near) {
-                compiled = !surface || surface.isReadyForSubMesh(hero, hero.subMeshes[0], true)
-                if (!compiled) {
-                  if (batch && closeRows) {
-                    for (let j = 0; j < near; j += 16) batch.put(far + j, closeRows[j / 16])
-                  } else buffer.set(close!.subarray(0,near),far)
-                  if (drive && closeDrive) drive.set(closeDrive.subarray(0,near/4),far/4)
-                  if (demand && closeDemand) demand.set(closeDemand.subarray(0,near/4),far/4)
-                  mesh.thinInstanceCount = (far+near)/16
-                  mesh.isVisible = true
-                  near = 0
-                }
+            // Until both geometry and its pipeline are ready, return
+            // every nearby instance to the road draw in its current pose.
+            if (hero && !compiled && near)
+              compiled = !surface || surface.isReadyForSubMesh(hero, hero.subMeshes[0], true)
+            if (near && !compiled) {
+              if (batch && closeRows) {
+                for (let j = 0; j < near; j += 16) batch.put(far + j, closeRows[j / 16])
+              } else {
+                buffer.set(close!.subarray(0, near), far)
               }
+              if (drive && closeDrive) drive.set(closeDrive.subarray(0, near / 4), far / 4)
+              if (demand && closeDemand) demand.set(closeDemand.subarray(0, near / 4), far / 4)
+              mesh.thinInstanceCount = (far + near) / 16
+              mesh.isVisible = true
+              near = 0
+            }
+            if (hero) {
               if (near && !active && hero.getTotalVertices() > 18600) {
                 this.resident.delete(hero)
                 this.resident.set(hero, release)

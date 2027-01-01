@@ -3,6 +3,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import { pitch, type Motion } from '../port/fabrication'
 import { pipelineOf } from '../light/pipelineRegistry.ts'
+import { trackCourse } from '../renderer/motionDetail.ts'
 import { assignedRole, assignedSite, serviceCircuits, streetOccupied } from '../port/traffic'
 import { districts, footprints, transferQuays, type Footprint } from '../port/layout'
 import { arcticBounds } from '../port/arcticPlan'
@@ -149,7 +150,7 @@ export function trackside(scene:Scene,camera:Camera,canvas:HTMLCanvasElement){
       canPick=enabled&&!!offset&&Math.abs(level-2)<.015&&lens.height<7500
       if(fleet&&fleet.routes!==site?.routes)abandon(true)
       fleet=enabled&&level>1.55&&level<2.54?site:undefined
-      if(!fleet||!offset){if(subject)abandon(true);return false}
+      if(!fleet||!offset){if(subject)abandon(true);return}
       origin.set(-offset[0],fleet.base-altitude,-offset[1])
       if(request){
         const [role,serial]=request.split('.')
@@ -161,10 +162,10 @@ export function trackside(scene:Scene,camera:Camera,canvas:HTMLCanvasElement){
         request=null
         if(pick){acquire(pick,yaw,tilt);weight=1}
       }
-      if(!subject)return false
+      if(!subject)return
       if(Math.abs(level-2)>.08)locked=false
       weight=reduced.matches?Number(locked):clamp(weight+(locked?1:-1)*dt*(locked?1.55:3.25))
-      if(weight===0){abandon(true);return false}
+      if(weight===0){abandon(true);return}
       const k=smooth(0,1,weight)*smooth(1.55,2,level)*(1-smooth(2,2.54,level))
       const role=service(subject)
       if(k>.5&&role){if(host.dataset.follow!==role)host.dataset.follow=role}
@@ -198,7 +199,7 @@ export function trackside(scene:Scene,camera:Camera,canvas:HTMLCanvasElement){
       lens.height=(lens.center.length()-1)*RADIUS
       view.eye=next;view.nose=look
       lens.fov=lerp(lens.fov,.713,k)
-      return true
+      return trackCourse(subject,clock,[x,y,z],k)
     },
     abandon,
     dispose(){

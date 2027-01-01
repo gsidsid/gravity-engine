@@ -1,3 +1,28 @@
+import type { Motion } from '../port/fabrication'
+import type { Triple } from '../simulation/schema'
+
+export type TrackedCourse = { velocity: Triple; share: number }
+
+/** The timetable is a function of world time. Sample a short stretch of
+ * it even when paused. Mouse drag, time warp and the boom swinging around
+ * a corner should never change the vehicle's own detail level. */
+export function trackCourse(track: Motion, time: number, [x, y, z]: Triple, share: number): TrackedCourse {
+  const dt = .05
+  const [u, v, w] = track(time + dt)
+  return { velocity: [(u - x) / dt, (v - y) / dt, (w - z) / dt], share }
+}
+
+export function viewCourse(ship: Triple, tracked?: TrackedCourse): Triple {
+  if (!tracked || !tracked.share) return ship
+  const { velocity, share } = tracked
+  if (share === 1) return velocity
+  return [
+    ship[0] + (velocity[0] - ship[0]) * share,
+    ship[1] + (velocity[1] - ship[1]) * share,
+    ship[2] + (velocity[2] - ship[2]) * share,
+  ]
+}
+
 /** A ceiling on optional detail. View-dependent culling still applies inside
  * each band. Physical speed is measured on the rotating ground chart, never
  * from camera motion, field of view, frame intervals or engine time scale. */

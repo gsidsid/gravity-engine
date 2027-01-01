@@ -3,6 +3,7 @@ import { rangeShift } from '../dispatch/duties'
 import { type Yard, type Motion, type Pose, dawn, slab, elevation } from './fabrication'
 import { Works, cream, blue, carbon, concrete, safety, tile } from './kit'
 import { motor, type MotorRole, type Terminal } from '../motorpool/index'
+import { motorDetail } from './apronModel'
 import { traction, type Travel, type Odometer } from '../motorpool/traction'
 import { districts } from './layout'
 
@@ -200,7 +201,7 @@ export function traffic(y: Yard) {
       const name = 'Surface • ' + role + ' ' + variant
       for (const track of group) assignVehicle(track, role, odometers.get(track))
       y.motion(name, (g) => motor(g, role, { paint, variant, detail: 'road' }), ...group)
-      y.detail(name, (g) => motor(g, role, { paint, variant }), 55)
+      y.detail(name, motorDetail(role, { paint, variant }), 55)
     }
   }
   route(cargo, ['carrier', blue, 0], ['carrier', safety, 1], ['carrier', 0x944329, 2])
