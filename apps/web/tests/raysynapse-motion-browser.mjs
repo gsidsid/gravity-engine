@@ -261,6 +261,22 @@ export async function camera() {
     lens.feedback = 0
     await canopy('newShot', false)
     lens.feedback = .88
+    // Backlit sprigs against open sky, another tree and opaque
+    // scenery. Neither a translucent sample nor a moving subject is
+    // allowed to seed foliage history.
+    async function skyline(name, leaves) {
+      meta.fill(x => [0,0,0,leaves ? [3,1,1,1,3,3,3,17,3,3][x] : [0,0,0,0,3,1,0,0,0,5][x]])
+      depth.fill(x => [leaves ? z(512) : x === 4 || x === 5 ? z(2900) : x === 9 ? z(600) : 1])
+      emission.fill(x => [0,0,0,leaves && x === 1 ? .375 : !leaves && x === 5 ? .125 : 0])
+      lit.fill(x => [.1,.2,.3,leaves && x === 6 || !leaves && x === 8 ? .92 : 1])
+      lens.phase++
+      foliage[name] = await frame(leaves ? .3 : -.45,leaves ? -.25 : .4,width,height,true)
+    }
+    await skyline('sprigs', true)
+    await skyline('openAir', false)
+    await skyline('sprigsAgain', true)
+    f.stationary = false
+    await skyline('flying', false)
     lens.foliage = false
     f.stationary = false
     f.gale = 0

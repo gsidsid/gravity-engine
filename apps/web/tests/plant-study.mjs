@@ -41,9 +41,12 @@ export function plantStudy({ scene, engine, RawTexture, Matrix }) {
   return { samplers:Object.keys(textures), set, dispose }
 }
 
-export async function record(program) {
+export async function record(program, canopy = false) {
   const emission = await program.read(0)
-  if (emission.some(n => n !== 0)) throw Error('plant emitted light')
   const normal = await program.read(1), base = await program.read(2), meta = await program.read(3)
+  for (let i = 0; i < emission.length; i += 4) {
+    if (emission[i] || emission[i+1] || emission[i+2]) throw Error('plant emitted light')
+    if (emission[i+3] !== (canopy && meta[i+3] ? .375 : 0)) throw Error('incorrect foliage coverage marker')
+  }
   return [normal,base,meta].map(bytes => bytes.toBase64())
 }

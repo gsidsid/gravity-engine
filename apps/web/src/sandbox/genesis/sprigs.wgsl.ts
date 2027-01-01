@@ -62,6 +62,9 @@ fn writeLeaf(blade: Leaf, normal: vec3f, tone: vec3f, lightAt: vec2f, v: f32, pi
   }
 #endif
   leafSurface(plant.normal,plant.tone,plant.roughness,plant.light,plant.thin,plant.exposed);
+  // Woody tips alternate with sky just like the measured crown.
+  // Distinguish them from solid ground in the stationary camera.
+  fragmentOutputs.fragData0.a = .375;
 }
 
 fn fate(a: u32, b: u32) -> vec4f {

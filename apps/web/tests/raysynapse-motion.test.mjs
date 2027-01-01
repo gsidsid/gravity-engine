@@ -277,6 +277,15 @@ if (process.argv.includes('--gpu')) test('native motion carries each receiver ac
   close(tap(frames.resume,9)[2],18,.01)
   for (const name of ['crown','resume','frozen','sweep','stop','newShot'])
     assert(tap(frames[name],0)[2] >= 0, name)
+  for (const x of [0,1,4]) {
+    const first = tap(frames.sprigs,x)[3], gap = tap(frames.openAir,x)[3]
+    assert(gap > (x === 4 ? 2800 : 64000))
+    assert.equal(tap(frames.openAir,x)[2], -first)
+    assert.equal(tap(frames.sprigsAgain,x)[2], -gap)
+    assert(tap(frames.flying,x)[2] >= 0)
+  }
+  for (const x of [2,3,5,6,7,8,9])
+    assert(tap(frames.openAir,x)[2] >= 0, 'invalid skyline support ' + x)
   const h = 500000, radius = 6371000
   const a = 1 + .1 ** 2 + .125 ** 2, b = radius + h, c = h * (2*radius + h)
   const depth = c / (b + Math.sqrt(b*b - a*c))

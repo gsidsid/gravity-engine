@@ -1,3 +1,4 @@
+import { record } from './plant-study.mjs'
 import { fall } from '../src/sandbox/land/curve.ts'
 import { plantKinds } from '../src/sandbox/genesis/species.ts'
 import { limbs as shader } from '../src/sandbox/genesis/limbs.wgsl.ts'
@@ -83,10 +84,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
         effect.setFloat4('laden',mode === 'snow' ? 1 : 0,0,0,0)
         effect.setFloat4('ladenTone',.8,.82,.85,.85)
       }, {clear:[0,0,0,0],indexCount:submitted*6})
-      const emission = await program.read(0)
-      if (emission.some(n => n !== 0)) throw Error(id+' emitted light')
-      const normal = await program.read(1), base = await program.read(2), meta = await program.read(3)
-      rows[id+'.'+mode] = [normal,base,meta].map(bytes => bytes.toBase64())
+      rows[id+'.'+mode] = await record(program, true)
       corner.dispose()
       plot.dispose()
       engine._releaseBuffer(index)

@@ -44,7 +44,7 @@ export async function exercise(fixture) {
           effect.setTexture('leafage',leafage)
           study.set(effect,projection,d,pitch,mode)
         },{clear:[0,0,0,0], indexCount:batch.count*6})
-        rows[id+'-'+room+'.'+mode] = await record(program)
+        rows[id+'-'+room+'.'+mode] = await record(program, true)
         sheaf.dispose()
       }
     }

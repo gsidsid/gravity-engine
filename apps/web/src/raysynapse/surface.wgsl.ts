@@ -92,7 +92,7 @@ export const flightSurface = /* wgsl */ `${flightReceiver}
 // One full-screen triangle, one sample per pixel. Each invocation owns a
 // different entry, reads its own last sample and always replaces it. The
 // read-only receiver used by the depth recorder does not see this buffer.
-@group(0) @binding(8) var<storage, read_write> blades: array<f32>;
+@group(0) @binding(8) var<storage, read_write> blades: array<u32>;
 
 @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let corner = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
@@ -114,20 +114,27 @@ fn rangeKey(z: f32) -> f32 {
   return min(62000., 32000. + 2500. * log2(z / 32000.));
 }
 
-// Store the previous depth and the number of samples since a crown
-// last covered this pixel in the same word as nearby grass. A 16 km
-// stride leaves the range unambiguous and at least 1/64 m precision
-// even when all twelve samples remain. The key is always the real
-// prior depth. The sign requests a still resolve in display.ts.
-fn crownMotion(index: u32, z: f32, tree: bool, motion: vec4f) -> vec4f {
-  var last = 0.f;
+// All depth keys in [2, 65536) share the same top four exponent bits
+// (0x40000000). Reuse those for the age and the sign for clear sky.
+// Keep the original f32 until the draw. Rounding to half here can give
+// a different result than the adapter writing the motion attachment.
+fn crownMotion(index: u32, tree: bool, sky: bool, motion: vec4f) -> vec4f {
+  var last = 0u;
   if (camera.foliage > 1.) { last = blades[index]; }
-  let frames = floor(max(0., last) / 16384.);
-  let before = last - 16384. * frames;
-  let overlap = before >= 128. && abs(before - z) <= min(2500., .5 * min(before, z));
-  let remaining = select(0., max(0., frames - 1.), overlap);
-  blades[index] = z + 16384. * select(remaining, 12., tree);
-  if (overlap && (tree || frames > 0.)) { return vec4f(0., 0., -before, motion.w); }
+  let frames = (last >> 27u) & 15u;
+  let wasSky = (last >> 31u) != 0u;
+  let before = bitcast<f32>((last & 0x07ffffffu) | 0x40000000u);
+  let z = motion.w;
+  // Two layers of foliage or a glimpse of sky can be much farther
+  // apart than a tree and its supporting slope. Keep the stricter
+  // range check on terrain and reject all unmarked foreground.
+  let through = (tree && wasSky) || (frames == 12u && sky);
+  let extent = select(min(2500., .5 * min(before, z)), 6500., tree && frames == 12u);
+  let overlap = before >= 128. && (through || (wasSky == sky && abs(before - z) <= extent));
+  let remaining = select(0u, frames - 1u, overlap && frames > 0u);
+  let age = select(remaining, 12u, tree);
+  blades[index] = (bitcast<u32>(z) & 0x07ffffffu) | (age << 27u) | select(0u, 0x80000000u, sky);
+  if (overlap && (tree || frames > 0u)) { return vec4f(0., 0., -before, motion.w); }
   return motion;
 }
 
@@ -140,23 +147,27 @@ fn crownMotion(index: u32, z: f32, tree: bool, motion: vec4f) -> vec4f {
 fn foliageMotion(index: u32, p: vec2i, hit: Receiver, prior: f32, alpha: f32, motion: vec4f) -> vec4f {
   var here = 0.f;
   let z = hit.depth;
-  if ((hit.code == 3 || hit.code == 1) && !hit.ship && !hit.cloud && alpha > .995 &&
-      z >= 2. && z < 8500. && motion.z > 0. && abs(prior - z) < .0001 * z &&
-      all(abs(motion.xy * camera.display) < vec2f(.003))) {
+  let still = !hit.ship && !hit.cloud && alpha > .995 && motion.z > 0. &&
+      all(abs(motion.xy * camera.display) < vec2f(.003));
+  if (still && camera.stationary > .5 && hit.code == 0 && hit.surfaceDepth == 0. && motion.w >= 128.) {
+    return crownMotion(index, false, true, motion);
+  }
+  if (still && (hit.code == 3 || hit.code == 1) &&
+      z >= 2. && z < 8500. && abs(prior - z) < .0001 * z) {
     if (z < 96. && (camera.stationary > .5 || camera.gale < 2.)) {
       if (hit.code == 3) { here = z; }
       else if (textureLoad(emission, p, 0).a == .25) { here = -z; }
     } else if (camera.stationary > .5 && z >= 128.) {
       let mark = textureLoad(emission, p, 0).a;
-      let tree = mark == .375;
+      let tree = mark == .375 || hit.code == 3;
       if (tree || (hit.code == 1 && (mark == .125 || mark < 0.))) {
-        return crownMotion(index, z, tree, motion);
+        return crownMotion(index, tree, false, motion);
       }
     }
   }
   var last = 0.f;
-  if (here != 0. && camera.foliage > 1.) { last = blades[index]; }
-  blades[index] = here;
+  if (here != 0. && camera.foliage > 1.) { last = bitcast<f32>(blades[index]); }
+  blades[index] = bitcast<u32>(here);
   if (last != 0. && (last > 0. || here > 0.)) {
     let before = abs(last);
     let near = min(before, z);
@@ -219,7 +230,7 @@ fn bevel(p: vec2i, c: vec3f, kind: i32) -> vec3f {
   if (broken(sample) || broken(vec4f(z))) {
     // A broken colour cannot accumulate, but its surface still
     // occludes a native lamp or lens drawn behind the hull.
-    if (camera.foliage > 0.) { blades[index] = 0.; }
+    if (camera.foliage > 0.) { blades[index] = 0u; }
     return CameraSample(vec4f(0.,0.,0.,1.), vec4f(0.), select(mappedDepth, 1., broken(vec4f(z))));
   }
   let hit = receiver(p, z);

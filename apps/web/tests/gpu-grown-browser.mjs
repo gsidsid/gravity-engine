@@ -47,7 +47,7 @@ export async function exercise(fixture) {
             effect.setTexture('roots',roots)
             study.set(effect,projection,d,pitch,mode)
           },{clear:[0,0,0,0], indexCount:quads*6})
-          rows[id+'-'+Number(fine)+'.'+mode] = await record(program)
+          rows[id+'-'+Number(fine)+'.'+mode] = await record(program, true)
         }
         mesh.dispose()
         stream.dispose()

@@ -53,7 +53,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
           effect.setFloat('meadowLimit',64)
           study.set(effect,projection,d,pitch,mode)
         }, {clear:[0,0,0,0],indexCount:indices.length})
-        rows[id+'-'+layer+'.'+mode] = await record(program)
+        rows[id+'-'+layer+'.'+mode] = await record(program, true)
       }
       for (const buf of Object.values(buffers)) buf.dispose()
       engine._releaseBuffer(index)
