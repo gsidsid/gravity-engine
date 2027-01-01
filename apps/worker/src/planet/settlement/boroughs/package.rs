@@ -344,6 +344,37 @@ mod tests {
     }
 
     #[test]
+    fn swept_buildings_match_after_unpacking_across_multiple_cells() {
+        use gravity_spatial::Vec3;
+        let (key, mut original) = example();
+        original
+            .town
+            .span(Rect::flat(0., 100., 412., 15.), 80., 96.);
+        let mut release = Site::empty(key.theme);
+        release.town = read_chart(&original.package(key).unwrap(), key)
+            .unwrap()
+            .town;
+        for site in [&original, &release] {
+            let query = |low, high| {
+                let mut shapes = vec![];
+                site.obstacles(low, high, &mut shapes);
+                shapes
+            };
+            let span = |h| query(Vec3::new(-171., h, 98.), Vec3::new(200., h + 5., 102.));
+            assert!(span(74.).is_empty() && span(97.).is_empty());
+            assert_eq!(span(77.).len(), 1, "one span was duplicated across cells");
+            // At the rotated 12 by 56 m building a nearby point in its
+            // world-axis bounding box must remain empty.
+            let middle = Vec3::new(-724.1, 290., 918.3);
+            let empty = middle + Vec3::new(17., 0., 15.);
+            assert!(query(empty, empty).is_empty());
+            let hit = query(middle, middle);
+            assert_eq!(hit.len(), 1);
+            assert!((hit[0].place.rotation * Vec3::x() - Vec3::new(0.6, 0., 0.8)).norm() < 1e-6);
+        }
+    }
+
+    #[test]
     fn city_round_trip_keeps_pads_decks_record_order_and_contact_heights() {
         let (key, original) = example();
         let payload = original.package(key).unwrap();

@@ -1,35 +1,15 @@
 //! Flight contact through the open bays of the three authored ports.
-//! Keep the original plots for siting, traffic and conservative long-range
-//! clearance. Only refine an overlapping plot when the vehicle has a finite
-//! upper extent. Metres relative to the apron, just as in the three layouts.
-use super::{Block, Theme};
+//! Refine the legacy survey plots only over the swept hull. The same
+//! slabs, sloping undersides and piers feed both surface height queries
+//! and continuous part casts, in metres relative to the apron.
+use super::{
+    Block, Theme,
+    obstacles::{EAST, SOUTH, Survey},
+};
 
 const EMPTY: f64 = f64::NEG_INFINITY;
-// Allow for the float32 pose of the visible face at kilometre offsets.
+// Allow for the float32 pose of a visible face at kilometre offsets.
 const SEAM: f64 = 0.001;
-
-/// Horizontal interval of the point or swept box, translated to a part.
-/// A bay is clear only if the *entire* interval fits. At a lintel we
-/// return its roof, even on ascent, as soon as the crown reaches it.
-#[derive(Clone, Copy)]
-struct Area {
-    x: f64,
-    z: f64,
-    dx: f64,
-    dz: f64,
-}
-
-impl Area {
-    fn hits(self, x: f64, z: f64, w: f64, d: f64) -> bool {
-        (self.x - x).abs() <= w + self.dx && (self.z - z).abs() <= d + self.dz
-    }
-    fn strip_x(self, from: f64, to: f64) -> bool {
-        self.x - self.dx > from + SEAM && self.x + self.dx < to - SEAM
-    }
-    fn strip_z(self, from: f64, to: f64) -> bool {
-        self.z - self.dz > from + SEAM && self.z + self.dz < to - SEAM
-    }
-}
 
 pub(super) fn roof_below(
     theme: Theme,
@@ -38,36 +18,36 @@ pub(super) fn roof_below(
     [dx, dz]: [f64; 2],
     top: f64,
 ) -> f64 {
-    let sweep = Area { x, z, dx, dz };
-    // The indices below are the groups in port/layout.ts, copper/plan.ts
-    // and port/arcticPlan.ts. Smaller synthetic sites keep their prisms.
-    let authored = top.is_finite()
+    let mut q = Survey::profile([x, z, dx, dz], top);
+    visit(theme, central, &mut q);
+    q.roof
+}
+
+pub(super) fn visit(theme: Theme, central: &[Block], q: &mut Survey) {
+    // Indices refer to port/layout.ts, copper/plan.ts and port/arcticPlan.ts.
+    // Planning and small synthetic sites keep the original solid plots.
+    let authored = q.top.is_finite()
         && central.len()
             >= match theme {
                 Theme::Ice => 221,
                 Theme::Badlands => 205,
                 _ => 203,
             };
-    let mut roof = EMPTY;
-    for (index, &[p, q, w, d, h]) in central.iter().enumerate() {
-        if h <= roof || !sweep.hits(p, q, w, d) {
+    for (i, &[x, z, w, d, h]) in central.iter().enumerate() {
+        let plot = [x, z, w, d];
+        if !q.meets(plot, [EMPTY, h]) {
             continue;
         }
-        let local = Area {
-            x: x - p,
-            z: z - q,
-            dx,
-            dz,
-        };
-        let solid = match theme {
-            _ if !authored => h,
-            Theme::Ice => frost(index, sweep, top, h),
-            Theme::Badlands => copper(index, local, top, [w, d, h]),
-            _ => range(index, central, sweep, local, top),
-        };
-        roof = roof.max(solid);
+        if !authored {
+            q.slab(plot, [EMPTY, h]);
+            continue;
+        }
+        match theme {
+            Theme::Ice => frost(q, i, central[i]),
+            Theme::Badlands => copper(q, i, central[i]),
+            _ => range(q, i, central),
+        }
     }
-    roof
 }
 
 /// Elevation of the terrace beneath this structure. The safety plot
@@ -79,331 +59,385 @@ fn deck(central: &[Block], x: f64, z: f64) -> f64 {
         .fold(0., f64::max)
 }
 
-fn range(i: usize, blocks: &[Block], world: Area, a: Area, top: f64) -> f64 {
-    let [x, z, w, d, h] = blocks[i];
+fn strip(a: f64, b: f64) -> (f64, f64) {
+    ((a + b) * 0.5, (b - a) * 0.5)
+}
+
+/// Cut an axis-aligned road or station passage through a plot. The
+/// remaining walls extend all the way to the roof on each side.
+fn cut(
+    q: &mut Survey,
+    [x, z, w, d, h]: Block,
+    [west, east, north, south]: [f64; 4],
+    [floor, lintel]: [f64; 2],
+) {
+    let (a, b, u, v) = (
+        (x - w).max(west),
+        (x + w).min(east),
+        (z - d).max(north),
+        (z + d).min(south),
+    );
+    for (l, r) in [(x - w, a), (b, x + w)] {
+        if l < r {
+            let (p, radius) = strip(l, r);
+            q.slab([p, z, radius, d], [EMPTY, h]);
+        }
+    }
+    for (l, r) in [(z - d, u), (v, z + d)] {
+        if l < r {
+            let (p, radius) = strip(l, r);
+            q.slab([x, p, w, radius], [EMPTY, h]);
+        }
+    }
+    if floor.is_finite() {
+        q.slab([x, z, w, d], [EMPTY, floor]);
+    }
+    q.slab([x, z, w, d], [lintel, h]);
+}
+
+fn range(q: &mut Survey, i: usize, blocks: &[Block]) {
+    let b = blocks[i];
+    let [x, z, w, d, h] = b;
+    let plot = [x, z, w, d];
     match i {
-        // The three regional roads pass through buildings into the
-        // receiving quays. Stop short of the locked doors inside each
-        // terrace, and leave the concrete shoulders and side piers.
-        50 if top < 11.4 && world.z + world.dz < -1034. && world.strip_x(-468., -446.) => 0.161,
-        56 if top < 11.4 && world.x - world.dx > 1558. && world.strip_z(50., 72.) => 0.161,
-        57 if top < 11.4 && world.x - world.dx > 1553. && world.strip_z(828., 850.) => 0.161,
+        // Regional roads enter the receiving quays and end at the locks.
+        50 => cut(
+            q,
+            b,
+            [-468. + SEAM, -446. - SEAM, z - d, -1034.],
+            [0.161, 11.4],
+        ),
+        56 => cut(q, b, [1558., x + w, 50. + SEAM, 72. - SEAM], [0.161, 11.4]),
+        57 => cut(
+            q,
+            b,
+            [1553., x + w, 828. + SEAM, 850. - SEAM],
+            [0.161, 11.4],
+        ),
         60 => {
-            // port/gate.ts. Two mirrored castings lean into the opening.
-            // Allow for the wider foot and inspection lip up to 39 m, then
-            // utility trusses. Use their innermost edge up to the crown.
+            // port/gate.ts. Leaning mirror castings with a wider foot,
+            // utility trusses, overhead bridge and inspection carriage.
             let base = deck(blocks, x, z);
-            let y = top - base;
-            let gap =
-                (192. - 0.456 * y.clamp(0., 39.) - 62.).min(192. - 0.456 * y.clamp(0., 216.) - 54.);
-            if (a.x.abs() - a.dx <= 115. && a.z.abs() + a.dz >= gap && a.z.abs() - a.dz <= 254.)
-                || (y >= 194.743 && a.hits(0., -3., 45.5, 41.5))
-                || (y >= 206. && a.hits(0., 0., 101., 163.))
-            {
-                h
-            } else {
-                // Bay feed carriage (handling.ts) and the cold test racks
-                // (rangeOps.ts). The moving hoist, like other crane loads,
-                // is scenery. Never reserve its entire animated sweep.
-                let quadrant = Area {
-                    x: a.x.abs(),
-                    z: a.z.abs(),
-                    ..a
-                };
-                base + if quadrant.hits(53.5, 46., 5.5, 22.) {
-                    37.45
-                } else if quadrant.hits(46.417, 57., 12., 20.1) {
-                    18.5
-                } else if a.hits(42.5, 94., 26.5, 3.2) || a.hits(42.5, -94., 26.5, 3.2) {
-                    10.55
-                } else if quadrant.hits(0., 47., 105.2, 4.1) {
-                    8.1
-                } else {
-                    0.
+            for sign in [-1., 1.] {
+                for (lip, rise) in [(62., 39.), (54., 216.)] {
+                    let gap = 192. - lip;
+                    let (p, r) = strip(gap, 254.);
+                    q.slab([x, z + sign * p, 115., r], [EMPTY, h]);
+                    let (p, r) = strip(gap - 0.456 * rise, gap);
+                    q.slope(
+                        [x, z + sign * p, r, 115.],
+                        [0., -sign],
+                        [base + rise, base],
+                        [h; 2],
+                    );
+                }
+                q.slab([x, z + sign * 47., 105.2, 4.1], [EMPTY, base + 8.1]);
+                q.slab([x + 42.5, z + sign * 94., 26.5, 3.2], [EMPTY, base + 10.55]);
+                for side in [-1., 1.] {
+                    q.slab(
+                        [x + side * 53.5, z + sign * 46., 5.5, 22.],
+                        [EMPTY, base + 37.45],
+                    );
+                    q.slab(
+                        [x + side * 46.417, z + sign * 57., 12., 20.1],
+                        [EMPTY, base + 18.5],
+                    );
                 }
             }
+            q.slab([x, z - 3., 45.5, 41.5], [base + 194.743, h]);
+            q.slab([x, z, 101., 163.], [base + 206., h]);
+            q.slab(plot, [EMPTY, base]);
         }
-        62 | 63 => launch(a, deck(blocks, x, z), i == 63, top, h),
-        115..=122 => guideway(i, blocks, a, top),
-        // port/rangeIndustry.ts: two occupied skybridges over a solid
-        // podium. Each projecting floor leaves 25-41.721/2 to the axis.
-        124 | 127 | 132 | 136 | 138 | 140 | 145 | 150 if a.x.abs() + a.dx < 4.139 * w / 49. => {
+        62 | 63 => launch(q, b, deck(blocks, x, z), i == 63),
+        115..=122 => guideway(q, i, blocks),
+        // rangeIndustry.ts builds two skybridges over a solid podium.
+        124 | 127 | 132 | 136 | 138 | 140 | 145 | 150 => {
+            let gap = 4.139 * w / 49.;
             let base = deck(blocks, x, z);
             let scale = (h - base) / 229.;
-            base + scale
-                * if top >= base + 125.5 * scale {
-                    144.365
-                } else if top >= base + 54.5 * scale {
-                    73.365
-                } else {
-                    21.7085
-                }
+            let (p, r) = strip(gap, w);
+            for sign in [-1., 1.] {
+                q.slab([x + sign * p, z, r, d], [EMPTY, h]);
+            }
+            q.slab(plot, [EMPTY, base + scale * 21.7085]);
+            for [floor, roof] in [[54.5, 73.365], [125.5, 144.365]] {
+                q.slab(plot, [base + floor * scale, base + roof * scale]);
+            }
         }
-        // Ground road cuts include a 0.12 m projecting light strip in
-        // the model frame. The assembly hall is turned a quarter turn.
-        163 if top < 7.3 && world.strip_x(-470.9 + 0.12 * w / 49., -447.7 - 0.12 * w / 49.) => {
-            EMPTY
+        // Ground road cuts include the 0.12 m projecting light strip.
+        163 => {
+            let r = 0.12 * w / 49. + SEAM;
+            cut(q, b, [-470.9 + r, -447.7 - r, z - d, z + d], [EMPTY, 7.3]);
         }
-        187 if top < 7.3 && world.strip_z(51.8 + 0.12 * d / 49., 67.5 - 0.12 * d / 49.) => EMPTY,
-        188 if top < 7.3 && world.strip_z(823.5 + 0.12 * d / 49., 848.3 - 0.12 * d / 49.) => EMPTY,
         180..=191 => {
-            // The two station prototypes have different column spacing.
-            // Other overlapping tracks and their supports remain solid.
             let (gap, underside) = if matches!(i % 4, 1 | 2) {
                 (20., 63.36)
             } else {
                 (8., 78.3755)
             };
-            if a.x.abs() + a.dx < gap * w / 49. - SEAM && top < underside * h / 97. {
-                EMPTY
+            let r = gap * w / 49. - SEAM;
+            if matches!(i, 187 | 188) {
+                // Two stations also have an orthogonal ground road.
+                let lip = 0.12 * d / 49. + SEAM;
+                let (l, u) = if i == 187 {
+                    (51.8, 67.5)
+                } else {
+                    (823.5, 848.3)
+                };
+                // A conservative road query keeps the original restriction on
+                // the entire swept interval, even if it overhangs the station.
+                let [_, b_z, _, extent] = q.area;
+                if !q.casting() && (b_z - extent <= l + lip || b_z + extent >= u - lip) {
+                    cut(
+                        q,
+                        b,
+                        [x - r, x + r, z - d, z + d],
+                        [EMPTY, underside * h / 97.],
+                    );
+                    return;
+                }
+                let (a, side) = strip(r, w);
+                for sign in [-1., 1.] {
+                    let p = x + sign * a;
+                    cut(
+                        q,
+                        [p, z, side, d, h],
+                        [p - side, p + side, l + lip, u - lip],
+                        [EMPTY, 7.3],
+                    );
+                }
+                q.slab(plot, [underside * h / 97., h]);
             } else {
-                h
+                cut(
+                    q,
+                    b,
+                    [x - r, x + r, z - d, z + d],
+                    [EMPTY, underside * h / 97.],
+                );
             }
         }
-        // The raised RANGE signs sit on roof-level frames. One straddles
-        // the second station road, including the space beyond its facade.
-        201 | 202 if top < h - 26.3605 => EMPTY,
-        _ => h,
+        201 | 202 => q.slab(plot, [h - 26.3605, h]),
+        _ => q.slab(plot, [EMPTY, h]),
     }
 }
 
-/// port/lifters.ts. Use the actual turn, uniform placement scale and
-/// raised pile cap. Keep the hold-down, umbilicals and crane between
-/// the stack and the service tower, plus the four rods and shield wires.
-fn launch(a: Area, deck: f64, turned: bool, top: f64, roof: f64) -> f64 {
+/// port/lifters.ts. Uniform scale, pile cap, umbilicals, working lights
+/// and servicing equipment. The second mount faces the other way.
+fn launch(q: &mut Survey, [x, z, w, d, h]: Block, deck: f64, turned: bool) {
     let s = if turned { 1.081 } else { 0.93 };
     let axis = if turned { -s } else { s };
-    let a = Area {
-        x: a.x / axis,
-        z: a.z / axis,
-        dx: a.dx / s,
-        dz: a.dz / s,
-    };
-    let y = (top - deck) / s - 14.367;
-    let mast = (a.x.abs() - 143.).abs() <= 12. + a.dx && (a.z.abs() - 187.).abs() <= 12. + a.dz;
-    let wire = (a.x.abs() - 143.).abs() <= 1. + a.dx && a.z.abs() - a.dz <= 187. && y >= 283.;
-    if mast
-        || wire
-        || a.hits(0., 0., 62., 70.)
-        || a.hits(52., 0., 57., 34.5)
-        || a.hits(110., -3., 10., 10.)
-        || (y >= 285. && a.hits(70., 0., 69., 8.))
-    {
-        return roof;
+    let at = |[u, v, a, b]: [f64; 4]| [x + axis * u, z + axis * v, s * a, s * b];
+    let y = |v| deck + s * (14.367 + v);
+    for side in [-1., 1.] {
+        for sign in [-1., 1.] {
+            q.slab(at([side * 143., sign * 187., 12., 12.]), [EMPTY, h]);
+        }
+        q.slab(at([side * 143., 0., 1., 187.]), [y(283.), h]);
     }
-    // port/servicing.ts places three worklights and a bank of pressure
-    // vessels beside, and well above, the low ground-service buildings.
-    let service = if [(-126., -122.), (-126., 106.), (128., 112.)]
-        .iter()
-        .any(|&(x, z)| a.hits(x, z, 4.14, 6.37))
-    {
-        46.61
-    } else if a.hits(-108., -9., 21., 99.) {
-        36.
-    } else if a.hits(-77., 0., 32., 52.) {
-        24.
-    } else if a.hits(0., 0., 140., 156.) {
-        20.
-    } else {
-        17.5
-    };
-    deck + s * (14.367 + service)
+    for block in [
+        [0., 0., 62., 70.],
+        [52., 0., 57., 34.5],
+        [110., -3., 10., 10.],
+    ] {
+        q.slab(at(block), [EMPTY, h]);
+    }
+    q.slab(at([70., 0., 69., 8.]), [y(285.), h]);
+    for (u, v) in [(-126., -122.), (-126., 106.), (128., 112.)] {
+        q.slab(at([u, v, 4.14, 6.37]), [EMPTY, y(46.61)]);
+    }
+    q.slab(at([-108., -9., 21., 99.]), [EMPTY, y(36.)]);
+    q.slab(at([-77., 0., 32., 52.]), [EMPTY, y(24.)]);
+    q.slab(at([0., 0., 140., 156.]), [EMPTY, y(20.)]);
+    q.slab([x, z, w, d], [EMPTY, y(17.5)]);
 }
 
 /// port/foundations.ts and dispatch/bores.ts build a 100 m prototype
-/// along local +Z, with +Z turning to +X on east-west lines. At a lower
-/// line crossing they substitute a high span with no foot or cable tray.
-fn guideway(index: usize, blocks: &[Block], a: Area, top: f64) -> f64 {
-    let [x, z, w, d, h] = blocks[index];
+/// along local +Z. Across a lower line a high span has no foot or tray.
+fn guideway(q: &mut Survey, i: usize, blocks: &[Block]) {
+    let [x, z, w, d, h] = blocks[i];
+    let [a, b, dx, dz] = q.area;
     let east = w > d;
-    let (along, across, da, dc) = if east {
-        (a.x, a.z, a.dx, a.dz)
+    let (axis, along, half) = if east {
+        (EAST, a - x, dx)
     } else {
-        (a.z, a.x, a.dz, a.dx)
+        (SOUTH, b - z, dz)
     };
-    let side = across.abs() - dc;
-    if side > 10.75 {
-        return EMPTY;
-    }
     let count = (2. * w.max(d) / 100.).ceil();
     let length = (2. * w.max(d) - 1.411) / count;
     let scale = (h - 7.) / 55.5;
-    let mut roof = EMPTY;
     for k in 0..count as usize {
         let at = (k as f64 + 0.5 - count * 0.5) * length;
-        // End caps and tunnel linings extend past the prototype.
-        if (along - at).abs() > length * 0.5 + da + 0.35 {
+        if (along - at).abs() > length * 0.5 + half + 0.35 {
             continue;
         }
-        let bridge = blocks[115..123].iter().any(|&[u, v, p, q, high]| {
+        let bridge = blocks[115..123].iter().any(|&[u, v, p, r, high]| {
             let (delta, offset) = if east {
                 (u - x - at, z - v)
             } else {
                 (v - z - at, x - u)
             };
-            (p > q) != east
+            (p > r) != east
                 && 54.836 * (high - 7.) / 55.5 < h - 8.
                 && delta.abs() < length * 0.5 + 9.
-                && offset.abs() < p.max(q) + 9.
+                && offset.abs() < p.max(r) + 9.
         });
+        let span = |mid: f64, half, side| {
+            let offset = at + mid * length / 100.;
+            [
+                x + axis[0] * offset,
+                z - axis[1] * offset,
+                half * length / 100.,
+                side,
+            ]
+        };
         let underside = if bridge { 50.3215 } else { 44.0915 };
-        if top >= underside * scale {
-            return h;
-        }
+        q.rotated(
+            span(0., 50. + 35. / length, 10.75),
+            [underside * scale, h],
+            axis,
+        );
         if bridge {
             continue;
         }
-        let u = (along - at) * 100. / length;
-        let du = da * 100. / length;
-        let post = (u + 2.814).abs() - du;
-        if side <= 5.91 && post <= 6.31 {
-            roof = roof.max(7.827 * scale);
-        }
-        if side <= 9.3 && post <= 2.3
-            || side <= 3.32 && post <= 4.56 && top >= 33.801 * scale
-            || side <= 9.6
-                && u + du >= -5.
-                && u - du <= 20.
-                && top >= (24. + (u - du + 2.814) * 19.122 / 20.64).max(24.) * scale
-        {
-            return h;
-        }
+        q.rotated(span(-2.814, 6.31, 5.91), [EMPTY, 7.827 * scale], axis);
+        q.rotated(span(-2.814, 2.3, 9.3), [EMPTY, h], axis);
+        q.rotated(span(-2.814, 4.56, 3.32), [33.801 * scale, h], axis);
+        let (u, r) = strip(-5., -2.814);
+        q.rotated(span(u, r, 9.6), [24. * scale, h], axis);
+        let (u, r) = strip(-2.814, 20.);
+        q.slope(
+            span(u, r, 9.6),
+            axis,
+            [24. * scale, (24. + (20. + 2.814) * 19.122 / 20.64) * scale],
+            [h; 2],
+        );
     }
-    roof
 }
 
-/// port/arcticDriver.ts. In the accelerator frame the bows are elliptic
-/// chords above the 82 m deck. Reserve 34 scaled metres inside the chord
-/// for the suspended catwalk, pipework and service struts. The driver bed
-/// itself is separate, including the full swept height of its moving stage.
-fn frost(index: usize, a: Area, top: f64, roof: f64) -> f64 {
-    let (station, rise, radius, width) = match index {
+/// port/arcticDriver.ts. The two insertion arches have elliptic chords
+/// above the 82 m deck. Keep the catwalk, pipework and service struts.
+fn frost(q: &mut Survey, i: usize, [x, z, w, d, h]: Block) {
+    let (station, rise, radius, width) = match i {
         53 => (-383., 425., 368., 114.),
         54 => (789., 245., 243., 74.),
-        _ => return roof,
+        _ => {
+            q.slab([x, z, w, d], [EMPTY, h]);
+            return;
+        }
     };
     let (s, c) = 0.391_f64.sin_cos();
-    let u = (a.x + 1150.) * c - (a.z + 145.) * s;
-    let v = (a.x + 1150.) * s + (a.z + 145.) * c;
     let scale = radius / 368.;
-    if (v - station).abs() > 0.39 * width + 24. * scale + a.dx * s + a.dz * c {
-        return EMPTY;
-    }
-    let horizontal = (u.abs() + a.dx * c + a.dz * s) / (radius - 34. * scale);
-    let vertical = (top - 90.).max(0.) / (rise - 34. * scale);
-    if horizontal * horizontal + vertical * vertical < 1. {
-        EMPTY
-    } else {
-        roof
+    let depth = 0.39 * width + 24. * scale;
+    let centre = [-1150. + s * station, -145. + c * station];
+    let r = radius - 34. * scale;
+    q.arch(
+        [centre[0], centre[1], r, depth],
+        [c, s],
+        90.,
+        rise - 34. * scale,
+        h,
+        false,
+    );
+    let (a, u) = strip(r, w * c + d * s);
+    for sign in [-1., 1.] {
+        q.rotated(
+            [centre[0] + sign * c * a, centre[1] - sign * s * a, u, depth],
+            [EMPTY, h],
+            [c, s],
+        );
     }
 }
 
-fn copper(index: usize, a: Area, top: f64, [w, d, h]: [f64; 3]) -> f64 {
-    match index {
+fn copper(q: &mut Survey, i: usize, b: Block) {
+    let [x, z, w, d, h] = b;
+    let plot = [x, z, w, d];
+    let at = |u: f64, v: f64, a, r| [x + u, z + v, a, r];
+    match i {
         26 => {
-            // copper/gantry.ts and copper/rig.ts: a raised slip beneath
-            // a suspended freighter. The cradle crossbars lie below its
-            // keel. Leave the side walkways, diagonal locks and portals.
-            let x = a.x.abs();
-            let z = a.z.abs();
-            let lock = (a.z + 42.).abs().min((a.z - 36.).abs()) <= 8. + a.dz;
-            if x + a.dx >= 40. && x - a.dx <= 107. && (z - 84.).abs() <= 37. + a.dz
-                || top >= 156. && a.hits(0., 0., 66., 102.)
-                || lock && x + a.dx >= 40. && x - a.dx <= 73.
-                || lock && top >= 107. && x + a.dx >= 8. && x - a.dx <= 47.
-            {
-                return h;
-            }
-            let mut roof = 31.12_f64;
-            // The gantry's long guide beams carry their 21 m dimension
-            // across the slip. Their centre lies outside the handrail.
-            if (x - 62.).abs() <= 10.5 + a.dx && z - a.dz <= 106. {
-                roof = 35.66;
-            }
-            if (x - 67.3).abs() <= 5.31 + a.dx && (z - 39.).abs() <= 7.01 + a.dz {
-                roof = 42.92;
-            }
-            if (x - 58.).abs() <= 9. + a.dx && z - a.dz <= 108. {
-                roof = 56.;
-            }
-            if top >= 78. && a.hits(0., 0., 40., 96.) || lock && top >= 74. && x - a.dx <= 44. {
-                roof = roof.max(112.);
-            }
-            roof
-        }
-        27 => {
-            // Erection stand, the booster and its three retractable towers.
-            let u = ((a.x + 19.).abs() - a.dx).max(0.);
-            let v = ((a.z - 18.).abs() - a.dz).max(0.);
-            if u * u + v * v <= 56. * 56. || top >= 357. && a.hits(16.5, 0., 67., 3.) {
-                return h;
-            }
-            for (x, z) in [(81., 0.), (-98., -69.), (-85., 99.)] {
-                if a.hits(x, z, 28., 28.5)
-                    || top >= 117.
-                        && a.hits(
-                            (x - 19.) * 0.5,
-                            (z + 18.) * 0.5,
-                            (x + 19.).abs() * 0.5 + 2.,
-                            (z - 18.).abs() * 0.5 + 2.,
-                        )
-                {
-                    return h;
+            // copper/gantry.ts and copper/rig.ts. The cradle locks
+            // cross below the keel, leaving both portal flights open.
+            q.slab(plot, [EMPTY, 31.12]);
+            q.slab(at(0., 0., 66., 102.), [156., h]);
+            q.slab(at(0., 0., 40., 96.), [78., 112.]);
+            for sign in [-1., 1.] {
+                q.slab(at(sign * 62., 0., 10.5, 106.), [EMPTY, 35.66]);
+                q.slab(at(sign * 58., 0., 9., 108.), [EMPTY, 56.]);
+                for side in [-1., 1.] {
+                    q.slab(at(sign * 73.5, side * 84., 33.5, 37.), [EMPTY, h]);
+                    q.slab(at(sign * 67.3, side * 39., 5.31, 7.01), [EMPTY, 42.92]);
                 }
             }
-            42.13
-        }
-        28 => salvage(a, top, h),
-        // The short flumes and covered conveyors span gaps between
-        // adjacent plants. Keep the transverse feet and diagonal braces.
-        75..=88 => {
-            let across = (a.x.abs() + a.dx) * 21. / w;
-            let z = (a.z.abs() - a.dz) * 32.5 / d;
-            let y = top * 50. / h;
-            if y < 34.5 && across < 14.15 || y < 30.8 && z > 1.85 && y < 3. + 28. * (z - 1.85) / 29.
-            {
-                EMPTY
-            } else {
-                h
+            for v in [-42., 36.] {
+                q.slab(at(0., v, 44., 8.), [74., 112.]);
+                for sign in [-1., 1.] {
+                    q.slab(at(sign * 56.5, v, 16.5, 8.), [EMPTY, h]);
+                    q.slab(at(sign * 27.5, v, 19.5, 8.), [107., h]);
+                }
             }
         }
-        _ => h,
-    }
-}
-
-/// copper/rig.ts:breaker. Three cut rings, a material rack and two
-/// opposed cranes. The lower rim must remain below an aircraft in the
-/// bore, while the upper rim first becomes solid at its underside.
-fn salvage(a: Area, top: f64, height: f64) -> f64 {
-    let mut roof = 45.71_f64;
-    let x = a.x.abs();
-    if (x - 117.).abs() <= 3. + a.dx || (x - 95.).abs() <= 3. + a.dx {
-        roof = 59.;
-    }
-    for (s, z, h) in [(-1., 45., 259.), (1., -96., 193.)] {
-        if a.hits(s * 108., z, 37., 36.)
-            || top >= 123. && a.hits(s * 22., z, 8.5, 9.5)
-            || top >= h - 17. && a.hits(s * 45., z, 94., 3.)
-        {
-            return height;
+        27 => {
+            q.slab(plot, [EMPTY, 42.13]);
+            q.cylinder([x - 19., z + 18., 56.], h);
+            q.slab(at(16.5, 0., 67., 3.), [357., h]);
+            for (u, v) in [(81_f64, 0_f64), (-98., -69.), (-85., 99.)] {
+                q.slab(at(u, v, 28., 28.5), [EMPTY, h]);
+                q.slab(
+                    at(
+                        (u - 19.) * 0.5,
+                        (v + 18.) * 0.5,
+                        (u + 19.).abs() * 0.5 + 2.,
+                        (v - 18.).abs() * 0.5 + 2.,
+                    ),
+                    [117., h],
+                );
+            }
         }
-    }
-    for i in 0..5 {
-        if a.hits(-61. + 26. * i as f64, -93., 8., 49.) {
-            roof = roof.max(96. + 16. * (i % 3) as f64);
+        28 => {
+            // The paired rims of a cut ring must leave its bore open.
+            q.slab(plot, [EMPTY, 45.71]);
+            for sign in [-1., 1.] {
+                for u in [117., 95.] {
+                    q.slab(at(sign * u, 0., 3., d), [EMPTY, 59.]);
+                }
+                q.slab(at(sign * 71., 34., 4., 52.), [EMPTY, 123.]);
+                q.slab(at(sign * 71., 34., 4., 52.), [123., 199.]);
+            }
+            q.arch(at(0., 34., 67., 52.), EAST, 123., 67., 199., true);
+            for (s, v, high) in [(-1., 45., 259.), (1., -96., 193.)] {
+                q.slab(at(s * 108., v, 37., 36.), [EMPTY, h]);
+                q.slab(at(s * 22., v, 8.5, 9.5), [123., h]);
+                q.slab(at(s * 45., v, 94., 3.), [high - 17., h]);
+            }
+            for j in 0..5 {
+                q.slab(
+                    at(-61. + 26. * j as f64, -93., 8., 49.),
+                    [EMPTY, 96. + 16. * (j % 3) as f64],
+                );
+            }
         }
+        75..=88 => {
+            // Flumes: floor across the entire gap. Only the outer two
+            // ribs have diagonal braces and transverse feet.
+            let (sx, sz, sy) = (w / 21., d / 32.5, h / 50.);
+            q.slab(plot, [34.5 * sy, h]);
+            let (p, r) = strip(14.15 * sx, w);
+            let end = 1.85 + (30.8 - 3.) * 29. / 28.;
+            for side in [-1., 1.] {
+                q.slab(at(p * side, 0., r, d), [30.8 * sy, h]);
+                q.slab(at(p * side, 0., r, 1.85 * sz), [EMPTY, h]);
+                let (u, v) = strip(1.85 * sz, end * sz);
+                for sign in [-1., 1.] {
+                    q.slope(
+                        at(p * side, sign * u, v, r),
+                        [0., -sign],
+                        [3. * sy, 30.8 * sy],
+                        [h; 2],
+                    );
+                }
+            }
+        }
+        _ => q.slab(plot, [EMPTY, h]),
     }
-    if a.hits(0., 34., 75., 52.) {
-        let radius = 67.;
-        let u = (x + a.dx).min(radius);
-        let clearance = (radius * radius - u * u).sqrt();
-        roof = roof.max(if top >= 123. + clearance {
-            199.
-        } else {
-            123. - clearance
-        });
-    }
-    roof
 }
 
 #[cfg(test)]
@@ -425,9 +459,17 @@ mod tests {
         .unwrap();
         for (theme, cases) in ports {
             let blocks = chart(theme);
+            let mut site = super::super::Site::empty(theme);
+            site.central.clone_from(&blocks);
+            site.extent = [3000.; 2];
             for (name, center, half, [bottom, top], hit) in cases {
                 let roof = roof_below(theme, &blocks, center, half, top);
                 assert_eq!(roof >= bottom, hit, "{theme:?} {name}, roof {roof}");
+                assert_eq!(
+                    super::super::flight::occupied(&site, center, half, [bottom, top]),
+                    hit,
+                    "{theme:?} Rapier {name}"
+                );
                 // Siting still sees the entire original plot. The broad
                 // sweep must include every narrower point contact.
                 let [x, z] = center;

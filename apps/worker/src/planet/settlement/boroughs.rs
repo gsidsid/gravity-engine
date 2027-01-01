@@ -221,6 +221,41 @@ impl Grid {
 }
 
 impl Town {
+    /// Compact and mutable city indexes expose the same ordered row IDs.
+    /// Only intersecting rows get a shape. A long span may appear in more
+    /// than one cell, but it must not impart its impulse twice.
+    pub(super) fn cast(&self, q: &mut super::obstacles::Survey) {
+        let [x, z, w, d] = q.area;
+        let area = Rect::flat(x, z, w, d);
+        let mut rows = Vec::new();
+        let mut consider = |i: usize| {
+            let (r, roof, bottom) = self.bins.records[i];
+            if roof >= q.low && bottom <= q.top && area.intersects(r) {
+                rows.push(i);
+            }
+        };
+        if w + d > 2400. {
+            (0..self.bins.records.len()).for_each(consider);
+        } else {
+            for cell in area.cells() {
+                if let Some(keys) = self.bins.indices(cell) {
+                    keys.iter().copied().for_each(&mut consider);
+                }
+            }
+            rows.sort_unstable();
+            rows.dedup();
+        }
+        for i in rows {
+            let (r, roof, bottom) = self.bins.records[i];
+            q.rotated([r.x, r.z, r.u, r.v], [bottom, roof], [r.c, r.s]);
+        }
+        for (&[a, b, y, ..], edges) in self.landings.iter().zip(&self.decks) {
+            if q.meets([a, b, 95., 95.], [f64::NEG_INFINITY, y]) {
+                q.platform([a, b], edges, y);
+            }
+        }
+    }
+
     pub(super) fn peak(&self) -> f64 {
         self.highest
     }
@@ -255,11 +290,21 @@ impl Town {
         }
         h
     }
+    #[cfg(test)]
     pub(super) fn is_deck(&self, x: f64, z: f64, roof: f64) -> bool {
+        self.deck_within([x, z], [0.; 2], [roof; 2])
+    }
+    pub(super) fn deck_within(&self, [x, z]: Point, [dx, dz]: Point, [low, high]: Point) -> bool {
         self.landings
             .iter()
-            .any(|&[a, b, y, ..]| roof == y && (a - x).hypot(b - z) <= 36.)
-            || self.capital.is_deck(x, z, roof)
+            .map(|&[a, b, y, ..]| [a, b, y, 36.])
+            .chain(self.capital.berths())
+            .any(|[a, b, y, r]| {
+                y >= low
+                    && y <= high
+                    && ((x - a).abs() - dx).max(0.).powi(2) + ((z - b).abs() - dz).max(0.).powi(2)
+                        <= r * r
+            })
     }
     fn add(&mut self, r: Rect, h: f64) {
         self.highest = self.highest.max(h);

@@ -1,8 +1,9 @@
-//! Rocks and tree trunks that the hull runs into. Each has the shape that is
-//! drawn: rocks are the triangles of the finest tile, trunks are the axis and
-//! radii that the page grows its trees on.
+//! Hull contact with the surveyed city, rocks and trees. Buildings are
+//! drawn from the resolved world's contact records. Rocks are the triangles
+//! of the finest tile and trunks follow the axes and radii of visible trees.
 use super::{World, WorldKey, rotate, stones};
-use gravity_contact::strike::{self, Bulk, Isometry, Obstacle, Part, Path, SharedShape};
+use crate::{airframe, harm};
+use gravity_contact::strike::{self, Blow, Bulk, Isometry, Obstacle, Part, Path, SharedShape};
 use gravity_spatial::{Point, Rotation, Vec3};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -50,6 +51,15 @@ struct Input {
     inertia_kg_m2: f64,
     /// Parts that are no longer there.
     lost: Vec<usize>,
+    /// A flight that checks terrain and legs separately asks for surveyed
+    /// structures here, even on a step far above the ground.
+    #[serde(default)]
+    structures: bool,
+    /// Original dry mass and current wear, in hull order. The same limits
+    /// drive hardware damage and the impulse transmitted through each root.
+    dry_kg: Option<f64>,
+    #[serde(default)]
+    wear: Vec<harm::Level>,
     /// Rocks near the ship: low and high half of the key.
     rocks: Vec<[u32; 2]>,
     /// Trees near the ship: the caller's own number, and the foot.
@@ -274,18 +284,20 @@ fn width(t: &Tree, height: f64) -> f64 {
 }
 
 /// A part, and the name of the thing that it touches.
-type Touching = (usize, (bool, usize));
+type Touching = (usize, (&'static str, usize));
 
 #[derive(Clone, Copy)]
 enum Thing {
     Rock(usize, f64),
     Trunk(usize),
+    Structure(usize),
 }
 impl Thing {
-    fn name(self) -> (bool, usize) {
+    fn name(self) -> (&'static str, usize) {
         match self {
-            Self::Rock(i, _) => (false, i),
-            Self::Trunk(i) => (true, i),
+            Self::Rock(i, _) => ("rock", i),
+            Self::Trunk(i) => ("trunk", i),
+            Self::Structure(i) => ("structure", i),
         }
     }
 }
@@ -384,17 +396,132 @@ fn clear_of_trunks(w: &World, parts: &[Part], path: &Path, trees: &[Tree]) -> Re
     Ok(true)
 }
 
+/// Bound the chart lookup to a few neighbouring cells even for very
+/// fast steps. Each interval is a continuous cast, never a point probe.
+/// Response can turn the remaining path into a different street, so this
+/// lookup also runs after every impulse.
+fn structures(
+    w: &World,
+    parts: &[Part],
+    path: &Path,
+    out: &mut Vec<Obstacle>,
+) -> Result<Option<strike::Touch>, String> {
+    if parts.is_empty() {
+        return Ok(None);
+    }
+    let distance = (path.to.translation.vector - path.from.translation.vector).norm();
+    let angle = path.from.rotation.angle_to(&path.to.rotation);
+    let count = (distance / 192.).max(angle / 0.5).ceil().max(1.);
+    if !distance.is_finite() || count > 1024. {
+        return Err("structure path outside the contact chart".into());
+    }
+    let mut leg = *path;
+    for k in 0..count as u32 {
+        let start = f64::from(k) / count;
+        if count > 1. {
+            let end = f64::from(k + 1) / count;
+            leg.from = path.at(start);
+            leg.to = path.at(end);
+            leg.velocity = [path.velocity(start), path.velocity(end)];
+        }
+        let mut low = Vec3::repeat(f64::INFINITY);
+        let mut high = -low;
+        for p in parts {
+            let (a, b) = p.swept_bounds(&leg);
+            low = low.inf(&a.coords);
+            high = high.sup(&b.coords);
+        }
+        out.clear();
+        w.facilities.obstacles(low, high, out);
+        if let Some(mut hit) = strike::swept(parts, &leg, out)? {
+            hit.fraction = ((f64::from(k) + hit.fraction) / count).min(1.);
+            return Ok(Some(hit));
+        }
+    }
+    Ok(None)
+}
+
+/// Limit the whole impulse, including tangential drag. Scaling the impulse
+/// by f removes energy f * (work + k) - f² * k, where k is the kinetic
+/// energy of the velocity change. Use the smaller root, avoiding subtraction
+/// of nearly equal terms when a weak hinge is hit at very high speed.
+fn fracture(bulk: Bulk, blow: &mut Blow, work: f64) {
+    let k = 0.5
+        * (bulk.mass_kg * blow.velocity.norm_squared()
+            + bulk.inertia_kg_m2 * blow.spin.norm_squared());
+    let a = blow.energy_j + k;
+    let f = 2. * work / (a + (a * a - 4. * work * k).max(0.).sqrt());
+    blow.velocity *= f;
+    blow.spin *= f;
+    blow.energy_j = work;
+}
+
+/// Mirror the authority's wear only while resolving an actual impact.
+/// A snapped wing takes its hinges along, and the remaining path can still
+/// strike a load-bearing part of the same ship. No wear state is cached.
+struct Joints {
+    design: Rc<airframe::Design>,
+    wear: harm::Harm,
+    dry_kg: f64,
+}
+
+impl Joints {
+    fn new(q: &Input, dry_kg: f64) -> Result<Self, String> {
+        let design = airframe::design(q.parts.get())?;
+        let mut wear = harm::Harm::new(&design.frame, &q.wear, &[], [1.; harm::NODES])?;
+        for &i in &q.lost {
+            if let Some(part) = wear.parts.get_mut(i)
+                && part.away == 0
+            {
+                part.away = u8::MAX;
+            }
+        }
+        Ok(Self {
+            design,
+            wear,
+            dry_kg,
+        })
+    }
+    fn limit(&self, part: usize, normal: Vec3) -> Option<f64> {
+        self.design
+            .frame
+            .break_j(part, self.wear.parts[part], normal, self.dry_kg)
+    }
+    fn apply(&mut self, hit: &Hit, parts: &mut Vec<Part>) {
+        self.wear.hit(
+            &self.design.frame,
+            &harm::Hit {
+                part: hit.part,
+                at_m: hit.at_m,
+                normal: hit.normal,
+                speed_m_s: hit.speed_m_s,
+                energy_j: hit.energy_j,
+                width_m: hit.width_m,
+                _kind: hit.kind.into(),
+            },
+            self.dry_kg,
+        );
+        parts.retain(|p| self.wear.parts[p.id].away == 0);
+    }
+}
+
 fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
+    let buildings = q.structures && q.world.port;
     let good = |e: &End| {
         let turn: f64 = e.attitude_xyzw.iter().map(|v| v * v).sum();
         e.position_m.norm() > 1000. && e.velocity_m_s.norm() < 1e5 && (turn - 1.).abs() < 1e-6
     };
     let knots = |t: &Tree| t.knots.len() >= 2 * KNOT && t.knots.len().is_multiple_of(KNOT);
     let fits = [q.from, q.to].iter().all(good)
-        && q.step_s > 0.
+        && (q.step_s > 0.
+            || buildings
+                && q.step_s == 0.
+                && q.from.position_m == q.to.position_m
+                && q.from.attitude_xyzw == q.to.attitude_xyzw)
         && q.step_s <= 1.
         && q.mass_kg > 0.
         && q.inertia_kg_m2 > 0.
+        && q.dry_kg.is_none_or(|m| m > 0.)
         && q.trunks.iter().all(knots)
         && q.rocks.len() + q.trunks.len() <= 512;
     if !fits {
@@ -403,7 +530,7 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
     let w = q.world.resolve()?;
     let mut things = vec![];
     let mut obstacles = vec![];
-    if !shortcut || !q.rocks.is_empty() {
+    if !q.rocks.is_empty() {
         ROCKS.with_borrow_mut(|slot| {
             let kept = slot.as_mut().filter(|r| r.world == q.world);
             let kept = kept.ok_or("ask for the rocks of this world first")?;
@@ -420,9 +547,12 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
         })?;
     }
     let all = hull(q.parts.get())?;
-    let parts: Vec<_> = all
+    if !q.wear.is_empty() && q.wear.len() != all.len() {
+        return Err("contact wear does not match hull".into());
+    }
+    let mut parts: Vec<_> = all
         .iter()
-        .filter(|p| !q.lost.contains(&p.id))
+        .filter(|p| !q.lost.contains(&p.id) && q.wear.get(p.id).is_none_or(|l| l.away == 0))
         .cloned()
         .collect();
     let bulk = Bulk {
@@ -443,57 +573,101 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
         velocity: [chart.motion(&q.from), chart.motion(&q.to)],
         spin: turned(&q.from) * q.omega_rad_s,
     };
-    // Only return early for a wholly clear step. A rock strike or a
-    // possible tree strike can throw us into a previously clear tree.
-    // Keep the entire original list and hit order in that case.
-    if shortcut && q.rocks.is_empty() && clear_of_trunks(&w, &parts, &path, &q.trunks)? {
-        return Ok(None);
-    }
-    TRUNKS.with_borrow_mut(|prior| plant(&w, &q.trunks, prior, &mut obstacles, TRUNK_SEGMENTS))?;
-    things.extend((0..q.trunks.len()).map(Thing::Trunk));
     let start = path;
     let (mut left, mut turn) = (q.step_s, Vec3::zeros());
     let mut hits: Vec<(Touching, Hit)> = vec![];
     let mut felled = vec![];
-    for _ in 0..BLOWS {
-        let Some(t) = strike::first(&parts, &path, &obstacles) else {
-            break;
+    let mut built = vec![];
+    let mut joints = None;
+    for k in 0..BLOWS {
+        let wall = if buildings {
+            structures(&w, &parts, &path, &mut built)?
+        } else {
+            None
         };
-        let thing = things[t.obstacle];
+        if k == 0 {
+            // A building or rock impact can throw the craft into a tree
+            // clear of the original path. Keep all the trunks in that case.
+            if wall.is_none()
+                && q.rocks.is_empty()
+                && (q.trunks.is_empty()
+                    || shortcut && clear_of_trunks(&w, &parts, &path, &q.trunks)?)
+            {
+                return Ok(None);
+            }
+            if !q.trunks.is_empty() {
+                TRUNKS.with_borrow_mut(|prior| {
+                    plant(&w, &q.trunks, prior, &mut obstacles, TRUNK_SEGMENTS)
+                })?;
+                things.extend((0..q.trunks.len()).map(Thing::Trunk));
+            }
+        }
+        let (t, thing) = match (wall, strike::first(&parts, &path, &obstacles)) {
+            (Some(t), other) if other.is_none_or(|o| t.fraction <= o.fraction) => {
+                (t, Thing::Structure(t.obstacle))
+            }
+            (_, Some(t)) => (t, things[t.obstacle]),
+            _ => break,
+        };
         let (limit, width_m) = match thing {
             Thing::Rock(_, width) => (None, width),
+            Thing::Structure(i) => (None, built[i].shape.compute_local_aabb().extents().min()),
             Thing::Trunk(i) => {
                 let foot = obstacles[t.obstacle].place.translation.vector;
                 let wide = width(&q.trunks[i], t.point.y - foot.y);
                 (Some(breaks_j(wide)), wide)
             }
         };
-        let falls = limit.is_some_and(|e| bulk.closing_j(&path, &t) > e);
-        let blow = bulk.blow(&path, &t, limit.filter(|_| falls), FRICTION);
+        let mut falls = limit.is_some_and(|e| bulk.closing_j(&path, &t) > e);
+        let mut blow = bulk.blow(&path, &t, limit.filter(|_| falls), FRICTION);
         let here = path.at(t.fraction);
         let body = |v: Vec3| here.rotation.inverse_transform_vector(&v);
-        let trunk = matches!(thing, Thing::Trunk(_));
-        let energy_j = blow.energy_j * if trunk { SHARE } else { 1. };
-        // A part that slides along the same thing feels one hit.
+        let normal = body(t.normal);
+        let share = if matches!(thing, Thing::Trunk(_)) {
+            SHARE
+        } else {
+            1.
+        };
+        if joints.is_none()
+            && let Some(dry) = q.dry_kg
+        {
+            joints = Some(Joints::new(&q, dry)?);
+        }
+        let mut energy_j = blow.energy_j * share;
+        let mut broke = false;
+        if let Some(cap) = joints.as_ref().and_then(|j| j.limit(t.part, normal))
+            && energy_j >= cap
+            && energy_j > 0.
+        {
+            fracture(bulk, &mut blow, cap / share);
+            energy_j = cap;
+            broke = true;
+            falls = false;
+        }
+        let hit = Hit {
+            part: t.part,
+            at_m: body(t.point.coords - here.translation.vector),
+            normal,
+            speed_m_s: t.speed_m_s,
+            energy_j,
+            width_m,
+            kind: thing.name().0,
+        };
         let place = (t.part, thing.name());
-        match hits.iter_mut().find(|(known, _)| *known == place) {
-            Some((_, hit)) => hit.energy_j += energy_j,
-            None => hits.push((
-                place,
-                Hit {
-                    part: t.part,
-                    at_m: body(t.point.coords - here.translation.vector),
-                    normal: body(t.normal),
-                    speed_m_s: t.speed_m_s,
-                    energy_j,
-                    width_m,
-                    kind: if trunk { "trunk" } else { "rock" },
-                },
-            )),
+        if let Some(joints) = &mut joints {
+            joints.apply(&hit, &mut parts);
+            hits.push((place, hit));
+        } else if !matches!(thing, Thing::Structure(_))
+            && let Some((_, prior)) = hits.iter_mut().find(|(known, _)| *known == place)
+        {
+            // Preserve the legacy one-hit-per-object protocol.
+            prior.energy_j += energy_j;
+        } else {
+            hits.push((place, hit));
         }
         // What is left of the step goes on with the new motion.
         let rest = left * (1. - t.fraction);
-        let away = if t.depth_m > 0.01 && !falls {
+        let away = if t.depth_m > 0.01 && !falls && !broke {
             t.normal * (0.2 * t.depth_m).min(0.05)
         } else {
             Vec3::zeros()

@@ -2,6 +2,9 @@
 //! follow actual mesh edges. The survey, renderer and collision solver share
 //! the resulting building prisms. All coordinates are in local metres.
 mod boroughs;
+#[cfg(test)]
+mod flight;
+mod obstacles;
 mod port_contact;
 use super::{
     APRON_M, CELL_M, Seat, Theme, WorldKey, home,
@@ -764,16 +767,14 @@ impl Site {
         }
     }
 
-    /// `laid` are the roads of this very site, if another thread planned them.
-    pub fn design(
+    fn field(
         plan: &Plan,
         recipe: &mut Definition,
         axis: &[f64],
-        laid: Option<Vec<Section>>,
-    ) -> Result<Self, String> {
+    ) -> Result<(Self, Airfield), String> {
         let mut site = Self::empty(plan.layout);
         recipe.grades.push(hub(plan, recipe.radius_m));
-        let (cx, cz, cw, cd, json) = apron(plan.layout);
+        let (_, _, _, _, json) = apron(plan.layout);
         site.central = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let field = airfield(plan.layout)?;
         field.grade(plan, recipe, axis, &mut site.central);
@@ -814,6 +815,18 @@ impl Site {
         site.extent = site.central.iter().fold([0_f64; 2], |[u, v], b| {
             [u.max(b[0].abs() + b[2]), v.max(b[1].abs() + b[3])]
         });
+        Ok((site, field))
+    }
+
+    /// `laid` are the roads of this very site, if another thread planned them.
+    pub fn design(
+        plan: &Plan,
+        recipe: &mut Definition,
+        axis: &[f64],
+        laid: Option<Vec<Section>>,
+    ) -> Result<Self, String> {
+        let (mut site, field) = Self::field(plan, recipe, axis)?;
+        let (cx, cz, cw, cd, _) = apron(plan.layout);
         let source = recipe.clone().build()?;
         // Lots lie close together. What one probe works out saves time for the
         // next and never changes a height.
@@ -1098,11 +1111,22 @@ impl Site {
     // The outer guard band catches lateral strikes. Only the broad
     // load-bearing surface inside the bevel is a horizontal landing floor.
     pub(super) fn deck_surface(&self, x: f64, z: f64, roof: f64) -> bool {
-        self.town.is_deck(x, z, roof)
+        self.deck_within([x, z], [0.; 2], [roof; 2])
+    }
+    /// Bounds the same usable landing surfaces as `deck_surface`. When
+    /// the body has its own swept volume, unrelated walls cannot force
+    /// repeated subdivision of the terrain and leg clearance test.
+    pub(super) fn deck_within(
+        &self,
+        [x, z]: [f64; 2],
+        [dx, dz]: [f64; 2],
+        [low, high]: [f64; 2],
+    ) -> bool {
+        self.town.deck_within([x, z], [dx, dz], [low, high])
             || self.terraces.iter().any(|&[a, b, w, d, cut, h, _]| {
-                let u = (x - a).abs() + 4.;
-                let v = (z - b).abs() + 4.;
-                roof == self.base + h && u <= w && v <= d && u + v <= w + d - cut
+                let u = ((x - a).abs() - dx).max(0.) + 4.;
+                let v = ((z - b).abs() - dz).max(0.) + 4.;
+                (low..=high).contains(&(self.base + h)) && u <= w && v <= d && u + v <= w + d - cut
             })
     }
     pub fn peak(&self) -> f64 {
@@ -1195,25 +1219,10 @@ impl Site {
                         top = d.base + h;
                     }
                 }
-                // Roadside ground supply sits outside the ship clearance.
-                // The signed road normal is cardinal (see taxi_pad). Use
-                // exactly the plinth and case dimensions in districts/tender.
-                if let (true, Some(r), Some([tx, tz])) = (d.open_ground, d.pad, d.stop) {
-                    let [a, b] = d.hub;
-                    let (s, c) = ((tx - a) / (r + 20.), (tz - b) / (r + 20.));
-                    let (u, v) = if s.abs() > 0.5 {
-                        (0.98, 1.98)
-                    } else {
-                        (1.98, 0.98)
-                    };
-                    if overlaps(
-                        a + c * 5.71 + s * (r + 1.648),
-                        b - s * 5.71 + c * (r + 1.648),
-                        u,
-                        v,
-                    ) {
-                        top = top.max(d.base - 3. + 1.772);
-                    }
+                if let Some([a, b, u, v, h]) = d.tender()
+                    && overlaps(a, b, u, v)
+                {
+                    top = top.max(h);
                 }
             }
         }
@@ -1279,7 +1288,7 @@ mod tests {
 
     // A 100 m span above a real terrain lattice. The middle of the
     // court is clear under it, and the piers overlap the back of the arch.
-    fn court(base: f64) -> District {
+    pub(super) fn court(base: f64) -> District {
         District {
             x: 0.,
             z: 0.,
@@ -1390,6 +1399,29 @@ mod tests {
         // The vertical landing search must never target the opening.
         assert!(w.support(low, 0.).unwrap().obstruction);
         assert_eq!(w.spot([0., 0.]).unwrap().height, base + 80.);
+
+        // A flight with convex contact handles the same pier separately.
+        // The gear must still stop on an available raised landing surface.
+        w.facilities
+            .terraces
+            .push([0., 60., 30., 26., 4., base + 20. - APRON_M, 20.]);
+        let floor = |a: Vec3, b: Vec3| {
+            w.sweep_floor(
+                [a, b],
+                [b - a; 2],
+                0.,
+                0.,
+                0.,
+                (1e-6, 5., |v| if v.x > 0. { 2. } else { 4. }),
+            )
+            .unwrap()
+            .map(|(_, f)| a + (b - a) * f)
+        };
+        assert!(floor(point(43., 100., 15.), point(43., -100., 15.)).is_none());
+        assert!(floor(high, low).is_none());
+        let on_deck = floor(point(0., 60., 80.), point(0., 60., 10.)).unwrap();
+        assert!((on_deck.norm() - 2. - r - base - 20.).abs() < 0.001);
+        assert!(floor(point(0., 60., 12.), point(0., 60., 19.)).is_none());
     }
 
     #[test]

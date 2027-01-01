@@ -82,16 +82,12 @@ impl Capital {
             APRON.map(|(a, r)| [x + a * c + 207. * s, z - a * s + 207. * c, y, r])
         })
     }
-    fn berths(&self) -> impl Iterator<Item = [f64; 4]> + '_ {
+    pub(super) fn berths(&self) -> impl Iterator<Item = [f64; 4]> + '_ {
         self.apron_berths().chain(self.upper_berths()).chain(
             self.basins
                 .iter()
                 .map(|&[x, z, y, _, _, _, _, _, b, d]| [x, z, y - d, b - 38.]),
         )
-    }
-    pub(super) fn is_deck(&self, x: f64, z: f64, roof: f64) -> bool {
-        self.berths()
-            .any(|[a, b, y, r]| y == roof && (a - x).powi(2) + (b - z).powi(2) <= r * r)
     }
     pub(super) fn empty(&self) -> bool {
         self.wards.is_empty() && self.quays.is_empty() && self.basins.is_empty()
