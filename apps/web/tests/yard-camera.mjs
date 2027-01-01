@@ -1,6 +1,6 @@
-// Serialized into Playwright before launch. The first mat4 of the temporal
-// Camera block is the camera's world transform. Projection jitter and film
-// grain change independently of it. Observe only dispatched, submitted work.
+// Serialized into Playwright before launch. RaySynapse's planetary surface
+// pass puts the camera's world transform first in its Camera block. Projection
+// jitter and film grain change independently of it. Observe only submitted draws.
 export function observeYardCamera() {
   const yard = window.yardCamera = { pose: null, release: 0, submitted: 0, samples: [] }
   addEventListener('pointerup', event => {
@@ -17,28 +17,33 @@ export function observeYardCamera() {
       return result
     }
   }
+  const surfaces = 'RaySynapse • planetary surfaces'
   const inputs = new WeakMap(), poses = new WeakMap()
   const encoders = new WeakMap(), commands = new WeakMap()
   watch(GPUDevice.prototype, 'createBindGroup', (_, group, { label, entries }) => {
-    if (label !== 'Light • temporal inputs') return
+    if (label !== 'RaySynapse • planetary fields') return
     const input = entries.find(e => e.binding === 0)?.resource
-    if (input?.buffer?.label === 'Light • reprojection' && !input.offset) inputs.set(group, input.buffer)
+    if (input?.buffer?.label === surfaces && !input.offset) inputs.set(group, input.buffer)
   })
   watch(GPUQueue.prototype, 'writeBuffer', (_, __, buffer, offset, data, at = 0, count) => {
-    if (buffer.label !== 'Light • reprojection') return
+    if (buffer.label !== surfaces) return
     const unit = data.BYTES_PER_ELEMENT ?? 1
     const length = count === undefined ? data.byteLength - at * unit : count * unit
     if (offset || length < 64) return poses.delete(buffer)
     poses.set(buffer, Array.from(new Float32Array(data.buffer ?? data, (data.byteOffset ?? 0) + at * unit, 16)))
   })
-  watch(GPUCommandEncoder.prototype, 'beginComputePass', (encoder, pass, descriptor) => {
-    if (descriptor?.label !== 'Light • temporal resolve') return
-    let buffer
+  watch(GPUCommandEncoder.prototype, 'beginRenderPass', (encoder, pass) => {
+    // The native camera shares this pass with forward draws. Match both
+    // the planetary pipeline and its currently bound camera at draw time.
+    let active = false, buffer
+    watch(pass, 'setPipeline', (_, __, pipeline) => {
+      active = pipeline.label === surfaces
+    })
     watch(pass, 'setBindGroup', (_, __, index, group) => {
       if (index === 0) buffer = inputs.get(group)
     })
-    watch(pass, 'dispatchWorkgroups', (_, __, x, y = 1, z = 1) => {
-      if (x && y && z && buffer) encoders.set(encoder, buffer)
+    watch(pass, 'draw', (_, __, vertices, instances = 1) => {
+      if (active && vertices === 3 && instances && buffer) encoders.set(encoder, buffer)
     })
   })
   watch(GPUCommandEncoder.prototype, 'finish', (encoder, command) => {
