@@ -178,8 +178,10 @@ function nearby(s: Step, step_s: number) {
   return { stones, trunks, list }
 }
 
-/** What a step of flight runs into, and where it ends then. */
-export function collide(s: Step): Bump | undefined {
+// Select once for either the standalone hull cast or the joint debris
+// pass. The packed stems borrow the same scratch buffer until the next
+// survey. Both callers consume them synchronously.
+export function survey(s: Step) {
   const step_s = s.to.time_s - s.from.time_s
   const structures = !!(s.structures && s.world.port)
   if (!(step_s >= 0 && step_s <= 1)) return
@@ -189,11 +191,31 @@ export function collide(s: Step): Bump | undefined {
   if (!ground && !structures) return
   const { stones, trunks, list } = ground ? nearby(s, step_s) : { stones: [], trunks: [], list: undefined }
   if (!structures && !stones.length && !trunks.length) return
+  return {
+    site: { structures, rocks: stones.slice(0, 256).map((r) => r.key) },
+    packed: trunks.length ? pack(trunks.slice(0, 256)) : undefined,
+    list,
+    time: s.to.time_s,
+  }
+}
+export type Survey = NonNullable<ReturnType<typeof survey>>
+export type Fall = { id: number; way: [number, number]; speed_m_s: number }
+export function fallen({ list, time }: Survey, events: Fall[]): Felled[] {
+  if (!list || !events.length) return []
+  const once = events.filter((f, i) => events.findIndex((g) => g.id === f.id) === i)
+  return once.map((f) => ({ at: [list[f.id], list[f.id + 1]], height_m: list[f.id + 5], way: f.way, speed_m_s: f.speed_m_s, time_s: time }))
+}
+
+/** What a step of flight runs into, and where it ends then. */
+export function collide(s?: Step): Bump | undefined {
+  if (!s) return
+  const targets = survey(s)
+  if (!targets) return
   const end = (state: State, pose: Pose) => ({ position_m: state.position_m, velocity_m_s: state.velocity_m_s, attitude_xyzw: pose.attitude_xyzw })
   const request = JSON.stringify({
     world: s.world,
     time_s: s.from.time_s,
-    step_s,
+    step_s: s.to.time_s - s.from.time_s,
     from: end(s.from, s.pose),
     to: end(s.to, s.turned),
     omega_rad_s: s.turned.omega_rad_s,
@@ -203,17 +225,13 @@ export function collide(s: Step): Bump | undefined {
     lost: s.lost,
     wear: s.wear,
     dry_kg: s.dry_kg,
-    structures: structures || undefined,
-    rocks: stones.slice(0, 256).map((r) => r.key),
+    structures: targets.site.structures || undefined,
+    rocks: targets.site.rocks,
     trunks: [],
   })
   const step = `${request.slice(0, -1)},"parts":${s.parts}}`
-  const reply = trunks.length ? bump_nearby(step, pack(trunks.slice(0, 256))) : bump(step)
+  const reply = targets.packed ? bump_nearby(step, targets.packed) : bump(step)
   if (!reply) return
-  const out = JSON.parse(reply) as Omit<Bump, 'felled'> & { felled: { id: number; way: [number, number]; speed_m_s: number }[] }
-  const once = out.felled.filter((f, i) => out.felled.findIndex((g) => g.id === f.id) === i)
-  return {
-    ...out,
-    felled: once.map((f) => ({ at: [list![f.id], list![f.id + 1]], height_m: list![f.id + 5], way: f.way, speed_m_s: f.speed_m_s, time_s: s.to.time_s })),
-  }
+  const out = JSON.parse(reply) as Omit<Bump, 'felled'> & { felled: Fall[] }
+  return { ...out, felled: fallen(targets, out.felled) }
 }

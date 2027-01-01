@@ -3,12 +3,14 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { initSync } from '../src/pkg/gravity.js'
+import { initSync, hardware } from '../src/pkg/gravity.js'
+import { airframeOf } from '../src/sandbox/simulation/airModel.ts'
+import { detached as fragments } from '../src/sandbox/simulation/fragments.ts'
 import { engines } from '../src/sandbox/avionics/vehicle.ts'
 import { horizonPose } from '../src/sandbox/flightdeck/regulation.ts'
 import { RADIUS, spin } from '../src/sandbox/simulation/body.ts'
 import { add, cross, mag, rotate, scale, sub, surfaceVelocity } from '../src/sandbox/simulation/frames.ts'
-import { preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
+import { PODS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { directionOn, vectorOn } from '../src/sandbox/simulation/stations.ts'
 import { debrisInterval, wreckView } from '../src/sandbox/simulation/debris.ts'
 
@@ -69,6 +71,54 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   // The breaking root is still inside its old nacelle on this step.
   // A second hit against a neighbouring panel here would be spurious.
   assert.deepEqual(next.hardware.marks.map(m=>m.part),[10])
+
+  await t.test('a returning radome and tower cannot both take the same wing inside a frame',async()=>{
+    const frame=airframeOf(setup.hull),dry=PODS[setup.pod].dry
+    const zero=[0,0,0]
+    async function approachEdge(runup,above){
+      const save=saveFrame(await place(-d-8.75,runup))
+      const {craft:s,pose:p}=save
+      save.hardware=JSON.parse(hardware(JSON.stringify({
+        drive:'kestrel',parts:frame.parts,dry_kg:dry,step_s:0,nose:[1,0,0],roof:[0,1,0],velocity_m_s:zero,
+        heat_w:0,dynamic_pressure_pa:0,fuel_kg:s.fuel_kg,burned_kg:0,coating_kg:0,ablated_kg:0,
+        hits:[{part:8,energy_j:dry*4+1,normal:[-1,0,0],at_m:frame.centers_m[8],
+          speed_m_s:110,width_m:.3,kind:'structure'}],
+      })))
+      assert.deepEqual(detached(save.hardware),[8])
+      const {debris}=fragments(setup,JSON.stringify(frame.parts),s,s,p,p,dry+s.fuel_kg,
+        save.hardware.parts,[],{hits:[],outlets:[]})
+      // Turn the detached cap across the wing. It clears both the
+      // nacelle and the wall. Change only which obstacle arrives first.
+      const [a,b,c,u]=p.attitude_xyzw,cap=debris[0]
+      cap.turn=[a+c,b-u,c-a,u+b].map(v=>v*Math.SQRT1_2)
+      cap.at_m=add(s.position_m,rotate(p.attitude_xyzw,[-5,above,7.7]))
+      cap.velocity_m_s=add(s.velocity_m_s,rotate(p.attitude_xyzw,[0,-110,0]))
+      cap.spin_rad_s=zero
+      cap.armed=true
+      assert.ok(validSave({...save,debris}))
+      return {save,debris}
+    }
+    async function run(save,n){
+      let tick=await send({kind:'restore',save:structuredClone(save)})
+      for(let i=0;i<n;i++) tick=await pilot(0,n*60)
+      assert.deepEqual(detached(tick.hardware),[8,10,14])
+      assert.deepEqual(tick.hardware.marks.map(m=>m.part),[8,10])
+      return tick
+    }
+    const {save,debris}=await approachEdge(-4,2.8)
+    for(const n of [1,2]){
+      const control=await run(save,n)
+      const live=await run({...save,debris},n)
+      assert(mag(sub(control.craft.state.velocity_m_s,live.craft.state.velocity_m_s))<1e-7)
+      assert(mag(sub(control.pose.omega_rad_s,live.pose.omega_rad_s))<1e-7)
+    }
+    const contact=await approachEdge(-2.4,2.2)
+    const ram={...contact.save,debris:contact.debris}
+    const once=await run(ram,1),twice=await run(ram,2)
+    const speed=tick=>tick.hardware.marks.at(-1).speed_m_s
+    assert(speed(once)>100&&speed(once)<110)
+    assert(Math.abs(speed(once)-speed(twice))<.3)
+  })
 
   // Closer to the same edge, an outboard motor follows the wing.
   // Verify the live engine on both sides of the broken feed, including

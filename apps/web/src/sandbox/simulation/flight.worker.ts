@@ -33,7 +33,7 @@ import {unpack,unseat,grain,soilBytes,seating} from './survey.ts'
 import {decodeSite} from './sites.ts'
 import {neighborOf} from '../view/neighbor.ts'
 import {spread} from '../genesis/natives.ts'
-import {collide} from './solid.ts'
+import {collide,survey,type Bump} from './solid.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
 import {storeRoads,takeRoads} from './releasedRoads.ts'
@@ -399,7 +399,7 @@ async function startAt(setup:Setup,station:Flight):Promise<Tick>{
    for(const axis of [[1,0,0],[0,1,0],[0,0,1]] as Triple[]){
      const from={...state,velocity_m_s:add(state.velocity_m_s,axis)}
      const to={...state,time_s:dt,position_m,velocity_m_s:sub(state.velocity_m_s,axis)}
-     const hit=strikes(setup,tick.hardware,from,{...air,state:to},tick.pose,tick.pose,mass,[],{world,list})
+     const hit=collide(strikeStep(setup,tick.hardware,from,{...air,state:to},tick.pose,tick.pose,mass,[],{world,list}))
      if(hit?.hits.length){
        const obstacle=hit.hits[0].kind==='trunk'?'tree':'rock'
        throw Error(`A ${obstacle} blocks this position. Choose a higher air start.`)
@@ -595,7 +595,7 @@ function vacuumReading(air:Air,f:Flight,pose:Pose):Air{
 }
 
 /** Rocks and trunks in the way of a step that `air` measured. */
-function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Pose,turned:Pose,mass_kg:number,felled:Felled[]=[],nearby=trees,balance?:Geometry){
+function strikeStep(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Pose,turned:Pose,mass_kg:number,felled:Felled[]=[],nearby=trees,balance?:Geometry){
  const world=worldFor(setup),e=air.environment
  if(!world||!e||world.theme==='ocean')return
  const reach_m=reachOf(airframeOf(setup.hull)),to=air.state
@@ -605,9 +605,9 @@ function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Po
  const altitude=mag(to.position_m)-RADIUS
  const structures=world.port&&setup.vehicle==='kestrel'&&ceiling!==undefined&&
    Math.min(altitude,mag(from.position_m)-RADIUS)<=ceiling+reach_m+1+dot(sub(to.position_m,from.position_m),sub(to.position_m,from.position_m))/(8*RADIUS)
- return collide({world,over_m:altitude-(air.ground_m??0),reach_m,from,to,pose,turned,
+ return {world,over_m:altitude-(air.ground_m??0),reach_m,from,to,pose,turned,
   structures,wear:parts?.parts,dry_kg:PODS[setup.pod].dry,balance,
-  mass_kg,inertia_kg_m2:inertia(mass_kg),lost:gone(parts),parts:partsText(setup.hull),trees:nearby,felled})
+  mass_kg,inertia_kg_m2:inertia(mass_kg),lost:gone(parts),parts:partsText(setup.hull),trees:nearby,felled}
 }
 /** Pieces of a ring in the way of a step. */
 function icy(setup:Setup,parts:Hardware|undefined,from:State,to:State,pose:Pose,turned:Pose,mass_kg:number,loosened?:Loosened,balance?:Geometry){
@@ -826,10 +826,22 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
       measured.state=shiftOrigin(massState,massOffset(turn,center),-1)
     }
    }
-   // Seating adjustments at the same instant are not swept paths.
-   const blow=measured.state.time_s<=before.time_s||trialNose||preview||terminal&&!contact.structures?undefined:
-     strikes(setup,parts,before,measured,previous,turn,wet,felled,trees,balance)
+   // A returning panel and a building can reach the same wing during
+   // one step. Sweep the original path once, then refresh the instruments
+   // from the final motion. A seating correction has no elapsed time.
+   let blow:Bump|undefined
+   if(measured.state.time_s>before.time_s&&!trialNose&&!preview){
+     const terrain=terminal&&!contact.structures?undefined:
+       strikeStep(setup,parts,before,measured,previous,turn,wet,felled,trees,balance)
+     if(debris?.length){
+       const result=detached(setup,partsText(setup.hull),before,measured.state,previous,turn,wet,
+         parts?.parts,debris,undefined,{balance,survey:terrain&&survey(terrain)})
+       debris=result.debris
+       if(result.hits.length)blow=result
+     }else blow=collide(terrain)
+   }
    if(blow){
+    if(launch)launch.struck=true
     hits=blow.hits
     if(blow.felled.length)felled=[...felled??[],...blow.felled].slice(-mostFelled)
     turn={...turn,attitude_xyzw:blow.attitude_xyzw,omega_rad_s:blow.omega_rad_s}
@@ -881,7 +893,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
   if(turn.jet_force_n)delete turn.jet_force_n
   const trimDuty=turn.trim_duty??0
   if(turn.trim_duty!==undefined)delete turn.trim_duty
-  if(debris?.length&&dt>0&&!trialNose&&!preview){
+  if(!column&&debris?.length&&dt>0&&!trialNose&&!preview){
     const met=detached(setup,partsText(setup.hull),initial,next.state,previous,turn,wet,parts?.parts,debris,undefined,{balance})
     debris=met.debris
     if(met.hits.length){
@@ -891,7 +903,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
       const state={...next.state,position_m:met.position_m,velocity_m_s:met.velocity_m_s}
       const observed=solve(setup,state,0,0,'prograde',last?samples:0,massWithoutFuel(setup,parts,air))
       next={...observed,impact:next.impact||observed.impact,thrust_n:next.thrust_n}
-      if(air)air={...air,state}
+      if(air)air=vacuumReading(air,next,turn)
     }
   }
   let liftBurn=0
