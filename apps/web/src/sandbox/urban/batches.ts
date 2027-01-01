@@ -1,5 +1,5 @@
 import { flightDetail, type DetailTier } from '../renderer/motionDetail.ts'
-import { bakeWorks, installWorks } from '../port/upload'
+import { bakeWorks, installInStages, installWorks } from '../port/upload'
 import { writeRows } from '../port/instanceRows'
 import { prepareWorks, type Prepared } from '../port/prepared'
 import type { StreetModel } from '../view/streetModels'
@@ -192,7 +192,7 @@ export class Streets {
     // complete and can request the ordinary fallback once it needs it.
     if(this.root.isDisposed()||!built&&model.reserved)return
     const name='Urban • '+model.key
-    const part=built??(yield* prepareWorks(prepared??(yield* this.shape(model)),false,model.transient))
+    const part:Prepared=built??(yield* prepareWorks(prepared??(yield* this.shape(model)),false,model.transient))
     const surveyed=!!model.combine
     const absorbed=model.combine?.(part)
     model.combine=undefined
@@ -200,10 +200,14 @@ export class Streets {
       this.models.delete(model.key)
       return
     }
-    const mesh=installWorks(part,this.kit.material,this.workshop,name,surveyed)
+    // Leave the last complete elevation in the survey while the close
+    // terminal drawing uploads under the disabled workshop.
+    const mesh=this.loading===model&&model.drawing
+      ?yield* installInStages(part,this.kit.material,this.workshop,name,surveyed)
+      :installWorks(part,this.kit.material,this.workshop,name,surveyed)
     model.approach?.(mesh,part)
     if(model.street)model.outlets=part.outlets
-    model.sources=this.lights?sources(mesh,part.lamps,this.lights.sills):undefined
+    model.sources=this.lights?sources(mesh,part.lamps,this.lights.sills,part.fixtures):undefined
     if(!surveyed&&(model.street||this.daylight)){
       // Measure the finished local drawings before thin instances can
       // enlarge their bounds. Leave swinging fittings and crew on the
@@ -601,8 +605,8 @@ export class Streets {
     const start=performance.now(),inspection=this.inspection
     this.inspection=false
     // A new survey did not request the active drawing. Release its
-    // worker and any unconsumed reply before starting the next one.
-    if(this.terminal.active&&this.loading?.used!==this.tick)this.cancel()
+    // worker or partially uploaded elevation before starting the next one.
+    if(this.loading&&this.loading.used!==this.tick&&(this.terminal.active||this.loading.drawing))this.cancel()
     while(performance.now()-start<2.1){
       if(!this.pending){
         if(inspection)break
