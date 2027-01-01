@@ -1,3 +1,4 @@
+import { liftGain } from '../undercarriage/lift.wgsl.ts'
 import { chamber } from '../optics/chamber.wgsl.ts'
 import { count, radius, inner, pitch } from './layout.ts'
 import { spindrift } from './opening.wgsl.ts'
@@ -10,7 +11,7 @@ uniform inside: f32;
 uniform inverseProjection: mat4x4f;
 uniform cameraToLift: mat4x4f;
 uniform nozzles: vec2f;
-uniform foreJets: vec2f;
+uniform foreJets: vec4f;
 uniform belly: vec4f;
 uniform settling: f32;
 uniform jets: vec3f;
@@ -39,6 +40,7 @@ fn segment(p: vec3f, ray: vec3f, extent: vec3f) -> vec2f {
 }
 ${spindrift}
 ${chamber}
+${liftGain}
 
 // Backtrace to the intake. A short-haul deck drains by sector, a heavy
 // deck by longitudinal rows. The fourth component softens the shear seam.
@@ -76,12 +78,17 @@ fn dust(point: vec3f) -> vec2f {
   let p = sample.xyz;
   let age = min(uniforms.settling,3.);
   let downwind = uniforms.airflow.xy*(.13+.36*age+.24*p.y);
-  let d = p.xz-uniforms.nozzles-downwind;
+  let outlet = p.xz-uniforms.nozzles-downwind;
+  let fore = uniforms.foreJets.xy;
+  let side = uniforms.jets.xy;
+  let balance = uniforms.foreJets.zw;
+  // Advect the broad cloud from the projected centre of thrust. The
+  // individual jets must still clear the floor at their actual exits.
+  let d = outlet-(fore*balance.x+side*balance.y);
   let r = length(d);
   if (r > front*1.62+5. || sample.w <= 0. || p.y > 8.) { return vec2f(0.); }
   let dir = d/max(.1,r);
-  let engine = nearest(d,uniforms.jets.xy);
-  let fore = uniforms.foreJets;
+  let engine = nearest(outlet,side);
   let pair = nearest(engine,fore);
   let proximity = select(min(dot(engine,engine),1.74*r*r),dot(pair,pair),dot(fore,fore)>0.);
   // A slow floor jet widens into a crosswind and tears into wisps above it.
@@ -96,11 +103,23 @@ fn dust(point: vec3f) -> vec2f {
   let layer = .49+height*(.78+.94*flow.b)+.69*eddy.r+.061*max(0.,drift);
   let v = (p.y+.37*(.5-eddy.a))/layer;
   let shell = 1.-smoothstep(-.19*front,.24*front+2.,roll+2.4*eddy.g);
-  let jet = smoothstep(.31,5.17,proximity);
+  var jet = smoothstep(.31,5.17,proximity);
+  var current = uniforms.jets.z;
+  if (any(balance!=vec2f(0.))) {
+    // A banked hull projects to a skew grid. Recover both signed
+    // coordinates in that grid before blending the four local loads.
+    let det = fore.x*side.y-fore.y*side.x;
+    if (abs(det)>1e-5) {
+      let axes = vec2f(outlet.x*side.y-outlet.y*side.x,fore.x*outlet.y-fore.y*outlet.x);
+      let load = liftGain(axes/det,balance);
+      jet = mix(1.,smoothstep(.31,5.17,proximity/max(.001,load)),min(1.,load));
+      current *= sqrt(load);
+    }
+  }
   let froth = smoothstep(.16,.87,.448*flow.g+.37*eddy.r+.259*eddy.a);
   let profile = (.106+.612*froth)*exp(-v*v*1.23);
   let mass = jet*sample.w*shell*profile*(.38+.89*height)*(1.+pull*2.13)*uniforms.advection.w;
-  return vec2f(mass,mass*uniforms.jets.z*exp(-.042*proximity-.341*p.y));
+  return vec2f(mass,mass*current*exp(-.042*proximity-.341*p.y));
 }
 
 // Closest approach to a finite, widening light column along the visible ray.

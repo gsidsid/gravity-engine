@@ -116,6 +116,43 @@ test('the CPU keeps all active nozzles while wind shaders retain four bounded so
   assert.equal(tail.main.speed_m_s, engines.mainExhaust)
 })
 
+test('the two lift streams preserve four exit forces and first moments under asymmetric thrust', () => {
+  const total = jets => jets.reduce((n, j) => n + j.thrust_n, 0)
+  const moment = (jets, i) => jets.reduce((n, j) => n + j.thrust_n * j.at[i], 0)
+  for (const balance of [[.3,-.2], [-.7,.3], [1,0], [0,-1], [.5,.5], [0,0]]) {
+    const s = hover(.5, [.13, -.08])
+    const [x,z] = balance
+    s.delivery.balance = balance
+    const loaded = streams(s, Matrix.Identity().m)
+    // Predicted independently from each exit's signs, including a
+    // missing pair at full pitch trim and a missing side at full roll.
+    const factors = [x+z, x-z, -x+z, -x-z].map(v => 1 + v).filter(k => k > 0)
+    assert.equal(loaded.outlets.length, factors.length)
+    loaded.outlets.forEach((j, i) => {
+      close(j.thrust_n, factors[i] * s.lift.thrust_n / 4)
+      close(j.power, .5 * factors[i])
+    })
+    assert.equal(loaded.jets.length, Math.abs(x) === 1 ? 1 : 2)
+    for (const m of [Matrix.Identity(), Matrix.RotationYawPitchRoll(.4, .23, -.2)]) {
+      const { jets, outlets } = streams(s, m.m)
+      close(total(jets), s.lift.thrust_n)
+      close(total(outlets), s.lift.thrust_n)
+      for (let i = 0; i < 3; i++) {
+        close(moment(jets, i), moment(outlets, i))
+        for (const jet of jets) close(jet.along[i], outlets[0].along[i])
+      }
+    }
+    // A particle-only update can carry the same command without an
+    // optical record of the differential.
+    delete s.delivery.balance
+    s.lift.balance = balance
+    assert.deepEqual(streams(s, Matrix.Identity().m), loaded)
+    s.near = false
+    const placement = ({ at, along, power, thrust_n }) => ({ at, along, power, thrust_n })
+    assert.deepEqual(streams(s, Matrix.Identity().m).jets.map(placement), loaded.jets.map(placement))
+  }
+})
+
 test('the gust field retains the solver RMS speed horizontally and a lower vertical variance', () => {
   const air = new Airflow(),
     sums = [0, 0, 0],

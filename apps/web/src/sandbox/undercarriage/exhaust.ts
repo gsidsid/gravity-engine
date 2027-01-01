@@ -7,14 +7,14 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Shell, add, along, mul, tau } from '../vessel/geometry'
 import { registerReveal } from '../vessel/reveal'
 import { floods } from './fittings'
-import { landingGeometry } from './layout'
+import { landingGeometry, type LiftBalance } from './layout'
 
 export function outflow(scene: Scene, root: TransformNode) {
   const mat = overlay('Kestrel • ventral outflow', scene, outflowShader, {
     attributes: ['position', 'normal', 'color', 'uv'],
     uniforms: [
       'world', 'worldView', 'projection', 'worldViewProjection', 'cameraPosition',
-      'power', 'vanes', 'time', 'lights', 'hullReveal', 'ground',
+      'power', 'vanes', 'balance', 'time', 'lights', 'hullReveal', 'ground',
     ],
   })
   registerReveal(root, mat)
@@ -60,13 +60,15 @@ export function outflow(scene: Scene, root: TransformNode) {
   mesh.setVerticesData('uv', new Float32Array(uv))
   mesh.setIndices(shell.idx)
   mesh.setEnabled(false)
-  const deflection=Vector2.Zero()
+  const deflection = Vector2.Zero(), bias = Vector2.Zero()
   return {
-    update(seconds: number, lights: boolean, power: number, ground: number, vanes: [number,number] = [0,0]) {
+    update(seconds: number, lights: boolean, power: number, ground: number,
+      vanes?: readonly [number, number], balance?: LiftBalance) {
       const active = power > 0 || lights
       if (mesh.isEnabled(false) !== active) mesh.setEnabled(active)
       if (!active) return
-      mat.setVector2('vanes',deflection.copyFromFloats(...vanes))
+      mat.setVector2('vanes', deflection.copyFromFloats(vanes?.[0] ?? 0, vanes?.[1] ?? 0))
+      mat.setVector2('balance', bias.copyFromFloats(balance?.[0] ?? 0, balance?.[1] ?? 0))
       mat.setFloat('ground', ground > 0 && ground < 64 ? ground : 8192)
       mat
         .setFloat('time', Number.isFinite(seconds) ? seconds % tau : 0)

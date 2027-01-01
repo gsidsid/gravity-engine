@@ -18,6 +18,15 @@ export const landingGeometry = {
   padHalf: [0.69, 0.38],
 } as const
 
+/** Relative increments on the fore and right ends of the ventral grid. */
+export type LiftBalance = readonly [number, number]
+
+/** Scale the collective at one motor. A midpoint (x or z = 0) gives the
+ * mean of the pair. At saturation roundoff can leave a tiny negative. */
+export function liftFactor(at: readonly number[], balance?: LiftBalance) {
+  return balance ? Math.max(0, 1 + (Math.sign(at[0]) * balance[0] + Math.sign(at[2]) * balance[1])) : 1
+}
+
 // In the local linkage plane positive x points towards the nearer end
 // of the ship. The main trailing link and the levelling tie are parallel.
 export const pin = {

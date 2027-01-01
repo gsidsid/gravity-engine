@@ -2,7 +2,7 @@ import type { Tick, Triple } from '../simulation/schema.ts'
 import { clamp, unit, zero } from '../simulation/frames.ts'
 import { liftN, mainN } from '../flightdeck/regulation.ts'
 import { drives, exitPoint, layout } from '../thrusters/layout.ts'
-import { landingGeometry } from '../undercarriage/layout.ts'
+import { landingGeometry, liftFactor, type LiftBalance } from '../undercarriage/layout.ts'
 
 const valves = layout().map((port) => ({ ...port, exit: exitPoint(port) }))
 const aft: Triple = [-1, 0, 0]
@@ -12,6 +12,7 @@ export type Delivery = {
   main: number
   lift: number
   vanes: readonly [number, number]
+  balance?: LiftBalance
   jets: readonly number[]
   trim: Triple
 }
@@ -39,6 +40,7 @@ export function delivered(t: Tick, fallback = 0): Delivery {
     main: fuel ? fraction(main) : 0,
     lift: fuel ? fraction(actuators?.ventral ?? (air?.ventral_n ?? 0) / liftN) : 0,
     vanes: actuators?.vanes ?? [0, 0],
+    balance: actuators?.balance,
     jets: gas ? pose.jets : zero,
     trim: gas ? (actuators?.trim ?? zero) : zero,
   }
@@ -62,8 +64,10 @@ export function burning(state: Delivery, emit: Emit, cooling = false) {
   if (state.lift > 0) {
     const [a, b] = state.vanes
     const direction = unit([-a, -1, -b])
-    for (const exit of landingGeometry.motors)
-      emit('lift', exit, direction, state.lift, 0.61, 1 / landingGeometry.motors.length)
+    for (const exit of landingGeometry.motors) {
+      const level = state.lift * liftFactor(exit, state.balance)
+      if (level > 0) emit('lift', exit, direction, level, 0.61, 1 / landingGeometry.motors.length)
+    }
   }
   const jets = state.jets
   if (jets[0] || jets[1] || jets[2])

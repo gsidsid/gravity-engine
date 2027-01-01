@@ -1,3 +1,13 @@
+// Coordinates are signed fractions of the fore and right half-spans.
+// Match the physical load at the outlets and blend across the centre of
+// a shared footprint without a hard seam between neighbouring plumes.
+export const liftGain = /* wgsl */ `
+fn liftGain(at: vec2f, balance: vec2f) -> f32 {
+  let side = 2.*smoothstep(vec2f(-1.),vec2f(1.),at)-1.;
+  return max(0.,1.+dot(side,balance));
+}
+`
+
 // Flood optics and gas share an additive pass and the real nacelle depth.
 // Negative reach identifies lens or halo. Positive reach bounds a motor.
 const lift = /* wgsl */ `
@@ -5,6 +15,8 @@ uniform world: mat4x4f;
 uniform cameraPosition: vec3f;
 uniform power: f32;
 uniform vanes: vec2f;
+uniform balance: vec2f;
+varying level: f32;
 varying sampleAt: vec3f;
 varying ray: vec3f;
 varying phase: f32;
@@ -19,6 +31,7 @@ fn deflect(p: vec3f) -> vec3f {
 export const outflowShader = {
   vertexSource: /* wgsl */ `
 ${lift}
+${liftGain}
 attribute position: vec3f;
 attribute normal: vec3f;
 attribute color: vec4f;
@@ -51,7 +64,10 @@ fn main(input: VertexInputs) -> FragmentInputs {
     }
   } else if (uniforms.power > 0.) {
     let exitAt = input.color.xyz;
-    let reach = .82+5.04*sqrt(uniforms.power);
+    let power = uniforms.power*liftGain(sign(exitAt.xz),uniforms.balance);
+    if (power<=0.) { return vertexOutputs; }
+    vertexOutputs.level = power;
+    let reach = .82+5.04*sqrt(power);
     var delta = input.position-exitAt;
     if (delta.y < 0.) { delta.y = -reach; }
     let world = uniforms.world;
@@ -89,7 +105,7 @@ fn floodLens(sampleAt: vec3f, phase: f32, reach: f32, face: f32) -> vec3f {
   return tint*glow*beam*uniforms.hullReveal/sampleAt.z;
 }
 
-fn ventral(sampleAt: vec3f, ray: vec3f, phase: f32, reach: f32, face: f32) -> vec3f {
+fn ventral(sampleAt: vec3f, ray: vec3f, phase: f32, reach: f32, face: f32, power: f32) -> vec3f {
   let d = ray/max(1e-6,length(ray));
   let eye = sampleAt-ray;
   let lo = vec3f(-1.16,-reach,-1.16);
@@ -132,7 +148,6 @@ fn ventral(sampleAt: vec3f, ray: vec3f, phase: f32, reach: f32, face: f32) -> ve
     light += vec3f(.747,.91,1.)*core+vec3f(.113,.46,.86)*(steam+annular)+vec3f(.176,.586,1.)*ring;
     p += d*stepSize;
   }
-  let power = uniforms.power;
   light *= stepSize*(.801+1.62*power)*smoothstep(0.,.082,power)/(1.+.92*d.y*d.y);
   return light*uniforms.hullReveal/(1.+.33*light);
 }
@@ -143,7 +158,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   if (input.reach < 0.) {
     light = floodLens(input.sampleAt,input.phase,input.reach,input.face);
   } else {
-    light = ventral(input.sampleAt,input.ray,input.phase,input.reach,input.face);
+    light = ventral(input.sampleAt,input.ray,input.phase,input.reach,input.face,input.level);
   }
   fragmentOutputs.color = vec4f(light,1.);
 }
@@ -172,6 +187,8 @@ fn main(input: VertexInputs) -> FragmentInputs {
 `,
   fragmentSource: /* wgsl */ `
 ${landing}
+${liftGain}
+uniform balance: vec2f;
 uniform searchOrigin: vec3f;
 uniform searchAxis: vec3f;
 uniform workOrigin: vec3f;
@@ -226,11 +243,14 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
       +flood(at,mirror*uniforms.workOrigin,mirror*uniforms.workAxis,.592,23.);
     color += uniforms.lights*(vec3f(.667,.698,.729)*beam+vec3f(.328,.284,.219)*work);
   }
-  let power = uniforms.power;
-  if (power > 0.) {
-    let spot = abs(at.xz-(at.y-uniforms.motor.y)*uniforms.vanes);
-    let jet = vec3f(spot.x,at.y,spot.y)-uniforms.motor;
+  if (uniforms.power > 0.) {
+    let spot = at.xz-(at.y-uniforms.motor.y)*uniforms.vanes;
+    let jet = vec3f(abs(spot.x),at.y,abs(spot.y))-uniforms.motor;
     let w = .623+.38*max(-jet.y,0.);
+    var power = uniforms.power;
+    if (any(uniforms.balance!=vec2f(0.))) {
+      power *= liftGain(spot/min(uniforms.motor.xz,vec2f(w)),uniforms.balance);
+    }
     let r = dot(jet.xz,jet.xz)/(w*w);
     let falloff = 1.-smoothstep(1.,4.2+3.7*power,-jet.y);
     let hot = exp(-1.9*r)+.211*exp(-.41*r);

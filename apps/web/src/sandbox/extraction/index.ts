@@ -86,7 +86,7 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
     effect.setFloat('settling', sample.age)
     effect.setFloat2('nozzles', x0, z0)
     effect.setFloat3('jets', jetX, jetZ, current)
-    effect.setFloat2('foreJets', sample.jetForeX, sample.jetForeZ)
+    effect.setFloat4('foreJets', sample.jetForeX, sample.jetForeZ, sample.balance?.[0] ?? 0, sample.balance?.[1] ?? 0)
     effect.setFloat4('belly',sample.hullX,sample.hullZ,sample.belly?sample.headingX:0,sample.belly?sample.headingZ:0)
     effect.setFloat4('room', deck, aperture, open, theme === 'ice' ? 1 : 0)
     if (capital) {

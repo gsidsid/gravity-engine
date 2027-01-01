@@ -492,6 +492,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     lift:flight&&!air?.landed&&!air?.crashed?sample.actuators?.ventral??0:0,
     lights:flight&&!!sample.systems?.switches.lights,
     vanes:sample.actuators?.vanes,
+    balance:sample.actuators?.balance,
     ground:flight&&air?clearance+foot:Infinity,
   })
   port.root.position.copyFrom(offset).scaleInPlace(factor)
@@ -559,7 +560,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
       ...column,temperature_k:env?.temperature_k??288,delivery:gas,engines:engineSet,
       velocity_m_s:around.velocity_m_s,
       throttle:flight?power:0,thrust_n:power*engineSet.mainN,weight_n:mass*around.gravity_m_s2,
-      lift:gas?.lift?{thrust_n:gas.lift*engineSet.liftN,speed_m_s:engineSet.liftExhaust,vanes:gas.vanes}:undefined,
+      lift:gas?.lift?{thrust_n:gas.lift*engineSet.liftN,speed_m_s:engineSet.liftExhaust,vanes:gas.vanes,balance:gas.balance}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!relief&&clearance<400,
       heightAt:around.heightAt,heatAt:site||!low||stationView||!relief?undefined:surface?.heatAt,
       groundAt:(e,s)=>{

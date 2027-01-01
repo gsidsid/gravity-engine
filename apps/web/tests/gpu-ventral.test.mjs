@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { withGPU } from './gpu-fixture.mjs'
+
+if (process.argv.includes('--gpu'))
+  test('ventral gas, apron wash and dust follow the delivered motor differential and reset', async () => {
+    const { draws, dust, added } = await withGPU(async () => {
+      const { scene, fragment, RawTexture3D, Constants } = window.fixture
+      const { stage } = await import('/tests/gpu-flight-overlay.mjs')
+      const { outflow } = await import('/src/sandbox/undercarriage/exhaust.ts')
+      const { deckWash } = await import('/src/sandbox/undercarriage/wash.ts')
+      const { liftVolume } = await import('/src/sandbox/extraction/volume.wgsl.ts')
+      const { liftUniforms } = await import('/src/sandbox/optics/deck.ts')
+      const { root, shot, finish } = stage(window.fixture)
+      const initial = scene.meshes.length
+      const gas = outflow(scene, root)
+      const plume = scene.meshes.at(-1)
+      const wash = deckWash(scene, root)
+      const floor = scene.meshes.at(-1)
+      const cases = {
+        normal: undefined, fore: [1, 0], aft: [-1, 0], right: [0, 1], left: [0, -1],
+        mixed: [.36, -.24], reset: undefined,
+      }
+      for (const [name, bias] of Object.entries(cases)) {
+        gas.update(.81, false, .45, 12, [0, 0], bias)
+        wash.update(0, false, .45, 3.2, [0, 0], bias)
+        await shot('gas.' + name, plume, [0, -18, .01], [0, -3, 0], .85)
+        await shot('wash.' + name, floor, [0, 12, .01], [0, -3, 0], .85)
+      }
+      const added = scene.meshes.length - initial
+      gas.dispose()
+      wash.dispose()
+      const frames = finish()
+      // Above and below the hull the two motor axes align with the
+      // image axes. Integrate the glow on opposite halves independently.
+      const draws = {}
+      for (const pass of ['gas', 'wash']) {
+        const data = (key) => frames[pass + '.' + key].data
+        const stat = draws[pass] = { reset: data('normal') === data('reset') }
+        for (const key of ['normal', 'fore', 'aft', 'right', 'left', 'mixed']) {
+          const pixels = new Float32Array(Uint8Array.from(atob(data(key)), c => c.charCodeAt(0)).buffer)
+          let total = 0, x = 0, y = 0
+          for (let i = 0; i < pixels.length; i += 4) {
+            const value = pixels[i] + pixels[i+1] + pixels[i+2] - .375
+            total += value
+            x += (i / 4 % 128 < 64 ? -1 : 1) * value
+            y += (i / 4 / 128 < 64 ? -1 : 1) * value
+          }
+          stat[key] = [total, x / total, y / total]
+        }
+      }
+
+      // Sample the dust skirt just outside each projected nozzle on a
+      // skewed deck. A constant turbulence volume isolates the four loads.
+      const noise = new RawTexture3D(new Uint8Array([160, 160, 160, 160]),
+        1, 1, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1)
+      const fx = await fragment({
+        width: 4, outputs: ['rgba16float'], uniforms: liftUniforms, samplers: ['turbulence'],
+        source: `
+uniform sun: vec3f;
+${liftVolume}
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let i = i32(input.position.x);
+  let x = select(1.,-1.,i>=2);
+  let z = select(1.,-1.,i%2==1);
+  let p = 1.48*x*uniforms.foreJets.xy+z*uniforms.jets.xy;
+  fragmentOutputs.color = vec4f(dust(vec3f(p.x,.25,p.y)),0.,1.);
+}`,
+      })
+      const dust = {}
+      for (const [name, bias] of Object.entries(cases)) {
+        fx.draw(e => {
+          e.setTexture('turbulence', noise)
+          e.setFloat4('foreJets', 3.2, -.16, ...(bias ?? [0, 0])).setFloat3('jets', .2, 1.03, 1)
+          e.setFloat4('thrust', 0, 1, 30, 0).setFloat4('advection', 0, 0, 0, 1)
+          e.setFloat('settling', 0).setFloat2('nozzles', 0, 0).setFloat4('airflow', 0, 0, 0, 0)
+        })
+        const samples = await fx.read()
+        dust[name] = [0, 4, 8, 12].map(i => samples[i+1] / samples[i])
+      }
+      fx.dispose()
+      noise.dispose()
+      return { draws, dust, added }
+    })
+    assert.equal(added, 2)
+    for (const [name, row] of Object.entries(draws)) {
+      const why = name + ' ' + JSON.stringify(row)
+      assert.ok(row.reset, why)
+      assert.ok(row.normal[0] > 1 && Math.abs(row.normal[1]) + Math.abs(row.normal[2]) < .07, why)
+      // Both lenses look along Y, from opposite sides of the deck.
+      const sign = name === 'gas' ? 1 : -1
+      assert.ok(row.fore[1] > .95 && row.aft[1] < -.95, why)
+      assert.ok(sign * row.right[2] > .82 && sign * row.left[2] < -.82, why)
+      assert.ok(row.mixed[1] * row.fore[1] > .05 && row.mixed[2] * row.left[2] > .03, why)
+    }
+    assert.deepEqual(dust.reset, dust.normal)
+    for (const [key, powers] of Object.entries({
+      fore: [2, 2, 0, 0], aft: [0, 0, 2, 2], right: [2, 0, 2, 0], left: [0, 2, 0, 2],
+      mixed: [1.12, 1.6, .4, .88],
+    })) {
+      dust[key].forEach((energy, i) => {
+        const expected = dust.normal[i] * Math.sqrt(powers[i])
+        assert.ok(dust.normal[i] > .3 && Math.abs(energy - expected) < .004, JSON.stringify(dust))
+      })
+    }
+  })

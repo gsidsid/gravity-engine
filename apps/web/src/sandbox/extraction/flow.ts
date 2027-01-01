@@ -123,6 +123,7 @@ export function flow(t: Tick, power: number, includeSealedRoom = false, wake?: R
     jetZ,
     jetForeX,
     jetForeZ,
+    balance: belly && plume > 0 ? t.actuators?.balance : undefined,
     hullX:-dx,hullZ:-dz,headingX:x,headingZ:z,belly,
     current,
     seconds: t.craft.state.time_s + age,

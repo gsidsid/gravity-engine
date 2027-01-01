@@ -3,6 +3,14 @@ import { vehicles } from '../avionics/vehicle.ts'
 import { burning, type Delivery } from '../optics/nozzles.ts'
 import { jetLimit, type Jet, type Triple } from './airflow.ts'
 import { liftNozzles, liftRadius } from './nozzles.ts'
+import type { LiftBalance } from '../undercarriage/layout.ts'
+
+export type LiftFlow = {
+  thrust_n: number
+  speed_m_s: number
+  vanes?: readonly [number, number]
+  balance?: LiftBalance
+}
 
 type Input = {
   delivery?: Delivery
@@ -11,7 +19,7 @@ type Input = {
   near: boolean
   throttle: number
   thrust_n: number
-  lift?: { thrust_n: number; speed_m_s: number; vanes?: readonly [number, number] }
+  lift?: LiftFlow
   heightAt(east: number, south: number): number
 }
 
@@ -72,8 +80,10 @@ export function streams(s: Input, m: ArrayLike<number>) {
       : undefined
   if (main) jets.push(main)
   const lift = s.lift
+  const balance = s.delivery?.balance ?? lift?.balance
   if (lift && lift.thrust_n > 0)
-    for (const { at, along, share } of liftNozzles(lift.vanes))
+    for (const { at, along, share, factor } of liftNozzles(lift.vanes ?? s.delivery?.vanes, balance)) {
+      if (share <= 0) continue
       jets.push(
         jet(
           at,
@@ -81,18 +91,23 @@ export function streams(s: Input, m: ArrayLike<number>) {
           lift.thrust_n * share,
           lift.speed_m_s,
           liftRadius,
-          lift.thrust_n / pack.liftN,
+          (lift.thrust_n / pack.liftN) * factor,
           true,
         ),
       )
+    }
 
   if (!s.near || !s.delivery) return { jets, main }
   const outlets: Jet[] = [],
     controls: Jet[] = []
-  burning(s.delivery, (kind, at, axis, power, radius, share) => {
-    if (power <= 0.001) return
-    const force =
-      kind === 'drive' ? s.thrust_n : kind === 'lift' ? (lift?.thrust_n ?? 0) : pack.mainN * power
+  const state = balance && !s.delivery.balance ? { ...s.delivery, balance } : s.delivery
+  burning(state, (kind, at, axis, power, radius, share) => {
+    if (power <= 0.001 && (kind !== 'lift' || !balance)) return
+    // The per-nozzle share is a fraction of *rated* force. Convert
+    // delivered collective to this motor's load exactly once.
+    const force = kind === 'drive' ? s.thrust_n
+      : kind === 'lift' ? (lift?.thrust_n ?? 0) * (balance ? power / state.lift : 1)
+      : pack.mainN * power
     if (!(force > 0)) return
     const speed =
       kind === 'drive' ? pack.mainExhaust : kind === 'lift' ? pack.liftExhaust : pack.trimExhaust

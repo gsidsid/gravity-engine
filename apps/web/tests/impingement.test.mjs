@@ -42,6 +42,25 @@ test('a level VTOL fans four jets from the motor exits and follows the live vane
   })
 })
 
+test('the ventral motor differential changes pressure without moving the four outlets',()=>{
+  const t=craft()
+  t.actuators.ventral=.5
+  t.actuators.vanes=[-.17,.08]
+  const same=impingement(t,6,0)
+  t.actuators.balance=[-.3,.2]
+  const tilted=impingement(t,6,0)
+  assert.equal(tilted.length,4)
+  tilted.forEach((hit,i)=>{
+    close(hit.force,same[i].force*[.9,.5,1.5,1.1][i])
+    close(hit.east,same[i].east)
+    close(hit.south,same[i].south)
+  })
+  t.actuators.balance=[1,0]
+  const pair=impingement(t,6,0)
+  assert.equal(pair.length,2)
+  pair.forEach((hit,i)=>close(hit.force,2*same[i].force))
+})
+
 test('all sixteen torque nozzles kick only where their exhaust reaches the ground',()=>{
   const fired=new Set()
   const ports=layout()

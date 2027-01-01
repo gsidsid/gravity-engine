@@ -64,6 +64,23 @@ function state(bay, clearance = 0, speed = -1.31) {
   }
 }
 
+test('only powered belly jets steer lift-room dust with their differential', () => {
+  const bay = bays('badlands')[0]
+  const t = state(bay, 6)
+  t.setup.vehicle = 'kestrel'
+  t.actuators = { ventral: .5, vanes: [.1, -.05], balance: [.15, -.36] }
+  assert.equal(flow(t, .4).balance, undefined)
+  t.pose.attitude_xyzw = [0, 0, -Math.SQRT1_2, Math.SQRT1_2]
+  const plume = flow(t, 0)
+  assert.deepEqual(plume.balance, t.actuators.balance)
+  t.actuators.balance = undefined
+  const still = flow(t, 0)
+  for (const key of ['x0', 'z0', 'jetForeX', 'jetForeZ', 'jetX', 'jetZ', 'strength']) close(plume[key], still[key])
+  t.actuators.balance = [-.2, .5]
+  t.actuators.ventral = 0
+  assert.equal(flow(t, 0).balance, undefined)
+})
+
 function advance(t, to) {
   while (dockTime(t) < to - 1e-7) serviceFrame(t, Math.min(0.125, to - dockTime(t)), true)
 }

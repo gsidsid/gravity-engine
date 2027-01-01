@@ -11,7 +11,7 @@ import { visibility } from '../vessel/reveal'
 import { fittingShell, lamps, motors, wells } from './fittings'
 import { articulated } from './articulation'
 import { truck } from './trucks'
-import { fraction, wheels, wheelLayout } from './layout'
+import { fraction, wheels, wheelLayout, type LiftBalance } from './layout'
 import { outflow } from './exhaust'
 import { deckWash } from './wash'
 
@@ -21,7 +21,8 @@ export type LandingState = {
   gear: number
   lift: number
   lights: boolean
-  vanes?: [number, number]
+  vanes?: readonly [number, number]
+  balance?: LiftBalance
   /** Optical distance and centre to receiving plane, in metres. */
   distance?: number
   ground?: number
@@ -78,8 +79,8 @@ export function createUndercarriage(scene: Scene, root: TransformNode, profile =
     const lift = active ? fraction(state.lift) : 0
     if (active) move(stroke)
     const ground = active ? (state.ground ?? Infinity) : Infinity
-    jets.update(seconds, lights, lift, ground, state.vanes)
-    deck.update(stroke, lights, lift, ground, state.vanes)
+    jets.update(seconds, lights, lift, ground, state.vanes, state.balance)
+    deck.update(stroke, lights, lift, ground, state.vanes, state.balance)
   }
   update(0, { gear: 0, lift: 0, lights: false })
   return {

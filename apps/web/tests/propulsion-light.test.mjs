@@ -55,6 +55,32 @@ function fixture() {
   }
 }
 
+test('individual ventral lamps and hot columns follow delivered balance and clear it on reset', () => {
+  const { tick, step, system } = fixture()
+  tick.actuators.ventral = .5
+  const normal = step(0).map(light => light.color[2])
+  tick.actuators.balance = [.3, -.2]
+  const loads = [1.1, 1.5, .5, .9]
+  const flames = step(0)
+  assert.equal(flames.length, 4)
+  flames.forEach((light, i) => assert.ok(Math.abs(light.color[2] / normal[i] - loads[i]) < 1e-6))
+  let spans
+  system.bind({
+    setFloat4() {},
+    setFloat3() {},
+    setFloatArray4(key, data) { if (key === 'jetSpan') spans = data },
+  })
+  loads.forEach((level, i) => assert.ok(Math.abs(spans[i*4+3] - 1.07*.5*level) < 1e-6))
+  tick.actuators.balance = [0, 1]
+  const right = step(0)
+  assert.equal(right.length, 2)
+  assert.ok(right.every(light => light.from.z > 0))
+  delete tick.actuators.balance
+  assert.deepEqual(step(0).map(light => light.color[2]), normal)
+  tick.air.landed = true
+  assert.equal(step(0).length, 0)
+})
+
 test('idle, low, full, cutoff, pause and cooling share one record per exit', () => {
   const f = fixture(),
     { tick, step, system } = f
