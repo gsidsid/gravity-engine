@@ -127,6 +127,15 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
     assert.ok(validSave(saveFrame(cold)))
     assert.ok(!motor(cold).outlets?.length,'detached header must run dry')
     assert.equal(cold.craft.state.time_s,hit.craft.state.time_s)
+    // Several light panels land on a roof above the terrain. Without
+    // support there the parked simulation keeps waking up indefinitely.
+    let last = cold
+    for (let i=0; i<30*30 && debrisInterval(last); ++i) last = await settle()
+    assert.equal(debrisInterval(last),0)
+    assert.ok(last.after.wreck.resting)
+    assert.equal(last.debris.length,hit.debris.length)
+    assert.ok(last.debris.every(d=>d.resting))
+    assert.deepEqual(await settle(),last)
   })
 
   // The wing scrapes along the wall as the mount clears it. At one

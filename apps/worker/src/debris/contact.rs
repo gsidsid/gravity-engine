@@ -187,6 +187,12 @@ impl Scene<'_> {
         let mut best = None;
         let n = groups.len();
         for i in 0..n {
+            // There is no earlier hit than this. In a pile of wreckage
+            // several contacts can already be touching at the start of
+            // a leg. Preserve the same tie order as Event::sooner.
+            if best.is_some_and(|e: Event| e.hit.fraction == 0.) {
+                break;
+            }
             let (before, tail) = groups.split_at_mut(i);
             let group = &mut tail[0];
             let leg = &legs[i];
@@ -394,7 +400,11 @@ impl Scene<'_> {
                 // then sends it back across the ship at some frame rates.
                 // Resolve repeated contacts until the panel clears its
                 // parent. Distant pieces and orbital coasts keep long legs.
-                if force && !r.armed && self.world.is_some() {
+                // A terminal hull is another loose body. Its fragments
+                // have no pilot to arm against, so that flag would cap
+                // every fragment at 240 Hz forever. They still use the
+                // swept pair test, spin bound and intervening terrain.
+                if force && !r.armed && self.world.is_some() && !self.q.orphaned {
                     limit = limit.min(1. / 240.);
                 }
                 if near || force {
@@ -409,7 +419,16 @@ impl Scene<'_> {
                     limit = limit.min(coast.max(0.025));
                 }
             }
-            let dt = limit.max(self.q.step_s / 128.).min(left);
+            let dt = if self.q.orphaned && self.world.is_some() {
+                // Keep short turns uniform over a missed display frame.
+                // Tiny tails after the spin bound waste a full set of
+                // weather, contact and aerodynamic evaluations.
+                let bound = limit.min(1. / 60.);
+                let count = (left / bound - 1e-9).ceil().max(1.);
+                (left / count).max(self.q.step_s / 128.).min(left)
+            } else {
+                limit.max(self.q.step_s / 128.).min(left)
+            };
             legs.clear();
             for g in groups.iter_mut() {
                 legs.push(self.predict(g, time, dt)?);
