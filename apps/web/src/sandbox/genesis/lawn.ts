@@ -33,7 +33,6 @@ import { drying } from '../land/sere'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowOf, airUniforms } from '../particles/airflow'
 import {
-  bladeBytes,
   bladeRange,
   bladeShare,
   channels,
@@ -52,6 +51,7 @@ import {
   type Strewn,
 } from './pasture'
 import { afar } from './afar'
+import { BladeBatch, bindBlades } from './bladeBatch.ts'
 import { canopyOf, canopyUniforms } from '../light/canopy'
 import { bindPlantKinds } from './species'
 import { grown, natives, organs } from './natives'
@@ -357,7 +357,7 @@ type Held = {
   arrived?: number
   low: number
   high: number
-  blades?: Part
+  blades?: BladeBatch
   still?: Part & { tris: number }
 }
 
@@ -436,7 +436,7 @@ export function lawn(
       {
         shaderLanguage: ShaderLanguage.WGSL,
         defines: common.defines.filter(d => d === '#define WOODLAND'),
-        attributes: litter ? ['place', 'facing', 'ink', 'trim'] : ['position', 'place', 'turn', 'form', 'rest'],
+        attributes: litter ? ['place', 'facing', 'ink', 'trim'] : [],
         uniforms: [
           ...common.uniforms,
           'bounds',
@@ -445,11 +445,12 @@ export function lawn(
           'site',
           'plotScale',
           ...canopyUniforms,
-          ...(litter ? [] : ['sown', 'ring', 'ringNext', 'grid', 'detailGrain', 'fillLawn', ...airUniforms]),
+          ...(litter ? [] : ['bladeForm', 'sown', 'ring', 'ringNext', 'grid', 'detailGrain', 'fillLawn', ...airUniforms]),
         ],
         samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'table'],
       },
     )
+    if (!litter) bindBlades(m)
     surfaceMaterial(m, litter ? 'cutout' : 'solid')
     m.backFaceCulling = false
     m.setTexture('cover', cover)
@@ -477,19 +478,6 @@ export function lawn(
   // A pending survey can be cancelled before its plant generator returns.
   const retire = root.onDisposeObservable.addOnce(programs.release)
   for (const m of materials) m.onEffectCreatedObservable.add(programs.value.keep)
-  // One strip for each number of steps, which narrows to a point.
-  const strips = levels.map(({ rows }) => {
-    const positions: number[] = [],
-      indices: number[] = []
-    for (let r = 0; r < rows; r++) {
-      positions.push(-1, r / rows, rows, 1, r / rows, rows)
-      const a = r * 2
-      if (r + 1 < rows) indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
-      else indices.push(a, a + 1, a + 2)
-    }
-    positions.push(0, 1, rows)
-    return { positions, indices }
-  })
   // Even the outer ring must fit inside the uninterrupted apron.
   const port = data.port && !data.town ? portSite(data.theme) : undefined
   const margin = Math.max(lawnReach(1.5) + 3 * span, ringEnd(rings.length - 1) + 2)
@@ -717,6 +705,7 @@ export function lawn(
         new Vector3(span + 0.7, p.high + 2, span + 0.7),
       ),
     )
+    if (p.blades?.mesh === mesh) mesh.subMeshes[0].setBoundingInfo(mesh.getBoundingInfo())
   }
   function receive(p: Held, plot: Plot) {
     // The two workers can finish in either order. A coarse reply is a
@@ -732,41 +721,8 @@ export function lawn(
     p.ranks = plot.ranks
     if (plot.count) {
       const mesh = place('Lawn plot', p, bladed[plot.level])
-      const { positions, indices } = strips[plot.level]
-      mesh.setVerticesData('position', positions)
-      mesh.setIndices(indices)
-      const buffer = new Buffer(
-        engine,
-        new Uint8Array(plot.blades),
-        false,
-        bladeBytes,
-        false,
-        true,
-        true,
-      )
-      const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
-        mesh.setVerticesBuffer(
-          new VertexBuffer(
-            engine,
-            buffer,
-            kind,
-            false,
-            false,
-            bladeBytes,
-            true,
-            offset,
-            count,
-            type,
-            normal,
-            true,
-          ),
-        )
-      part('place', 0, 2, VertexBuffer.UNSIGNED_SHORT, true)
-      for (const [k, kind] of ['turn', 'form', 'rest'].entries())
-        part(kind, 4 + 4 * k, 4, VertexBuffer.UNSIGNED_BYTE, true)
-      mesh.forcedInstanceCount = plot.count
+      p.blades = new BladeBatch(mesh, plot, levels[plot.level].rows)
       bound(mesh, p)
-      p.blades = { mesh, buffer, bytes: plot.blades.byteLength }
     }
   }
   function litters(p: Held, strewn: Strewn) {
@@ -1026,13 +982,13 @@ export function lawn(
         const part = Math.min(1, share / supply)
         const count = distant ? 0 : p.ranks[Math.ceil(part * 32)]
         p.blades.mesh.setEnabled(count > 0)
-        if (count) p.blades.mesh.forcedInstanceCount = count
+        if (count) p.blades.count = count
       }
       p.still?.mesh.setEnabled(!distant && p.near < litterRange + 0.5)
       if (p.blades?.mesh.isEnabled() && scene.activeCamera?.isInFrustum(p.blades.mesh)) {
         stats.draws++
-        stats.blades += p.blades.mesh.forcedInstanceCount
-        stats.triangles += p.blades.mesh.forcedInstanceCount * (2 * levels[p.level].rows - 1)
+        stats.blades += p.blades.count
+        stats.triangles += p.blades.count * (2 * levels[p.level].rows - 1)
       }
       if (p.still?.mesh.isEnabled() && scene.activeCamera?.isInFrustum(p.still.mesh)) {
         stats.draws++

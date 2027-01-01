@@ -1,6 +1,6 @@
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { BladeBatch } from './bladeBatch.ts'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -59,7 +59,7 @@ type Field = {
   tallest: number
   each: number
   mesh?: Mesh
-  buffer?: Buffer
+  blades?: BladeBatch
   /** Borrowed bounds and count for drawing only. The current survey can
    * already be sampling p.low and p.high. Its count stays unset until its
    * own answer, even if that answer will be an empty field. */
@@ -121,8 +121,8 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   const stats = { plots: 0, blades: 0, draws: 0, bytes: 0, dormantBytes: 0, whole: false, settled: false }
   const clear = (p: Field) => {
     p.mesh?.dispose()
-    p.buffer?.dispose()
-    p.mesh = p.buffer = p.previous = undefined
+    p.blades?.buffer.dispose()
+    p.mesh = p.blades = p.previous = undefined
   }
   // Move an already visible buffer exactly once. The incoming field keeps
   // its queue identity, samples and reply. Reparent before disposing the old
@@ -139,7 +139,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
       p.sight = old.sight
       p.tallest = old.tallest
       p.each = old.each
-      p.buffer = old.buffer
+      p.blades = old.blades
       p.mesh = old.mesh
       p.mesh.setEnabled(false)
       p.mesh.parent = parent
@@ -157,7 +157,6 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     p.tallest = tallest
     p.each = thin > 0.02 && p.ring < pairedRings ? 2 : 1
     // The last number is the blade's own, and behind its point `thin`.
-    const mates = p.each > 1 ? [0, 1 + 0.9 * thin] : [0]
     const { side } = rings[p.ring]
     const mesh = (p.mesh = new Mesh('Lawn field', scene))
     // A reply may arrive between update and draw. The current lens and
@@ -168,41 +167,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     mesh.position.set(p.i * side, 0, p.j * side)
     mesh.material = materials[p.ring]
     mesh.metadata = { skipRadiance: true }
-    mesh.setVerticesData(
-      'position',
-      mates.flatMap((z) => [-1, 0, z, 1, 0, z, 0, 1, z]),
-    )
-    mesh.setIndices(mates.flatMap((_, k) => [3 * k, 3 * k + 1, 3 * k + 2]))
-    const buffer = (p.buffer = new Buffer(
-      engine,
-      new Uint8Array(plot.blades),
-      false,
-      bladeBytes,
-      false,
-      true,
-      true,
-    ))
-    const part = (kind: string, offset: number, count: number, type: number) =>
-      mesh.setVerticesBuffer(
-        // Shares `buffer`, which clear() frees.
-        new VertexBuffer(
-          engine,
-          buffer,
-          kind,
-          false,
-          false,
-          bladeBytes,
-          true,
-          offset,
-          count,
-          type,
-          true,
-          true,
-        ),
-      )
-    part('place', 0, 2, VertexBuffer.UNSIGNED_SHORT)
-    for (const [k, kind] of ['turn', 'form', 'rest'].entries())
-      part(kind, 4 + 4 * k, 4, VertexBuffer.UNSIGNED_BYTE)
+    p.blades = new BladeBatch(mesh, plot, 0, p.each > 1 ? 1 + 0.9 * thin : 0)
     // The drawn tile can lie some way from the survey on far steep land.
     const spare = 2 * longest + 0.15 * side
     mesh.setBoundingInfo(
@@ -211,6 +176,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
         new Vector3(side + 1, p.high + spare, side + 1),
       ),
     )
+    mesh.subMeshes[0].setBoundingInfo(mesh.getBoundingInfo())
   }
 
   /** Reads the land for one plot, some of it at a time. */
@@ -393,7 +359,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           if (!p.asked && (!priority || !flight || Number.isFinite(p.rank)))
             (rank === 2 || flight ? missing : later).push(p)
           const total = p.count ?? p.previous?.count
-          if (!p.mesh || !p.sight || !total) continue
+          if (!p.mesh || !p.blades || !p.sight || !total) continue
           if (tier === 2) {
             p.mesh.setEnabled(false)
             continue
@@ -409,7 +375,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           p.mesh.setEnabled(count > 0)
           stats.bytes += total * bladeBytes
           if (!count) continue
-          p.mesh.forcedInstanceCount = count
+          p.blades.count = count
           if (camera?.isInFrustum(p.mesh)) {
             stats.draws++
             stats.blades += count * p.each

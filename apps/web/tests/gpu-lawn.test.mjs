@@ -22,6 +22,12 @@ if (process.argv.includes('--gpu')) test('blades and litter share terrain height
     assert.equal(rows[kind+'.high'].pixels, 0)
     assert.deepEqual(rows[kind+'.snow'].hashes, rows[kind+'.high'].hashes)
     assert.notEqual(rows[kind+'.shade'].hashes[2], hashes[2])
+    if (kind !== 'litter') {
+      for (const mode of ['two','wide','other'])
+        assert.ok(rows[kind+'.'+mode].pixels > pixels, kind + ' lost second blade in ' + mode)
+      assert.deepEqual(rows[kind+'.again'].hashes, hashes)
+      if (kind === 'far') assert.deepEqual(rows['far.two'].hashes, rows['far.wide'].hashes)
+    }
     for (const mode of ['slope','opposite','nested',...kind === 'litter' ? [] : ['wind','gust','wake','jet']]) {
       const placed = rows[kind+'.'+mode]
       assert.ok(placed.pixels > 0, kind + ' disappeared in ' + mode)

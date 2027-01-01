@@ -71,11 +71,8 @@ const bladeVertex = /* wgsl */ `
 ${ground}
 ${bladeInputs}
 ${airflow}
-attribute position: vec3f;
-attribute place: vec2f;
-attribute turn: vec4f;
-attribute form: vec4f;
-attribute rest: vec4f;
+var<storage, read> bladeRecords: array<vec4u>;
+uniform bladeForm: f32;
 uniform sown: f32;
 
 fn profile(stalk: bool, t: f32) -> f32 {
@@ -85,11 +82,22 @@ fn profile(stalk: bool, t: f32) -> f32 {
 
 // Keep the rank and range predicates ahead of the terrain and wind reads.
 fn blade() {
-  let v = vertexInputs.position;
+  let record = bladeRecords[vertexInputs.vertexIndex >> 3u];
+  let corner = vertexInputs.vertexIndex & 7u;
+#ifdef AFAR
+  let tip = corner % 3u;
+  let v = vec3f(select(f32(tip)*2.-1.,0.,tip == 2u),select(0.,1.,tip == 2u),
+                select(0.,uniforms.bladeForm,corner >= 3u));
+#else
+  let rows = uniforms.bladeForm;
+  let step = f32(corner >> 1u);
+  let v = vec3f(select(f32(corner & 1u)*2.-1.,0.,step == rows),step / rows,rows);
+#endif
   let t = v.y;
-  let turn = vertexInputs.turn;
-  let form = vertexInputs.form;
-  let rest = vertexInputs.rest;
+  let place = unpack2x16unorm(record.x);
+  let turn = unpack4x8unorm(record.y);
+  let form = unpack4x8unorm(record.z);
+  let rest = unpack4x8unorm(record.w);
   let rank = rest.x * uniforms.sown;
   let site = uniforms.site;
   let tile = (uniforms.world[3].xyz - site).xz;
@@ -100,11 +108,10 @@ fn blade() {
   let need = (v.z - mate) / .9;
   let phase = 6.2831853 * fract(turn.z*37. + .382);
   let radius = mate * (.3 + .2*fract(turn.w*51. + .618)) * ring.x / 64.;
-  let foot = vertexInputs.place * (ring.x + 1.) - .5 + radius*vec2f(cos(phase),sin(phase));
+  let foot = place * (ring.x + 1.) - .5 + radius*vec2f(cos(phase),sin(phase));
   let rows = 1.f;
 #else
-  let foot = vertexInputs.place * ${span+1}. - .5;
-  let rows = v.z;
+  let foot = place * ${span+1}. - .5;
 #endif
   let xz = tile + foot;
   let horizontal = uniforms.cameraPosition.xz - xz - site.xz;

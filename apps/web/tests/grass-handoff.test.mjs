@@ -8,6 +8,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { bladesOf } from '../src/sandbox/genesis/bladeBatch.ts'
 import { bladeBytes } from '../src/sandbox/genesis/pasture.ts'
 import { grassFlight, overlapGrass } from '../src/sandbox/renderer/grassFlight.ts'
 import { advance, finish } from '../src/sandbox/view/slices.ts'
@@ -120,7 +121,7 @@ function fixture(t) {
       for (let n = 0; n < 100; n++) {
         step(x)
         if (grass.stats.whole) return fields().map(m => [m.material.name, m.position.x, m.position.z,
-          m.forcedInstanceCount, m.getVertexBuffer('place').getData()[8]].join('/')).sort()
+          bladesOf(m).count, bladesOf(m).buffer.getData()[8]].join('/')).sort()
       }
       assert.fail('unsettled field after draining all work')
     }

@@ -1,4 +1,6 @@
 import { fall } from '../src/sandbox/land/curve.ts'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { BladeBatch } from '../src/sandbox/genesis/bladeBatch.ts'
 import { globe, older } from '../src/sandbox/simulation/body.ts'
 import { plantKinds } from '../src/sandbox/genesis/species.ts'
 import { blades, tufts, debris } from '../src/sandbox/genesis/lawn.wgsl.ts'
@@ -29,17 +31,28 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       const values = data.length === 1 ? [data[0],data[0],data[0]] : data
       buffers[name] = new VertexBuffer(engine, Float32Array.from(values.flat()), name, false, false, values[0].length)
     }
+    const batches = []
     if (litter) {
       field('place', [.084,.1,.2], [.116,.1,.2], [.1,.1,.85])
       field('facing', [0,1,0,1/127])
       field('trim', [101/255,.33])
       field('ink', [.28,.7,.4,1])
     } else {
-      field('position', [-1,0,far ? 0 : 1], [1,0,far ? 0 : 1], [0,1,far ? 0 : 1])
-      field('place', [centre,centre])
-      field('turn', [.68,.8,.25,.2])
-      field('form', [.15,.5,0,.12])
-      field('rest', [0,.1,.5,.5])
+      const card = (offset,rank = 0) => {
+        const data = new Uint8Array(16)
+        new Uint16Array(data.buffer).set([centre + offset / (far ? 33 : 5),centre].map(x => Math.round(65535*x)))
+        data.set([.68,.8,.25,.2, .15,.5,0,.12, rank,.1,.5,.5].map(x => Math.round(x*255)),4)
+        return data
+      }
+      const batch = (count, steps, mate = 0) => {
+        const data = new Uint8Array(count * 16)
+        data.set(card(0))
+        for (let i=1;i<count-1;i++) data[16*i + 12] = 255
+        data.set(card(.072),data.length-16)
+        return new BladeBatch(new Mesh('Probe',scene),{count, blades:data.buffer},steps,mate)
+      }
+      batches.push(batch(2, far ? 0 : 1),batch(8193,far ? 0 : 3))
+      batches.push(far ? batch(2,0,1.85) : batch(2,2))
     }
     const program = await fragment({
       name: 'Grass ' + kind, vertexShader:shader.vertexSource, source:shader.fragmentSource, shaderLanguage:ShaderLanguage.WGSL,
@@ -47,11 +60,14 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       defines:['#define WOODLAND'], outputs:['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
     })
     const modes = ['dry','wet','snow','high','slope','opposite','nested','shade','globe','older']
-    if (!litter) modes.push('wind','gust','wake','jet')
+    if (!litter) modes.push('wind','gust','wake','jet','two','wide','other','again')
     for (const mode of modes) {
+      const batch = batches[mode === 'wide' ? 1 : mode === 'other' ? 2 : 0]
+      if (batch) batch.count = mode === 'wide' ? 8193 : mode === 'two' || mode === 'other' ? 2 : 1
       program.draw(effect => {
         engine.setState(false) // the two-sided flight material
-        engine.bindBuffers(buffers,index,effect)
+        engine.bindBuffers(buffers,batch ? batch.mesh.geometry.getIndexBuffer() : index,effect)
+        if (batch) batch.bind(engine,effect)
         if (litter) engine.bindUniformBufferBase(plantKinds(scene).getBuffer(),0,'PlantKinds')
         for (const [name,map] of Object.entries(textures)) effect.setTexture(name,map)
         const radius = ({globe,older})[mode]?.radius_m
@@ -96,7 +112,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
         effect.setFloat4('ring',32,26,38,.001)
         effect.setFloat2('ringNext',72,96)
         effect.setFloat('detailGrain',.001)
-      }, {clear:[0,0,0,0]})
+      }, {clear:[0,0,0,0],indexCount:batch?.mesh.subMeshes[0].indexCount})
       const emission = await program.read(0), normal = await program.read(1)
       const base = await program.read(2), meta = await program.read(3)
       if (emission.some(n => n !== 0)) throw Error(kind + ' emitted light')
@@ -115,6 +131,10 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       rows[kind+'.'+mode] = { ...count, hashes: await Promise.all([normal,base,meta].map(fingerprint)) }
     }
     for (const buffer of Object.values(buffers)) buffer.dispose()
+    for (const batch of batches) {
+      batch.buffer.dispose()
+      batch.mesh.dispose()
+    }
     program.dispose()
   }
   for (const texture of new Set([slope,nested,...Object.values(textures)])) texture.dispose()
