@@ -30,6 +30,7 @@ const { chassis } = await import('../src/sandbox/vessel/hull.ts')
 const { Bed, add, mul } = await import('../src/sandbox/cockpit/fabrication.ts')
 const { consoleDeck } = await import('../src/sandbox/cockpit/deck.ts')
 const { pressureFrame } = await import('../src/sandbox/cockpit/frame.ts')
+const { keyplate } = await import('../src/sandbox/cockpit/keyplate.ts')
 const { centerFace, secondaryFace } = await import('../src/sandbox/cockpit/face.ts')
 hooks.deregister()
 
@@ -63,6 +64,7 @@ test('The entire pressure frame and three instrument faces clear the view before
   const bed = new Bed()
   pressureFrame(bed)
   consoleDeck(bed)
+  keyplate(bed)
   const { pos, idx } = bed.g
   function face(vertices) {
     const start = pos.length / 3

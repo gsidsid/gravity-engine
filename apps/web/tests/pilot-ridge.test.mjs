@@ -39,11 +39,13 @@ test('The near plane clears the entire pressure frame, console, windows and disp
   try {
     const { Bed, add, mul } = await import('../src/sandbox/cockpit/fabrication.ts')
     const { pressureFrame } = await import('../src/sandbox/cockpit/frame.ts')
+    const { keyplate } = await import('../src/sandbox/cockpit/keyplate.ts')
     const { consoleDeck } = await import('../src/sandbox/cockpit/deck.ts')
     const { centerFace, secondaryFace } = await import('../src/sandbox/cockpit/face.ts')
     const bed = new Bed()
     pressureFrame(bed)
     consoleDeck(bed)
+    keyplate(bed)
     const points = bed.g.pos
     points.push(...bed.panes.flat(2))
     for (const v of Object.values(centerFace)) points.push(...v.asArray())

@@ -9,11 +9,11 @@ const messages = {
   terrain: 'Pull up',
   dry: 'Fuel exhausted',
   critical: 'Fuel critical',
-  trim: 'Jets depleted',
+  trim: 'RCS depleted',
   gear: 'Gear up',
   lift: 'Lift limit',
   reserve: 'Fuel low',
-  jets: 'Jets low',
+  jets: 'RCS low',
   low: 'Low altitude',
 } as const
 export type WarningCode = keyof typeof messages

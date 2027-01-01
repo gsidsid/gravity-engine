@@ -29,7 +29,9 @@ During flight press **F2** or select **World** to jump. **Use ship position** se
 
 ## Fly Kestrel
 
-Drag to look around. Scroll in for the cockpit and then the path planner. Scroll out for the ship and then the orbit map. Sound starts after your first input.
+Scroll in for the cockpit and then the path planner. Scroll out for the ship and then the orbit map. Drag the windshield to look around the cockpit without steering. Press **F** or choose **Instruments → Recenter** to face forward again. Sound starts after your first input.
+
+The six switches between the canopy lights also appear beside the fuel gauges in the external view and on smaller screens. Click or tap a switch, or use **Tab** and **Space**. Open **Flight systems** for each control's full name and shortcut. A switch marked **Armed** is waiting for flight mode or for a flight program to release control. Auto engages below 22 km and 395 m/s airspeed. **J** enables manual flight mode below 120 km. The gear arrow shows the command and the percentage shows actual extension. Once parked, the gear locks and you can still switch the landing lights on or off.
 
 | Keys | Action |
 | --- | --- |
@@ -37,6 +39,10 @@ Drag to look around. Scroll in for the cockpit and then the path planner. Scroll
 | W / S · A / D · Q / E | Pitch down / up, yaw left / right, roll left / right |
 | Shift / Ctrl · Z / X | Raise / lower throttle, set full / cut |
 | Space | Hold for main thrust along the nose |
+| U · O | Toggle level attitude · altitude hold |
+| I / K · J | Climb / descend · switch flight mode on or off |
+| N · B | Toggle RCS jets · velocity brake |
+| G · L | Toggle landing gear · landing lights |
 | T · R | Toggle rotational damping · steer toward the cyan marker of a loaded burn |
 | V | Open or close the [path planner](maneuvers.md) |
 | M · 3 · 4 · 1 | Orbit · Shipyard · Thermal lab · Flight |
@@ -47,7 +53,7 @@ The gold wings are fixed to your nose. The green circle marks your velocity, the
 
 ## Landing and saving
 
-Kestrel has wings, elevons and rudders sized from its hull in the shipyard. Above about 60 m/s the stick moves the surfaces. Jets take over when the air thins, the ship slows or it flies tail first. With **T** off the surfaces follow the stick directly. Raise the nose too far and the wings stall. Cancel sideways drift before touchdown. Aim for under 5 m/s total speed and within 15° of level.
+Kestrel has wings, elevons and rudders sized from its hull in the shipyard. Above about 60 m/s the stick moves the surfaces. RCS jets take over when the air thins, the ship slows or it flies tail first. With **T** off the surfaces follow the stick directly. Raise the nose too far and the wings stall. Cancel sideways drift before touchdown. Aim for under 5 m/s total speed and within 15° of level.
 
 The three ports have solid buildings. Collision boxes can be slightly larger than the visible structure. Small fixtures, moving cranes and cargo traffic are scenery. Up to nine cargo craft fly over each port. Their routes depend on the site plan and the simulation clock.
 

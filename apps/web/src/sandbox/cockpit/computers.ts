@@ -15,8 +15,10 @@ import { secondaryFace } from './face'
 import { contour } from './tooling'
 import { paintInstruments } from './instruments'
 import { glass, type PilotControls } from './regions'
+import { cap, station } from './keyplate'
+import { contacts, indications, selectors } from '../flightdeck/selectors'
 
-// One physical glass mesh for both computers. Precompensate for perspective
+// One physical glass mesh for both computers and the overhead keys. Precompensate for perspective
 // at the design eyepoint only. The host can move the head and focus lens
 // freely after that, without the readings sliding against the recesses.
 function faces(scene: Scene, root: TransformNode) {
@@ -45,11 +47,77 @@ function faces(scene: Scene, root: TransformNode) {
     }
     for (let j = 2; j < points.length; j++) indices.push(start, start + j - 1, start + j)
   }
+  // The keys occupy a separate UV interval on the same glass draw.
+  // Their small texture changes only when a displayed value changes.
+  const base = indices.length
+  for(let i=0;i<contacts.length;i++){
+    const k=xyz.length/3
+    for(const [u,v] of [[0,0],[1,0],[1,1],[0,1]]){
+      xyz.push(station(i)+(u-.5)*cap.width,cap.y+(.5-v)*cap.height,-cap.depth)
+      normals.push(0,0,1)
+      uv.push(2+(i+u)/contacts.length,v)
+    }
+    indices.push(k,k+1,k+2,k,k+2,k+3)
+  }
   mesh.setVerticesData('position', new Float32Array(xyz))
   mesh.setVerticesData('normal', new Float32Array(normals))
   mesh.setVerticesData('uv', new Float32Array(uv))
   mesh.setIndices(indices)
-  return mesh
+  return { mesh, base, complete:indices.length }
+}
+
+function keyFaces(scene:Scene) {
+  const canvas=document.createElement('canvas')
+  const width=192,height=112
+  canvas.width=width*contacts.length
+  canvas.height=height
+  const ctx=canvas.getContext('2d')!
+  const texture=new DynamicTexture('Overhead · key legends',canvas,scene,true,
+    Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,Constants.TEXTUREFORMAT_RGBA,false)
+  texture.wrapU=texture.wrapV=Constants.TEXTURE_CLAMP_ADDRESSMODE
+  let previous=''
+  function update(t:Tick, c:PilotControls, force:boolean) {
+    const states=indications(t,c.override)
+    const signature=states?contacts.map(id=>{
+      const {status,selected,lamp}=states[id]
+      return status+Number(selected)+lamp
+    }).join('/'):'absent'
+    if(!force&&signature===previous)return
+    previous=signature
+    ctx.fillStyle='#0c1219'
+    ctx.fillRect(0,0,canvas.width,height)
+    if(states)contacts.forEach((id,i)=>{
+      const {status,selected,lamp}=states[id]
+      const colour=lamp==='wait'?'#ffce7e':lamp==='on'?'#9affec':'#b0c6da'
+      ctx.save()
+      ctx.translate(i*width+width/2,selected?4:0)
+      const shade=ctx.createLinearGradient(0,0,0,height)
+      shade.addColorStop(0,selected?'#172735':'#43505d')
+      shade.addColorStop(.6,'#23313e')
+      shade.addColorStop(1,selected?'#354553':'#141b23')
+      ctx.fillStyle=shade
+      ctx.fillRect(4-width/2,3,width-8,height-10)
+      ctx.fillStyle=selected?'#536579':'#8192a5'
+      ctx.fillRect(6-width/2,3,width-12,2)
+      ctx.textAlign='center'
+      ctx.font='bold 28px sans-serif'
+      ctx.fillStyle='#e3edf5'
+      ctx.fillText(selectors[id].legend.toUpperCase(),0,54,width-18)
+      ctx.font='bold 28px monospace'
+      ctx.fillStyle=colour
+      ctx.fillText(status.toUpperCase(),0,90,width-14)
+      ctx.fillStyle='#090f16'
+      ctx.fillRect(-43,10,86,12)
+      if(lamp!=='off'){
+        ctx.fillStyle=ctx.shadowColor=colour
+        ctx.shadowBlur=10
+        ctx.fillRect(-38,12,76,8)
+      }
+      ctx.restore()
+    })
+    texture.update(false,false,true)
+  }
+  return { texture, update }
 }
 
 /** Update after the host has redrawn the navball and positioned the seat.
@@ -71,12 +139,15 @@ export function createShipComputers(
     {
       shaderLanguage: ShaderLanguage.WGSL,
       attributes: ['position', 'normal', 'uv'],
-      samplers: ['dataGlass'],
+      samplers: ['dataGlass','keyGlass'],
       uniforms: ['worldViewProjection', 'eyeTransform', 'stretch', 'light', 'ambientLight', 'sky', 'reveal', 'panel', 'atDisplay'],
     },
   )
   material.backFaceCulling = false
-  const mesh = faces(scene, root)
+  const { mesh, base, complete } = faces(scene, root)
+  // An expanded chart can be the very first view. An unpainted dynamic
+  // texture must not hold scene readiness while the computers are hidden.
+  let keys: ReturnType<typeof keyFaces> | undefined
   mesh.material = material
   const eyeTransform = Matrix.Identity(),
     light = new Vector3(),
@@ -119,6 +190,7 @@ export function createShipComputers(
       )
       next.wrapU = next.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE
       material.setTexture('dataGlass', next)
+      if (!keys) material.setTexture('keyGlass', next)
       wire(root, 'instrumentsLight', next)
       texture?.dispose()
       texture = next
@@ -126,6 +198,13 @@ export function createShipComputers(
     }
     const flags = (c.power > 0 ? 1 : 0) + (c.steering ? 2 : 0) + (c.assist ? 4 : 0) + (c.align ? 8 : 0)
     const throttle = Math.round(100 * c.throttle)
+    const mounted = c.plate !== false
+    mesh.subMeshes[0].indexCount = mounted ? complete : base
+    if (mounted && !keys) {
+      keys = keyFaces(scene)
+      material.setTexture('keyGlass',keys.texture)
+    }
+    if (mounted || stale) keys?.update(t,c,stale)
     if (stale || dirty || flags !== lastFlags || throttle !== lastThrottle) {
       paintInstruments(canvas, globe, t, c, aspect, engine.getRenderHeight())
       texture.update(false, false, true)
@@ -152,6 +231,7 @@ export function createShipComputers(
       disposed = true
       engine.onContextRestoredObservable.remove(restored)
       unplug(root, 'instrumentsLight', texture)
+      keys?.texture.dispose()
       mesh.dispose()
       texture?.dispose()
       material.dispose()

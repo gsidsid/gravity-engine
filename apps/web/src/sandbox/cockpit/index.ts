@@ -7,6 +7,7 @@ import { Bed } from './fabrication'
 import { pressureFrame } from './frame'
 import { consoleDeck } from './deck'
 import { coatings } from './materials'
+import { keyplate } from './keyplate'
 
 // Right-handed eye coordinates. The pilot looks along -Z with a 1.08 radian
 // vertical field of view. The host controls visibility and owns the camera.
@@ -24,6 +25,12 @@ export function* createCockpit(scene: Scene, camera: Camera) {
   yield
   consoleDeck(bed)
   yield
+  // The casting and its lit faces are the trailing triangles of two
+  // existing draws. Resizing between phone and desktop changes counts
+  // only. Neither the frame nor its baked lighting needs a rebuild.
+  const base = bed.g.idx.length
+  keyplate(bed)
+  const complete = bed.g.idx.length
   const meshes = yield* bed.upload(scene, root, materials)
   let disposed = false
 
@@ -35,9 +42,10 @@ export function* createCockpit(scene: Scene, camera: Camera) {
   }
   resize()
 
-  function update(power: number, sun: Vector3, reveal = 1, entry = 0, solar = new Vector3(1,1,1), sample?: Tick, shelter = 0, panel = 0) {
+  function update(power: number, sun: Vector3, reveal = 1, entry = 0, solar = new Vector3(1,1,1), sample?: Tick, shelter = 0, panel = 0, plate = true) {
     if (disposed) return
     resize()
+    meshes[0].subMeshes[0].indexCount = plate ? complete : base
     const coverage = Number.isFinite(reveal) ? Math.min(1, Math.max(0, reveal)) : 1
     for (const mesh of meshes) mesh.isVisible = coverage > 0
     if (coverage > 0)

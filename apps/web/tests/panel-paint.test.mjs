@@ -118,13 +118,18 @@ test('a stationary sight repaints on a route, lens, viewport, flight or visibili
     const lens = {seat:1, panel:0, fov:.7, range:1, orbit:0}
     const tick = {pose:{attitude_xyzw:[0,0,0,1]},craft:{state:{position_m:[1e6,0,0]}}}
     const ribbon = trajectory(canvas), project = () => ({x:600, y:300, z:.1})
-    function draw(flight=true, cue, sample=tick) {
+    function draw(flight=true, cue, sample=tick, turn) {
       const old = clears
-      ribbon.draw(sample, cue, project, project, lens, flight)
+      ribbon.draw(sample, cue, project, project, lens, flight, turn)
       return clears - old
     }
     assert.equal(draw(),1)
     assert.equal(draw(),0)
+    const {Quaternion}=await import('@babylonjs/core/Maths/math.vector.js')
+    const glance=Quaternion.RotationYawPitchRoll(.15,-.06,0)
+    assert.equal(draw(true,undefined,tick,glance),1)
+    assert.equal(draw(true,undefined,tick,glance),0)
+    assert.equal(draw(),1)
     assert.equal(draw(true, undefined, {...tick}),1)
     assert.equal(draw(),1)
     lens.fov = .702

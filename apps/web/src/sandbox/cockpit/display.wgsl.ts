@@ -88,14 +88,24 @@ ${glass}
 uniform panel: f32;
 var dataGlass: texture_2d<f32>;
 var dataGlassSampler: sampler;
+var keyGlass: texture_2d<f32>;
+var keyGlassSampler: sampler;
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
   let reveal = uniforms.reveal;
   ${hideRehearsal}
   let uv = input.field.xy/input.field.z;
-  let local = vec2f(fract(uv.x*2.),uv.y);
-  let beam = textureSampleBias(dataGlass,dataGlassSampler,uv,.055-.62*uniforms.atDisplay).rgb;
-  let halo = textureSampleBias(dataGlass,dataGlassSampler,uv,1.62).rgb;
+  var local = vec2f(fract(uv.x*2.),uv.y);
+  var beam = textureSampleBias(dataGlass,dataGlassSampler,uv,.055-.62*uniforms.atDisplay).rgb;
+  var halo = textureSampleBias(dataGlass,dataGlassSampler,uv,1.62).rgb;
+  let dx = dpdx(uv);
+  let dy = dpdy(uv);
+  if (uv.x>1.5) {
+    let at = uv-vec2f(2.,0.);
+    local = vec2f(fract(at.x*6.),at.y);
+    beam = textureSampleGrad(keyGlass,keyGlassSampler,at,.5*dx,.5*dy).rgb;
+    halo = textureSampleGrad(keyGlass,keyGlassSampler,at,1.4*dx,1.4*dy).rgb;
+  }
   let emitted = beam*(1.-.55*smoothstep(.23,.88,uniforms.panel));
   let glazed = laminate(local,emitted,halo,input.point,normalize(input.face),1.);
   fragmentOutputs.color = vec4f(panelColour(glazed),1.);

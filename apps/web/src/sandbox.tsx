@@ -5,6 +5,7 @@ import { flightMonitor, sounding, type Warnings } from './sandbox/avionics/alert
 import type { SurfaceMark } from './sandbox/avionics/waypoint'
 import type { PartMenu } from './sandbox/flightdeck/panel'
 import type { Switches } from './sandbox/flightdeck/regulation'
+import { switchForKey, type Contact } from './sandbox/flightdeck/selectors'
 import {airframe} from './sandbox/transmission'
 import { Arrivals } from './sandbox/berths/landing'
 import { finalApproach } from './sandbox/berths/final'
@@ -215,6 +216,11 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
  function switchBurn(){
    if(held.current.has('EngineSwitch'))up('EngineSwitch')
    else engage('EngineSwitch')
+ }
+ function flip(key:Contact){
+   // Multiple taps can reach us before the worker acknowledges the first.
+   const switches=requested.current??latest.current?.systems?.switches
+   if(switches)changeSystems({[key]:!switches[key]})
  }
  function changeSystems(patch:Partial<Switches>){
    const live=latest.current
@@ -826,7 +832,8 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
   const cue=planned&&aim&&mag(aim)>0&&(!program?planned.path?pathPlot?.current:pending?.at===planned.at:true)?{
     trial,aim,started:!!program?.started,local:planned.scope==='local',draft:!program,at:planned.at??pending?.at??0
   }:undefined
-  orders.current={worldPanel:panel==='world',view,local,pathPlot,surfacePin,placePin,camera:cam,power,throttle:coupled||program?.node.course?power:throttle/100,assist,steering,align:!!target&&!program?.automatic,pod:current.pod,hull:current.hull,shield:current.shield??0,forecast:view==='map'?forecast:route,running:active,cue}
+  orders.current={worldPanel:panel==='world',view,local,pathPlot,surfacePin,placePin,camera:cam,power,throttle:coupled||program?.node.course?power:throttle/100,assist,steering,align:!!target&&!program?.automatic,pod:current.pod,hull:current.hull,shield:current.shield??0,forecast:view==='map'?forecast:route,running:active,cue,
+    override:coupled?'approach':program?.automatic?'program':undefined}
   ui.current?.control(orders.current)
   if(!active&&latest.current&&!restarting.current)setTick(latest.current)
  },[view,local,cam,power,throttle,assist,steering,!!target,draft,setup,forecast,route,active,yard,program,localDraft,spec,waypoint,surfacePin,panel])
@@ -878,6 +885,9 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      }else resetPlan()
      return
    }
+   if(hit&&flight&&!departing&&e.code==='KeyL'&&tick&&canDepart(tick)){
+     sound.current?.click();flip('lights');return
+   }
    if((!flight&&!map)||hit)return
    if(planning&&!surfaceMap&&(e.code.startsWith('Shift')||e.code.startsWith('Control')))return
    if([...axes,'Space','ShiftLeft','ShiftRight','ControlLeft','ControlRight'].includes(e.code)){
@@ -889,8 +899,8 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
        if(tick.systems.active){takeControl();speed(1);pause(false);held.current.add(e.code)}
        return
      }
-     const key=({KeyN:'rcs',KeyG:'down',KeyB:'brake',KeyL:'lights'} as const)[e.code as 'KeyN'|'KeyB'|'KeyG'|'KeyL']
-     if(key){changeSystems({[key]:!s[key]});return}
+     const key=switchForKey(e.code)
+     if(key){sound.current?.click();flip(key);return}
      if(e.code==='KeyJ'){changeSystems({mode:s.mode==='on'||s.mode==='auto'&&tick.systems.active?'off':'on'});return}
    }
    switch(e.code){
@@ -919,7 +929,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    data-rain={tick?.air?.environment?.rain_mm_h.toFixed(3)} data-snow={tick?.air?.environment?.snow_mm_h.toFixed(3)}
    data-dust={tick?.air?.environment?.dust_kg_m3.toExponential(3)} data-visibility={tick?.air?.environment?.visibility_m.toFixed(1)}
    data-flight={tick?.systems?.active?'active':tick?.systems?.switches.mode} data-gear={tick?.systems?.gear.toFixed(4)}
-   data-brake={tick?.systems?.switches.brake} data-jets={tick?.systems?.switches.rcs} data-hold={tick?.systems?.switches.hold}
+   data-brake={tick?.systems?.switches.brake} data-jets={tick?.systems?.switches.rcs} data-hold={tick?.systems?.switches.hold} data-level={tick?.systems?.switches.level}
    data-lit={tick?.systems?.switches.lights} data-lift={tick?.actuators?.ventral.toFixed(5)} data-latched={latched}
    data-stand={setup.stand} data-approach={coupled?'coupled':'free'}
    data-rcs={tick?.pose.rcs_kg.toFixed(5)} data-attitude={tick?.pose.attitude_xyzw.map(v=>v.toFixed(6)).join(',')}
@@ -929,7 +939,11 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      if(!loaded.current||!ready||error)return
      unlock();if((e.target as Element).closest('button'))sound.current?.click()
    }}
-   onClickCapture={e=>{if(e.detail>0)(e.target as HTMLElement).closest('button')?.blur()}}>
+   onClickCapture={e=>{
+     const button=(e.target as HTMLElement).closest('button')
+     if(e.detail>0)button?.blur()
+     else if(button?.hasAttribute('data-contact'))sound.current?.click()
+   }}>
   <canvas id="space" ref={canvas} aria-label="Flight camera" tabIndex={-1} onContextMenu={e=>{
     e.preventDefault()
     if(flying&&!hit&&!panel&&tick?.systems){
@@ -967,8 +981,9 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
       center={position=>position?ui.current?.plot.center(position):ui.current?.plot.look('ship')} clear={()=>placePin(undefined)}/>}
    {flying&&<Arrivals setup={restarting.current?setup:tick?.setup??setup} tick={tick} open={panel==='ports'} automatic={coupled}
      toggle={()=>popup('ports')} start={reset} land={autoLand} request={clearanceTo}/>}
-   {flying&&tick?.systems&&!panel&&!hit&&<FlightSystems t={tick} stopped={hit} open={systemsPage} setOpen={openSystems}
-     change={changeSystems} vertical={changeLift} latched={latched} toggle={switchBurn}/>}
+   {flying&&tick?.systems&&!panel&&(!hit||!departing&&canDepart(tick))&&<FlightSystems t={tick} stopped={hit} open={systemsPage} setOpen={openSystems}
+     change={changeSystems} flip={flip} override={coupled?'approach':issued?'program':undefined}
+     vertical={changeLift} latched={latched} toggle={switchBurn}/>}
    <div className="instruments">
     {!flying&&<Key label="Flight" onClick={()=>switchView('flight')}><Plane/></Key>}
     {!map&&<Key label="Orbit" onClick={()=>switchView('map')}><Orbit/></Key>}
