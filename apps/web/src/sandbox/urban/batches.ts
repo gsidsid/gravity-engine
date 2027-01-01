@@ -1,5 +1,6 @@
 import { flightDetail, type DetailTier } from '../renderer/motionDetail.ts'
 import { bakeWorks, installWorks } from '../port/upload'
+import { writeRows } from '../port/instanceRows'
 import { prepareWorks, type Prepared } from '../port/prepared'
 import type { StreetModel } from '../view/streetModels'
 import { StreetQueue } from '../view/streetQueue'
@@ -572,8 +573,7 @@ export class Streets {
       if(part.firstDirty!==undefined){
         // A new car, shop or approach must not upload thousands of
         // unchanged background rows. Offsets are in instance matrices.
-        if(part.firstDirty)mesh.thinInstancePartialBufferUpdate('matrix',count/16-part.firstDirty,part.firstDirty)
-        else mesh.thinInstanceBufferUpdated('matrix')
+        writeRows(mesh,'world0',data,part.firstDirty,count/16)
         part.firstDirty=undefined
       }
     }

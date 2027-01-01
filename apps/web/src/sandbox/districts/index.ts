@@ -30,6 +30,9 @@ import { wallsOf } from '../light/facades'
 import { grain, reach, fading } from '../view/detail'
 import { forms } from '../view/forms'
 import { stampCoverage, coverage } from './coverage'
+import { districtRows } from './instances'
+import { instanceBounds } from '../port/instanceBounds'
+import { writeRows } from '../port/instanceRows'
 import { distant, wallStreams } from './distant'
 
 type Position = [east: number, altitude: number, south: number]
@@ -199,12 +202,14 @@ function* assemble(
   mesh.thinInstanceSetBuffer('stamp', marks, 4, !fine)
   if (mobile && !fine) {
     mesh.alwaysSelectAsActiveMesh = true
+    const bounds = instanceBounds(mesh)
     let previous = 0
     return (time) => {
       if (time === previous) return
       previous = time
       for (let i = 0; i < lots.length; i++) place(matrices, i * 16, lots[i], family, time)
-      mesh.thinInstanceBufferUpdated('matrix')
+      writeRows(mesh, 'world0', matrices, 0, lots.length)
+      bounds(true)
     }
   }
   if (!fine) return
@@ -252,6 +257,7 @@ function* assemble(
     span: (lot: Lot) => [from: number, to: number],
   ): Refresh {
     const matrices = mesh._thinInstanceDataStorage.matrixData as Float32Array,
+      stamps = mesh._userThinInstanceBuffersStorage.data.stamp as Float32Array<ArrayBuffer>,
       visible = new Uint32Array(lots.length),
       bounds = new Float32Array(2),
       from = new Float64Array(lots.length),
@@ -259,8 +265,7 @@ function* assemble(
     const until = chain.forms[level].until
     const upper = level === chain.forms.length - 1 ? fading.to / fading.from : 1 / 1.5
     // Never submit all detailed vehicles before the first camera update.
-    mesh.setEnabled(false)
-    mesh.thinInstanceCount = 0
+    const publish = districtRows(mesh, matrices, stamps)
     // Only currently visible rotors require new transforms. Restore
     // their phase from absolute time, even after a long orbit or pause.
     const moving = mobile ? new Uint32Array(lots.length) : undefined
@@ -271,7 +276,7 @@ function* assemble(
       if (!n) return
       lastTime = time
       for (let i = 0; i < n; i++) place(matrices, i * 16, lots[moving[i]], family, time)
-      mesh.thinInstanceBufferUpdated('matrix')
+      publish(n, 0, Infinity)
     }
     let lastX = 0,
       lastY = 0,
@@ -284,14 +289,14 @@ function* assemble(
         lens = grain()
         clearance = 0
         for (let i = 0; i < lots.length; i++) [from[i], to[i]] = span(lots[i])
-      }
+      } else if (lastX === eye[0] && lastY === eye[1] && lastZ === eye[2]) return advance(time)
       if ((lastX - eye[0]) ** 2 + (lastY - eye[1]) ** 2 + (lastZ - eye[2]) ** 2 < clearance)
         return advance(time)
       lastX = eye[0]
       lastY = eye[1]
       lastZ = eye[2]
-      let changed = false,
-        margin = Infinity
+      let margin = Infinity, count = 0
+      let poseFrom = moving && time !== lastTime ? 0 : Infinity, stampFrom = Infinity
       for (let i = 0; i < lots.length; i++) {
         const {
           block: [x, z, , , h],
@@ -309,32 +314,25 @@ function* assemble(
           else margin = Math.min(margin, end * upper - distance, first ? distance - first * 1.5 : Infinity)
         } else margin = Math.min(margin, Math.abs(distance - (distance < first ? first : end)))
         if (visible[i] !== share) {
+          if (!visible[i] || !share) poseFrom = Math.min(poseFrom, count)
+          stampFrom = Math.min(stampFrom, count)
           visible[i] = share
-          changed = true
         }
+        if (!share) continue
+        if (count >= poseFrom) {
+          if (moving) moving[count] = i
+          place(matrices, count * 16, lots[i], moving ? family : undefined, time)
+        }
+        if (count >= stampFrom) {
+          stamp(i, count, stamps)
+          stampCoverage(stamps, count, share)
+        }
+        count++
       }
       // No camera closer than this margin can change a single assignment.
       clearance = Math.max(0, margin) ** 2
-      if (!changed) return advance(time)
       lastTime = time
-      let j = 0
-      for (let i = 0; i < lots.length; i++)
-        if (visible[i]) {
-          if (moving) moving[j] = i
-          const k = j * 16
-          place(matrices, k, lots[i], moving ? family : undefined, time)
-          const stamps = mesh._userThinInstanceBuffersStorage.data.stamp as Float32Array<ArrayBuffer>
-          stamp(i, j, stamps)
-          stampCoverage(stamps, j++, visible[i])
-        }
-      mesh.setEnabled(j > 0)
-      mesh.thinInstanceCount = j
-      if (j) {
-        mesh.thinInstanceBufferUpdated('matrix')
-        mesh.thinInstanceBufferUpdated('stamp')
-        // Or the new places are left out as outside the view, until the root moves.
-        mesh.thinInstanceRefreshBoundingInfo()
-      }
+      publish(count, poseFrom, stampFrom)
     }
   }
 }

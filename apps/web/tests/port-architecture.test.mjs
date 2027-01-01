@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { instanceUploads } from './instance-uploads.mjs'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -271,6 +272,8 @@ test('loading branches clear structures and landing circles, beyond-survey insta
 
 test('near construction follows actual walls and releases its shared meshes after the pass', () => {
   const engine = new NullEngine()
+  const sent = new WeakMap()
+  const live = instanceUploads(engine, (buffer, _start, bytes) => sent.set(buffer, bytes))
   const scene = new Scene(engine)
   try {
     for (const world of worlds) {
@@ -286,6 +289,28 @@ test('near construction follows actual walls and releases its shared meshes afte
       assert.ok(count > 0 && count <= 2170)
       assert.ok(meshes.length <= 64)
       assert.equal(new Set(meshes.map((m) => m.material)).size, 1)
+      city.root.position.set(-1024, 144, 783)
+      city.root.rotation.y = .47
+      city.root.computeWorldMatrix(true)
+      for (const mesh of [glass, panels]) {
+        if (!mesh.thinInstanceCount) continue
+        for (const name of ['world0', 'stamp']) {
+          const stream = mesh.getVertexBuffer(name)
+          const data = stream.getData(), bytes = mesh.thinInstanceCount * stream.byteStride
+          assert.equal(sent.get(stream.getBuffer()), bytes)
+          assert.deepEqual(live.get(stream.getBuffer()).subarray(0, bytes), new Uint8Array(data.buffer, data.byteOffset, bytes))
+        }
+        // Compare the transformed local box with Babylon's full walk.
+        mesh.computeWorldMatrix(true)
+        assert.ok(mesh.doNotSyncBoundingInfo)
+        const read = () => {
+          const { boundingBox: b, boundingSphere: s } = mesh.getBoundingInfo()
+          return [b.minimumWorld.asArray(), b.maximumWorld.asArray(), s.centerWorld.asArray(), s.radiusWorld]
+        }
+        const bounds = read()
+        mesh.thinInstanceRefreshBoundingInfo(false)
+        assert.deepEqual(read(), bounds)
+      }
       city.update(1, [0, 13000, 0])
       assert.ok(!glass.isEnabled() && !panels.isEnabled())
       city.update(30, near)
@@ -388,6 +413,8 @@ test('cooling runs occupy an exposed strip only once, even on two coincident roo
 test('equipment LOD swaps exactly once, fan outlets remain attached in chart coordinates', () => {
   const engine = new NullEngine(),
     scene = new Scene(engine)
+  const writes = new Set()
+  const live = instanceUploads(engine, buffer => writes.add(buffer))
   const hall = {
     kind: 'habitat',
     seed: 19,
@@ -444,8 +471,6 @@ test('equipment LOD swaps exactly once, fan outlets remain attached in chart coo
     }
     const meshes = city.root.getChildMeshes()
     const rotor = meshes.find((m) => m.name.endsWith(fittings.fan.name))
-    // Babylon relinquishes its CPU pointer after the first dynamic upload.
-    // Keep a view of the original instance array through all LOD transitions.
     const matrices = rotor.getVertexBuffer('world0').getData()
     const active = (part) => meshes.find((m) => m.name.endsWith(part.name))?.thinInstanceCount ?? 0
     // The tender's height decides where each form takes over. At the end it is
@@ -459,8 +484,13 @@ test('equipment LOD swaps exactly once, fan outlets remain attached in chart coo
     let height, visible = 1
     for (const distance of [plain + 1, reach(2.5, 4) + 1, reach(2.5, 3), reach(2.5, 2.2), reach(2.5, 2.1)]) {
       const [x, z, , , h] = tender.block
+      writes.clear()
       city.update(17, [x + distance, tender.base + h * 0.5, z])
       assert.equal(last.thinInstanceCount, 1)
+      if (height !== undefined) {
+        assert.ok(!writes.has(last.getVertexBuffer('world0').getBuffer()), 'fading a tender keeps its pose')
+        if (amount() !== visible) assert.ok(writes.has(last.getVertexBuffer('stamp').getBuffer()))
+      }
       height ??= tall[5]
       assert.ok(tall[5] > 0 && Math.abs(tall[5] - height) < eps)
       assert.ok(amount() > 0 && amount() <= visible)
@@ -505,10 +535,15 @@ test('equipment LOD swaps exactly once, fan outlets remain attached in chart coo
       assert.deepEqual(city.outlets, before)
     }
     const power = city.outlets.find((v) => v.kind === 'power').position
-    const state = () => matrices.slice(0, 16)
+    const pose = rotor.getVertexBuffer('world0')
+    const state = () => new Float32Array(live.get(pose.getBuffer()).buffer).slice(0, 16)
     city.update(12, power)
     assert.equal(rotor.thinInstanceCount, 1)
     const phase = state()
+    assert.deepEqual(phase, matrices.slice(0, 16))
+    pose._rebuild()
+    assert.ok(pose.getData() === matrices)
+    assert.deepEqual(state(), phase)
     city.update(13, power)
     assert.notDeepEqual(state(), phase)
     city.update(999, [0, 14000, 0])

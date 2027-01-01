@@ -9,6 +9,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { instanceUploads } from './instance-uploads.mjs'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -55,29 +56,11 @@ function setup(t) {
   camera.getViewMatrix(true)
   const uploads = [],
     writes = [],
-    live = new WeakMap()
+    live = instanceUploads(engine, (_, _start, length) => writes.push(length))
   const create = engine.createVertexBuffer.bind(engine)
   engine.createVertexBuffer = (data, ...rest) => {
     uploads.push(data.byteLength ?? data.length * 4)
     return create(data, ...rest)
-  }
-  const dynamic = engine.createDynamicVertexBuffer.bind(engine)
-  engine.createDynamicVertexBuffer = (data, ...rest) => {
-    const b = dynamic(data, ...rest)
-    const bytes =
-      typeof data === 'number'
-        ? new Uint8Array(data)
-        : new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
-    b.capacity = bytes.length
-    live.set(b, bytes)
-    return b
-  }
-  const update = engine.updateDynamicVertexBuffer.bind(engine)
-  engine.updateDynamicVertexBuffer = (buffer, data, start = 0, length = data.byteLength) => {
-    const bytes = new Uint8Array(data.buffer, data.byteOffset, length)
-    live.get(buffer).set(bytes, start)
-    writes.push(length)
-    update(buffer, data, start, length)
   }
   return { scene, root, camera, uploads, writes, live }
 }
@@ -365,6 +348,18 @@ test('fixed city batches preserve slot order, re-upload only changed spans and r
   publish([0, 2, 12, 9, 4], [192])
   publish([0, 1, 2, 3, 4], [64], 2)
   publish([0, 1, 2, 3, 4], [192])
+  // A first-row edit used to replace the restore data with one matrix.
+  publish([7], [64])
+  const stream = mesh.getVertexBuffer('world0')
+  stream._rebuild()
+  publish([7], [64])
+  publish([7, 1, 2, 3, 4], [256])
+  assert.ok(stream.getData() === target)
+  assert.equal(stream.getBuffer().capacity, target.byteLength)
+  // Nonzero-offset edits must also keep the entire source alive.
+  publish([7, 1, 2, 11, 4], [64])
+  stream._rebuild()
+  assert.deepEqual(live.get(stream.getBuffer()), new Uint8Array(target.buffer))
 })
 
 test('lamps change while the draw matrix and wheel phase stay fixed', (t) => {

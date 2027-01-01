@@ -8,6 +8,7 @@ import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { instanceUploads } from './instance-uploads.mjs'
 import { Placements, residency } from '../src/sandbox/urban/placements.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
 import { adopt, look, seen } from '../src/sandbox/view/detail.ts'
@@ -87,33 +88,31 @@ test('retained houses survive unordered eviction, growth, resize and context res
   let rows = 0, created = 0
   const designs = [0, 1].map(id => {
     const model = streets.part('house ' + id, g => g.box(0x476a51, [0, 0, 0], [1, 2, 1]))
-    const houses = new Placements(model, source, slots)
+    const houses = new Placements(model, source, slots, i => i % 7)
     finish(streets.load(model))
     const { mesh } = model
-    // Mirror the actual GPU prefix. A single wrong unit in a partial upload
-    // can otherwise leave one district drawing another district's houses.
-    let memory
     const install = mesh.thinInstanceSetBuffer.bind(mesh)
     t.mock.method(mesh, 'thinInstanceSetBuffer', (kind, data, ...args) => {
-      created++
-      memory = data.slice()
+      if (kind === 'matrix') created++
       install(kind, data, ...args)
-      t.mock.method(mesh._thinInstanceDataStorage.matrixBuffer, 'updateDirectly', (part, offset) => {
-        rows += part.length / 16
-        memory.set(part, offset)
-      })
     })
     return { model, houses, check() {
       if (!model.count) return assert(!mesh.isVisible && !mesh.isEnabled())
       assert(mesh.isVisible && mesh.isEnabled())
       assert.equal(model.count, mesh.thinInstanceCount * 16)
+      const memory = new Float32Array(live.get(mesh.getVertexBuffer('world0').getBuffer()).buffer)
+      const drawing = new Float32Array(live.get(mesh.getVertexBuffer('cityDrawing').getBuffer()).buffer)
       assert.deepEqual(memory.subarray(0, model.count), model.data.subarray(0, model.count))
       for (let i = 0; i < model.count; i += 16) {
         const address = memory[i + 12]
         assert.equal(address % 2, id)
         assert.equal(slots[address], i / 16 + 1)
+        assert.equal(drawing[i / 16], address % 7)
       }
     } }
+  })
+  const live = instanceUploads(engine, (buffer, _offset, length) => {
+    if (designs.some(({ model }) => model.mesh.getVertexBuffer('world0')?.getBuffer() === buffer)) rows += length / 64
   })
   const eye = { x: 0, y: 0, z: 0 }
   function frame(keep) {
@@ -137,6 +136,23 @@ test('retained houses survive unordered eviction, growth, resize and context res
   assert.equal(rows, 0)
   frame(i => i < 1000 && i !== 300 && i !== 501)
   assert(rows > 0 && rows < 200)
+  for (const { model, check } of designs) {
+    // A middle page must survive a rebuild without another change of view.
+    model.mesh.getVertexBuffer('world0')._rebuild()
+    model.mesh.getVertexBuffer('cityDrawing')._rebuild()
+    check()
+  }
+  frame(i => i > 1 && i < 1000 && i !== 300 && i !== 501)
+  for (const { model, check } of designs) {
+    // A first-page write must leave room to repopulate the whole skyline.
+    const matrix = model.mesh.getVertexBuffer('world0')
+    const drawing = model.mesh.getVertexBuffer('cityDrawing')
+    matrix._rebuild()
+    drawing._rebuild()
+    assert.ok(matrix.getData() === model.data)
+    assert.ok(drawing.getData() === model.mesh._userThinInstanceBuffersStorage.data.cityDrawing)
+    check()
+  }
   frame(i => i % 3 === 0)
   frame(() => false)
   frame(() => true)
@@ -155,20 +171,13 @@ test('retained houses survive unordered eviction, growth, resize and context res
 })
 
 test('changing a nearby row uploads only the suffix after retained instances, including after growth', t => {
-  const { root, streets } = survey(t)
+  const { engine, root, streets } = survey(t)
   const model = streets.part('composite', g => g.box(0x476a51, [0, 0, 0], [1, 2, 1]))
   finish(streets.load(model))
   const writes = []
-  let device
   const mesh = model.mesh
-  const install = mesh.thinInstanceSetBuffer.bind(mesh)
-  t.mock.method(mesh, 'thinInstanceSetBuffer', (kind, data, ...args) => {
-    device = data.slice()
-    install(kind, data, ...args)
-    t.mock.method(mesh._thinInstanceDataStorage.matrixBuffer, 'updateDirectly', (part, offset) => {
-      device.set(part, offset)
-      writes.push([offset / 16, part.length / 16])
-    })
+  const live = instanceUploads(engine, (buffer, offset, length) => {
+    if (buffer === mesh.getVertexBuffer('world0').getBuffer()) writes.push([offset / 64, length / 64])
   })
   function frame(x, ...current) {
     root.position.x = -x
@@ -180,10 +189,12 @@ test('changing a nearby row uploads only the suffix after retained instances, in
     for (const p of current) streets.stand(model, p, 0, 100, 1, 0)
     streets.end()
     assert.equal(mesh.thinInstanceCount, 3 + current.length)
+    const device = new Float32Array(live.get(mesh.getVertexBuffer('world0').getBuffer()).buffer)
     assert.deepEqual(device.subarray(0, model.count), model.data.subarray(0, model.count))
   }
   frame(0, 7)
   frame(12, 8)
+  mesh.getVertexBuffer('world0')._rebuild()
   frame(24, 8)
   frame(36, 8, 12, 13)
   frame(48, 8, 18)

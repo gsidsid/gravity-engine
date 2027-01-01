@@ -1,5 +1,6 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { instanceBounds } from './instanceBounds'
+import { writeRows } from './instanceRows'
 
 /** Each visible slot identifies an immutable pose in the surveyed yard.
  * Compare one row number instead of sixteen float words. A change writes
@@ -36,7 +37,7 @@ export function fixedBatch(mesh: Mesh, source: Float32Array, matrix: Float32Arra
     }
     const start = Math.min(first, valid)
     const stop = count > valid ? count : Math.min(count, end)
-    if (stop > start) mesh.thinInstancePartialBufferUpdate('matrix', stop - start, start)
+    if (stop > start) writeRows(mesh, 'world0', matrix, start, stop)
     // A camera detach can restore more CPU rows than are currently visible.
     // On a later expansion re-upload any unsubmitted part of that suffix.
     valid = end > count ? count : Math.max(count, valid)

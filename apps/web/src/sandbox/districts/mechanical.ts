@@ -2,6 +2,7 @@ import { grain, reach, stays } from '../view/detail'
 import { coverage, stampCoverage } from './coverage'
 import { wallStreams } from './distant'
 import { markReturns } from './materials/index.ts'
+import { districtRows } from './instances'
 // Close pass construction. A structural face contributes its real cut
 // plane, outward normal and exposed interval at each floor. All pieces
 // are made in metres and placed rigidly, including on inclined walls.
@@ -419,7 +420,7 @@ function layer(
     marks = new Float32Array(capacity * 4)
   mesh.thinInstanceSetBuffer('matrix', transform, 16, false)
   mesh.thinInstanceSetBuffer('stamp', marks, 4, false)
-  mesh.setEnabled(false)
+  const publish = districtRows(mesh, transform, marks)
   let count = 0
   return {
     reset() {
@@ -452,12 +453,7 @@ function layer(
       count++
     },
     reveal() {
-      mesh.setEnabled(count > 0)
-      mesh.thinInstanceCount = count
-      if (count) {
-        mesh.thinInstanceBufferUpdated('matrix')
-        mesh.thinInstanceBufferUpdated('stamp')
-      }
+      publish(count, 0, 0)
     },
   }
 }

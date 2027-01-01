@@ -1,4 +1,5 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { writeRows } from '../port/instanceRows.ts'
 import type { Prototype } from './batches'
 
 // Sixty-four instance matrices fit in 4 KiB. Batch scattered removals in
@@ -137,9 +138,8 @@ export class Placements {
       const start = i * page
       while (this.pages[i + 1]) i++
       const end = Math.min(count, (i + 1) * page)
-      // The numeric overload takes a count and offset in matrices.
-      mesh.thinInstancePartialBufferUpdate('matrix', end - start, start)
-      if (this.forms) mesh.thinInstancePartialBufferUpdate('cityDrawing', end - start, start)
+      writeRows(mesh, 'world0', this.model.data, start, end)
+      if (this.forms) writeRows(mesh, 'cityDrawing', this.forms.rows, start, end)
     }
     this.pages.fill(0)
     this.changed = false
