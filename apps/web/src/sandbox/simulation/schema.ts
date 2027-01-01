@@ -1,6 +1,6 @@
 import {validDitching,type Ditching} from './ditching.ts'
 import {validRollout,type Rollout} from './rollout.ts'
-import {validDebris,type Debris} from './debris.ts'
+import {validAftermath,validDebris,type Aftermath,type Debris} from './debris.ts'
 import {knownVehicle} from '../avionics/vehicle.ts'
 import {validFlight,type FlightState,type Instruments,type Switches,type Nozzles,type Vehicle} from '../flightdeck/regulation.ts'
 import {hasStand} from '../berths/reserve.ts'
@@ -114,7 +114,7 @@ export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:n
  /** Share of the dry mass that broke off. */shed?:number}
 /** Dry mass of what is left of the ship. */
 export const dryOf=(setup:Setup,h?:Hardware)=>PODS[setup.pod].dry*(1-(h?.shed??0))
-export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin,felled?:Felled[],loosened?:Loosened,debris?:Debris[]}
+export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin,felled?:Felled[],loosened?:Loosened,debris?:Debris[],after?:Aftermath}
 export type Knot={time:number,p:Triple,v?:Triple}
 export type Track={
  kind:'station'|'surface'|'inertial',coast:Knot[],planned:Knot[],node:Triple,
@@ -124,6 +124,7 @@ export type Track={
 export type NodeSpec={path?:Path,dv:Triple,delay:number,throttle:number,at?:number,assist?:boolean,scope?:'local'|'orbit'}
 export type Maneuver=NodeSpec&{slew_s?:number|null,course?:Course,evaluation?:Evaluation,at:number,point:State,direction:Triple,duration:number,enough:boolean,reason?:'atmosphere'|'impact'|'duration'|'fuel'|'late'|'drive'|'failure'|'precision'|'bounds'}
 export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boolean}|
+ {kind:'settle',dt:number}|
  {kind:'pilot',dt:number,instruments?:Instruments,axes:Triple,assist:boolean,throttle:number,samples:boolean}|
  {kind:'systems',settings?:Switches,stand?:string|null}|
  /** Has no reply. */
@@ -132,9 +133,9 @@ export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boole
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
 // haven is null if no ground in reach is level. It is absent in fast or high flight.
-export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground,haven?:Haven|null,felled?:Felled[],loosened?:Loosened,debris?:Debris[]}
+export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground,haven?:Haven|null,felled?:Felled[],loosened?:Loosened,debris?:Debris[],after?:Aftermath}
 export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
-export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}|
+export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan,settling?:boolean}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}|
  /** No reply to a request: the place to land has changed since the last tick. */
  {kind:'landing'}
 // The thermal reserve persists after a skip back out of the atmosphere.
@@ -146,7 +147,7 @@ export function preset(mission:Mission):Setup{
  return {mission,pod,...orbitsGlobe(mission)?{globe:true}:{},fuel:mission==='entry'?2500:mission==='landing'?1350:PODS[pod].fuel,shield:mission==='entry'?500:0}
 }
 export function saveFrame(t:Tick):Save{
- return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{},...t.felled?{felled:t.felled}:{},...t.loosened?{loosened:t.loosened}:{},...t.debris?{debris:t.debris}:{}}
+ return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{},...t.felled?{felled:t.felled}:{},...t.loosened?{loosened:t.loosened}:{},...t.debris?{debris:t.debris}:{},...t.after?{after:t.after}:{}}
 }
 /** The flight that a save belongs to, without its state. */
 export function setupOf({mission,vehicle,stand,hull,seed,place,globe,day,height,start,startPlace,noon,weather,heading,pod,fuel,shield}:Save):Setup{
@@ -198,6 +199,8 @@ export function validSave(data:unknown):data is Save{
      (m.speed_m_s===undefined||Number.isFinite(m.speed_m_s)&&m.speed_m_s>=0))))return false
  }
  if(s.debris!==undefined&&!validDebris(s.debris,h?.parts))return false
+ if(s.after!==undefined&&(!s.debris?.length||!validAftermath(s.after,h?.parts)||
+   !(a?.landed||h?.failed||a?.failed||a?.crashed)||s.after.wreck&&!(h?.failed||a?.failed||a?.crashed)))return false
  if(p!==undefined&&(!p||!vector(p.attitude_xyzw,4)||Math.abs(Math.hypot(...p.attitude_xyzw)-1)>1e-6||
  !vector(p.omega_rad_s)||p.omega_rad_s.some(v=>Math.abs(v)>25)||!vector(p.jets)||!Number.isFinite(p.rcs_kg)||p.rcs_kg<0||p.rcs_kg>100))return false
  if(a!==undefined&&(!a||!a.thermal||![a.thermal.skin_k,a.thermal.core_k,a.thermal.coating_kg,a.heat_w,a.dynamic_pressure_pa,

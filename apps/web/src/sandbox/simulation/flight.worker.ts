@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
 import {detached} from './fragments.ts'
+import {advanceLoose} from './aftermath.ts'
 import {ditchCommand,ditchControls,ditchPose} from './ditching.ts'
-import {installation,kestrel,massOffset,powered,separation,shiftOrigin,translate,valvePowers,type Damage,type Couple,type Offset} from './installation.ts'
+import {installation,kestrel,massOffset,powered,separation,shiftOrigin,translate,valvePowers,type Damage,type Couple,type Geometry,type Offset} from './installation.ts'
 import {upgradeHardware,type Debris} from './debris.ts'
 import {surfaceHit} from './surfaceImpact.ts'
 import {contactPose,wheelControls,wheelPose,wheelCommand,runwayStart} from './rollout.ts'
@@ -587,7 +588,7 @@ function vacuumReading(air:Air,f:Flight,pose:Pose):Air{
 }
 
 /** Rocks and trunks in the way of a step that `air` measured. */
-function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Pose,turned:Pose,mass_kg:number,felled:Felled[]=[],nearby=trees){
+function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Pose,turned:Pose,mass_kg:number,felled:Felled[]=[],nearby=trees,balance?:Geometry){
  const world=worldFor(setup),e=air.environment
  if(!world||!e||world.theme==='ocean')return
  const reach_m=reachOf(airframeOf(setup.hull)),to=air.state
@@ -598,13 +599,13 @@ function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Po
  const structures=world.port&&setup.vehicle==='kestrel'&&ceiling!==undefined&&
    Math.min(altitude,mag(from.position_m)-RADIUS)<=ceiling+reach_m+1+dot(sub(to.position_m,from.position_m),sub(to.position_m,from.position_m))/(8*RADIUS)
  return collide({world,over_m:altitude-(air.ground_m??0),reach_m,from,to,pose,turned,
-  structures,wear:parts?.parts,dry_kg:PODS[setup.pod].dry,
+  structures,wear:parts?.parts,dry_kg:PODS[setup.pod].dry,balance,
   mass_kg,inertia_kg_m2:inertia(mass_kg),lost:gone(parts),parts:partsText(setup.hull),trees:nearby,felled})
 }
 /** Pieces of a ring in the way of a step. */
-function icy(setup:Setup,parts:Hardware|undefined,from:State,to:State,pose:Pose,turned:Pose,mass_kg:number,loosened?:Loosened){
+function icy(setup:Setup,parts:Hardware|undefined,from:State,to:State,pose:Pose,turned:Pose,mass_kg:number,loosened?:Loosened,balance?:Geometry){
  return knock({from,to,pose,turned,mass_kg,inertia_kg_m2:inertia(mass_kg),reach_m:reachOf(airframeOf(setup.hull)),
-  lost:gone(parts),parts:partsText(setup.hull),loosened})
+  lost:gone(parts),parts:partsText(setup.hull),loosened,balance})
 }
 const reaches=new WeakMap<Airframe,number>()
 /** From the middle of the ship to its furthest point. */
@@ -675,6 +676,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   const dry=PODS[setup.pod].dry
   const wet=mass+(reading?.thermal.coating_kg??setup.shield??0)
   const profile=setup.vehicle==='kestrel'?installation(frame,parts,dry,wet,kestrel,initial.fuel_kg):undefined
+  const balance=profile&&parts?.shed?{center:profile.center,rotational:profile.rotational}:undefined
   const gone=PODS[setup.pod].dry-dryOf(setup,parts)
   const tail=!!setup.vehicle&&!fit.airControl||!setup.vehicle&&(setup.mission==='landing'||!!setup.stand)
   // The hull solver blends the neutral forebody into the entry panel by
@@ -761,7 +763,11 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   else if(dt>0&&mag(turn.jets)>0)turn={...turn,jets:zero}
   // Sample the continuously rotating nose at mid-interval for thrust and
   // heating. End-of-step sensors and contact classification use the final pose.
-  const middle=trialNose?pointed(previous,trialNose):turning&&(column||q.throttle>0||profile)?rotate(previous,q,dt/2,authority,push,liftTurn,profile,manifold?.response):turn
+  // The ground constrains attitude until the motors unload the feet.
+  // A predicted free turn here can put the lower wheel straight back
+  // through the pad before the very first powered microsecond.
+  const middle=trialNose?pointed(previous,trialNose):departing?previous:
+    turning&&(column||q.throttle>0||profile)?rotate(previous,q,dt/2,authority,push,liftTurn,profile,manifold?.response):turn
   const nose=trialNose??body(middle).nose
   // A damaged installation meters every valve on the same feed. On a
   // balanced craft we can solve the equivalent central force directly.
@@ -808,7 +814,9 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
       measured.state=shiftOrigin(massState,massOffset(turn,center),-1)
     }
    }
-   const blow=!dt||trialNose||preview||terminal&&!contact.structures?undefined:strikes(setup,parts,before,measured,previous,turn,wet,felled)
+   // Seating adjustments at the same instant are not swept paths.
+   const blow=measured.state.time_s<=before.time_s||trialNose||preview||terminal&&!contact.structures?undefined:
+     strikes(setup,parts,before,measured,previous,turn,wet,felled,trees,balance)
    if(blow){
     hits=blow.hits
     if(blow.felled.length)felled=[...felled??[],...blow.felled].slice(-mostFelled)
@@ -846,7 +854,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
      next.state=shiftOrigin(next.state,motion[1],-1)
      next.altitude_m=mag(next.state.position_m)-RADIUS
    }
-   const met=iced&&dt>0?icy(setup,parts,initial,next.state,previous,turn,mass,loosened):undefined
+   const met=iced&&dt>0?icy(setup,parts,initial,next.state,previous,turn,wet,loosened,balance):undefined
    if(met){
      loosened=met.loosened
      if(met.hits.length){
@@ -863,7 +871,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   const trimDuty=turn.trim_duty??0
   if(turn.trim_duty!==undefined)delete turn.trim_duty
   if(debris?.length&&dt>0&&!trialNose&&!preview){
-    const met=detached(setup,partsText(setup.hull),initial,next.state,previous,turn,wet,parts?.parts,debris)
+    const met=detached(setup,partsText(setup.hull),initial,next.state,previous,turn,wet,parts?.parts,debris,undefined,{balance})
     debris=met.debris
     if(met.hits.length){
       hits=[...hits??[],...met.hits]
@@ -959,6 +967,26 @@ function* depart(t:Tick,roll?:Extract<Request,{kind:'depart'}>['roll']):Generato
    throw Error('Insufficient lift or clearance for departure.')
  return climb
 }
+/** A parked hull transmits the reaction through the ground. The flight
+ * recorder keeps its landing reading, but the damage and a new split
+ * of the on-board stores belong to the next takeoff. */
+function parkedStrike(t:Tick,state:State,pose:Pose,hits:Hit[]):Tick{
+ const {setup,air,hardware:before}=t
+ const hardware=condition(setup,before,state,state,pose,air,air,0,hits)
+ if(!hardware.parts||(hardware.shed??0)<=(before?.shed??0))return {...t,hardware}
+ const idle={main:kestrel.main.map(()=>0),lift:kestrel.lift.map(()=>0)}
+ const split=setup.vehicle==='kestrel'?separation(kestrel,before?.parts,hardware.parts,state.fuel_kg,idle,[0,0]):
+   {outlets:[],retained:state.fuel_kg}
+ const shield=air?.thermal.coating_kg??setup.shield??0
+ const mass=dryOf(setup,before)+state.fuel_kg+shield
+ const {debris}=detached(setup,partsText(setup.hull),state,state,pose,pose,mass,hardware.parts,t.debris,
+   {prior:before?.parts,hits,outlets:split.outlets})
+ const recorded={...t.craft.state,fuel_kg:split.retained}
+ const next=solve(setup,recorded,0,0,'prograde',0,shield-PODS[setup.pod].dry*(hardware.shed??0))
+ return {...t,hardware,debris,craft:{...t.craft,state:recorded,delta_v_m_s:next.delta_v_m_s},
+   air:air&&{...air,state:recorded}}
+}
+
 // An avionics command is not a simulation step. In particular it cannot
 // spend fuel or advance the undercarriage on a paused or restored save.
 function configure(t:Tick,command:Extract<Request,{kind:'systems'}>):Tick{
@@ -1042,8 +1070,14 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
    if(q.save.felled)now.felled=q.save.felled
    if(q.save.loosened)now.loosened=q.save.loosened
    if(q.save.debris)now.debris=q.save.debris
+   if(q.save.after)now.after=q.save.after
  }else{
    if(!now)throw Error('Start a flight first')
+   if(q.kind==='settle'){
+     const prior=now.hardware
+     now=advanceLoose(now,q.dt,partsText(now.setup.hull),parkedStrike)
+     return {kind:'tick',tick:now,settling:prior===now.hardware}
+   }
    if(q.kind==='plan')return predict(now,q.spec,q.revision)
    if(q.kind==='systems')now=configure(now,q)
    else if(q.kind==='pilot'||q.kind==='depart'){

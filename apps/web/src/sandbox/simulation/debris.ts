@@ -1,4 +1,6 @@
-import type { Hardware, Level, Quat, Triple } from './schema.ts'
+import type { Hardware, Level, Quat, Tick, Triple } from './schema.ts'
+import { bodyOf } from './body.ts'
+import { cross, mag, rotate, sub, zero } from './frames.ts'
 
 /** Force and attachment in the original design axes. Propellant here
  * belongs exclusively to the separated group. */
@@ -8,6 +10,42 @@ export type Outlet = {part:number,at_m:Triple,force_n:Triple,exhaust_m_s:number,
 export type Debris = {
   id:number,parts:number[],at_m:Triple,center_m:Triple,turn:Quat,velocity_m_s:Triple,spin_rad_s:Triple,
   resting?:boolean,armed?:boolean,outlets?:Outlet[]
+}
+/** The result screen keeps the moment of impact. The physical remains
+ * continue on their own clock, in axes referred back to that epoch.
+ * A surviving parked ship has no separate wreck body. */
+export type Aftermath = {elapsed_s:number,wreck?:Debris}
+
+export const lostHull=(t:Tick)=>!!(t.craft.impact||t.hardware?.failed||t.air?.failed||t.air?.crashed)
+const awake=(d:Debris)=>!d.resting||!!d.outlets?.some(o=>o.fuel_kg>0&&o.force_n.some(Boolean))
+
+/** Zero when every body is asleep. Do not spend a frame on a parked
+ * checkpoint with no moving parts. Remote tumbling panels still get
+ * swept against a possible return path in the same physics solver. */
+export function debrisInterval(t:Tick){
+  if(!t.debris?.length||!t.hardware?.parts)return 0
+  const wreck=t.after?.wreck
+  if(lostHull(t)){
+    if(!wreck||awake(wreck))return 1/90
+  }else if(!t.air?.landed)return 0
+  let step=0
+  for(const d of t.debris)if(awake(d)){
+    if(mag(sub(d.at_m,wreck?.at_m??t.craft.state.position_m))<500)return 1/90
+    step=1/8
+  }
+  return step
+}
+
+/** Only the renderer follows the free wreck. Flight results, checkpoint
+ * coordinates, fuel and impact speed remain the pilot's last reading. */
+export function wreckView(t:Tick):Tick{
+  const d=t.after?.wreck
+  if(!d)return t
+  const position_m=sub(d.at_m,rotate(d.turn,d.center_m))
+  const velocity_m_s=sub(d.velocity_m_s,rotate(d.turn,cross(d.spin_rad_s,d.center_m)))
+  const state={...t.craft.state,position_m,velocity_m_s}
+  return {...t,pose:{...t.pose,attitude_xyzw:d.turn,omega_rad_s:d.spin_rad_s,jets:zero},
+    craft:{...t.craft,state,altitude_m:mag(position_m)-bodyOf(t.setup).radius_m,thrust_n:0}}
 }
 
 export function validDebris(rows:Debris[],parts?:Level[]){
@@ -28,6 +66,15 @@ export function validDebris(rows:Debris[],parts?:Level[]){
       Number.isFinite(o.exhaust_m_s)&&o.exhaust_m_s>0&&Number.isFinite(o.fuel_kg)&&o.fuel_kg>=0)))return false
   }
   return true
+}
+
+export function validAftermath(after:Aftermath,levels?:Level[]){
+  if(!after||!levels||!Number.isFinite(after.elapsed_s)||after.elapsed_s<0||after.elapsed_s>1e11)return false
+  const row=after.wreck
+  if(row===undefined)return true
+  const pieces=levels.map(p=>p.away?p:{...p,away:255})
+  return validDebris([row],pieces)&&!row.outlets&&row.parts.length===levels.filter(p=>!p.away).length&&
+    row.parts.every(i=>!levels[i].away)
 }
 
 /** Legacy builds kept both side engines on the same damage bay as

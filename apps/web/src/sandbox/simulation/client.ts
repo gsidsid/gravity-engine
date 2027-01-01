@@ -11,6 +11,7 @@ export function simulator(accept:(reply:Reply)=>void, lands=false) {
   let pending:Request|undefined, preview:Request|undefined
   function send(q:Request){
     if(busy){
+      if(q.kind==='settle')return false
       if(q.kind==='depart'){
         if(pending?.kind==='reset'||pending?.kind==='restore')return false
         pending=q;return true

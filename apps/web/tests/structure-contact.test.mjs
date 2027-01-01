@@ -9,6 +9,7 @@ import { RADIUS, spin } from '../src/sandbox/simulation/body.ts'
 import { add, cross, mag, rotate, scale, sub, surfaceVelocity } from '../src/sandbox/simulation/frames.ts'
 import { preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { directionOn, vectorOn } from '../src/sandbox/simulation/stations.ts'
+import { debrisInterval, wreckView } from '../src/sandbox/simulation/debris.ts'
 
 test('a Range 04 wing strike leaves the other wing and pressure hull flying', async t => {
   initSync({module:readFileSync(new URL('../src/pkg/gravity_bg.wasm',import.meta.url))})
@@ -90,6 +91,44 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   assert(powered.craft.thrust_n>105000 && powered.craft.thrust_n<115000)
   assert(Math.abs(powered.pose.omega_rad_s[1])>.05)
 
+  const settle = (dt=1/30) => send({kind:'settle',dt})
+  assert.equal(debrisInterval(powered),0)
+  assert.deepEqual(await settle(),powered,'no second debris clock while piloting')
+  await t.test('a detached engine keeps firing past a subsequent fatal tank hit',async()=>{
+    let hit=powered
+    for(let i=0;i<180&&!hit.hardware.failed;i++)hit=await pilot(.95)
+    assert.equal(hit.hardware.failure,'tank')
+    assert.ok(motor(hit).outlets[0].fuel_kg>4)
+    assert.ok(debrisInterval(hit)>0)
+    const live=await settle()
+    assert.deepEqual(live.craft,hit.craft,'preserve flight result')
+    assert.deepEqual(live.station,hit.station)
+    assert.deepEqual(live.hardware,hit.hardware)
+    assert.ok(motor(live).outlets[0].fuel_kg<motor(hit).outlets[0].fuel_kg)
+    assert.ok(mag(sub(motor(live).at_m,motor(hit).at_m))>1)
+    const wreck=live.after.wreck
+    const groups=[...live.debris,wreck]
+    assert.deepEqual(groups.flatMap(g=>g.parts).sort((a,b)=>a-b),hit.hardware.parts.map((_,i)=>i))
+    assert.ok(mag(sub(wreckView(live).craft.state.position_m,hit.craft.state.position_m))>.01)
+    const saved=saveFrame(live)
+    assert.ok(validSave(saved))
+    const invented=structuredClone(saved)
+    invented.after.wreck.parts[0]=invented.debris[0].parts[0]
+    assert(!validSave(invented))
+    const reference=await settle()
+    const restored=await send({kind:'restore',save:structuredClone(saved)})
+    assert.deepEqual(restored.after,live.after)
+    const again=await settle()
+    assert.deepEqual(again.debris,reference.debris)
+    assert.deepEqual(again.after,reference.after)
+    assert.deepEqual((await pilot(1)).debris,again.debris,'pilot cannot double step the aftermath')
+    let cold
+    for(let i=0;i<10;i++)cold=await settle(.25)
+    assert.ok(validSave(saveFrame(cold)))
+    assert.ok(!motor(cold).outlets?.length,'detached header must run dry')
+    assert.equal(cold.craft.state.time_s,hit.craft.state.time_s)
+  })
+
   // The wing scrapes along the wall as the mount clears it. At one
   // wall impulse per tick it used to jump into the opposite nacelle
   // only at 30 and 60 Hz. Check the same physical instant at each rate.
@@ -143,4 +182,42 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   const direct = await approach(0)
   assert(direct.hardware.failed)
   assert(direct.hardware.marks.some(m => m.part < 9))
+
+  await t.test('returning debris can break a parked engine while receding debris goes to sleep',async()=>{
+    const landed=await send({kind:'reset',setup:{...setup,start:'landed',stand:'P1',height:0,weather:0}})
+    assert.ok(landed.air.landed)
+    const parked=saveFrame({...landed,hardware:clipped.hardware,debris:clipped.debris})
+    async function park(speed){
+      const save=structuredClone(parked),d=tip(save)
+      const inertial=v=>rotate(save.pose.attitude_xyzw,v)
+      d.at_m=add(save.craft.position_m,inertial([-23,1.3,-4.55]))
+      d.velocity_m_s=add(save.craft.velocity_m_s,inertial([speed,0,0]))
+      d.turn=[...save.pose.attitude_xyzw]
+      d.spin_rad_s=[0,0,0]
+      d.armed=true
+      return send({kind:'restore',save})
+    }
+    const still=await park(85)
+    let hit=still
+    for(let i=0;i<10&&!hit.hardware.parts[17].away;i++)hit=await settle()
+    assert.deepEqual(hit.craft.state.position_m,still.craft.state.position_m)
+    assert.equal(hit.craft.state.time_s,still.craft.state.time_s)
+    assert.ok(hit.air.landed&&hit.hardware.parts[17].away)
+    assert.ok(hit.debris.some(row=>row.parts.includes(17)))
+    assert.ok(hit.debris.every(row=>!row.outlets?.some(o=>mag(o.force_n)>0)))
+    assert.ok(validSave(saveFrame(hit)))
+    let safe=await park(-5)
+    for(let i=0;i<240&&debrisInterval(safe);i++)safe=await settle()
+    assert.equal(debrisInterval(safe),0)
+    assert.ok(tip(safe).resting)
+    assert.ok(!safe.hardware.parts[17].away)
+    assert.deepEqual(await settle(),safe)
+    const resumed=await send({kind:'restore',save:structuredClone(saveFrame(safe))})
+    assert.equal(debrisInterval(resumed),0)
+    const lift=await send({kind:'depart'})
+    assert.ok(!lift.air.landed&&!lift.air.crashed)
+    assert.equal(lift.after,undefined)
+    assert.equal(lift.debris.length,1)
+    assert.ok(mag(sub(tip(lift).at_m,lift.craft.state.position_m))<50)
+  })
 })

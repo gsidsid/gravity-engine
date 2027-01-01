@@ -74,6 +74,7 @@ import {coastFor} from '../orbital/ascent'
 import type {SurfaceMark} from '../avionics/waypoint'
 import {reference} from '../simulation/neighborhood'
 import {downed} from '../simulation/burn'
+import {wreckView} from '../simulation/debris'
 import type {Plot} from '../maneuver/chart'
 import {localPlot} from './radar'
 import {equipment} from './hardware'
@@ -330,7 +331,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
   // The flight ends at touchdown, but wind, snow, sea and traffic go on.
   const exposed=inFlight&&ready
-  const animated=clock.read(t,dt,!!air?.landed||downed(sample),exposed)
+  const animated=clock.read(t,dt,!!air?.landed||downed(sample)||!!sample.after?.wreck,exposed)
   if(running||hangar&&!still.matches)elapsed+=dt
   const site=sample.setup.mission==='landing'
   const surface=surfaces.set(sample),world=surface?.world
@@ -564,7 +565,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
       heightAt:around.heightAt,heatAt:site||!low||stationView||!relief?undefined:surface?.heatAt,
       groundAt:(e,s)=>{
         const ground=lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s,world?.theme),deep,wet,soil,
-          sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)})
+          sea:(relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05))||!!surface?.poolAt(e,s)})
         // Scour each footprint separately so the bare centre can have a snowy rim.
         return deep>.02&&!ground.wet?{...ground,dust:ground.dust*(1-lumen.bared(e,s))}:ground
       },
@@ -943,7 +944,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
       storedPath=[];forceFocus=true;lumen.cut()
     }
     if(t.setup.stand!==sample?.setup.stand&&t.craft.state.time_s===0)forceFocus=true
-    sample=t
+    sample=wreckView(t)
     if(t.craft.path_m.length)storedPath=t.craft.path_m
   },
   partAt(clientX:number,clientY:number){

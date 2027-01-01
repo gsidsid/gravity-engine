@@ -37,6 +37,7 @@ import {checkpointSetup,launchParameters,flightAddress,nextSetup,onApproach,rest
 import {airAt,canDepart,clock,pretty,rangeLabel,saveFrame,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
 import {clamp,mag,rendezvous,surfaceVelocity,zero} from './sandbox/simulation/frames'
 import {elapsed,stopped} from './sandbox/simulation/burn'
+import {debrisInterval,lostHull} from './sandbox/simulation/debris'
 import {advanceProgram,guide,loadProgram,nextPulse,pointingError,rates,stepRate,type Program} from './sandbox/simulation/guidance'
 import {pathNode} from './sandbox/maneuver/editor'
 import {canStart,residual,suggestion,until} from './sandbox/maneuver/path'
@@ -579,7 +580,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
 
 
  useEffect(()=>{
-   let step=0,reported=0,dialTime=0,lastPower=-1,lastSample=-Infinity,opening=true
+   let step=0,settling=0,reported=0,dialTime=0,lastPower=-1,lastSample=-Infinity,opening=true
    let present=true
    const lifetime=new AbortController()
    let savedView:ReturnType<Display['checkpoint']>|undefined,initialBand:Band|undefined
@@ -636,6 +637,9 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      restarting.current=false
      goTo(s.setup)
      latest.current=s;ui.current?.observe(s,!prior)
+     // The pilot is stopped. Physical wreckage movement alone must
+     // not republish an outcome, freeze controls or replay the alarm.
+     if(reply.settling&&prior)return
      monitor.sample(s)
      displayAlerts()
      if(s.systems&&requested.current){
@@ -649,7 +653,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      if(!prior){
        // A reset accepted while graphics are down supersedes the old flight.
        savedView=undefined;initialBand=undefined
-       frameLoads.reset();lastSample=elapsed(s);invalidate();step=0
+       frameLoads.reset();lastSample=elapsed(s);invalidate();step=settling=0
      }
      if(opening){
        opening=false
@@ -661,7 +665,8 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      }
      if(s.complete&&!prior?.complete&&!stopped(s)){signal('goal');sound.current?.cue('success')}
      if(stopped(s)||s.craft.state.fuel_kg<=0&&(prior?.craft.state.fuel_kg??0)>0){
-       if(!stopped(prior)&&stopped(s))sound.current?.cue(s.air?.landed?'success':'warning')
+       if(!stopped(prior)&&stopped(s)||prior&&!lostHull(prior)&&lostHull(s))
+         sound.current?.cue(s.air?.landed&&!lostHull(s)?'success':'warning')
        cancel()
        if(stopped(s)&&!lifting.current){
          freeze()
@@ -751,6 +756,12 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
        predictor.send({kind:'plan',snapshot:live,spec:{...trial,assist:c.assist},revision:revision.current})
        due.current=active?stamp+(c.planning?ambient?180:480:ambient?350:1100):Infinity
      }
+     const settleEvery=loaded.current&&stopped(live)&&!lifting.current&&!document.hidden&&
+       (c.view==='flight'||c.view==='map')?debrisInterval(live):0
+     if(settleEvery){
+       settling=Math.min(.2,settling+dt)
+       if(settling>=settleEvery&&!sim.busy()&&sim.send({kind:'settle',dt:settling}))settling=0
+     }else settling=0
      if(!active){step=0;return}
      const keys=held.current
      const raising=keys.has('ShiftLeft')||keys.has('ShiftRight'),lowering=keys.has('ControlLeft')||keys.has('ControlRight')
