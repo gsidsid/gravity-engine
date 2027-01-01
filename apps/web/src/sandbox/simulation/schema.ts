@@ -207,7 +207,8 @@ export function validSave(data:unknown):data is Save{
  if(a?.ditching!==undefined&&(!validDitching(a.ditching)||a.rollout||s.vehicle!=='kestrel'||
    !a.environment?.water||a.environment.obstruction||a.landed!==a.ditching.settled||a.crashed!==a.ditching.capsized))return false
  if(a?.rollout!==undefined&&(!validRollout(a.rollout)||a.failed||a.landed||a.crashed||
-   s.vehicle!=='kestrel'||s.systems?.gear!==1||!worldFor(s)?.port))return false
+   s.vehicle!=='kestrel'||s.systems?.gear!==1||
+   (a.rollout.off_strip?!worldFor(s)?.globe||!a.environment||a.environment.water||a.environment.obstruction:!worldFor(s)?.port)))return false
  const f=a?.airframe
  // Saves from before the engine's air model list seven surfaces. A restored
  // flight trims its own again.

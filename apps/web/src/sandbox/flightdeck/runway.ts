@@ -25,6 +25,10 @@ export function thresholdFinal(theme: Theme, place: Place, southbound: boolean) 
   return {...threshold(theme,place,southbound,40),start:'final' as const,height:16}
 }
 export function runwayMark(air: Air, setup: Setup) {
+  if (air.rollout?.off_strip) {
+    const slide=Math.hypot(air.rollout.speed_m_s,air.rollout.side_m_s)
+    return slide>.5 ? 'SKIDDING · '+slide.toFixed(1)+' m/s' : 'HARD LANDING · CHECK GEAR'
+  }
   const site = worldFor(setup)
   if (!air.rollout || !site?.port) return
   const southbound = dot(local(air.state.position_m).north,surfaceVelocity(air.state)) < 0

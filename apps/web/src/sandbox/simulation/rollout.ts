@@ -7,6 +7,7 @@ import fields from './runways.json' with {type:'json'}
 
 /** Ground-relative readings. The strut and its rate continue through a save. */
 export type Rollout = {
+  off_strip?: boolean
   speed_m_s: number
   side_m_s: number
   sink_m_s: number
@@ -22,8 +23,10 @@ export type Rollout = {
 export function validRollout(v: Rollout) {
   const between = (n: number, lo: number, hi: number) => Number.isFinite(n) && n >= lo && n <= hi
   return !!v && typeof v==='object' &&
-    Object.keys(v).length === 8+Number('skid_m_s' in v)+Number('grip' in v) && typeof v.braking === 'boolean' &&
-    between(v.speed_m_s,-5,200) && between(v.side_m_s,-12,12) && between(v.sink_m_s,0,11) &&
+    Object.keys(v).length === 8+Number('skid_m_s' in v)+Number('grip' in v)+Number('off_strip' in v) &&
+    typeof v.braking === 'boolean' && (v.off_strip===undefined || typeof v.off_strip==='boolean') &&
+    (!v.off_strip || v.remaining_m===0 && Math.hypot(v.speed_m_s,v.side_m_s)<=11.000001) &&
+    between(v.speed_m_s,v.off_strip?-11:-5,200) && between(v.side_m_s,-12,12) && between(v.sink_m_s,0,11) &&
     (v.skid_m_s===undefined || between(v.skid_m_s,0,11) && Math.hypot(v.sink_m_s,v.skid_m_s)<=11.000001) &&
     (v.grip===undefined || between(v.grip,0,1)) &&
     between(v.remaining_m,0,3000) && between(v.load,0,6) &&
@@ -54,8 +57,9 @@ export const runway = (theme: Theme) =>
 export function runwayFlight(t: Tick, clearance: number) {
   const a=t.air, env=a?.environment
   if (!a || !env || env.water || env.obstruction || a.failed || a.crashed ||
-      t.setup.vehicle!=='kestrel' || t.systems?.gear!==1 || !t.systems.switches.down ||
-      Math.abs((a.ground_m??0)-180)>=.15 || clearance>48) return false
+      t.setup.vehicle!=='kestrel' || t.systems?.gear!==1 || !t.systems.switches.down || clearance>48) return false
+  if (a.rollout?.off_strip) return t.setup.globe===true && clearance<.12
+  if (Math.abs((a.ground_m??0)-180)>=.15) return false
   const world=worldFor(t.setup)
   if (!world?.port) return false
   const [x,z]=env.offset_m, {edge,threshold,shoulder,overrun}=runway(world.theme)
@@ -117,7 +121,7 @@ export function wheelPose(pose: Pose, craft: State, wheels: Rollout, axes: Tripl
   // 11.25 m wheelbase and 26 degree maximum nose-wheel lock. At speed,
   // progressively limit steering to the lateral grip left under braking.
   const lateral = (wheels.braking ? 2.5 : 4.3) * clamp(wheels.load,.1,1) * (wheels.grip??1)
-  const yaw = axes[1]*Math.min(speed*Math.tan(.454)/11.25,.47,lateral/Math.max(1,speed))
+  const yaw = wheels.off_strip ? 0 : axes[1]*Math.min(speed*Math.tan(.454)/11.25,.47,lateral/Math.max(1,speed))
   const pitch = Math.asin(clamp(dot(nose,up),-1,1))
   const bank = Math.atan2(dot(right,up),dot(roof,up))
   // Ease off the rotation moment as the tyres unload. Feeding full

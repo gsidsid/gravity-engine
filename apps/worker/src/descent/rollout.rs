@@ -51,6 +51,8 @@ pub(super) struct Command {
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Contact {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off_strip: bool,
     pub speed_m_s: f64,
     pub side_m_s: f64,
     pub sink_m_s: f64,
@@ -71,8 +73,11 @@ fn healthy() -> f64 {
 
 impl Contact {
     fn valid(self) -> bool {
-        (-5. ..=200.).contains(&self.speed_m_s)
-            && self.side_m_s.abs() <= 12.
+        (if self.off_strip {
+            self.speed_m_s.hypot(self.side_m_s) <= LIMIT && self.remaining_m == 0.
+        } else {
+            (-5. ..=200.).contains(&self.speed_m_s)
+        }) && self.side_m_s.abs() <= 12.
             && self.sink_m_s >= 0.
             && self.skid_m_s >= 0.
             && self.sink_m_s.hypot(self.skid_m_s) <= LIMIT
@@ -97,7 +102,26 @@ impl Axes {
         let forward = up.cross(&right);
         Self { up, forward, right }
     }
+
+    // Plane through the fore and aft trucks of the deployed Kestrel.
+    // Ordinary terrain can be slightly inclined. A ledge or an obstacle
+    // under even one axle cannot carry the body as a single spring.
+    fn plane(&self, offsets: [f64; 4]) -> Option<Vec3> {
+        let [fl, fr, al, ar] = offsets;
+        let along = ((fl + fr) - (al + ar)) / (2. * 11.25);
+        let across = ((fr - fl) / 4.7 + (ar - al) / 9.1) * 0.5;
+        if along.hypot(across) > 0.075
+            || TRUCKS.iter().zip(offsets).any(|([x, z], h)| {
+                (h - x * along - z * across).abs() > STROKE * 0.5 || h.abs() > STROKE
+            })
+        {
+            return None;
+        }
+        Some((self.up - self.forward * along - self.right * across).normalize())
+    }
 }
+
+const TRUCKS: [[f64; 2]; 4] = [[6.15, -2.35], [6.15, 2.35], [-5.1, -4.55], [-5.1, 4.55]];
 
 impl Strip {
     fn painted(&self, [x, z]: [f64; 2]) -> bool {
@@ -124,7 +148,15 @@ impl Contact {
         let frequency = 13.;
         // Worn mounts provide less preload. The intact trucks take
         // the load, leaving less spare travel on the damaged side.
-        let rest = (acceleration - G * self.grip).max(0.) / (frequency * frequency);
+        // The static parked pose includes the standing preload. Blend
+        // to it as the short slide stops, before handing off to VTOL.
+        let rolling = if self.off_strip {
+            self.speed_m_s.hypot(self.side_m_s).min(1.)
+        } else {
+            1.
+        };
+        let preload = G * (1. - rolling * (1. - self.grip));
+        let rest = (acceleration - preload).max(0.) / (frequency * frequency);
         let d = self.stroke_m - rest;
         let v = self.stroke_m_s + frequency * d;
         let decay = (-frequency * dt).exp();
@@ -139,6 +171,14 @@ impl Contact {
     // packs. Bound each impulse by the slip so a stopped wheel cannot
     // reverse the aircraft. Resistance is proportional to wheel load.
     fn tyres(&self, normal: f64, grip: f64, shoulder: bool) -> (f64, f64) {
+        if self.off_strip {
+            // No taxiway is inferred from a field or pad. Sliding a loaded
+            // wheel through soil scrubs energy in both horizontal axes.
+            let speed = self.speed_m_s.hypot(self.side_m_s);
+            let drag = 0.23 + grip * self.grip * if self.braking { 0.46 } else { 0.13 };
+            let share = (normal * drag / speed.max(1e-9)).min(1.);
+            return (-self.speed_m_s * share, -self.side_m_s * share);
+        }
         // A failed truck can drag on the pavement but no longer steers
         // or adds brake torque. The surviving trucks retain their brakes.
         let scrape = normal * 0.13 * (1. - self.grip);
@@ -167,6 +207,33 @@ impl Descent<'_> {
         )
     }
 
+    fn field_plane(
+        &self,
+        world: &World,
+        s: Snapshot,
+        center: &Ground,
+    ) -> Result<Option<Vec3>, String> {
+        let position = s.body.r_m;
+        let frame = Axes::new(self.nose, position);
+        let clear = |g: &Ground| !g.water && !g.obstruction && g.normal.dot(&frame.up) > 0.99;
+        if !clear(center) {
+            return Ok(None);
+        }
+        let mut h = [0.; 4];
+        for (i, [x, z]) in TRUCKS.iter().copied().enumerate() {
+            let at = position + frame.forward * x + frame.right * z;
+            // Full support checks include walls, even if the flying body
+            // uses a separate convex sweep. Only surveyed load-bearing
+            // decks in the interior of a roof have obstruction=false.
+            let g = world.support_for(at, self.epoch + s.elapsed, self.kit.height(-at))?;
+            if !clear(&g) {
+                return Ok(None);
+            }
+            h[i] = g.height - center.height;
+        }
+        Ok(frame.plane(h))
+    }
+
     pub(super) fn rollout(&self, q: &Input, s: &mut Snapshot) -> Result<Option<Contact>, String> {
         let (Some(cmd), Some(world), Some(key)) = (q.wheels, &self.world, q.world) else {
             return Ok(None);
@@ -175,7 +242,10 @@ impl Descent<'_> {
         if cmd.prior.is_some_and(|v| !v.valid()) || mounts.iter().any(|v| !(0. ..=1.).contains(v)) {
             return Err("invalid wheel contact".into());
         }
-        if !key.port || !matches!(q.drive, Drive::Kestrel) || !self.kit.ready || q.support.is_none()
+        if !(key.port || key.globe)
+            || !matches!(q.drive, Drive::Kestrel)
+            || !self.kit.ready
+            || q.support.is_none()
         {
             return Ok(None);
         }
@@ -187,20 +257,44 @@ impl Descent<'_> {
         let up = position.normalize();
         let relative = self.relative(s.body);
         let pitch = self.nose.dot(&up);
-        let sink = -relative.dot(&up);
+        let field = prior.map_or(!key.port || !runway.painted(surface.offset), |v| {
+            v.off_strip
+        });
+        let mut normal = up;
+        if field {
+            // The normal VTOL envelope and all reference missions keep
+            // their old first-touch result. Only a harder globe landing
+            // on fully extended trucks may absorb energy here.
+            if !key.globe
+                || surface.water
+                || surface.obstruction
+                || (prior.is_none() && relative.norm() <= super::SPEED_LIMIT)
+                || relative.norm() > 16.
+                || self.kit.normal.dot(&up) < 0.99
+            {
+                return Ok(None);
+            }
+            let Some(axis) = self.field_plane(world, *s, &surface)? else {
+                return Ok(None);
+            };
+            normal = axis;
+        } else if !key.port || !runway.paved(&surface, relative.norm()) {
+            return Ok(None);
+        }
+        let sink = -relative.dot(&normal);
         // When rotating the nose up, the aft bogies can still touch a
         // few millimetres into the climb. The mass centre is *rising*.
         // The trucks remain the lowest support up to the tail-strike
         // angle (~25 degrees). Keep a margin below it even on takeoff.
         let rotating = sink < 0. && pitch > 0. && relative.dot(&self.nose) > 20.;
-        if !runway.paved(&surface, relative.norm())
-            || !(-0.07..=if rotating { 0.36 } else { 0.25 }).contains(&pitch)
+        let low_pitch = if field { -0.12 } else { -0.07 };
+        if !(low_pitch..=if rotating { 0.36 } else { 0.25 }).contains(&pitch)
             || self.kit.normal.dot(&up) < if rotating { 0.925 } else { 0.96 }
             || self.nose.cross(&self.kit.normal).dot(&up).abs() > 0.135
         {
             return Ok(None);
         }
-        let axes = Axes::new(self.nose, position);
+        let axes = Axes::new(self.nose, if field { normal } else { position });
         let speed = relative.dot(&axes.forward);
         let side = relative.dot(&axes.right);
         let south = Rotation::from_scaled_axis(self.pull.turn() * (self.epoch + s.elapsed))
@@ -222,8 +316,24 @@ impl Descent<'_> {
         // Slip inside the ordinary tracking envelope dissipates in the
         // tyres. Deliver only excess side energy to the airframe mounts.
         let track = (2.4 + 0.03 * speed).min(6.);
-        let skid = (side * side - track * track).max(0.).sqrt();
-        if prior.is_none() {
+        let skid = if field {
+            // Off-strip there is no protected high-speed rolling axis.
+            // Account for most of the tangent load on the mounts. The
+            // rest is dissipated during the short ground slide.
+            0.8 * speed.hypot(side)
+        } else {
+            (side * side - track * track).max(0.).sqrt()
+        };
+        if field {
+            if prior.is_none()
+                && (sink < -0.2 || sink.max(0.).hypot(skid) > LIMIT || speed.hypot(side) > 8.5)
+            {
+                return Ok(None);
+            }
+            if speed.hypot(side) > LIMIT || sink.abs() > LIMIT {
+                return Ok(None);
+            }
+        } else if prior.is_none() {
             let restart = s.elapsed == 0.
                 && relative.norm() < 0.25
                 && !cmd.brake
@@ -241,9 +351,15 @@ impl Descent<'_> {
         } else if !(-5. ..=200.).contains(&speed) || side.abs() > 12. || sink.abs() > LIMIT {
             return Ok(None);
         }
-        let remaining =
-            |z: f64| (runway.threshold - z * direction.signum()).clamp(0., 2. * runway.threshold);
+        let remaining = |z: f64| {
+            if field {
+                0.
+            } else {
+                (runway.threshold - z * direction.signum()).clamp(0., 2. * runway.threshold)
+            }
+        };
         let mut contact = prior.unwrap_or(Contact {
+            off_strip: field,
             speed_m_s: speed,
             side_m_s: side,
             sink_m_s: sink.max(0.),
@@ -287,15 +403,24 @@ impl Descent<'_> {
             if flow > 0. {
                 dt = dt.min(s.fuel / flow);
             }
-            let start = self.relative(s.body).dot(&s.body.r_m.normalize());
+            let start = self.relative(s.body).dot(&normal);
             let mut next = self.trial_powered(*s, dt, lit)?;
             let end = self.on_strip(world, next)?;
-            let axes = Axes::new(self.nose, next.body.r_m);
+            if field {
+                let Some(axis) = self.field_plane(world, next, &end)? else {
+                    *s = next;
+                    return Ok(None);
+                };
+                normal = axis;
+            } else {
+                normal = next.body.r_m.normalize();
+            }
+            let axes = Axes::new(self.nose, if field { normal } else { next.body.r_m });
             let velocity = self.relative(next.body);
             let vertical = velocity.dot(&axes.up);
             let supported = self.pull.r + end.height + self.kit.height(next.body.r_m);
             if next.failed()
-                || !runway.paved(&end, velocity.norm())
+                || !field && !runway.paved(&end, velocity.norm())
                 || (vertical > 0. && next.body.r_m.norm() > supported + super::SURFACE_EPS)
             {
                 *s = next;
@@ -322,6 +447,8 @@ impl Descent<'_> {
             *s = next;
             if contact.speed_m_s.hypot(contact.side_m_s) < 0.12
                 && contact.stroke_m_s.abs() < 0.12
+                // Velocity also crosses zero at peak compression.
+                && (!field || contact.stroke_m < 0.005)
                 && (!lit || self.command + self.kit.lift_n == 0.)
             {
                 s.body.v_m_s = self.pull.turn().cross(&s.body.r_m);
@@ -365,6 +492,49 @@ mod tests {
     }
 
     #[test]
+    fn field_contact_requires_a_broad_support_plane_and_slip_dies_in_both_directions() {
+        let ground = Axes::new(Vec3::x(), Vec3::y());
+        let ramp = TRUCKS.map(|[x, z]| 0.02 * x - 0.01 * z);
+        let expected = Vec3::new(-0.02, 1., 0.01).normalize();
+        assert!((ground.plane(ramp).unwrap() - expected).norm() < 1e-10);
+        // A rooftop edge, a local stone and a highly uneven surface.
+        for bad in [
+            [0., 0., -6., -6.],
+            [0., 0.23, 0., 0.],
+            [0.2, -0.2, -0.2, 0.2],
+        ] {
+            assert!(ground.plane(bad).is_none());
+        }
+        let mut c = Contact {
+            off_strip: true,
+            speed_m_s: -5.,
+            side_m_s: 3.,
+            sink_m_s: 6.,
+            skid_m_s: 0.,
+            grip: 0.7,
+            braking: false,
+            remaining_m: 0.,
+            load: 1.,
+            stroke_m: 0.,
+            stroke_m_s: 6.,
+        };
+        let (x, z) = c.tyres(1., 0.6, false);
+        assert!(x > 0. && z < 0. && x.hypot(z) < 1.);
+        c.braking = true;
+        assert!(c.tyres(1., 0.6, false).0 > x);
+        c.speed_m_s = 0.;
+        c.side_m_s = 0.;
+        for _ in 0..8 {
+            c.spring(G, 0.01);
+        }
+        assert!(c.stroke_m > 0.16);
+        for _ in 0..64 {
+            c.spring(G, 0.01);
+        }
+        assert!(c.stroke_m < 0.005);
+    }
+
+    #[test]
     fn runway_edges_and_friction_are_finite_and_symmetric() {
         for theme in [Theme::Alpine, Theme::Ice, Theme::Badlands] {
             let r = strip(theme);
@@ -375,6 +545,7 @@ mod tests {
             }
         }
         let mut c = Contact {
+            off_strip: false,
             speed_m_s: 82.,
             side_m_s: 0.,
             sink_m_s: 2.,
