@@ -116,9 +116,9 @@ async function brakeRun(speed, gas, rcs = true) {
 
 test('automatic braking from forward flight saves attitude gas while limiting stopping distance', async () => {
   const approach = await brakeRun(105, 100)
-  assert.ok(approach.left > 75 && approach.left < 100 && approach.distance < 875, JSON.stringify(approach))
+  assert.ok(approach.left > 85 && approach.left < 100 && approach.distance < 800, JSON.stringify(approach))
   const fast = await brakeRun(410, 100)
-  assert.ok(fast.left > 65 && fast.distance < 3100, JSON.stringify(fast))
+  assert.ok(fast.left > 80 && fast.distance < 2800, JSON.stringify(fast))
   const low = await brakeRun(105, 12)
   assert.ok(low.left > 5 && low.left < 12 && low.distance < 930, JSON.stringify(low))
 })

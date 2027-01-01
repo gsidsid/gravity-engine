@@ -142,6 +142,7 @@ export function dispatch(before:FlightState,p:Input){
  const want=controls.vertical??0
  const assist=held&&(s.hold||!!final||!!want)
  const authority=(hardware?.rcs_fraction??1)*Number(s.rcs&&pose.rcs_kg>0)
+ let poweredStop=0
  if(steady){
    const rate=pose.omega_rad_s
    const correct=(error:number,omega:number)=>{
@@ -159,13 +160,19 @@ export function dispatch(before:FlightState,p:Input){
      // to level before touchdown, at speed or on any pilot input.
      const braking=s.brake&&s.hold&&!final&&!want&&main===0&&!mag(p.axes)&&drive>0
      const fore=dot(flat,axis.nose)
-     const flare=braking?.15*smooth(2,10,h)*smooth(1.5,13,Math.abs(fore))*
-       (1-smooth(34,54,mag(flat)))*Math.sign(fore):0
+     // At approach speed the cruise angle puts almost all the weight on
+     // the wings. Level off to give the lift vanes some flow to steer.
+     // Keep wing support if the main feed is weak or nearly exhausted.
+     const hoverSeconds=craft.fuel_kg*engines.liftExhaust/(mass*9.81)
+     if(braking)poweredStop=smooth(10,14,drive*liftN/mass)*smooth(12,32,hoverSeconds)*
+       (1-smooth(110,160,Math.abs(speed)))
+     const flare=braking?.18*smooth(2,10,h)*smooth(1.5,13,Math.abs(fore))*
+       (1-smooth(31,50,mag(flat)))*Math.sign(fore):0
      const pitch=Math.asin(clamp(dot(axis.nose,up),-1,1))
      const lateral=dot(axis.right,up),top=dot(axis.roof,up)
      const roll=Math.atan2(lateral,top)
      if(!axes[0]&&Math.abs(dot(axis.nose,up))<.992)axes[0]=correct(roll,rate[0])
-     if(!axes[2])axes[2]=correct((final?0:cruise+flare)-pitch,rate[2])
+     if(!axes[2])axes[2]=correct((final?0:cruise*(1-poweredStop)+flare)-pitch,rate[2])
    }else{
      const along=dot(axis.nose,up)
      if(!axes[1])axes[1]=correct(-Math.atan2(dot(axis.right,up),along),rate[1])
@@ -253,12 +260,12 @@ export function dispatch(before:FlightState,p:Input){
      const speed=mag(flat)
      const close=1-smooth(2,6,speed)
      const approach=1-smooth(airControl.hoverMps,airControl.poweredBrakeMps,speed)
-     // Aim for 3.5 m/s² near hover, up to 8 m/s² on approach. Include
+     // Aim for 3.5 m/s² near hover, up to 8.9 m/s² on approach. Include
      // the horizontal components of lift thrust and measured drag. The
      // last few m/s need direct drift control in a crosswind. Protect
      // the last 5 kg for attitude control and guided manoeuvres.
      const airBrake=(air?.airframe?.drag_n??0)*dot(unit(air?.environment?.relative_air_m_s??flat),along)
-     const target=mix(3.5,8,smooth(35,85,speed))*mass
+     const target=mix(3.5,8+.9*poweredStop,smooth(35,85,speed))*mass
      const need=clamp(target-retarding-airBrake,0,limit)
      limit=mix(need*approach,limit,close)*smooth(5,20,pose.rcs_kg)
    }
