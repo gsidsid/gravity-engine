@@ -178,13 +178,19 @@ fn reconstruct(p: vec2i, uv: vec2f) -> Ray {
   if (surface) { return globe(Ray(light, info), uv, low, high, share); }
   if (low.a > .9995 && prior(uv).a > .9995) { return Ray(light, info); }
   let d = direction(uv);
-  let was = uniforms.before * vec4f(d + uniforms.went * closer, 0.);
+  // A sparse rim needs its neighbour's range. Inside a bank, reproject
+  // the actual column using the same front and mean as the flight camera.
+  // Otherwise a single near wisp can move a whole 3×3 footprint with it.
+  let point = distanceToCloud(info, max(.002, body));
+  let anchor = mix(closer, 1. / point, smoothstep(.08, .8, body));
+  let was = uniforms.before * vec4f(d + uniforms.went * anchor, 0.);
   let ndc = was.xy / max(1e-6, was.w);
   if (was.w <= 0. || any(abs(ndc) >= vec2f(1.))) { return Ray(light, info); }
   let seat = ndc * .5 + .5;
   let still = uniforms.before * vec4f(d, 0.);
   let drift = (seat * 2. - 1. - still.xy / max(1e-6, still.w)) * .5 * vec2f(textureDimensions(oldLight));
-  let rush = smoothstep(7., 28., length(drift)) * step(.002, body);
+  let pixels = length(drift);
+  let rush = smoothstep(4., 18., pixels) * smoothstep(.002, .04, body);
   soft /= weight;
   light = mix(light, soft, rush);
 
@@ -198,7 +204,15 @@ fn reconstruct(p: vec2i, uv: vec2f) -> Ray {
   let delta = max(max(apart.r, apart.g), max(apart.b, apart.a));
   kept = mix(kept, light, min(1., smoothstep(.02, .2, delta) + .7 * rush));
   let travel = length(uniforms.went);
-  if (local && uniforms.known > .5) { share = mix(share, .25, smoothstep(.015, .035, travel)); }
+  if (local && uniforms.known > .5) {
+    // A vertical descent can move the eye tens of metres while a distant
+    // bank barely moves across the image. Keep its reprojected samples.
+    // Refresh quickly on disocclusion, close passes and large parallax.
+    let edge = smoothstep(.08, .25, abs(old.a - light.a));
+    let near = smoothstep(.03, .10, travel * anchor);
+    let uncertain = max(max(edge, near), smoothstep(3., 14., pixels));
+    share = mix(share, .25, smoothstep(.015, .035, travel) * uncertain);
+  }
   let icy = smoothstep(.5, .95, select(0., info.g, local) / max(.001, 1. - light.a)) * smoothstep(.002, .02, travel);
   kept = mix(kept, soft, icy);
   light = mix(light, soft, icy);

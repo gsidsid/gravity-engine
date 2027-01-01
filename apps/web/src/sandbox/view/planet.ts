@@ -596,7 +596,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
           ? advection.set(...travel).scaleInPlace(0.001)
           : advection.set(...wind).scaleInPlace(seconds * 0.001),
       )
-      lens.set(origin.x - advection.x, height * 0.001, origin.y - advection.z)
+      // Reprojection follows columnAt's advected origin in all three axes.
+      lens.set(origin.x - advection.x, height * 0.001 - advection.y, origin.y - advection.z)
     } else body.z = middle.z = kind.w = report.w = icy = 0
     toSun.copyFrom(sun)
     aloft = height

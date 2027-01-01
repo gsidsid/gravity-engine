@@ -129,7 +129,22 @@ if (process.argv.includes('--gpu'))
       }
       const closing = []
       for (const metres of [0, 12, 25, 48]) closing.push(await between(metres))
+      // A distant, opaque deck translates directly along the central ray.
+      // Its adjacent observations have different illumination and agree on
+      // occupancy. Keep history between fresh phases unless the front is near.
+      async function alongRay(metres, range) {
+        row(0, [10, 0], [220, 0])
+        row(1, [174, 0])
+        row(2, [range, 255, range], [range, 255, range])
+        row(3, [range, 255, range])
+        render(0, metres / 1000, 0)
+        return (await fx.read(0, { x: 1, y: 1, width: 1, height: 1 }))[0]
+      }
+      const stable = await alongRay(0, 240)
+      const distant = await alongRay(25, 240)
+      const closeUp = await alongRay(25, 18)
       const result = {
+        stable, distant, closeUp,
         shadeAtRim,
         openSky,
         sideways,
@@ -152,6 +167,9 @@ if (process.argv.includes('--gpu'))
       fx.dispose()
       return result
     }, cloudBlock)
+    assert.equal(rows.stable, 174)
+    assert.equal(rows.distant, rows.stable)
+    assert.ok(rows.closeUp < rows.distant - 20)
     assert.deepEqual(rows.sideClear, rows.after)
     const [stationary, cruise, brisk, rush] = rows.closing
     assert.equal(stationary, 0)
