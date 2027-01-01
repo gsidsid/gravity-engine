@@ -23,6 +23,9 @@ During flight press **F2** or select **World** to jump. **Use ship position** se
 | Start | Location |
 | --- | --- |
 | [Rainy island approach](http://127.0.0.1:5188/sandbox.html?start=air&at=-0.8,1.88,133&heading=278&time=09:00) | The natural coast, 133 m above the waves facing west. The first shore is about 1.4 km away. |
+| [Mountain meadow](http://127.0.0.1:5188/sandbox.html?start=air&at=38.182437,134.500705,450&heading=90&time=09:00&weather=0) | The rolling valley in morning sun. High meadow is still available separately. |
+| [Forest lake](http://127.0.0.1:5188/sandbox.html?start=air&at=49.076256,-13.622513,24&heading=0&time=09:00&weather=0) | Look across the water at the skyline. Descend toward the lake to see the lift engines disturb the surface. |
+| [Estuary](http://127.0.0.1:5188/sandbox.html?flight=marsh) | Watch the changing water depth and the flooded banks. Try it again in heavy rain. |
 | [Copper C4 at midnight](http://127.0.0.1:5188/sandbox.html?start=landed&at=25.8012,36.3046,0&stand=C4&time=00:00&weather=0) | A clear night in the capital berth. |
 | [Frost terminal in snow](http://127.0.0.1:5188/sandbox.html?start=air&at=-71.1587,-144.3314,370&day=78&time=12:00&weather=90) | Southern summer, locally noon, 370 m above P1. |
 | [Forest from orbit](http://127.0.0.1:5188/sandbox.html?start=orbit&at=49.0764,-13.6179,200000&time=17:00) | Circular orbit at 200 km. Address heights are always in metres. |
@@ -43,6 +46,7 @@ The six switches between the canopy lights also appear beside the fuel gauges in
 | I / K · J | Climb / descend · switch flight mode on or off |
 | N · B | Toggle RCS jets · velocity brake |
 | G · L | Toggle landing gear · landing lights |
+| Y | Silence or rearm the indicated alarms in the cockpit |
 | T · R | Toggle rotational damping · steer toward the cyan marker of a loaded burn |
 | V | Open or close the [path planner](maneuvers.md) |
 | M · 3 · 4 · 1 | Orbit · Shipyard · Thermal lab · Flight |
@@ -51,13 +55,21 @@ The six switches between the canopy lights also appear beside the fuel gauges in
 
 The gold wings are fixed to your nose. The green circle marks your velocity, the crossed circle its opposite. Pink points to Meridian. A chevron at the rim means the direction is behind you. The globe is also a stick. Drag on it to steer, which resumes a paused flight.
 
+**Master warning and caution** sit on the overhead panel under the switches. The upper line gives the highest priority condition. A brief caution stays readable for at least 4.5 seconds. **Clear** means the condition has passed. Select **Silence** or press **Y** in the cockpit to acknowledge the indicated warnings for one real minute, even if one clears and returns. Press again to rearm. A new hazard or a more serious fuel warning can sound immediately. In chase view the canopy muffles the chimes. Switch to the cockpit to read or silence them.
+
 ## Landing and saving
 
-Kestrel has wings, elevons and rudders sized from its hull in the shipyard. Steering depends on air density, speed and the angle of the airflow. RCS jets help when the air thins, the ship slows or it flies tail first. With **T** off the surfaces follow the stick directly. Raise the nose too far and the wings stall. Cancel sideways drift before touchdown. Aim for under 5 m/s total speed and within 15° of level.
+Kestrel has wings, elevons and rudders sized from its hull in the shipyard. Steering depends on air density, speed and the angle of the airflow. RCS jets help when the air thins, the ship slows or it flies tail first. With **T** off the surfaces follow the stick directly. Raise the nose too far and the wings stall. For a vertical landing cancel sideways drift before touchdown. Aim for under 5 m/s total speed and within 15° of level.
 
 The main engines and the downward lift engines share the main fuel tank. **RCS jets** draw from a separate 100 kg tank for turning and fine translation. The **velocity brake** uses drag and steers the lift engines first. In the atmosphere it eases off automatic RCS trim below 20 kg and leaves the last 5 kg for steering and guided maneuvers. Allow extra room to stop when the tank is low. The lift engines can still brake a hover with RCS off or empty.
 
 For a landing without RCS, leave **Level** on (**U**) and keep the lift engines running with **Alt hold** (**O**) or a climb or descent command. **Lift** on the Level switch means the four downward engines are balancing pitch and roll. They need main fuel and some throttle to spare. The stick takes priority on the axis you move. Turn on **Brake** (**B**) to slow sideways drift and lower the **Gear** (**G**) before descending. Level by itself does not command lift or steer your heading.
+
+**Runway landing.** In **World** choose **Copper terminal**, **Airborne**, then **Runway 17** under **Stand**. Start the flight and hold **K** until the wheels touch. Release **K** at **Rolling** and press **B** to brake. The wheels resist sideways slip and the brakes slow the roll along with air drag. Use small **A** and **D** corrections. Approaching across the strip or with a high sink rate can wreck the gear. At rest, choose **Takeoff roll** if the ship is lined up and the strip ahead is clear. Pull back with **S** around 65 m/s. **Enter** cuts takeoff power.
+
+**Water landing.** In **World** choose **Equatorial ocean**, **Airborne**, then **Ditching** under **Approach**. Resume at idle. The starting speed is 36 m/s with the gear up and the nose 6° high. Keep the wings level and the nose aligned with the direction of travel. A wingtip, lowered gear or a steep drop into a rising wave can turn a gentle slide into a breakup. In very shallow water follow the shallows advisory and settle slowly onto the bed. A floating Kestrel with enough lift can take off again.
+
+**Damage.** Check **Flight systems** after a strike. Losing a wing also costs its aerodynamic surfaces and any equipment mounted there. An engine cut loose under power can run on the fuel that went with it. Pieces keep tumbling and can hit each other or the ship, even after landing. Level and altitude hold use the remaining controls. They can run out of authority. Losing the hull, cockpit, a main tank or all the main engines ends the flight. The result records the moment of failure while the wreckage continues to move.
 
 Watch the deck, supports and overhead girders as you fly beneath elevated streets. Banked wings and the dorsal fin need extra headroom. The three ports use simplified collision volumes, so allow a margin around the visible structure. Small fixtures, moving cranes and cargo traffic are scenery. Up to nine cargo craft fly over each port. Their routes depend on the site plan and the simulation clock.
 

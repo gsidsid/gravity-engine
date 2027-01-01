@@ -37,9 +37,21 @@ try{
   // audio context in place and mute only at the browser device.
   await page.addInitScript(()=>{
     const start = OscillatorNode.prototype.start
+    const connect = AudioNode.prototype.connect
+    const path = new WeakMap()
+    AudioNode.prototype.connect=function(node,...args){
+      path.set(this,node)
+      return connect.call(this,node,...args)
+    }
     window.tones=[]
     OscillatorNode.prototype.start=function(...args){
       window.tones.push(this.frequency.value)
+      if(this.frequency.value===660){
+        const filter=path.get(path.get(this)),bus=path.get(filter)
+        if(filter instanceof BiquadFilterNode&&bus instanceof GainNode){
+          window.alarmPath=()=>({cutoff:filter.frequency.value,amount:bus.gain.value})
+        }
+      }
       return start.call(this,...args)
     }
   })
@@ -231,15 +243,22 @@ try{
       await wait('band','ship')
       assert.equal(await page.locator('.flight-alerts').count(),0)
       await key('y')
+      assert.equal(await page.evaluate(()=>window.tones.filter(v=>v===660).length),0)
+      await click('Resume flight')
+      await page.waitForFunction(()=>window.tones.includes(660)&&window.tones.includes(440))
+      await page.waitForFunction(()=>window.alarmPath?.().cutoff<1000)
+      const outside=await page.evaluate(()=>window.alarmPath())
+      assert.ok(outside.amount>0&&outside.amount<.12)
       await click('Cockpit')
       await wait('band','cockpit')
+      await page.waitForFunction(()=>window.alarmPath().cutoff>5000&&window.alarmPath().amount>1)
+      const inside=await page.evaluate(()=>window.alarmPath())
+      assert.ok(inside.amount>10*outside.amount)
+      console.log('Alarm bus, exterior and cockpit',outside,inside)
       await page.locator('[data-warning=reserve]').waitFor({state:'attached'})
       await page.locator('[data-warning=low]').waitFor({state:'attached'})
       await usable('Silence alarms')
       await shot('low-fuel')
-      assert.equal(await page.evaluate(()=>window.tones.filter(v=>v===660).length),0)
-      await click('Resume flight')
-      await page.waitForFunction(()=>window.tones.includes(660)&&window.tones.includes(440))
       await click('Silence alarms')
       await page.locator('.flight-alerts[data-muted=true]').waitFor()
       await click('Cockpit')
