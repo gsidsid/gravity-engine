@@ -7,9 +7,9 @@ import { after, test } from 'node:test'
 import { initSync, hardware, steer, airframe } from '../src/pkg/gravity.js'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { airframeOf } from '../src/sandbox/simulation/airModel.ts'
-import { mag, sub, dot, body, zero } from '../src/sandbox/simulation/frames.ts'
+import { mag, sub, dot, body, scale, zero } from '../src/sandbox/simulation/frames.ts'
 import { dryOf, PODS, preset, saveFrame, validSave, canDepart } from '../src/sandbox/simulation/schema.ts'
-import { installation, powered, valvePowers, wrench, kestrel, separation } from '../src/sandbox/simulation/installation.ts'
+import { installation, powered, valvePowers, wrench, kestrel, separation, translate, trimPorts } from '../src/sandbox/simulation/installation.ts'
 import { damageReport } from '../src/sandbox/avionics/damage.ts'
 import { flightMonitor } from '../src/sandbox/avionics/alerts.ts'
 
@@ -138,6 +138,47 @@ test('shearing one engine removes its load path, local jets, wing, fin and hinge
   }
   assert.ok(profile.couples[0].flow<.5&&mag(profile.couples[0].force)>1000)
   assert.equal(harm(17,1e7,h).shed,h.shed)
+})
+
+test('mounted translation shares the gas cut with attitude jets and respects the remaining lever arms',()=>{
+  assert.equal(trimPorts.length,4)
+  const intact=wrench(trimPorts,[1,1,1,1],zero)
+  near(mag(intact.torque),0);near(mag(intact.force),16000)
+  for(const id of [17,18]){
+    const hardware=harm(id,1e7)
+    const profile=installation(frame,hardware,dry,12500)
+    const {power,response}=translate(profile,[20000,0,0])
+    near(power.reduce((s,p)=>s+p,0),3)
+    assert.equal(power[trimPorts.findIndex(p=>p.part===id)],0)
+    near(mag(response.force),12000)
+    assert.ok(mag(response.axis)>.001)
+    const gas=.001
+    const q={attitude_xyzw:[0,0,0,1],omega_rad_s:zero,axes:[1,0,0],assist:false,step_s:.02,
+      rcs_kg:gas,trim:response,couples:profile.couples}
+    const end=JSON.parse(steer(JSON.stringify(q)))
+    const roll=profile.couples[0],burn=gas/(roll.flow+response.flow)
+    near(end.rcs_kg,0)
+    near(end.trim_duty*q.step_s,burn)
+    near(end.jets[0]*q.step_s,burn)
+    end.omega_rad_s.forEach((w,i)=>near(w,(roll.axis[i]+response.axis[i])*burn))
+  }
+})
+
+test('a velocity brake command in orbit cannot draw thrust from a severed manifold',async()=>{
+  const base=await request({kind:'reset',setup:{...preset('raise'),vehicle:'kestrel'}})
+  const drift=scale(body(base.pose).nose,-20)
+  const brake={...base.systems,switches:{...base.systems.switches,brake:true},drift}
+  const rates=[]
+  for(const id of [17,18]){
+    const t=await restore({...base,systems:brake,hardware:harm(id,1e7)})
+    const next=await fire(.05,zero,0)
+    const power=next.actuators.outlets.trim
+    assert.equal(power[trimPorts.findIndex(p=>p.part===id)],0)
+    near(mag(next.actuators.trim),.75)
+    near(t.pose.rcs_kg-next.pose.rcs_kg,.05*12000/4100)
+    rates.push(next.pose.omega_rad_s[1])
+  }
+  assert.ok(rates[0]*rates[1]<0)
 })
 
 test('a missing jet partner changes trajectory and consumes only available gas',()=>{

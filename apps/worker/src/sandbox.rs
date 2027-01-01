@@ -591,6 +591,9 @@ struct Pilot {
     /// Signed valve groups +X,-X,+Y,-Y,+Z,-Z. Omitted for the stock
     /// balanced installation, for which an analytic solution suffices.
     couples: Option<[Couple; 6]>,
+    /// The translation manifolds share the attitude valves' gas supply.
+    /// Their requested opening is already reflected in this response.
+    trim: Option<Couple>,
 }
 
 fn full_authority() -> f64 {
@@ -605,12 +608,14 @@ struct Attitude {
     jets: [f64; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     jet_force_n: Option<Vec3>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trim_duty: Option<f64>,
 }
 
 /// Attitude servos can only request real jets, including after failure.
 /// Integrate their translation, fuel and moments over the same valve times.
 fn mounted(p: &Pilot, groups: &[Couple; 6]) -> Result<Attitude, String> {
-    if groups.iter().any(|g| {
+    if groups.iter().chain(&p.trim).any(|g| {
         g.axis.norm() > 1000. || g.force.norm() > 500_000. || !(0. ..=100.).contains(&g.flow)
     }) {
         return Err("invalid jet installation".into());
@@ -620,6 +625,7 @@ fn mounted(p: &Pilot, groups: &[Couple; 6]) -> Result<Attitude, String> {
     let mut fuel = p.rcs_kg;
     let mut open = Vec3::zeros();
     let mut impulse = Vec3::zeros();
+    let mut trimmed = 0.;
     let steps = (p.step_s * 120.).ceil().max(1.) as usize;
     let dt = p.step_s / steps as f64;
     let external = Vec3::from(p.air_rad_s2) * (dt * 0.5);
@@ -660,7 +666,18 @@ fn mounted(p: &Pilot, groups: &[Couple; 6]) -> Result<Attitude, String> {
             delta += group.axis * duty;
             flow += group.flow * duty;
         }
+        // The regulator sets the openings. All commanded valves then
+        // experience the same physical feed cut, including a partial step.
+        if let Some(trim) = &p.trim
+            && trim.flow > 0.
+        {
+            delta += trim.axis;
+            flow += trim.flow;
+        }
         let hot = if flow > 0. { dt.min(fuel / flow) } else { 0. };
+        if p.trim.as_ref().is_some_and(|t| t.flow > 0.) {
+            trimmed += hot;
+        }
         let next = omega + delta * hot;
         // Handle the last fraction of a burn and its ballistic remainder.
         attitude *= Rotation::from_scaled_axis((omega + next) * (hot * 0.5));
@@ -679,6 +696,7 @@ fn mounted(p: &Pilot, groups: &[Couple; 6]) -> Result<Attitude, String> {
         rcs_kg: fuel,
         jets: (open / p.step_s).map(|v| v.clamp(-1., 1.)).into(),
         jet_force_n: Some(impulse / p.step_s),
+        trim_duty: p.trim.as_ref().map(|_| (trimmed / p.step_s).min(1.)),
     })
 }
 
@@ -691,7 +709,8 @@ pub fn steer(input: &str) -> Result<String, String> {
         return Err("oversize steering command".into());
     }
     let p: Pilot = serde_json::from_str(input).map_err(|e| e.to_string())?;
-    if !near_unit(p.attitude_xyzw)
+    if p.trim.is_some() && p.couples.is_none()
+        || !near_unit(p.attitude_xyzw)
         || !p.omega_rad_s.iter().all(|x| x.abs() <= 4. * TAU)
         || !p.axes.iter().all(|x| x.abs() <= 1.)
         || !(0. ..=1.).contains(&p.authority)
@@ -773,6 +792,7 @@ pub fn steer(input: &str) -> Result<String, String> {
     pose.renormalize();
     let out = Attitude {
         jet_force_n: None,
+        trim_duty: None,
         attitude_xyzw: if p.step_s == 0. {
             p.attitude_xyzw
         } else {

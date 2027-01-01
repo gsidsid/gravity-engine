@@ -23,7 +23,7 @@ export type Instruments={
 }
 export type Nozzles={main:number,ventral:number,trim:Triple,vanes:[number,number],balance?:Balance,
   /** Actual fractions by installation, in drives, motors and layout order. */
-  outlets?:{main:number[],lift:number[],jets:number[]}}
+  outlets?:{main:number[],lift:number[],jets:number[],trim?:number[]}}
 export type Propulsion={
  attitude_xyzw:Pose['attitude_xyzw'],belly:boolean,extension:number,ventral:number,trim_n:Triple,vanes:[number,number]
  jet_force_n?:Triple

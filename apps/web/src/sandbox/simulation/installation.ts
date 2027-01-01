@@ -22,6 +22,8 @@ export type Installation = {
   main:Mount[]
   lift:Mount[]
   attitude:Thruster[]
+  /** Parallel translation jets with vectorable outlets. */
+  trim?:Mount[]
   fuel:Reservoir[]
 }
 export type Allocation = NonNullable<Nozzles['outlets']>
@@ -44,6 +46,14 @@ const attitude:Thruster[]=ports.map(p=>{
     at_m:arm,force_n:scale(direction,rated),exhaust_m_s:rated*count/.5,command:p.command}
 })
 
+// Opposing housings also contain the four translation manifolds. Their
+// vectorable ports all point along the requested translation. The four
+// moment arms sum to zero only with a complete, balanced installation.
+export const trimPorts:Mount[]=ports.filter(p=>p.command[1]!==0).map(p=>({
+  part:p.mount[0]<0?side(p.mount[2]):5,at_m:p.mount,
+  force_n:[engines.trimN/4,0,0],exhaust_m_s:engines.trimExhaust,
+}))
+
 /** A design can put any nozzle on any part. The two feed tanks and small
  * local header tanks equalize in flight. A separation partitions the
  * existing propellant once, proportional to connected tank capacity. */
@@ -52,7 +62,7 @@ export const kestrel:Installation={
     force_n:[engines.mainN*r*r/area,0,0],exhaust_m_s:engines.mainExhaust})),
   lift:landingGeometry.motors.map(p=>({part:p[0]>0?3:2,at_m:[...p],
     force_n:[0,engines.liftN/landingGeometry.motors.length,0],exhaust_m_s:engines.liftExhaust})),
-  attitude,
+  attitude,trim:trimPorts,
   fuel:[{part:2,share:.4925},{part:3,share:.4925},...([0,...nacelleIds].map(part=>({part,share:.005})))],
 }
 
@@ -109,7 +119,7 @@ export function geometry(frame:Airframe,levels:Level[],dry:number,wet:number):Ge
 
 export const acceleration=(rotational:Triple,torque:Triple):Triple=>torque.map((t,i)=>t/rotational[i]) as Triple
 export type Couple={axis:Triple,force:Triple,flow:number}
-export type Damage = Geometry & {main:number[],lift:number[],jets:number[],servos:number[],couples:Couple[],liftReserve:number}
+export type Damage = Geometry & {main:number[],lift:number[],jets:number[],trim:number[],servos:number[],couples:Couple[],liftReserve:number}
 const mean=(mounts:Mount[],powers:number[])=>{
   let available=0,total=0
   for(let i=0;i<mounts.length;i++){
@@ -128,6 +138,7 @@ export function installation(frame:Airframe,hardware:Hardware|undefined,dry:numb
   const own=(m:Mount)=>strength(levels,m.part)
   const main=design.main.map(own)
   const jets=design.attitude.map(own)
+  const trim=design.trim?.map(own)??[]
   const lift=design.lift.map(m=>Math.min(own(m),hardware!.pod.integrity))
   const servos=frame.parts.flatMap((p,i)=>p.hinge?[Math.min(strength(levels,i),p.on===undefined?1:strength(levels,p.on))]:[])
   const correction=inertia(wet+dry*(hardware!.shed??0))/datum
@@ -136,7 +147,20 @@ export function installation(frame:Airframe,hardware:Hardware|undefined,dry:numb
     const load=wrench(design.attitude,group,mass.center)
     return {axis:acceleration(mass.rotational,scale(load.torque,correction)),force:scale(load.force,correction),flow:load.flow}
   })
-  return {...mass,main,lift,jets,servos,couples,liftReserve:mean(design.lift,lift)}
+  return {...mass,main,lift,jets,trim,servos,couples,liftReserve:mean(design.lift,lift)}
+}
+
+/** Translate in the requested body direction. An off-centre resultant
+ * turns the ship too. A missing manifold consumes no gas. */
+export function translate(profile:Damage,requested:Triple,design=kestrel){
+  const ports=design.trim??[]
+  const rating=ports.reduce((sum,p)=>sum+mag(p.force_n),0)
+  if(!rating||!mag(requested))return
+  const demand=clamp(mag(requested)/rating)
+  const power=profile.trim.map(limit=>limit*demand)
+  const {force,torque,flow}=wrench(ports,power,profile.center,unit(requested))
+  const response:Couple={force,axis:acceleration(profile.rotational,torque),flow}
+  return {power,response}
 }
 
 export function valvePowers(jets:Triple,profile?:Damage,design=kestrel){

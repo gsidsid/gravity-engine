@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {detached} from './fragments.ts'
 import {ditchCommand,ditchControls,ditchPose} from './ditching.ts'
-import {installation,kestrel,powered,separation,valvePowers,type Damage} from './installation.ts'
+import {installation,kestrel,powered,separation,translate,valvePowers,type Damage,type Couple} from './installation.ts'
 import {upgradeHardware,type Debris} from './debris.ts'
 import {surfaceHit} from './surfaceImpact.ts'
 import {contactPose,wheelControls,wheelPose,wheelCommand,runwayStart} from './rollout.ts'
@@ -561,14 +561,14 @@ function vacuumTime(setup:Setup,f:Flight,power:number){
  return v<0?2*room/(root-v):(v+root)/g
 }
 type LiftTurn={acceleration:Triple,seconds:number}
-type Turn=Pose&{jet_force_n?:Triple}
-function rotate(pose:Pose,q:Pilot,dt:number,authority=1,air_rad_s2:Triple=zero,lift?:LiftTurn,profile?:Damage):Turn{
+type Turn=Pose&{jet_force_n?:Triple,trim_duty?:number}
+function rotate(pose:Pose,q:Pilot,dt:number,authority=1,air_rad_s2:Triple=zero,lift?:LiftTurn,profile?:Damage,trim?:Couple):Turn{
  if(!dt)return pose
  // The integrator applies external moments either side of an RCS burn.
  // Limit the lift impulse to the main feed's actual powered interval.
  if(lift)air_rad_s2=add(air_rad_s2,scale(lift.acceleration,Math.min(1,lift.seconds/dt)))
  const {attitude_xyzw,omega_rad_s,rcs_kg}=pose
- const next=JSON.parse(steer(JSON.stringify({attitude_xyzw,omega_rad_s,rcs_kg,step_s:dt,axes:q.axes,assist:q.assist,authority,air_rad_s2,couples:profile?.couples}))) as Turn
+ const next=JSON.parse(steer(JSON.stringify({attitude_xyzw,omega_rad_s,rcs_kg,step_s:dt,axes:q.axes,assist:q.assist,authority,air_rad_s2,couples:profile?.couples,trim}))) as Turn
  // A tumbling wreck may not spin faster than a checkpoint can hold.
  next.omega_rad_s=next.omega_rad_s.map(v=>Math.min(20,Math.max(-20,v))) as Triple
  return next
@@ -737,22 +737,29 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
     turning ||= mag(differential.torque)>0
   }
   const push=loads?.air_rad_s2
+  const requested=control?.trim??zero
+  let manifold:ReturnType<typeof translate>
+  if(profile&&dt>0&&!trialNose&&!afloat&&!wheels&&mag(requested)>0){
+    const basis=body(previous)
+    manifold=translate(profile,[dot(requested,basis.nose),dot(requested,basis.roof),dot(requested,basis.right)])
+    turning ||= !!manifold
+  }
   if(afloat){
     turn=ditchPose(previous,initial,afloat,dt)
     turning=false
   }else if(wheels){
     turn=wheelPose(previous,initial,wheels,command.axes,dt)
     turning=false
-  }else if(turning)turn=rotate(previous,q,dt,authority,push,liftTurn,profile)
+  }else if(turning)turn=rotate(previous,q,dt,authority,push,liftTurn,profile,manifold?.response)
   else if(dt>0&&mag(turn.jets)>0)turn={...turn,jets:zero}
   // Sample the continuously rotating nose at mid-interval for thrust and
   // heating. End-of-step sensors and contact classification use the final pose.
-  const middle=trialNose?pointed(previous,trialNose):turning&&(column||q.throttle>0||profile)?rotate(previous,q,dt/2,authority,push,liftTurn,profile):turn
+  const middle=trialNose?pointed(previous,trialNose):turning&&(column||q.throttle>0||profile)?rotate(previous,q,dt/2,authority,push,liftTurn,profile,manifold?.response):turn
   const nose=trialNose??body(middle).nose
-  // Reserve pitch, roll and yaw authority first. Translation may use
-  // only what remains after this piece's attitude burn.
-  const requested=control?.trim??zero
-  const trim=dt&&mag(requested)>0?scale(requested,Math.min(1,turn.rcs_kg*trimExhaust/(mag(requested)*dt))):zero
+  // A damaged installation meters every valve on the same feed. On a
+  // balanced craft we can solve the equivalent central force directly.
+  const trim=manifold?scale(unit(requested),mag(manifold.response.force)*(turn.trim_duty??0)):
+    dt&&mag(requested)>0?scale(requested,Math.min(1,turn.rcs_kg*trimExhaust/(mag(requested)*dt))):zero
   const kit=setup.vehicle&&systems?support(setup.vehicle,middle,systems,trim,control?.vanes):undefined
   if(kit&&turning&&turn.jet_force_n){
     const v=turn.jet_force_n,axis=body(middle)
@@ -780,7 +787,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
    }
    const terminal=measured.failed||measured.landed||measured.crashed
    if(turning){
-    if(terminal||flown)turn=rotate(previous,q,terminal?Math.min(dt,Math.max(0,measured.state.time_s-before.time_s)):dt,authority,flown?.air_rad_s2,liftTurn,profile)
+    if(terminal||flown)turn=rotate(previous,q,terminal?Math.min(dt,Math.max(0,measured.state.time_s-before.time_s)):dt,authority,flown?.air_rad_s2,liftTurn,profile,manifold?.response)
     // Contact belongs to the orientation used for the accepted sweep.
     // Replacing it with a later attitude can briefly lift one foot and
     // discard the impact, repeatedly accepting zero time on the next step.
@@ -831,6 +838,8 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
    if(air)air=vacuumReading(air,next,turn)
   }
   if(turn.jet_force_n)delete turn.jet_force_n
+  const trimDuty=turn.trim_duty??0
+  if(turn.trim_duty!==undefined)delete turn.trim_duty
   if(debris?.length&&dt>0&&!trialNose&&!preview){
     const met=detached(setup,partsText(setup.hull),initial,next.state,previous,turn,wet,parts?.parts,debris)
     debris=met.debris
@@ -846,13 +855,14 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   let liftBurn=0
   if(kit&&control&&systems){
    const duration=Math.max(0,next.state.time_s-initial.time_s)
-   const gas=mag(trim)*duration/trimExhaust
+   const gas=manifold?0:mag(trim)*duration/trimExhaust
    if(gas)turn={...turn,rcs_kg:Math.max(0,turn.rcs_kg-gas)}
    observe(systems,initial,next.state,air?.vertical_m_s??0,wet,q.throttle,kit,control.track,setup.vehicle)
    const basis=body(middle)
    const localTrim:Triple=[dot(trim,basis.nose)/trimN,dot(trim,basis.roof)/trimN,dot(trim,basis.right)/trimN]
    actuators={main:next.thrust_n/mainN,ventral:(air?.ventral_n??0)/liftN,trim:localTrim,vanes:kit.vanes,balance:differential?.balance}
-   if(outlets)actuators.outlets={main:outlets.main,lift:outlets.lift,jets:valvePowers(turn.jets,profile)}
+   if(outlets)actuators.outlets={main:outlets.main,lift:outlets.lift,jets:valvePowers(turn.jets,profile),
+      trim:manifold?.power.map(level=>level*trimDuty)}
    const liftFlow=kit.ventral*liftN/liftExhaust(setup)
    const flow=q.throttle*mainN/mainExhaust(setup)+liftFlow
    const used=Math.max(0,initial.fuel_kg-next.state.fuel_kg)
