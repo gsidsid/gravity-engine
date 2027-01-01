@@ -28,6 +28,9 @@ export function runwayMark(air: Air, setup: Setup) {
   const site = worldFor(setup)
   if (!air.rollout || !site?.port) return
   const southbound = dot(local(air.state.position_m).north,surfaceVelocity(air.state)) < 0
-  return 'RWY '+runwayEnd(site.theme,southbound)+' · '+(air.rollout.braking?'BRAKING':'ROLLING')+
-    ' · '+Math.round(air.rollout.remaining_m)+' m left'
+  const wheels=air.rollout, grip=wheels.grip??1
+  const condition = Math.abs(wheels.side_m_s)>2 ? ' · SKID' :
+    grip<.95 ? ' · GRIP '+Math.round(grip*100)+'%' : ''
+  return 'RWY '+runwayEnd(site.theme,southbound)+' · '+(wheels.braking?'BRAKING':'ROLLING')+
+    condition+' · '+Math.round(wheels.remaining_m)+' m left'
 }

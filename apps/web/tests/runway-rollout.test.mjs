@@ -6,10 +6,10 @@ import { after, test } from 'node:test'
 import { initSync } from '../src/pkg/gravity.js'
 import { flightMonitor } from '../src/sandbox/avionics/alerts.ts'
 import { runwayEnd, runwayMark, thresholdFinal, thresholdStart } from '../src/sandbox/flightdeck/runway.ts'
-import { body, dot, local } from '../src/sandbox/simulation/frames.ts'
+import { add, body, cross, dot, local, scale, spin, unit } from '../src/sandbox/simulation/frames.ts'
 import { ports } from '../src/sandbox/simulation/home.ts'
 import { flightAddress, launchParameters } from '../src/sandbox/simulation/launch.ts'
-import { runway, runwayStart, validRollout, wheelPose } from '../src/sandbox/simulation/rollout.ts'
+import { runway, runwayStart, validRollout, wheelCommand, wheelPose } from '../src/sandbox/simulation/rollout.ts'
 import { canDepart, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 
 initSync({module:readFileSync(new URL('../src/pkg/gravity_bg.wasm',import.meta.url))})
@@ -182,4 +182,62 @@ test('the quick links use the stencilled designators and reject an arbitrary sho
   const final=thresholdFinal(copper.layout,copper.place,true)
   assert.ok(launchParameters(query({...final,place:copper.place}),'kestrel').problem)
   assert.ok(launchParameters(query({...final,heading:0}),'kestrel').problem)
+})
+
+test('hard landings and lateral skids load the actual mounting parts, with lasting brake loss',async()=>{
+  const parked=await lineUp(ports[0],true,false)
+  async function strike(sink,side) {
+    const t=structuredClone(parked), state=t.craft.state
+    const up=unit(state.position_m), {nose,right}=body(t.pose)
+    state.position_m=add(state.position_m,scale(up,.003))
+    state.velocity_m_s=add(cross([0,0,spin],state.position_m),
+      add(add(scale(nose,76),scale(right,side)),scale(up,-sink)))
+    t.air.landed=false
+    Object.assign(t.systems.switches,{hold:false,level:false,brake:true,rcs:false})
+    await restore(t)
+    return fly(.012)
+  }
+  let grip=1, stopped=0
+  for(const [sink,side] of [[4,0],[6,0],[7.5,0],[8.5,0],[2,8]]){
+    const first=await strike(sink,side)
+    assert.ok(!first.air.crashed && !first.hardware.failed)
+    assert.ok(first.air.rollout.speed_m_s>65)
+    assert.ok(first.hardware.parts[4].damage>0)
+    if (side) {
+      assert.ok(first.air.rollout.skid_m_s>5)
+      assert.match(runwayMark(first.air,first.setup),/SKID/)
+    }
+    const replay=await restore(first)
+    assert.deepEqual(replay.air.rollout,first.air.rollout)
+    let t=await fly(.1)
+    const wheels=t.air.rollout
+    assert.equal(wheels.skid_m_s,0)
+    assert.equal(wheels.sink_m_s,0)
+    assert.ok(wheels.grip<1)
+    if (!side) {
+      assert.ok(wheels.grip<grip)
+      grip=wheels.grip
+      if(sink>5)assert.match(runwayMark(t.air,t.setup),/GRIP/)
+    }
+    for(let k=0;k<24&&!t.air.landed;k++) {
+      t=await fly(1.5)
+      assert.ok(!t.air.crashed&&!t.hardware.failed)
+    }
+    assert.ok(t.air.landed)
+    near(t.air.environment.speed_m_s,0,1e-5)
+    if(!side) {
+      assert.ok(t.craft.state.time_s>stopped)
+      stopped=t.craft.state.time_s
+    }
+    if (sink===8.5) {
+      assert.ok(t.hardware.parts[17].away && t.hardware.parts[18].away)
+      assert.equal(runwayStart(t,1,false),undefined)
+    }
+    const saved=await restore(t)
+    assert.deepEqual(saved.craft.state,t.craft.state)
+    const installation=wheelCommand(t.setup,{belly:true,extension:1},t.air,false,saved.hardware)
+    near(installation.mounts.reduce((a,b)=>a+b,0)/4,wheels.grip)
+  }
+  const fatal=await strike(2,13)
+  assert.ok(fatal.air.crashed && !fatal.air.rollout)
 })

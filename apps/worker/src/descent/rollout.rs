@@ -36,12 +36,16 @@ fn strip(theme: Theme) -> &'static Strip {
 }
 const G: f64 = 9.81;
 const STROKE: f64 = 0.24;
+// The four oleos share normal energy over 24 cm. At 11 m/s even
+// spreading the whole impulse across that stroke would average 26 g.
+const LIMIT: f64 = 11.;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Command {
     pub brake: bool,
     pub prior: Option<Contact>,
+    pub mounts: Option<[f64; 4]>,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -50,6 +54,10 @@ pub(super) struct Contact {
     pub speed_m_s: f64,
     pub side_m_s: f64,
     pub sink_m_s: f64,
+    #[serde(default)]
+    pub skid_m_s: f64,
+    #[serde(default = "healthy")]
+    pub grip: f64,
     pub braking: bool,
     pub remaining_m: f64,
     pub load: f64,
@@ -57,15 +65,22 @@ pub(super) struct Contact {
     pub stroke_m_s: f64,
 }
 
+fn healthy() -> f64 {
+    1.
+}
+
 impl Contact {
     fn valid(self) -> bool {
         (-5. ..=200.).contains(&self.speed_m_s)
             && self.side_m_s.abs() <= 12.
-            && (0. ..=6.25).contains(&self.sink_m_s)
+            && self.sink_m_s >= 0.
+            && self.skid_m_s >= 0.
+            && self.sink_m_s.hypot(self.skid_m_s) <= LIMIT
+            && (0. ..=1.).contains(&self.grip)
             && (0. ..=3000.).contains(&self.remaining_m)
             && (0. ..=6.).contains(&self.load)
             && (0. ..=STROKE).contains(&self.stroke_m)
-            && self.stroke_m_s.abs() <= 7.
+            && self.stroke_m_s.abs() <= LIMIT
     }
 }
 
@@ -107,12 +122,14 @@ impl Contact {
     // the exact critically damped response to this piece's normal load.
     fn spring(&mut self, acceleration: f64, dt: f64) {
         let frequency = 13.;
-        let rest = (acceleration - G).max(0.) / (frequency * frequency);
+        // Worn mounts provide less preload. The intact trucks take
+        // the load, leaving less spare travel on the damaged side.
+        let rest = (acceleration - G * self.grip).max(0.) / (frequency * frequency);
         let d = self.stroke_m - rest;
         let v = self.stroke_m_s + frequency * d;
         let decay = (-frequency * dt).exp();
         self.stroke_m = (rest + (d + v * dt) * decay).clamp(0., STROKE);
-        self.stroke_m_s = ((self.stroke_m_s - frequency * v * dt) * decay).clamp(-7., 7.);
+        self.stroke_m_s = ((self.stroke_m_s - frequency * v * dt) * decay).clamp(-LIMIT, LIMIT);
         if self.stroke_m == STROKE && self.stroke_m_s > 0. {
             self.stroke_m_s = 0.;
         }
@@ -122,13 +139,17 @@ impl Contact {
     // packs. Bound each impulse by the slip so a stopped wheel cannot
     // reverse the aircraft. Resistance is proportional to wheel load.
     fn tyres(&self, normal: f64, grip: f64, shoulder: bool) -> (f64, f64) {
-        let traction = normal * grip;
+        // A failed truck can drag on the pavement but no longer steers
+        // or adds brake torque. The surviving trucks retain their brakes.
+        let scrape = normal * 0.13 * (1. - self.grip);
+        let brakes = normal * grip * self.grip;
+        let traction = brakes + scrape;
         let lateral = (-self.side_m_s).clamp(-traction, traction);
         let remaining = (traction * traction - lateral * lateral).max(0.).sqrt();
         let speed = self.speed_m_s.abs();
-        let rolling = normal * if shoulder { 0.079 } else { 0.016 };
+        let rolling = normal * self.grip * if shoulder { 0.079 } else { 0.016 } + scrape;
         let brake = if self.braking {
-            traction * (0.5 + 0.34 * (speed / 8.).min(1.))
+            brakes * (0.5 + 0.34 * (speed / 8.).min(1.))
         } else {
             0.
         };
@@ -150,7 +171,8 @@ impl Descent<'_> {
         let (Some(cmd), Some(world), Some(key)) = (q.wheels, &self.world, q.world) else {
             return Ok(None);
         };
-        if cmd.prior.is_some_and(|v| !v.valid()) {
+        let mounts = cmd.mounts.unwrap_or([1.; 4]);
+        if cmd.prior.is_some_and(|v| !v.valid()) || mounts.iter().any(|v| !(0. ..=1.).contains(v)) {
             return Err("invalid wheel contact".into());
         }
         if !key.port || !matches!(q.drive, Drive::Kestrel) || !self.kit.ready || q.support.is_none()
@@ -158,6 +180,7 @@ impl Descent<'_> {
             return Ok(None);
         }
         let prior = cmd.prior.filter(|_| s.elapsed == 0.);
+        let capacity = mounts.iter().sum::<f64>() * 0.25;
         let runway = strip(key.theme);
         let surface = self.on_strip(world, *s)?;
         let position = s.body.r_m;
@@ -196,6 +219,10 @@ impl Descent<'_> {
         {
             return Ok(None);
         }
+        // Slip inside the ordinary tracking envelope dissipates in the
+        // tyres. Deliver only excess side energy to the airframe mounts.
+        let track = (2.4 + 0.03 * speed).min(6.);
+        let skid = (side * side - track * track).max(0.).sqrt();
         if prior.is_none() {
             let restart = s.elapsed == 0.
                 && relative.norm() < 0.25
@@ -204,14 +231,14 @@ impl Descent<'_> {
                 && s.fuel > 0.;
             if !runway.painted(surface.offset)
                 || direction.abs() < 0.98
-                || sink > 6.25
+                || sink.max(0.).hypot(skid) > LIMIT
                 || sink < if rotating { -5. } else { -0.2 }
                 || (!restart && !(2. ..=170.).contains(&speed))
-                || side.abs() > (2.4 + 0.03 * speed).min(6.)
+                || side.abs() > 11.5
             {
                 return Ok(None);
             }
-        } else if !(-5. ..=200.).contains(&speed) || side.abs() > 12. || sink.abs() > 7. {
+        } else if !(-5. ..=200.).contains(&speed) || side.abs() > 12. || sink.abs() > LIMIT {
             return Ok(None);
         }
         let remaining =
@@ -220,6 +247,8 @@ impl Descent<'_> {
             speed_m_s: speed,
             side_m_s: side,
             sink_m_s: sink.max(0.),
+            skid_m_s: skid,
+            grip: capacity,
             braking: cmd.brake,
             load: if rotating { 0. } else { 1. },
             remaining_m: remaining(surface.offset[1]),
@@ -231,7 +260,9 @@ impl Descent<'_> {
         }
         if prior.is_some() {
             contact.sink_m_s = 0.;
+            contact.skid_m_s = 0.;
         }
+        contact.grip = capacity;
         contact.braking = cmd.brake;
         s.body.r_m = up * (height - contact.stroke_m);
         let (_, weather) = q.weather.observe(
@@ -347,6 +378,8 @@ mod tests {
             speed_m_s: 82.,
             side_m_s: 0.,
             sink_m_s: 2.,
+            skid_m_s: 0.,
+            grip: 1.,
             braking: true,
             remaining_m: 1510.,
             load: 1.,
@@ -374,6 +407,39 @@ mod tests {
     }
 
     #[test]
+    fn hard_touchdowns_and_skids_use_the_mounts_not_forward_kinetic_energy() {
+        for (sink, slip) in [(4., 0.), (6., 0.), (7.5, 0.), (10.5, 0.), (2., 8.)] {
+            let mut q = approach(76., sink, slip);
+            let first = tick(&mut q, 0.01);
+            let contact = &first["rollout"];
+            assert_eq!(first["crashed"], false, "{first}");
+            assert!(contact["speed_m_s"].as_f64().unwrap() > 60.);
+            assert!((contact["sink_m_s"].as_f64().unwrap() - sink).abs() < 1e-6);
+            assert_eq!(contact["skid_m_s"].as_f64().unwrap() > 0., slip > 5.);
+            let mut damaged = q.clone();
+            damaged["wheels"]["mounts"] = json!([0.5, 0.5, 1., 0.]);
+            let clean = tick(&mut q, 0.3);
+            let worn = tick(&mut damaged, 0.3);
+            assert_eq!(worn["rollout"]["grip"], 0.5);
+            assert_eq!(worn["rollout"]["skid_m_s"], 0.);
+            assert_eq!(worn["rollout"]["sink_m_s"], 0.);
+            if slip == 0. {
+                assert!(
+                    worn["rollout"]["speed_m_s"].as_f64().unwrap()
+                        > clean["rollout"]["speed_m_s"].as_f64().unwrap()
+                );
+                assert!(
+                    worn["rollout"]["stroke_m"].as_f64().unwrap()
+                        > clean["rollout"]["stroke_m"].as_f64().unwrap()
+                );
+            }
+        }
+        let mut bad = approach(76., 3., 0.);
+        bad["wheels"]["mounts"] = json!([1., 1., -1., 1.]);
+        assert!(run(&bad.to_string()).unwrap_err().contains("wheel contact"));
+    }
+
+    #[test]
     fn wheels_roll_on_a_turning_runway_and_replay_their_struts() {
         let mut q = approach(82., 2., 1.);
         let first = tick(&mut q, 0.02);
@@ -394,8 +460,8 @@ mod tests {
                 .contains("wheel contact")
         );
         for (speed, sink, side) in [
-            (82., 8., 0.),
-            (82., 1., 10.),
+            (82., 12., 0.),
+            (82., 1., 13.),
             (-24., 1., 0.),
             (220., 0., 0.),
         ] {

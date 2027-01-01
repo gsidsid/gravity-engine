@@ -1,6 +1,7 @@
 import type { Instruments, Propulsion } from '../flightdeck/regulation.ts'
+import { nacelleIds } from './airframe.ts'
 import { body, clamp, dot, local, surfaceVelocity } from './frames.ts'
-import type { Air, Pose, Quat, Setup, State, Tick, Triple } from './schema.ts'
+import type { Air, Hardware, Pose, Quat, Setup, State, Tick, Triple } from './schema.ts'
 import { worldFor, type Theme } from './worlds.ts'
 import fields from './runways.json' with {type:'json'}
 
@@ -9,6 +10,8 @@ export type Rollout = {
   speed_m_s: number
   side_m_s: number
   sink_m_s: number
+  skid_m_s?: number
+  grip?: number
   braking: boolean
   remaining_m: number
   load: number
@@ -18,15 +21,28 @@ export type Rollout = {
 
 export function validRollout(v: Rollout) {
   const between = (n: number, lo: number, hi: number) => Number.isFinite(n) && n >= lo && n <= hi
-  return !!v && Object.keys(v).length === 8 && typeof v.braking === 'boolean' &&
-    between(v.speed_m_s,-5,200) && between(v.side_m_s,-12,12) && between(v.sink_m_s,0,6.25) &&
+  return !!v && typeof v==='object' &&
+    Object.keys(v).length === 8+Number('skid_m_s' in v)+Number('grip' in v) && typeof v.braking === 'boolean' &&
+    between(v.speed_m_s,-5,200) && between(v.side_m_s,-12,12) && between(v.sink_m_s,0,11) &&
+    (v.skid_m_s===undefined || between(v.skid_m_s,0,11) && Math.hypot(v.sink_m_s,v.skid_m_s)<=11.000001) &&
+    (v.grip===undefined || between(v.grip,0,1)) &&
     between(v.remaining_m,0,3000) && between(v.load,0,6) &&
-    between(v.stroke_m,0,.24) && between(v.stroke_m_s,-7,7)
+    between(v.stroke_m,0,.24) && between(v.stroke_m_s,-11,11)
 }
 
-export function wheelCommand(setup: Setup, kit?: Propulsion, prior?: Air, brake?: boolean) {
+/** Both front trucks share their mounting. A severed nacelle takes its
+ * rear truck with it. Part wear survives a stop and the next touchdown. */
+function mounting(hardware?: Hardware) {
+  const parts=hardware?.parts
+  if (!parts) return
+  const health=(i:number)=>parts[i]?.away ? 0 : 1-(parts[i]?.damage??0)
+  const front=health(4)
+  return [front,front,health(nacelleIds[1]),health(nacelleIds[0])]
+}
+
+export function wheelCommand(setup: Setup, kit?: Propulsion, prior?: Air, brake?: boolean, hardware?: Hardware) {
   if (setup.vehicle === 'kestrel' && kit?.belly && kit.extension === 1)
-    return {brake: brake ?? prior?.rollout?.braking ?? false, prior: prior?.rollout}
+    return {brake: brake ?? prior?.rollout?.braking ?? false, prior: prior?.rollout, mounts:mounting(hardware)}
 }
 
 export const runway = (theme: Theme) =>
@@ -74,6 +90,9 @@ export function runwayStart(t: Tick, throttle: number, brake=t.systems?.switches
     t.craft.state.fuel_kg<=0 || t.hardware?.failed || t.hardware?.thrust_fraction===0) return
   const world=worldFor(t.setup)
   if (!world?.port) return
+  // Both sides and a steerable forward support are needed to begin a
+  // new takeoff roll. A damaged rolling ship can still brake to rest.
+  if (mounting(t.hardware)?.some(h=>h===0)) return
   const [x,z]=env.offset_m, {edge,threshold}=runway(world.theme)
   const heading=dot(body(t.pose).nose,local(t.craft.state.position_m).north)
   if (Math.abs(heading)<.98 || Math.abs(x)+4.93>edge || Math.abs(z)>threshold) return
@@ -97,7 +116,7 @@ export function wheelPose(pose: Pose, craft: State, wheels: Rollout, axes: Tripl
   const speed = Math.max(0,wheels.speed_m_s)
   // 11.25 m wheelbase and 26 degree maximum nose-wheel lock. At speed,
   // progressively limit steering to the lateral grip left under braking.
-  const lateral = (wheels.braking ? 2.5 : 4.3) * clamp(wheels.load,.1,1)
+  const lateral = (wheels.braking ? 2.5 : 4.3) * clamp(wheels.load,.1,1) * (wheels.grip??1)
   const yaw = axes[1]*Math.min(speed*Math.tan(.454)/11.25,.47,lateral/Math.max(1,speed))
   const pitch = Math.asin(clamp(dot(nose,up),-1,1))
   const bank = Math.atan2(dot(right,up),dot(roof,up))
