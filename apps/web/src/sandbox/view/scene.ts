@@ -66,6 +66,7 @@ import {pilotDepth} from './pilotDepth'
 import {trackside} from './trackside'
 import {dolly,frameAbove,mapLens,mapTilt,planetLens,type Lens} from './dolly'
 import {orbitArc} from './orbitalZoom'
+import {cityCamera} from './cityCamera'
 import {trajectory,type Cue} from './trajectory'
 import {dialVisible,hudVisible,retainedPaint} from './panel-paint'
 import {orbitalPlot} from './orbit'
@@ -236,6 +237,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  let oldMap=false,forceFocus=true,priorBand:Band='ship'
  let exterior:Lens={alpha:2.28,beta:1.08,radius:60,roll:-.88,fov:.72}
  let globe=mapLens(),mapInput=false,aimed=false
+ const clearStreets=cityCamera()
  const surfaceView=()=>sample&&Object.hasOwn(surfaceLens,sample.setup.mission)?sample.setup.mission as keyof typeof surfaceLens:'track'
  const mode=()=>ctrl.view==='entry'||ctrl.view==='hangar'?ctrl.view:
    ctrl.camera!=='track'&&ctrl.camera!=='pilot'?ctrl.camera:
@@ -422,11 +424,13 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
        }
       : undefined
   const amongRings=sample.setup.mission==='rings'
+  const urban=flight&&landBehind&&survey?.port&&survey.site&&level>1.2&&level<3.18&&altitude<4500
+    ?clearStreets(survey.site,chartE,chartS,altitude+foot):undefined
   // Low over the ring, so that the planet stands over it.
   if(amongRings)track={...track,beta:Math.min(track.beta+.31,3)}
   const levelHorizon=!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering
   const aimLens=(at:number,live=false)=>dolly(at,track,globe,horizon,pose,altitude,clearance+foot,
-    stationView?offset:V.Zero(),w/h,levelHorizon,landBehind,amongRings?outOfRings:undefined,live?arc:undefined)
+    stationView?offset:V.Zero(),w/h,levelHorizon,landBehind,amongRings?outOfRings:undefined,live?arc:undefined,urban)
   const lens=aimLens(level,true)
   const grip=inFlight?flightDrag(level,h,camera.movement.speed,
     map&&globe.planet?lens.height/RADIUS:undefined):610

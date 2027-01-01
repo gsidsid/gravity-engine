@@ -21,6 +21,7 @@ const hooks = registerHooks({
   },
 })
 const { avoidTerrain } = await import('../src/sandbox/view/terrainCamera.ts')
+const { cityCamera } = await import('../src/sandbox/view/cityCamera.ts')
 const { dolly, frameAbove, mapLens } = await import('../src/sandbox/view/dolly.ts')
 const { RADIUS } = await import('../src/sandbox/simulation/schema.ts')
 const { local } = await import('../src/sandbox/simulation/frames.ts')
@@ -90,4 +91,71 @@ test('A clean line of sight and unknown terrain leave the original bearing untou
   assert.deepEqual(d, v)
   avoidTerrain(d, 130, () => NaN)
   assert.deepEqual(d, v)
+})
+
+test('the exterior sightline clears the Copper gallery lip without changing zoom or the pilot’s bearing', () => {
+  const site = { base:180, central:[], districts:[], capital:{
+    wards:[[-31857.666485,15639.836556,265,138,313,164,.90593,.42344,0,0,0,1]],
+  }}
+  const east = -31592.1293, south = 15673.288728
+  const camera = cityCamera(), axis = local([RADIUS+306,0,0])
+  const alpha = 200*Math.PI/180
+  function aim(y, beta) {
+    const arm = camera(site, east, south, y)
+    return dolly(2,{alpha,beta,roll:0,fov:.75,radius:52},mapLens(),axis,Q.Identity(),y,y-295,
+      V.Zero(),16/9,false,()=>295-y,undefined,undefined,arm)
+  }
+  for (const pitch of [1.34, .93]) {
+    const lens = aim(306,pitch), {eye,nose} = lens.view
+    assert.ok(Math.abs(eye.length()-52)<1e-6)
+    assert.ok(Math.abs(Math.atan2(-eye.z,-eye.x)-(alpha-Math.PI))<1e-6)
+    assert.ok(V.Dot(nose,eye.normalizeToNew())<-.99999)
+    assert.ok(eye.y*6.7/Math.hypot(eye.x,eye.z)>7, 'line crosses the near face above the roof')
+    assert.ok(Math.abs(aim(330,pitch).view.eye.y-52*Math.cos(pitch))<1e-5)
+    assert.deepEqual(aim(306,pitch).view.eye.asArray(),eye.asArray())
+  }
+})
+
+test('the arm respects elevated openings, short zoom, chart changes and a thin wall between terrain samples', () => {
+  const camera = cityCamera()
+  const site = box=>({base:0,central:[],districts:[],stationBoxes:[box]})
+  const wall = site([28,0,.08,4,0,28,1,0])
+  const clear = site([28,0,7,6,22,4,1,0])
+  function read(plan, range=52, x=0) {
+    const direction = new V(1,0,0)
+    camera(plan,x,0,10)(direction,range)
+    assert.ok(Math.abs(direction.length()-1)<1e-8)
+    return direction.y
+  }
+  assert.equal(read(clear),0)
+  assert.equal(read(wall,18),0)
+  assert.ok(read(wall)>.5)
+  assert.equal(read(wall,52,800),0)
+  assert.ok(read(wall)>.5)
+  assert.equal(read(clear),0)
+})
+
+test('a drag along a Copper façade returns continuously to the same safe sightline', () => {
+  // A clean air start at 24.888468,34.310302, heading 335. The original
+  // 52 m chase eye was inside the building while the hull had 24 m clear.
+  const wall = [-31569.963495,15738.169789,26,18,313,26,.905926432,.423435118]
+  const [x,z,,,,,c,s] = wall
+  const site = {base:180,central:[],districts:[],stationBoxes:[wall]}
+  const clear = cityCamera()(site,x-42*s,z-42*c,324)
+  function drag(degrees) {
+    const a = (65+degrees)*Math.PI/180
+    const d = new V(Math.cos(a)*Math.sin(1.34),Math.cos(1.34),Math.sin(a)*Math.sin(1.34))
+    clear(d,52)
+    return Math.asin(d.y)
+  }
+  const initial = drag(0)
+  assert.ok(24*Math.tan(initial)>15)
+  let previous = initial
+  for (let i=1; i<=1800; ++i) {
+    const angle = drag(i*.1)
+    assert.ok(Math.abs(angle-previous)<.025, 'no abrupt jump at either building corner')
+    previous = angle
+  }
+  assert.ok(Math.abs(previous-(Math.PI/2-1.34))<1e-9)
+  assert.equal(drag(0),initial)
 })

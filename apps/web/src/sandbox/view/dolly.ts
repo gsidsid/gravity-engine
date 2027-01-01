@@ -1,5 +1,6 @@
 import {followRange,orbitRange,overhead,type OrbitArc} from './orbitalZoom'
 import {avoidTerrain} from './terrainCamera'
+import type {CityArm} from './cityCamera'
 import {clearHull} from './hullCamera'
 import {Vector3 as V,Quaternion as Q} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS,type Triple} from '../simulation/schema'
@@ -43,7 +44,7 @@ export function frameAbove(view:{eye:V,nose:V,roof:V},fov:number,fraction:number
 // at an offset east and south of the ship, from the same origin as the lens. `tip`
 // turns the view from outside to another up than away from the planet.
 export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:number,clearance:number,target:V,aspect:number,
- levelHorizon=false, ground?:(x:number,z:number)=>number, tip?:Q,arc?:OrbitArc) {
+ levelHorizon=false, ground?:(x:number,z:number)=>number, tip?:Q,arc?:OrbitArc,city?:CityArm) {
  const swinging=level>1.125&&level<lenses.close
  if(!swinging&&(level<=(globe.planet?3.18:3)||level>=(globe.planet?lenses.nearOrbit:3.5)))arc?.reset()
  const panel=1-smooth(.025,1,level)
@@ -93,6 +94,7 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
    const weight=globe.planet?1:1-smooth(3.14,3.18,level)
    const open=weight<1?near.clone():undefined
    avoidTerrain(near,Math.min(far,range),ground)
+   city?.(near,range)
    if(open)V.LerpToRef(open,near,weight,near).normalize()
  }
  const upright=orientation(near,V.Up(),levelHorizon||tip?0:track.roll)
