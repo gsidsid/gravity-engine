@@ -123,6 +123,9 @@ pub struct Loss {
     pub share: [f64; SECTIONS],
     pub bared: Vec<usize>,
     lost: BTreeSet<usize>,
+    /// Remaining possible shields in the original ray-test order.
+    present: Vec<usize>,
+    empty: [bool; SECTIONS],
 }
 
 /// What changed on a craft since it was compiled.
@@ -141,39 +144,35 @@ pub struct Reading {
     pub mach: f64,
 }
 
-fn sums_of(patch: &Patch, flow: Vec3, from: Vec3, out: &mut Sums, clear: impl FnOnce() -> bool) {
+/// Visit each force once, in the order of pressure rows in law.rs. The
+/// table accumulates those rows separately. For an exposed fracture face
+/// we can integrate them immediately, preserving the same rounding order.
+fn pressures(
+    patch: &Patch,
+    flow: Vec3,
+    clear: impl FnOnce() -> bool,
+    mut add: impl FnMut(usize, Vec3),
+) {
     let sine = flow.dot(&patch.normal);
-    let mut add = |sum: usize, f: Vec3| {
-        let m = (patch.at_m - from).cross(&f);
-        for i in 0..3 {
-            out[sum][i] += f[i];
-            out[sum][i + 3] += m[i];
-        }
-    };
-    let area = patch.area_m2;
+    let full = patch.area_m2;
     let turned = law::lee(sine);
-    if turned > 0. {
-        add(law::LEE, patch.normal * (area * turned));
-    }
+    let friction = || (patch.normal * sine - flow) * (full * (1. - turned));
     if sine > 0. {
         if !clear() {
             return;
         }
-        let mut area = area;
-        add(law::SHADOW, -flow * (area * sine));
-        if let Some(rim) = &patch.rim {
+        let mut area = full;
+        let rim = patch.rim.map(|rim| {
             let before = flow.dot(&rim.beside[0]).max(flow.dot(&rim.beside[1]));
             let over = rim.narrow * law::blunt(before) * law::fade((before - sine) / 0.15);
-            add(law::RIM, -patch.normal * (area * sine * over));
             area *= 1. - over;
-        }
+            -patch.normal * (full * sine * over)
+        });
         let blunt = law::blunt(sine);
         let edge = if patch.round { law::ROUND } else { 1. };
         let push = -patch.normal * (area * sine);
         if blunt > 0. {
             add(law::BLUNT, push * (sine * blunt * edge));
-            add(law::BROAD, push * (blunt * edge));
-            add(law::LEAD, push * (blunt * edge * patch.lead.dot(&flow)));
         }
         if blunt < 1. {
             add(law::POINTED, push * (sine * (1. - blunt)));
@@ -181,11 +180,31 @@ fn sums_of(patch: &Patch, flow: Vec3, from: Vec3, out: &mut Sums, clear: impl Fn
             // craft would get far more side force than cones and hulls have.
             add(law::SLIGHT, -flow * (area * sine * sine * (1. - blunt)));
         }
+        add(law::FRICTION, friction());
+        add(law::SHADOW, -flow * (full * sine));
+        if blunt > 0. {
+            add(law::BROAD, push * (blunt * edge));
+            add(law::LEAD, push * (blunt * edge * patch.lead.dot(&flow)));
+        }
+        if let Some(edge) = rim {
+            add(law::RIM, edge);
+        }
+    } else {
+        if turned > 0. {
+            add(law::LEE, patch.normal * (full * turned));
+        }
+        add(law::FRICTION, friction());
     }
-    add(
-        law::FRICTION,
-        (patch.normal * sine - flow) * (area * (1. - turned)),
-    );
+}
+
+fn sums_of(patch: &Patch, flow: Vec3, from: Vec3, out: &mut Sums, clear: impl FnOnce() -> bool) {
+    pressures(patch, flow, clear, |sum, f| {
+        let m = (patch.at_m - from).cross(&f);
+        for i in 0..3 {
+            out[sum][i] += f[i];
+            out[sum][i + 3] += m[i];
+        }
+    });
 }
 
 /// Three table nodes around a direction and their shares.
@@ -389,6 +408,14 @@ impl Hull {
             .enumerate()
             .any(|(i, q)| i != p.part && !lost.contains(&i) && q.solid.blocks(from, flow))
     }
+    /// A newly exposed face sees only the solids still attached to it.
+    /// A single detached part has no other solid that can block this ray.
+    fn clear_after(&self, p: &Patch, flow: Vec3, loss: &Loss) -> bool {
+        let from = p.at_m + p.normal * 1e-6;
+        loss.present
+            .iter()
+            .all(|&i| i == p.part || !self.pieces[i].solid.blocks(from, flow))
+    }
     /// Sums over the patches themselves, without the table.
     pub(crate) fn direct(&self, flow: Vec3) -> Vec<Sums> {
         let mut out = vec![[[0.; 6]; SUMS]; self.sections.len()];
@@ -543,7 +570,20 @@ impl Hull {
         for (s, section) in share.iter_mut().zip(&self.sections) {
             *s /= section.area_m2.max(1e-300);
         }
-        Loss { share, bared, lost }
+        let present = (0..self.pieces.len())
+            .filter(|i| !lost.contains(i))
+            .collect();
+        let mut empty = [true; SECTIONS];
+        for (gone, section) in empty.iter_mut().zip(&self.sections) {
+            *gone = section.parts.iter().all(|i| lost.contains(i));
+        }
+        Loss {
+            share,
+            bared,
+            lost,
+            present,
+            empty,
+        }
     }
 
     /// The same craft without the lost parts and with a new table. Sections
@@ -603,9 +643,7 @@ impl Hull {
             1.
         };
         let share = loss.map_or(1., |l| l.share[section]);
-        if faces == 0.
-            || share == 0. && loss.is_some_and(|l| s.parts.iter().all(|i| l.lost.contains(i)))
-        {
+        if faces == 0. || share == 0. && loss.is_some_and(|l| l.empty[section]) {
             return out;
         }
         // Everything below is in the frame that turns with a hinged part.
@@ -638,25 +676,42 @@ impl Hull {
                 None => take(self.node(node, section), part),
             }
         }
-        let mut add = |sum: &[f64; 6], scale: f64, at: Vec3| {
-            let force = turn * Vec3::new(sum[0], sum[1], sum[2]) * scale;
-            let at = hinge.map_or(at, |(_, h)| h.moved(at, angle));
+        let arm = hinge.map_or(s.at_m, |(_, h)| h.moved(s.at_m, angle)) - about;
+        let mut add = |mut force: Vec3, mut moment: Vec3, scale: f64| {
+            if hinge.is_some() {
+                force = turn * force;
+                moment = turn * moment;
+            }
+            let force = force * scale;
             out.load.force_n += force;
-            out.load.torque_nm +=
-                turn * Vec3::new(sum[3], sum[4], sum[5]) * scale + (at - about).cross(&force);
+            out.load.torque_nm += moment * scale + arm.cross(&force);
         };
-        add(&sum, q * faces * share, s.at_m);
-        for &i in loss.iter().flat_map(|l| &l.bared) {
+        add(
+            Vec3::new(sum[0], sum[1], sum[2]),
+            Vec3::new(sum[3], sum[4], sum[5]),
+            q * faces * share,
+        );
+        let Some(loss) = loss.filter(|l| !l.bared.is_empty()) else {
+            return out;
+        };
+        let scales = weights.map(|w| q * faces * w);
+        for &i in &loss.bared {
             let p = &self.patches[i];
             if p.section != section {
                 continue;
             }
-            let mut sums = [[0.; 6]; SUMS];
-            let lost = loss.map_or(&self.lost, |l| &l.lost);
-            sums_of(p, flow, s.at_m, &mut sums, || self.clear(p, flow, lost));
-            for (row, w) in sums.iter().zip(weights) {
-                add(row, q * faces * w, s.at_m);
-            }
+            let lever = p.at_m - s.at_m;
+            pressures(
+                p,
+                flow,
+                || self.clear_after(p, flow, loss),
+                |row, f| {
+                    let scale = scales[row];
+                    if scale != 0. {
+                        add(f, lever.cross(&f), scale);
+                    }
+                },
+            );
         }
         out
     }
@@ -1212,5 +1267,123 @@ mod tests {
                 assert!(!cold());
             }
         }
+    }
+
+    #[test]
+    fn exposed_faces_match_all_solids_and_all_rows_exactly() {
+        let block = |id, x, half| Block {
+            id,
+            pose: Pose::translation(x, 0., 0.),
+            half_extents_m: Vec3::repeat(half),
+            lifting: false,
+            form: None,
+            hinge: (id == 1).then_some(Hinge {
+                pivot_m: Vec3::new(-2., 0.3, 0.),
+                axis: Vec3::z(),
+                travel_rad: [-0.4, 0.4],
+                rate_rad_s: 1.,
+                mix: None,
+            }),
+        };
+        // Part 4 starts wholly inside part 2. Once uncovered, it has
+        // fracture faces but no share of the original pressure table.
+        let hull = Hull::compile(vec![
+            block(1, -2.8, 1.5),
+            block(2, 0., 1.5),
+            block(3, 2.8, 1.5),
+            block(4, 0., 0.65),
+        ])
+        .unwrap();
+        let about = Vec3::new(0.8, -0.5, 0.4);
+        let turns = [0.27];
+        let mut blocked = false;
+        for missing in [
+            vec![],
+            vec![2],
+            vec![2, 3, 4],
+            vec![1, 2, 3],
+            vec![1, 2, 3, 4],
+        ] {
+            let loss = hull.lose(&missing.iter().copied().collect());
+            let mut table = loss.clone();
+            table.bared.clear();
+            let now = Condition {
+                loss: Some(&loss),
+                turns_rad: &turns,
+            };
+            let prior = Condition {
+                loss: Some(&table),
+                ..now
+            };
+            for (density, velocity) in [
+                (1.2, Vec3::x() * 130.),
+                (1., Vec3::new(-270., -86., 12.)),
+                (1e-5, Vec3::new(480., 205., -130.)),
+                (1e-10, Vec3::new(-5900., 810., 340.)),
+            ] {
+                let air = Air {
+                    density_kg_m3: density,
+                    sound_m_s: 331.,
+                    temperature_k: 274.,
+                    velocity_m_s: Vec3::zeros(),
+                    until_us: i64::MAX,
+                };
+                let mut expected = Reading::default();
+                let spin = Vec3::new(-14., 5., 11.);
+                for (section, s) in hull.sections.iter().enumerate() {
+                    let v = velocity + spin.cross(&(s.at_m - about));
+                    let mut r = hull.section(section, v, &air, about, prior);
+                    let hinge = hull.pieces[s.parts[0]].hinge;
+                    let at = hinge.map_or(s.at_m, |h| h.moved(s.at_m, turns[0]));
+                    let turn = hinge.map_or(Rotation::identity(), |h| h.rotation(turns[0]));
+                    let flow = turn.inverse_transform_vector(&(v / v.norm()));
+                    let weights = weights(r.mach, law::knudsen(density, hull.length_m()));
+                    // Reference integration deliberately checks all original
+                    // solids and applies all nine rows, including zeros.
+                    for &index in &loss.bared {
+                        let patch = &hull.patches[index];
+                        if patch.section != section {
+                            continue;
+                        }
+                        let mut sums = [[0.; 6]; SUMS];
+                        sums_of(patch, flow, s.at_m, &mut sums, || {
+                            let clear = hull.clear(patch, flow, &loss.lost);
+                            blocked |= !clear;
+                            clear
+                        });
+                        for (row, w) in sums.iter().zip(weights) {
+                            let scale = r.dynamic_pressure_pa * w;
+                            let force = turn * Vec3::new(row[0], row[1], row[2]) * scale;
+                            r.load.force_n += force;
+                            r.load.torque_nm += turn * Vec3::new(row[3], row[4], row[5]) * scale
+                                + (at - about).cross(&force);
+                        }
+                    }
+                    expected.load.force_n += r.load.force_n;
+                    expected.load.torque_nm += r.load.torque_nm;
+                    expected.dynamic_pressure_pa =
+                        expected.dynamic_pressure_pa.max(r.dynamic_pressure_pa);
+                    expected.mach = expected.mach.max(r.mach);
+                }
+                let actual = hull.read([&air; 3], velocity, spin, about, now).unwrap();
+                assert_eq!(
+                    actual.load.force_n.map(f64::to_bits),
+                    expected.load.force_n.map(f64::to_bits)
+                );
+                assert_eq!(
+                    actual.load.torque_nm.map(f64::to_bits),
+                    expected.load.torque_nm.map(f64::to_bits)
+                );
+                assert_eq!(actual.mach, expected.mach);
+                assert_eq!(actual.dynamic_pressure_pa, expected.dynamic_pressure_pa);
+                if missing == [1, 2, 3] {
+                    assert!(actual.load.force_n.norm() > 0.);
+                }
+            }
+        }
+        assert!(
+            blocked,
+            "a surviving solid must shield at least one newly exposed face"
+        );
     }
 }
