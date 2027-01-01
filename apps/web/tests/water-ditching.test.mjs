@@ -34,8 +34,8 @@ const fly=(dt,vertical=0)=>
   request({kind:'pilot',dt,throttle:0,axes:[0,0,0],assist:true,samples:false,instruments:{vertical}})
 const restore=t=>request({kind:'restore',save:saveFrame(t)})
 
-async function approach(heading,{speed=36,sink=1.5,pitch=6,bank=0,gear=0,height=3.8,drift=0}={}) {
-  const launch=launchParameters('?start=air&at=0,0,90&heading='+heading+'&time=09:00&weather=0','kestrel')
+async function approach(heading,{speed=36,sink=1.5,pitch=6,bank=0,gear=0,height=3.8,drift=0,weather=0}={}) {
+  const launch=launchParameters('?start=air&at=0,0,90&heading='+heading+'&time=09:00&weather='+weather,'kestrel')
   assert.equal(launch.problem,undefined)
   const t=await request({kind:'reset',setup:launch.setup})
   assert.ok(t.air.environment.water)
@@ -130,4 +130,31 @@ test('a gear-first high-speed impact capsizes and invalid float checkpoints are 
     Object.assign(save.air.ditching,patch)
     assert.equal(validSave(save),false)
   }
+})
+
+test('a wave encounter at the surface tolerance stays fluid at 30, 60 and 120 Hz',async()=>{
+  const times=[]
+  for (const rate of [30,60,120]) {
+    let t=await approach(0,{weather:80})
+    for(let i=0;i<rate&&!t.air.ditching;i++) {
+      t=await fly(1/rate)
+      assert.ok(!t.air.crashed && !t.hardware.failed)
+    }
+    assert.ok(t.air.ditching)
+    times.push(t.craft.state.time_s)
+  }
+  assert.ok(Math.max(...times)-Math.min(...times)<1/30)
+})
+
+test('a pilot can retract the gear and descend from an ordinary assisted over-water start',async()=>{
+  const launch=launchParameters('?start=air&at=0,0,16&heading=0&time=09:00&weather=80','kestrel')
+  let t=await request({kind:'reset',setup:launch.setup})
+  assert.equal(t.systems.gear,1)
+  for(let i=0;i<100&&!t.air.landed;i++) {
+    t=await request({kind:'pilot',dt:.1,throttle:0,axes:[0,0,0],assist:true,samples:false,
+      instruments:{vertical:-1,settings:{...t.systems.switches,down:false}}})
+    assert.ok(!t.air.crashed && !t.hardware.failed)
+  }
+  assert.ok(t.air.landed && t.air.ditching.settled)
+  assert.equal(t.systems.gear,0)
 })

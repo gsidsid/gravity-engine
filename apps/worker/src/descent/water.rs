@@ -56,6 +56,7 @@ struct Keel {
     along: Vec3,
     across: Vec3,
     clearance: f64,
+    touching: bool,
     draft: f64,
     depth: f64,
     sink: f64,
@@ -78,8 +79,15 @@ impl Keel {
             .unwrap_or(right);
         let along = normal.cross(&across);
         let velocity = ship.relative(s.body) - up * g.speed;
-        let clearance = position.norm() - ship.pull.r - g.height;
-        let draft = ship.kit.height(position) - clearance;
+        let radius = position.norm();
+        let clearance = radius - ship.pull.r - g.height;
+        let support = ship.kit.height(position);
+        let draft = support - clearance;
+        // The sweep bisects right down to SURFACE_EPS. Preserve the
+        // addition order of Descent::ground at planetary radii. Testing
+        // separately subtracted draft against -EPS can reject the very
+        // first contact and fall through to a solid-ground impact.
+        let touching = radius <= ship.pull.r + (g.height + support) + super::SURFACE_EPS;
         // Midbody support measured at the ends of the keel. The lower
         // gear, wing tips and exhausts can first touch well before this.
         let depth = 2.19 * ship.kit.normal.dot(&up) + 4.6 * ship.nose.dot(&up).abs() - clearance;
@@ -89,6 +97,7 @@ impl Keel {
             along,
             across,
             clearance,
+            touching,
             draft,
             depth,
             sink: -velocity.dot(&normal),
@@ -195,7 +204,7 @@ impl Descent<'_> {
             return Ok(None);
         }
         let mut hull = Keel::new(self, *s, &water);
-        if hull.draft < -super::SURFACE_EPS {
+        if !hull.touching {
             return Ok(None);
         }
         // Linkage length in the body frame includes partially open doors.
@@ -238,7 +247,7 @@ impl Descent<'_> {
                 return Ok(None);
             }
             hull = Keel::new(self, *s, &water);
-            if hull.draft < -super::SURFACE_EPS {
+            if !hull.touching {
                 return Ok(None);
             }
             c.draft_m = hull.draft.max(0.);
@@ -419,6 +428,7 @@ mod tests {
             along: Vec3::x(),
             across: Vec3::z(),
             clearance: 1.,
+            touching: true,
             draft: 1.,
             depth: 0.,
             sink: 0.,
@@ -450,5 +460,29 @@ mod tests {
         assert!(f["ditching"].is_null());
         assert_eq!(f["crashed"], false);
         assert_eq!(f["landed"], false);
+    }
+
+    #[test]
+    fn the_first_micron_of_the_swept_water_contact_is_never_solid_ground() {
+        // Vary the pitch by tiny increments so the support lies on both
+        // sides of a rounding boundary. Probe exactly the radius accepted
+        // by the sweep. No sinking to make the test easier.
+        let mut rounded_out = 0;
+        for step in 0..32 {
+            let pitch = 6. + step as f64 * 0.00001;
+            let mut q = approach(36., 5.8, 0., pitch, 0., 0.);
+            let contact = read(&q);
+            let support = contact["support_m"].as_f64().unwrap();
+            let wave = contact["ground_m"].as_f64().unwrap();
+            let radius = Pull::OLDER.r + (wave + support) + super::super::SURFACE_EPS;
+            if radius - Pull::OLDER.r - wave - support > super::super::SURFACE_EPS {
+                rounded_out += 1;
+            }
+            q["state"]["position_m"][0] = json!(radius);
+            let at = read(&q);
+            assert_eq!(at["crashed"], false, "{pitch} {at}");
+            assert!(!at["ditching"].is_null(), "{pitch} {at}");
+        }
+        assert!(rounded_out > 0);
     }
 }
