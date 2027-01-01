@@ -1,3 +1,7 @@
+import { meadowFrame } from '../src/sandbox/land/meadow.ts'
+import { relief, skin } from '../src/sandbox/land/relief.ts'
+import { reliefSize } from '../src/sandbox/land/groundwork.ts'
+import { homeSeed } from '../src/sandbox/simulation/home.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
 import { globe, older } from '../src/sandbox/simulation/body.ts'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
@@ -15,6 +19,14 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
   const texel = (...v) => RawTexture.CreateRGBATexture(Uint8Array.from(v),1,1,scene,false,false,1)
   const zero = texel(0,0,0,0)
   const grain = profiles && texel(184,74,251,221)
+  const detail = profiles && Object.values(profiles).some(p => p.field) && RawTexture.CreateRGBATexture(
+    skin(relief(homeSeed, reliefSize), reliefSize), reliefSize, reliefSize,
+    scene, true, false, Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
+  )
+  if (detail) {
+    detail.wrapU = detail.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
+    detail.anisotropicFilteringLevel = 4
+  }
   const textures = {
     skin:texel(128,128,128,128), exposure:texel(255,255,0,0),
     cover:zero, shadows:zero, pebbled:profiles ? texel(180,105,47,255) : zero, strewn:zero, gravel:zero,
@@ -59,15 +71,15 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
     })
     for (const [key, settings] of Object.entries(cases)) {
       if (!tiled && settings.depth) continue
-      const { height=.5, range=60, along=0, normal=[0,1,0], cold, woods=0 } = settings
+      const { height=.5, range=60, east=0, along=0, normal=[0,1,0], cold, woods=0 } = settings
       const data = {
-        climate:[.72,.07,tiled ? ((cold ? 260 : 298) - 200) / 127.5 : cold ? 260 : 298,woods],
+        climate:[settings.moist ?? .72,.07,tiled ? ((cold ? 260 : 298) - 200) / 127.5 : cold ? 260 : 298,woods],
         normal:tiled ? [...normal,0] : normal, uv:[.5,.5], pasture:settings.pasture ?? uv,
-        arid:settings.arid ?? uv, earth:[.17,.45,0,.1], state:settings.state ?? uv, burnt:settings.burnt ?? uv,
+        arid:settings.arid ?? uv, earth:settings.earth ?? [.17,.45,0,.1], state:settings.state ?? uv, burnt:settings.burnt ?? uv,
         shape:[0,0,0,settings.depth ? .25 + .5 * settings.depth : 0],
         farNormal:[...normal,0], farPasture:uv, farArid:uv, farState:uv,
       }
-      const packed = corners.flatMap(([x,z]) => fields.flatMap(name => name === 'position' ? [x,height,z + along] : data[name]))
+      const packed = corners.flatMap(([x,z]) => fields.flatMap(name => name === 'position' ? [x + east,height,z + along] : data[name]))
       const stride = packed.length / 4
       const stream = new Buffer(engine,Float32Array.from(packed),false,stride)
       const buffers = {}
@@ -97,9 +109,9 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
           effect.setFloat4('airLimits',settings.limit ?? 1000,.5/6371000,settings.tide ?? -1200,.001)
         } else {
           const projection = vp.clone()
-          projection.setTranslationFromFloats(0,-along,fall(x,settings.radius))
+          projection.setTranslationFromFloats(-east,-along,fall(Math.hypot(x + east,along),settings.radius))
           effect.setMatrix('worldViewProjection',projection)
-          effect.setFloat3('cameraPosition',x,range,along)
+          effect.setFloat3('cameraPosition',x + east,range,along)
         }
         effect.setFloat3('climateAir',settings.dim ? .8 : 0,0,0)
         effect.setFloat3('snowLine',...(settings.line ?? [0,0,1]))
@@ -108,7 +120,10 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
         effect.setFloat4('waterLimits',settings.tide ?? -180,1200,5e-7,3e-6)
         effect.setFloat3('extent',0,0,512)
         effect.setFloat3('sun',.6,.8,0)
-        effect.setFloat2('season',0,1)
+        effect.setFloat2('season',...(settings.season ?? [0,1]))
+        for (const [name,v] of Object.entries(meadowFrame(settings.place))) effect.setFloat4(name,...v)
+        if (settings.wind) effect.setFloat4('prevailing',...settings.wind)
+        if (settings.field) effect.setTexture('skin',detail)
         effect.setFloat2('lay',1,0)
         effect.setFloat('viewDistance',70000)
         if (profiles) {
@@ -124,7 +139,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
           effect.setFloat3('tileAt',-64,-64,128)
           effect.setFloat4('eased',0,0,0,0)
         } else {
-          effect.setFloat4('contactBounds',-128,-128,128,128)
+          effect.setFloat4('contactBounds',east-128,along-128,east+128,along+128)
           effect.setFloat('contactShare',1)
         }
       },{clear:[0,0,0,0]})
@@ -142,6 +157,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
     }
     program.dispose()
   }
+  if (detail) detail.dispose()
   for (const map of new Set(Object.values(textures))) map.dispose()
   grain?.dispose()
   engine._releaseBuffer(index)

@@ -2,6 +2,7 @@ import { routes } from '../districts/routes.wgsl.ts'
 import { encodeNormal } from '../light/normal.wgsl.ts'
 import { roofSize, roofTexel, tints } from '../genesis/forest.ts'
 import { extinction } from './extinction.wgsl.ts'
+import { meadow } from './meadow.wgsl.ts'
 import { relief } from './relief.wgsl.ts'
 import { pool, terrainInputs } from './surface.wgsl.ts'
 
@@ -48,9 +49,10 @@ fn reflectance(c: vec3f) -> vec3f {
   return colour * select(1., knee * (2. - exp(min(0., 1. - peak / knee))) / max(peak,.001), peak > knee);
 }
 
+${meadow}
 // Soil and stone share the mineral survey. Texture mips carry the mean
 // slope and colour past the point where the smaller forms disappear.
-fn ground(p: vec3f, n: vec3f, windSpan: f32, big: vec4f, mid: vec4f, fine: vec4f) -> Surface {
+fn ground(p: vec3f, n: vec3f, windSpan: f32, span: f32, big: vec4f, mid: vec4f, fine: vec4f) -> Surface {
   let climate = fragmentInputs.biome;
   let turf = fragmentInputs.green;
   let dry = fragmentInputs.dry;
@@ -64,7 +66,7 @@ fn ground(p: vec3f, n: vec3f, windSpan: f32, big: vec4f, mid: vec4f, fine: vec4f
   let bluffs = smoothstep(.11,.29, tilt + .12 * fragmentInputs.side.w + .17 * grain + .06 * (dry.w - .45));
   let rock = max(bluffs, smoothstep(.4,.9,climate.y) * smoothstep(.01,.13, tilt));
   let soilCover = saturate(dot(turf, vec4f(1.,1.,1.,.6)) + .35 * dry.x);
-  let grass = smoothstep(.04,.85,soilCover + .42 * (mid.w - .5)) * (1. - rock);
+  let grass = smoothstep(.04,.85,soilCover) * (1. - rock);
   let sand = smoothstep(.08,.58,dry.y + .07 * grain) * (1. - grass) * (1. - rock);
   let ice = smoothstep(.08,.72,deposit.y) * (1. - rock);
   let ledge = 1. - smoothstep(.13,.48,tilt);
@@ -87,9 +89,12 @@ fn ground(p: vec3f, n: vec3f, windSpan: f32, big: vec4f, mid: vec4f, fine: vec4f
 #endif
   let clay = mix(vec3f(.57,.4,.24),vec3f(.77,.64,.45),pale);
   base = mix(base, mix(clay,base,.58) * (1. + .28 * grain),sand);
-  let lush = smoothstep(.08,.69,climate.x + .34 * (big.w - .5) + .33 * (mid.w - .5));
-  let grassTone = mix(vec3f(.43,.37,.19),vec3f(.163,.219,.098),lush) * (.93 + .5 * grain);
-  base = mix(base, grassTone, grass);
+  let growing = grass * (1. - max(snow,ice));
+  var grassland = Meadow(vec3f(0.),vec2f(0.),1.);
+  if (growing > 0.) {
+    grassland = meadowAt(p,span);
+    base = mix(base,grassland.tone,grass);
+  }
   base = mix(base, max(stone, vec3f(.19,.18,.165)),rock);
   var tone = reflectance(base);
   tone = mix(tone,vec3f(.043,.037,.033) * (1. + .84 * grain),saturate(lava.x));
@@ -102,7 +107,8 @@ fn ground(p: vec3f, n: vec3f, windSpan: f32, big: vec4f, mid: vec4f, fine: vec4f
   let stony = mix(1.,.34,snow);
   let relief = ((big.xy - .5) * .1 + (mid.xy - .5) * .36 + (fine.xy - .5) * .31) *
     mix(.42,1.36,rock) * stony;
-  var slope = vec3f(relief.x,0.,relief.y);
+  let grainSlope = mix(relief,grassland.slope,growing);
+  var slope = vec3f(grainSlope.x,0.,grainSlope.y);
   // A grazing pixel can span many crests even at close range. Filter
   // across the wind, leaving the ridges along the sightline intact.
   let drift = sand * stony * (1. - smoothstep(2.,7.,windSpan));
@@ -130,7 +136,8 @@ fn ground(p: vec3f, n: vec3f, windSpan: f32, big: vec4f, mid: vec4f, fine: vec4f
     slope += vec3f(axis.x,0.,axis.y) * lean;
     tone *= 1. + dot(weight,rise) * .34;
   }
-  let sky = (1. - .30 * saturate(-fragmentInputs.side.w * 1.6)) * saturate(.95 + .34 * grain);
+  let sky = (1. - .30 * saturate(-fragmentInputs.side.w * 1.6)) *
+    mix(saturate(.95 + .34 * grain),grassland.shade,growing);
   var porous = 1. - smoothstep(.01,.54,max(max(rock, lava.x),max(ice,snow)));
 #ifdef SHORE
   porous *= 1. - beach;
@@ -325,7 +332,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #endif
   if (hidden < 1.) {
     if (pooled < .18) {
-      surface = ground(p,n,windSpan,big,mid,fine);
+      surface = ground(p,n,windSpan,span,big,mid,fine);
       floorDetail(p,n,range,footprint,span,mid,&surface);
     }
     crowns = forestLight(p.xz,n,view,range,sqrt(span * max(.001,narrow)),big,pooled,lake,&surface);

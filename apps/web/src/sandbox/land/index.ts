@@ -43,6 +43,7 @@ import { cell, quads, tileUV, type TileData, type TileKey } from './tile'
 import { stands } from './stands'
 import type { Built } from '../view/slices'
 import { coverExtent, type Patch } from './scatter'
+import { meadowFrame } from './meadow.ts'
 import { seasonOf } from './sere'
 import { maskExtent } from './groundcover'
 import { bedSize } from './duff'
@@ -268,6 +269,10 @@ export function createLand(
       'shelterAt',
       'lay',
       'season',
+      'fieldNorthPole',
+      'fieldSouthPole',
+      'fieldEast',
+      'fieldSouth',
       'strewnFrame',
       'pebbledFrame',
       'smallest',
@@ -332,6 +337,8 @@ export function createLand(
     slopes.backFaceCulling = false
     slopes.setVector2('lay', new Vector2(...prevailing(data)))
     slopes.setVector2('season', new Vector2(...seasonOf(data)))
+    for (const [name, value] of Object.entries(meadowFrame(data.place)))
+      slopes.setVector4(name, Vector4.FromArray(value))
     slopes.setTexture('crags', crags)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
     slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)
