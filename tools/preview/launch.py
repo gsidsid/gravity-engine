@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 # Update only after the matching WebGPU-only revision passes the flight checks.
-REVISION = "d67cdf317d43ee005e01d0f3ad5b87252b87626d"
+REVISION = "326e867eba1656e3f7dbe90d4302e506fe86491a"
 REPOSITORY = "https://github.com/gsidsid/gravity-engine.git"
 
 
