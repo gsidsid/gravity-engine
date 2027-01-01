@@ -82,7 +82,9 @@ function panelLamps(){
     }
     for(const [code,lamp] of lamps){
       if(input.some(w=>w.code===code))continue
-      const replaced=input.some(w=>family(w.code)===family(code))
+      // Hand the lamp directly to a confirmed successor. A pending
+      // change (for example RCS low → depleted) can still bounce back.
+      const replaced=shown.some(w=>family(w.code)===family(code))
       if(lamp.lit===undefined||replaced){lamps.delete(code);continue}
       lamp.clear??=now
       const remove=Math.max(lamp.lit+holdMs,lamp.clear+clearMs)
@@ -251,8 +253,9 @@ export function flightMonitor(policy = standardAlerts,clock=()=>performance.now(
       const acknowledge=list.some(w=>!muted(w,now))
       for(const w of list){
         const id=identity(w)
-        if(acknowledge)mutedUntil.set(id,now+silenceMs)
-        else mutedUntil.delete(id)
+        // A later caution on the same panel has its own minute.
+        if(!acknowledge)mutedUntil.delete(id)
+        else if(!muted(w,now))mutedUntil.set(id,now+silenceMs)
       }
       nextExpiry=now
       active=refresh(active,now)

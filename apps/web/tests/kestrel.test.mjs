@@ -84,6 +84,45 @@ test('ordinary cautions reject a short excursion, latch across dropouts and reme
   assert.deepEqual(m.panel(),[])
 })
 
+test('RCS low remains readable until RCS depleted confirms, including sensor bounce',()=>{
+  let now=0
+  const m=flightMonitor(standardAlerts,()=>now)
+  const sample=(time,rcs)=>{
+    now=time
+    m.sample(sensors({rcs}))
+    return m.panel().map(w=>w.code)
+  }
+  assert.deepEqual(sample(0,7),[])
+  assert.deepEqual(sample(230,7),['jets'])
+  m.silence(m.panel())
+  assert.deepEqual(sample(300,0),['jets'])
+  assert.deepEqual(sample(400,1),['jets'])
+  assert.equal(code(m.panel()),undefined)
+  assert.deepEqual(sample(500,0),['jets'])
+  assert.deepEqual(sample(729,0),['jets'])
+  assert.deepEqual(sample(730,0),['trim'])
+  assert.equal(code(m.panel()),'trim')
+})
+
+test('acknowledging a later warning leaves an earlier one on its original timer',()=>{
+  let now=0
+  const m=flightMonitor(standardAlerts,()=>now)
+  m.sample(sensors({fuel:670}))
+  now=250
+  m.silence(m.panel())
+  now=59_000
+  m.sample(sensors({fuel:660,rcs:3}))
+  now=59_300
+  assert.equal(code(m.panel()),'jets')
+  m.silence(m.panel())
+  assert.equal(code(m.panel()),undefined)
+  now=60_250
+  assert.equal(code(m.panel()),'reserve')
+  assert.equal(m.panel().find(w=>w.code==='jets').acknowledged,true)
+  now=119_300
+  assert.ok(m.panel().every(w=>!w.acknowledged))
+})
+
 test('a pull-up command appears immediately, stays readable and can be silenced during a gap',()=>{
   let now=500
   const m=flightMonitor(standardAlerts,()=>now)
