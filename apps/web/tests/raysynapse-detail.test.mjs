@@ -248,9 +248,11 @@ if (production >= 0) test('flight uses stock indices, restores the full chassis 
     }
   }
   await hold(body.levels[0])
-  await zoom(-930)
+  // Stop at the close exterior lens. Continuing into the cockpit
+  // intentionally hides the chassis, so there is no index count to hold.
+  await zoom(-360)
   await hold(full)
-  await zoom(2100)
+  await zoom(1740)
   await hold(body.levels[1])
   await page.evaluate(() => window.gpuProbe.complete())
   const jobs = await page.evaluate(() => window.detailJobs)

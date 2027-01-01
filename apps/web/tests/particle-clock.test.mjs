@@ -57,7 +57,9 @@ function flight(t) {
     state.delivery = { main: 0, lift: power, jets: zero, trim: zero, vanes }
     state.lift = { thrust_n: power * engines.liftN, speed_m_s: engines.liftExhaust, vanes }
     effects.feed(state)
-    if (visible) wreckage.update(dt, marks, 60)
+    if (visible) wreckage.update(dt, marks, 60, undefined, {
+      ended, restored: false, density_kg_m3: state.density_kg_m3,
+    })
     effects.draw(true)
     return air.wind.w
   }
@@ -119,17 +121,21 @@ test('existing steam columns are present on the first parked draw without ageing
 
 test('a stopped wreck emits on impact, smokes over time and strikes again in a new run', t => {
   const { frame, effects, clock, wreckage } = flight(t)
-  const marks = [{ at_m: zero, way: [0, 1, 0], size_m: 2, part: 0 }]
+  const marks = [{ at_m: zero, way: [0, 1, 0], size_m: 2, speed_m_s: 60, part: 0 }]
   const { puffs, grains } = effects.loose
   for (let run = 0; run < 2; run++) {
     if (run) { clock.reset(); effects.restart(); wreckage.restart() }
     for (let i = 0; i < 20; i++) frame(0, true, false, 0, marks)
+    // First visible state is a cold checkpoint. Only a new impact
+    // after that state can seed smoke, one plume per struck surface.
+    frame(0, false, true)
     assert.equal(puffs.length + grains.length, 0)
     frame(0, true, true, 0, marks)
-    assert.equal(puffs.length, 3)
+    assert.equal(puffs.length, 1)
     assert.ok(grains.length > 0)
     for (let i = 0; i < 4; i++) frame(0, true, true, 0, marks)
-    assert.ok(puffs.length > 3 && puffs[0].age === .625)
+    assert.equal(puffs.length, 2)
+    assert.equal(puffs[0].age, .625)
   }
 })
 
