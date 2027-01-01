@@ -24,7 +24,7 @@ The upstream automatic detail, virtual geometry and shadow-page selectors are de
 | Work | Implementation |
 | --- | --- |
 | Kestrel and station | [Release packing](../apps/web/scripts/releaseDetail.ts) uses RaySynapse's asset preparation code and meshoptimizer. A 0.75 display pixel error budget and hysteresis select detail. Glass, markings, lighting and flexing wings keep their protected faces. The full hull stays available for damage, shadows, picking and refits. |
-| Vegetation | The GPU classifies and compacts plant IDs in stable order, then issues an indirect draw. [Projected detail](../apps/web/src/raysynapse/foliage.wgsl.ts) uses measured profiles before distant closed crowns join the seasonal forest surface. Close branches keep the current tree's atlas and merge leaf sprays at small angular sizes. Open forms, reeds and shoreline cover retain their own ranges. |
+| Vegetation | The GPU compacts tree and understory lists together in stable order for separate indirect draws. [Projected detail](../apps/web/src/raysynapse/foliage.wgsl.ts) uses measured profiles before distant closed crowns join the seasonal forest surface. Close branches keep the current tree's atlas and merge leaf sprays at small angular sizes. Open forms, reeds and shoreline cover retain their own ranges. |
 | Districts | The [depth pyramid](../apps/web/src/raysynapse/occlusion.ts) runs the pinned RaySynapse reduction kernels on the current opaque depth. The adapted box test includes curvature, clipped edges and a depth margin. Equal-depth, uncovered and uncertain samples remain visible. |
 | Procedural work | Releases carry the stock species profiles. Workers can return only a crown or only branches. Planting, growth, snow, seasonal colour and damage continue to respond to the world. Water without active local effects uses a prewarmed material variant. Ice, impacts and wakes keep their full paths. |
 
@@ -37,6 +37,12 @@ The generic packed-model cluster streamer and per-shadow-page LOD are not enable
 The branch worker, resident draw list and both shaders use the same projected height. Narrow conifers finish exchanging individual sprays for their measured crown at 66 detail pixels. Round crowns keep their sprays down to 22. Both retain the near handover at 92–118 m. Zooming in requests any missing branches and keeps the measured crown visible until its replacement is ready.
 
 On adapters with `shader-f16`, the dense plant shaders use narrow interstage values for selected lighting and material fields. Position, derivatives, masks, seeds and branch transitions retain their existing precision. The shader tests compare coverage and lighting on the same adapter with these transfers enabled and disabled.
+
+## Meadow and inland water
+
+The [meadow shader](../apps/web/src/sandbox/land/meadow.wgsl.ts) uses a global position for grass colour, fine shading and the surface normals. Broad swaths follow soil depth, frost and drying. Fine structure fades with the area each pixel covers. The [survey origin](../apps/web/src/sandbox/land/meadow.ts) carries both the tile number and the offset within it so a new local coordinate frame can sample the same ground. **High meadow** and **Mountain meadow** show open country and steep slopes on this planet.
+
+Estuary's inlets occupy flooded terrain triangles. They receive the [inland water material](../apps/web/src/sandbox/land/inland.wgsl.ts) directly. Three bands of surface waves use a prevailing direction, so a gust changes the roughness without turning the whole surface. Depth changes the light from the bed and the colour near the banks. The [water frame](../apps/web/src/sandbox/land/poolFrame.ts) carries wave phase across surveys. The transient exhaust wake starts over when the local patch is replaced. The underlying contact surface follows the surveyed waterline. A shallow flooded bank can still have solid ground underneath the aircraft. Offshore water uses the separate [ocean spectrum](../apps/web/src/sandbox/ocean/cascades.ts) and the swells shared with the landing solver.
 
 ## Motion and frame stability
 

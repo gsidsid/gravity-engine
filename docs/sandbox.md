@@ -55,7 +55,7 @@ The six switches between the canopy lights also appear beside the fuel gauges in
 
 The gold wings are fixed to your nose. The green circle marks your velocity, the crossed circle its opposite. Pink points to Meridian. A chevron at the rim means the direction is behind you. The globe is also a stick. Drag on it to steer, which resumes a paused flight.
 
-**Master warning and caution** sit on the overhead panel under the switches. The upper line gives the highest priority condition. A brief caution stays readable for at least 4.5 seconds. **Clear** means the condition has passed. Select **Silence** or press **Y** in the cockpit to acknowledge the indicated warnings for one real minute, even if one clears and returns. Press again to rearm. A new hazard or a more serious fuel warning can sound immediately. In chase view the canopy muffles the chimes. Switch to the cockpit to read or silence them.
+**Master warning and caution** sit on the overhead panel under the switches. The upper line shows the hazard that is sounding. If a new caution overlaps a silenced warning, the panel marks the silenced one **Muted**. A brief caution stays readable for at least 4.5 seconds unless a related warning replaces it. **Clear** means the condition has passed. Select **Silence** or press **Y** in the cockpit to acknowledge the indicated warnings for one real minute, even if one clears and returns. Press again to rearm. A new hazard or a more serious fuel warning can sound immediately. In chase view the canopy muffles the chimes. Switch to the cockpit to read or silence them.
 
 ## Landing and saving
 
@@ -89,7 +89,7 @@ The sandbox follows four settings of the browser or the operating system, also w
 - **Reduced motion.** Views change at once, the camera stops with the pointer and nothing on the page is animated. The world itself still moves while time runs. Press P to stop it.
 - **More contrast** and **forced colors.** Readings and controls get a plain background, and a pressed button differs by more than its color.
 
-Every sound has a sign on the screen. The engine lights its button, the thrusters show at the hull, heat glows, and each other cue comes with a few words. Style new controls in `rem`, take a chart label's size from `legible` in [reader.ts](../apps/web/src/sandbox/view/reader.ts), and give a new cue a notice in [sandbox.tsx](../apps/web/src/sandbox.tsx). The checks are in [sandbox-access.spec.ts](../apps/web/tests/sandbox-access.spec.ts) and run with `npm run visual`.
+The engine lights its button, the thrusters show at the hull and heat glows. To see written warnings, enter the cockpit with **C**. The overhead panel includes live text and a keyboard-accessible **Silence** switch. Style new controls in `rem`, take a chart label's size from `legible` in [reader.ts](../apps/web/src/sandbox/view/reader.ts), and give a new cue a notice in [sandbox.tsx](../apps/web/src/sandbox.tsx). The checks are in [sandbox-access.spec.ts](../apps/web/tests/sandbox-access.spec.ts) and run with `npm run visual`.
 
 ## Extend the sandbox
 
