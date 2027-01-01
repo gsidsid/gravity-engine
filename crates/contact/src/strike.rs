@@ -74,7 +74,18 @@ pub struct Path {
 }
 impl Path {
     pub fn at(&self, f: f64) -> Isometry<f64> {
-        self.from.lerp_slerp(&self.to, f)
+        if f == 0. {
+            return self.from;
+        }
+        if f == 1. {
+            return self.to;
+        }
+        // A contact may start another continuous cast. The short-arc
+        // interpolation loses a few parts per billion on tiny turns,
+        // enough to fail the next query's unit rotation invariant.
+        let mut pose = self.from.lerp_slerp(&self.to, f);
+        pose.rotation.renormalize();
+        pose
     }
     pub fn velocity(&self, f: f64) -> Vec3 {
         self.velocity[0].lerp(&self.velocity[1], f)
@@ -428,6 +439,25 @@ mod tests {
             .unwrap();
         assert_eq!(incoming.fraction, 0.);
         assert!((incoming.depth_m - 0.1).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_small_turn_can_be_cast_again_from_the_contact_pose() {
+        let mut path = straight(Vec3::x(), 0.1);
+        path.to.rotation = Rotation::from_scaled_axis(Vec3::x() * 0.00025);
+        let wall = [Obstacle::new(
+            Isometry::translation(10., 0., 0.),
+            SharedShape::cuboid(1.1, 2., 2.),
+        )];
+        for f in [0., 0.25, 0.5, 1.] {
+            let remaining = Path {
+                from: path.at(f),
+                ..path
+            };
+            assert!(swept(&ship(), &remaining, &wall).unwrap().is_some());
+        }
+        assert_eq!(path.at(0.), path.from);
+        assert_eq!(path.at(1.), path.to);
     }
 
     #[test]
