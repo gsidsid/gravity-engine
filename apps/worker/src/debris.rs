@@ -10,7 +10,7 @@ use crate::{
     },
     pull::{Centre, Pull},
 };
-use gravity_contact::strike::{self, Isometry, Part, Path};
+use gravity_contact::strike::{self, Isometry, MassProperties, Part, Path};
 use gravity_spatial::{Point, Rotation, Vec3, canonical, rotation};
 use nalgebra::Matrix3;
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,7 @@ use std::{cell::RefCell, rc::Rc};
 mod contact;
 mod free;
 mod ground;
+mod stores;
 #[cfg(test)]
 mod tests;
 
@@ -66,6 +67,10 @@ struct Outlet {
     force_n: Vec3,
     exhaust_m_s: f64,
     fuel_kg: f64,
+    /// (host part, fraction of this feed). Legacy and calibrated designs
+    /// distribute their stores with the dry mass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tanks: Option<Vec<(usize, f64)>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -144,25 +149,64 @@ struct Outcome {
     debris: Vec<Debris>,
 }
 
-/// Parry computes the volume centroid and principal axes of each convex
-/// hull. Use the design's dry-mass shares, not a common material density.
-/// Normalising the aggregate tensor lets fuel alter mass without baking a
-/// new hull for every gram consumed.
+/// One cached hull per connected group, with Parry's convex integrals for
+/// each tank host. The same points work at every state of the reservoirs.
+struct Hull {
+    dry: MassProperties,
+    weights: Vec<MassProperties>,
+    radius: f64,
+    parts: Vec<Part>,
+    vertices: Vec<Vec3>,
+}
+
+/// Mass-normalised tensor about the current centre. Only groups with
+/// off-centre stores need to update it during a burn.
+#[derive(Clone)]
 struct Shape {
+    hull: Rc<Hull>,
+    located_kg: f64,
+    offset: Vec3,
     share: f64,
     center: Vec3,
     radius: f64,
     inertia: Matrix3<f64>,
     inverse: Matrix3<f64>,
     principal: [(f64, Vec3); 3],
-    parts: Vec<Part>,
-    vertices: Vec<Vec3>,
 }
 type Shapes = (Rc<Design>, Vec<(u32, Rc<Shape>)>);
 thread_local! {
     static SHAPES: RefCell<Option<Shapes>> = const { RefCell::new(None) };
 }
 impl Shape {
+    fn weighed(hull: Rc<Hull>, mut bulk: MassProperties, located_kg: f64) -> Result<Self, String> {
+        let center = bulk.local_com.coords;
+        let offset = hull.dry.local_com.coords - center;
+        let share = hull.dry.mass();
+        bulk.set_mass(1., true);
+        let inertia = bulk.reconstruct_inertia_matrix();
+        let inverse = bulk.reconstruct_inverse_inertia_matrix();
+        if !(share > 0. && (inertia * inverse - Matrix3::identity()).norm() < 1e-5) {
+            return Err("degenerate mass properties".into());
+        }
+        let mut principal = [0, 1, 2].map(|i| {
+            let axis =
+                bulk.principal_inertia_local_frame * Matrix3::identity().column(i).into_owned();
+            (axis.dot(&(inverse * axis)), axis)
+        });
+        principal.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Ok(Self {
+            share,
+            center,
+            offset,
+            radius: hull.radius + offset.norm(),
+            inertia,
+            inverse,
+            principal,
+            hull,
+            located_kg,
+        })
+    }
+
     fn group(design: &Rc<Design>, all: &[Part], indices: &[usize]) -> Result<Rc<Self>, String> {
         let key = indices.iter().fold(0u32, |k, &i| k | (1 << i));
         SHAPES.with_borrow_mut(|slot| {
@@ -177,29 +221,20 @@ impl Shape {
                 return Ok(shape.clone());
             }
             let frame = &design.frame;
-            let mut bulk = indices
+            let weights: Vec<_> = indices
                 .iter()
                 .map(|&i| {
                     let mut m = all[i].shape.mass_properties(1.);
                     m.set_mass(frame.mass_share(i), true);
                     m
                 })
+                .collect();
+            let dry = weights
+                .iter()
+                .copied()
                 .reduce(|a, b| a + b)
                 .ok_or("empty assembly")?;
-            let center = bulk.local_com.coords;
-            let share = bulk.mass();
-            bulk.set_mass(1., true);
-            let inertia = bulk.reconstruct_inertia_matrix();
-            let inverse = bulk.reconstruct_inverse_inertia_matrix();
-            if !(share > 0. && (inertia * inverse - Matrix3::identity()).norm() < 1e-5) {
-                return Err("degenerate mass properties".into());
-            }
-            let mut principal = [0, 1, 2].map(|i| {
-                let axis =
-                    bulk.principal_inertia_local_frame * Matrix3::identity().column(i).into_owned();
-                (axis.dot(&(inverse * axis)), axis)
-            });
-            principal.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let center = dry.local_com.coords;
             let mut vertices = vec![];
             let mut parts = vec![];
             for &i in indices {
@@ -212,16 +247,14 @@ impl Shape {
                 vertices.extend(points.iter().map(|p| p.coords));
             }
             let radius = vertices.iter().map(|p| p.norm()).fold(0., f64::max);
-            let result = Rc::new(Self {
-                share,
-                center,
+            let hull = Rc::new(Hull {
+                dry,
+                weights,
                 radius,
-                inertia,
-                inverse,
-                principal,
                 parts,
                 vertices,
             });
+            let result = Rc::new(Self::weighed(hull, dry, 0.)?);
             if list.len() == all.len() {
                 list.remove(0);
             }
@@ -322,7 +355,8 @@ impl Input {
                 || !d
                     .outlets
                     .iter()
-                    .all(|o| outlet(o) && d.parts.contains(&o.part))
+                    .all(|o| outlet(o) && d.parts.contains(&o.part)
+                        && o.valid_tanks(|i| d.parts.contains(&i)))
             {
                 return Err("invalid detached body".into());
             }
@@ -370,6 +404,14 @@ impl Scene<'_> {
         let q = self.q;
         let mut paid = q.paid_burn_kg;
         for parts in q.new_groups(rows) {
+            if !q
+                .outlets
+                .iter()
+                .filter(|o| parts.contains(&o.part))
+                .all(|o| o.valid_tanks(|i| parts.contains(&i)))
+            {
+                return Err("tank outside detached group".into());
+            }
             let shape = Shape::group(&self.design, all, &parts)?;
             // A joint can lose its last reserve on the second or third
             // blow. That last contact fixes where it stopped following.
@@ -400,24 +442,25 @@ impl Scene<'_> {
                 armed: false,
             };
             let mut group = Group { row, shape };
-            // A released tip can already be touching the obstacle. Apply
-            // only the remainder to it, never a second step to older rows.
-            if f < 1. && q.step_s > 0. {
-                let elapsed = f * q.step_s;
-                // The header holds its end-of-step allocation. Restore
-                // just the measured share needed at the instant of the
-                // cut. The ordinary burn consumes it on the remaining
-                // path, even across multiple contact substeps.
-                if paid > 0. {
-                    for o in &mut group.row.outlets {
-                        if o.fuel_kg > 0. {
-                            let rate = o.force_n.norm() / o.exhaust_m_s;
-                            let credit = paid.min(rate * (q.step_s - elapsed));
-                            o.fuel_kg += credit;
-                            paid -= credit;
-                        }
+            let elapsed = f * q.step_s;
+            // The header holds its end-of-step allocation. Restore
+            // just the measured share needed at the instant of the
+            // cut. The ordinary burn consumes it on the remaining
+            // path, even across multiple contact substeps.
+            if paid > 0. && elapsed < q.step_s {
+                for o in &mut group.row.outlets {
+                    if o.fuel_kg > 0. {
+                        let rate = o.force_n.norm() / o.exhaust_m_s;
+                        let credit = paid.min(rate * (q.step_s - elapsed));
+                        o.fuel_kg += credit;
+                        paid -= credit;
                     }
                 }
+            }
+            group.rebase(q.dry_kg)?;
+            // A released tip can already be touching the obstacle. Apply
+            // only the remainder to it, never a second step to older rows.
+            if elapsed < q.step_s {
                 self.advance(None, std::slice::from_mut(&mut group), elapsed)?;
             }
             rows.push(group.row);
@@ -494,16 +537,11 @@ pub fn debris(input: &str) -> Result<String, String> {
         scene.release(ship.path, &all, &mut rows)?;
     } else if !rows.is_empty() && q.step_s > 0. {
         let mut groups = vec![];
-        for mut row in rows {
+        for row in rows {
             let shape = Shape::group(&scene.design, &all, &row.parts)?;
-            // A design revision can move the centroid in a saved body.
-            // Preserve the actual mesh position and rigid velocity there.
-            let turn = rotation(row.turn)?;
-            let shift = shape.center - row.center_m;
-            row.at_m += turn * shift;
-            row.velocity_m_s += turn * row.spin_rad_s.cross(&shift);
-            row.center_m = shape.center;
-            groups.push(Group { row, shape });
+            let mut group = Group { row, shape };
+            group.rebase(q.dry_kg)?;
+            groups.push(group);
         }
         groups.sort_by_key(|g| g.row.id);
         scene.advance((!q.orphaned).then_some(&mut ship), &mut groups, 0.)?;

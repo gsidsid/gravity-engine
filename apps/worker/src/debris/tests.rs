@@ -81,6 +81,35 @@ fn release_preserves_pose_rigid_velocity_and_does_not_duplicate_children() {
 }
 
 #[test]
+fn a_full_outboard_tank_shifts_the_mass_but_not_the_contact_surface() {
+    let mut q = request();
+    let p = v(&q["from"]["position_m"]);
+    let mut sweep = |kg, shift| {
+        q["release"] = json!(true);
+        q["step_s"] = json!(0.);
+        q["debris"] = json!([]);
+        q["outlets"] = json!([{"part":2,"at_m":[0.,0.,2.5],"force_n":[0.,0.,0.],
+            "fuel_kg":kg,"exhaust_m_s":1000.,"tanks":[[3,1.]]}]);
+        let mut row = run(&q)["debris"][0].clone();
+        let center = v(&row["center_m"]);
+        assert!((center - Vec3::new(shift, 0., 2.5)).norm() < 1e-8);
+        // Same points in the same world poses. Recentring a contact
+        // hull on the tank would move this blow by more than half a metre.
+        row["at_m"] = json!(p + Vec3::x() * 20. + center);
+        row["velocity_m_s"] = json!([-3000., 0., 0.]);
+        q["debris"] = json!([row]);
+        q["step_s"] = json!(0.015);
+        q["release"] = json!(false);
+        let hit = &run(&q)["hits"][0];
+        assert_eq!(hit["part"], 0);
+        hit["fraction"].as_f64().unwrap()
+    };
+    let empty = sweep(0., -1.35 * 0.25);
+    let full = sweep(200., -1.35 * 0.625);
+    assert!((full - empty).abs() < 1e-7, "{full} vs {empty}");
+}
+
+#[test]
 fn newly_opened_seam_is_safe_then_a_return_strikes_the_retained_part() {
     let mut q = released();
     let p = v(&q["from"]["position_m"]);

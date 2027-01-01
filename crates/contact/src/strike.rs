@@ -5,7 +5,7 @@ use rapier3d_f64::parry::{
     bounding_volume::{BoundingSphere, BoundingVolume},
     query::{NonlinearRigidMotion, contact},
 };
-pub use rapier3d_f64::prelude::{Isometry, SharedShape};
+pub use rapier3d_f64::prelude::{Isometry, MassProperties, SharedShape};
 
 /// Longest way of any point of the body between two looks, in metres. Nothing
 /// thinner than this may be an obstacle.

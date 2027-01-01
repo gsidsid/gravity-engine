@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { initSync, airframe, debris } from '../src/pkg/gravity.js'
-import { cross, mag, scale, sub, zero } from '../src/sandbox/simulation/frames.ts'
+import { add, cross, mag, scale, sub, zero } from '../src/sandbox/simulation/frames.ts'
 import { installation, powered, separation, translate, valvePowers } from '../src/sandbox/simulation/installation.ts'
+import { validDebris } from '../src/sandbox/simulation/debris.ts'
 
 // A tug with two identical pontoons. Its drawing origin can be anywhere.
 // No stock vehicle, cockpit, damage record or actuator layout is required.
@@ -200,4 +201,56 @@ test('the convex solver burns the released tug motor at its last opening and coa
   const coast=travel(hot,.25),reference=travel(cold,.25)
   assert.ok(mag(sub(sub(coast[0].velocity_m_s,reference[0].velocity_m_s),dv))<1e-5)
   assert.deepEqual(travel(structuredClone(half),.5),hot)
+})
+
+test('a spinning tank and its motor keep their first moment through release, burn and replay',()=>{
+  initSync({module:readFileSync(new URL('../src/pkg/gravity_bg.wasm',import.meta.url))})
+  const parts=[-4,1,2].map(z=>({mass_share:1,points_m:Array.from({length:8},(_,i)=>
+    [i&1?1:-1,i&2?.5:-.5,z+(i&4?.5:-.5)])}))
+  parts[2].on=1
+  const frame={parts,...JSON.parse(airframe(JSON.stringify(parts)))}
+  const design={
+    main:[unit(2,[0,0,2],[1000,0,0])],lift:[],attitude:[],
+    fuel:[{part:0,share:1},{part:1,share:3}],
+  }
+  const loaded=installation(frame,undefined,600,1000,design,400)
+  const wear=[open(),{...open(),away:1},{...open(),away:1}]
+  const demand=powered(loaded,.5,0,[0,0])
+  const {retained,outlets}=separation(design,undefined,wear,400,demand,[0,0])
+  const left=installation(frame,{parts:wear,shed:2/3},600,200+retained,design,retained)
+  const position_m=[6_710_000,0,0],omega_rad_s=[0,1,0]
+  const still={position_m,velocity_m_s:zero,attitude_xyzw:[0,0,0,1]}
+  const run=fields=>JSON.parse(debris(JSON.stringify({
+    parts,wear,time_s:0,from:still,to:still,omega_rad_s,dry_kg:600,mass_kg:300,
+    inertia_kg_m2:left.rotational[0],step_s:0,...fields,
+  }))).debris
+  const release=run({release:true,outlets})
+  const [pod]=release
+  assert.equal(retained,100)
+  near(pod.outlets[0].fuel_kg,300)
+  assert.deepEqual(pod.outlets[0].tanks,[[1,1]])
+  const combined=(a,b)=>add(scale(a,.3),scale(b,.7))
+  same(combined(left.center,sub(pod.at_m,position_m)),loaded.center)
+  same(combined(cross(omega_rad_s,left.center),pod.velocity_m_s),cross(omega_rad_s,loaded.center))
+  same(pod.center_m,[0,0,900/700])
+  const advance=rows=>run({debris:rows,step_s:1})
+  const later=advance(release)
+  same(later[0].center_m,[0,0,899/699])
+  assert.ok(validDebris(later,wear))
+  assert.deepEqual(advance(later),advance(structuredClone(later)))
+  const nearlyDry=run({release:true,outlets:[{...outlets[0],fuel_kg:.25}]})
+  const spent=advance(nearlyDry)
+  assert.ok(!spent[0].outlets?.length)
+  same(spent[0].center_m,[0,0,1.5])
+  const dual={...design,fuel:[{part:0,share:1},{part:1,share:1},{part:2,share:2}]}
+  const feed=separation(dual,undefined,wear,400,demand,[0,0])
+  const balanced=run({release:true,outlets:feed.outlets})
+  same(balanced[0].center_m,[0,0,1100/700])
+  assert.deepEqual(balanced[0].outlets[0].tanks,[[1,1/3],[2,2/3]])
+  for(const tanks of [[[0,1]],[[1,.8]],[[1,.5],[1,.5]],[[1,-1],[2,2]],[]]){
+    const invalid=structuredClone(later)
+    invalid[0].outlets[0].tanks=tanks
+    assert.ok(!validDebris(invalid,wear))
+    assert.throws(()=>advance(invalid))
+  }
 })

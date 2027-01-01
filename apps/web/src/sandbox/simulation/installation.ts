@@ -343,12 +343,20 @@ export function separation(design:Installation,before:Level[]|undefined,after:Le
   }
   const outlets:Outlet[]=[]
   for(const [id,amount] of stores){
+    if(!amount)continue
+    const tanks=connected.filter(t=>disconnected(t.part)&&group(t.part)===id&&after[t.part].damage<1)
+    const hosts=new Map<number,number>()
+    if(!design.calibration)for(const t of tanks){
+      const fraction=(fuel*t.share/capacity)/amount
+      hosts.set(t.part,(hosts.get(t.part)??0)+fraction)
+    }
+    const locations=hosts.size?{tanks:[...hosts]}:{}
     const bank:Outlet[]=[]
     for(const kind of ['main','lift'] as const)for(const [i,m] of design[kind].entries()){
       if(!disconnected(m.part)||group(m.part)!==id||after[m.part].damage>=1)continue
       const opening=commanded[kind][i]??0
       const force_n=kind==='lift'?deflect(m,unit([vanes[0],1,vanes[1]]),opening):scale(m.force_n,opening)
-      bank.push({...m,force_n,fuel_kg:0})
+      bank.push({...m,...locations,force_n,fuel_kg:0})
     }
     const rates=bank.map(o=>mag(o.force_n)/o.exhaust_m_s)
     const total=rates.reduce((s,v)=>s+v,0)
@@ -357,8 +365,7 @@ export function separation(design:Installation,before:Level[]|undefined,after:Le
       if(o.fuel_kg>0)outlets.push(o)
     }
     if(!bank.length){
-      const tank=connected.find(t=>disconnected(t.part)&&group(t.part)===id)!
-      outlets.push({part:tank.part,at_m:zero,force_n:zero,exhaust_m_s:1,fuel_kg:amount})
+      outlets.push({part:tanks[0].part,at_m:zero,force_n:zero,exhaust_m_s:1,fuel_kg:amount,...locations})
     }
   }
   return {outlets,retained:Math.max(0,fuel-lost)}

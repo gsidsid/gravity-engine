@@ -19,21 +19,24 @@ impl Shape {
     }
 
     fn support(&self, up: Vec3, band: f64) -> (Vec3, f64) {
-        let mut arm = self.vertices[0];
-        for &p in &self.vertices[1..] {
+        let vertices = &self.hull.vertices;
+        let mut arm = vertices[0];
+        for &p in &vertices[1..] {
             if p.dot(&up) < arm.dot(&up) {
                 arm = p;
             }
         }
         let bottom = arm.dot(&up);
-        let target = up * bottom;
+        // Search in the cached dry frame, under the current wet centre.
+        let height = bottom + up.dot(&self.offset);
+        let target = up * height - self.offset;
         // Project onto the convex contact patch by successively moving
         // along the chord to its most helpful vertex. The patch is thin
         // enough to ignore only millimetres of surface roughness.
         for _ in 0..10 {
             let residual = arm - target;
             let mut step = Vec3::zeros();
-            for &p in &self.vertices {
+            for &p in vertices {
                 if p.dot(&up) <= bottom + band && (p - arm).dot(&residual) < step.dot(&residual) {
                     step = p - arm;
                 }
@@ -43,7 +46,7 @@ impl Shape {
             }
             arm += step * (-step.dot(&residual) / step.norm_squared()).min(1.);
         }
-        (arm, bottom)
+        (arm + self.offset, height)
     }
 }
 

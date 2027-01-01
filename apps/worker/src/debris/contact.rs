@@ -198,7 +198,11 @@ impl Scene<'_> {
             let leg = &legs[i];
             let path = &leg.path;
             let radius = group.shape.radius;
-            let b = (group.shape.parts.as_slice(), path);
+            let cast = group.shape.hull_path(leg);
+            let b = (
+                group.shape.hull.parts.as_slice(),
+                cast.as_ref().unwrap_or(path),
+            );
             if let Some(ship) = ship
                 && done[i] & (1 << n) == 0
             {
@@ -224,7 +228,12 @@ impl Scene<'_> {
                     continue;
                 }
                 let mut clear = group.row.armed && other.row.armed;
-                if let Some(hit) = pair((&other.shape.parts, &legs[j].path), b, &mut clear)? {
+                let cast = other.shape.hull_path(&legs[j]);
+                let a = (
+                    other.shape.hull.parts.as_slice(),
+                    cast.as_ref().unwrap_or(&legs[j].path),
+                );
+                if let Some(hit) = pair(a, b, &mut clear)? {
                     Event {
                         a: j,
                         b: Some(i),
@@ -244,7 +253,7 @@ impl Scene<'_> {
                 if w.clear_segment(start, time, dt, reach) {
                     continue;
                 }
-                if let Some(hit) = w.debris_walls(b.0, path, time, dt, radius)? {
+                if let Some(hit) = w.debris_walls(b.0, b.1, time, dt, radius)? {
                     let surface_m_s = self.pull.turn().cross(&hit.point.coords);
                     Event {
                         a: i,
@@ -341,6 +350,7 @@ impl Scene<'_> {
                 energy_j: lost,
                 width_m: groups[b.unwrap()]
                     .shape
+                    .hull
                     .parts
                     .iter()
                     .find(|p| p.id == t.obstacle)
@@ -479,6 +489,9 @@ impl Scene<'_> {
             }
             for (g, leg) in groups.iter_mut().zip(&legs) {
                 self.finish(g, leg, time + dt, dt)?;
+                if g.shape.located_kg > 0. {
+                    g.rebase(self.q.dry_kg)?;
+                }
             }
             if let Some(s) = &mut ship {
                 s.path.from = legs[n].path.to;
