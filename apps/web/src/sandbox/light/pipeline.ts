@@ -33,7 +33,6 @@ import type { Material } from '@babylonjs/core/Materials/material'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import { drawOrder } from '../renderer/order'
-import { RenderingGroup } from '@babylonjs/core/Rendering/renderingGroup'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -391,13 +390,7 @@ export class Pipeline {
 
   private hook() {
     const { scene, engine } = this
-    const order = drawOrder<SubMesh>(surfaceOrder, (a, b) => {
-      const group = RenderingGroup.PainterSortCompare(a, b)
-      if (group) return group
-      const material = a.getMesh().material
-      if (!material || !('series' in material)) return 0
-      return (a.effect?.uniqueId ?? -1) - (b.effect?.uniqueId ?? -1)
-    }, p => this.near(p))
+    const order = drawOrder(surfaceOrder, p => this.near(p))
     // Consecutive terminal prototypes share a pipeline. Within each
     // surface and among terrain grids retain front-to-back rejection.
     scene.setRenderingOrder(0, order.compare)
