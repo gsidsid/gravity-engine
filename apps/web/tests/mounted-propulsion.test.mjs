@@ -13,6 +13,7 @@ import { globe } from '../src/sandbox/simulation/body.ts'
 import { jetShare } from '../src/sandbox/simulation/airframe.ts'
 import { dryOf, PODS, preset, saveFrame, validSave, canDepart } from '../src/sandbox/simulation/schema.ts'
 import { installation, powered, valvePowers, wrench, kestrel, separation, translate, trimPorts } from '../src/sandbox/simulation/installation.ts'
+import { delivered } from '../src/sandbox/optics/nozzles.ts'
 import { damageReport } from '../src/sandbox/avionics/damage.ts'
 import { flightMonitor } from '../src/sandbox/avionics/alerts.ts'
 
@@ -318,6 +319,49 @@ test('jet force translates the craft in orbit, and no axis can leak a free impul
   const off=await fire(.1,[1,0,0],0)
   near(mag(sub(off.craft.state.velocity_m_s,coast.craft.state.velocity_m_s)),0,1e-6)
   near(mag(off.pose.omega_rad_s),0)
+})
+
+test('atmospheric lift programs cannot light an outlet or impart a free turn during an orbital coast',async()=>{
+  const base=await reset()
+  assert.ok(base.craft.altitude_m>120000)
+  for(const hardware of [base.hardware,harm(7,10),harm(17,150000),harm(18,150000)]){
+    const start=await restore({...base,hardware})
+    const coast=await fire(.1,zero,0)
+    for(const instruments of [{inhibit:true,ventral:1},{final:[0,0]}]){
+      await restore(start)
+      const tick=await request({kind:'pilot',dt:.1,axes:zero,throttle:0,assist:false,samples:false,instruments})
+      assert.equal(tick.systems.lift,0)
+      assert.equal(tick.actuators.ventral,0)
+      assert.equal(delivered(tick).lift,0)
+      assert.deepEqual(tick.pose,coast.pose)
+      assert.deepEqual(tick.craft.state,coast.craft.state)
+    }
+  }
+})
+
+test('a light fairing scratch cannot change the moment of the four canted lift motors',async()=>{
+  const base=await request({kind:'reset',setup:{...preset('spaceport'),vehicle:'kestrel',start:'air',height:310,weather:0,heading:0}})
+  const scratched=harm(7,10)
+  assert.ok(scratched.parts[7].damage>0&&scratched.parts[7].damage<.0001&&!scratched.shed)
+  const instruments={inhibit:true,ventral:.6,trim:scale(body(base.pose).nose,10)}
+  const steerLift=async hardware=>{
+    let tick=await restore({...base,hardware})
+    for(let i=0;i<30;i++){
+      tick=await request({kind:'pilot',dt:1/60,axes:zero,throttle:0,assist:false,samples:false,instruments})
+    }
+    assert.ok(tick.actuators.vanes[0]>.33)
+    assert.ok(tick.actuators.balance[0]<-.25)
+    assert.ok(tick.craft.state.fuel_kg<base.craft.state.fuel_kg)
+    return tick
+  }
+  const whole=await steerLift(base.hardware)
+  const marked=await steerLift(scratched)
+  near(mag(sub(whole.pose.omega_rad_s,marked.pose.omega_rad_s)),0,1e-5)
+  near(mag(sub(whole.craft.state.velocity_m_s,marked.craft.state.velocity_m_s)),0,1e-5)
+  near(whole.craft.state.fuel_kg,marked.craft.state.fuel_kg,1e-5)
+  // Genuine mass loss still moves the centre away from the thrust line.
+  const lost=await steerLift(harm(17,150000))
+  assert.ok(mag(sub(lost.pose.omega_rad_s,whole.pose.omega_rad_s))>.1)
 })
 
 test('older saved hulls acquire side engines without repairing old aft damage',async()=>{

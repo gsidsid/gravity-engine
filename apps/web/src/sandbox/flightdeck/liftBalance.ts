@@ -15,8 +15,12 @@ export type LiftMoment = { balance: Balance, torque: Triple }
 export function trimVanes(vanes: Balance, upward: number, rated: number) {
   const [a, b] = vanes
   const bias = Math.abs(height * a / fore) + Math.abs(height * b / right)
-  const headroom = clamp(rated / (upward * Math.hypot(1, a, b)) - 1)
-  return bias > headroom ? headroom / bias : 1
+  // The most loaded motor carries (1 + bias * k) times the mean,
+  // whose magnitude also falls as the slope k is reduced. The chord
+  // from k=0 to k=1 bounds this convex product from above. It preserves
+  // useful steering even when the original request uses the whole rating.
+  const peak = (1 + bias) * Math.hypot(1, a, b)
+  return peak > 1 ? clamp((rated / upward - 1) / (peak - 1)) : 1
 }
 
 /** Convert a requested roll and pitch moment (N m) into four throttle

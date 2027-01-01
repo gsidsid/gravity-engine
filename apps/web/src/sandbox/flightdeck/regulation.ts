@@ -118,18 +118,21 @@ export function flightActive(mode:Switches['mode'],vehicle:Vehicle,altitude:numb
 }
 
 type Input={craft:State,altitude:number,mass:number,pose:Pose,hardware?:Hardware,air?:Air,
-  liftReserve?:number,
+  liftReserve?:number,column?:boolean,
   axes:Triple,dt:number,power:number,vehicle:Vehicle,controls:Instruments,station?:State}
 export function dispatch(before:FlightState,p:Input){
  const {dt,craft,pose,hardware,vehicle,altitude,air,controls,station}=p
  const {up,north,east}=local(craft.position_m),axis=body(pose)
  const s=controls.settings??before.switches
- const final=controls.final
  const {gear,airControl,engines}=equipment(vehicle)
  const {mainN,liftN,trimN,trimExhaust,vaneSlope}=engines
  const aero=!!airControl
- const inAir=altitude<=120000
- const active=flightActive(s.mode,vehicle,altitude,air?.airspeed_m_s??Infinity,before.active)
+ // Lift and its metered fuel run through the atmospheric flight solver.
+ // A program can straddle the boundary or be replayed in a ring system.
+ // Do not dispatch a lift or final-approach command to a vacuum coast.
+ const inAir=p.column!==false&&altitude<=120000
+ const final=inAir?controls.final:undefined
+ const active=inAir&&flightActive(s.mode,vehicle,altitude,air?.airspeed_m_s??Infinity,before.active)
  const held=!controls.inhibit && (active||!!final)
  const v=surfaceVelocity(craft)
  const vy=dot(v,up),flat=tangent(v,up)
@@ -152,7 +155,7 @@ export function dispatch(before:FlightState,p:Input){
  // The lift engines can carry the levelling loop as RCS runs out.
  // Keep Level independent from the altitude and velocity controllers,
  // and hand attitude back to the surfaces when air is carrying the ship.
- const balance=steady&&s.level&&aero&&drive>0&&dt>0?
+ const levelling=steady&&s.level&&aero&&drive>0&&dt>0?
    (1-authority*smooth(0,5,pose.rcs_kg))*(1-smooth(200,1400,air?.dynamic_pressure_pa??0)):0
  let poweredStop=0
  if(steady){
@@ -221,7 +224,7 @@ export function dispatch(before:FlightState,p:Input){
    if(!aero)power=Math.max(main,out.lift)
    out.vertical=want
  }else{
-   out.lift=aero&&controls.inhibit?drive*(controls.ventral??0):0
+   out.lift=inAir&&aero&&controls.inhibit?drive*(controls.ventral??0):0
    out.datum=null;out.vertical=0;out.airLift=0
  }
  // In vacuum cancel only the extra velocity accumulated during a manual
@@ -260,12 +263,12 @@ export function dispatch(before:FlightState,p:Input){
      let allocation=scale(across,Math.min(1,limit/Math.max(.0001,mag(across))))
      vanes[0]=dot(allocation,axis.nose)/vertical
      vanes[1]=dot(allocation,axis.right)/vertical
-     if(balance){
-       const scaleDown=trimVanes(vanes,vertical,liftN*drive)
-       vanes[0]*=scaleDown
-       vanes[1]*=scaleDown
-       allocation=scale(allocation,scaleDown)
-     }
+     // Steering below the centre of mass needs a matching redistribution
+     // even with Level off. Leave enough headroom at every motor.
+     const scaleDown=trimVanes(vanes,vertical,liftN*drive)
+     vanes[0]*=scaleDown
+     vanes[1]*=scaleDown
+     allocation=scale(allocation,scaleDown)
      retarding=-dot(allocation,along)-vertical*dot(axis.roof,along)
      required=sub(required,allocation)
    }
@@ -291,12 +294,15 @@ export function dispatch(before:FlightState,p:Input){
    trim=scale(unit(required),rate)
  }
  let differential
- if(balance&&out.lift>0){
+ if(out.lift>0&&(levelling||vanes[0]||vanes[1])){
    const moment=(i:0|2)=>p.axes[i]?0:
-     balance*inertia(mass)*(axes[i]*100*Math.PI/180-(air?.airframe?.air_rad_s2[i]??0))
+     levelling*inertia(mass)*(axes[i]*100*Math.PI/180-(air?.airframe?.air_rad_s2[i]??0))
    differential=balanceLift(out.lift*liftN,drive*liftN,vanes,moment(0),moment(2))
  }
- return {axes,power,trim,vanes,differential,state:out,assist:steady,track:!inAir&&!match&&s.brake&&!controls.inhibit}
+ // A neutral trim changes the valve openings without commanding a turn.
+ // Only Level may request additional attitude correction.
+ return {axes,power,trim,vanes,balance:differential?.balance,differential:levelling?differential:undefined,
+   state:out,assist:steady,track:!inAir&&!match&&s.brake&&!controls.inhibit}
 }
 
 // Measured air reaction includes the present flap trim, drag, lift, wind

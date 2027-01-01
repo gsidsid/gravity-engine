@@ -721,7 +721,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
   const afloat=trialNose?undefined:reading?.ditching
   const wheels=trialNose?undefined:reading?.rollout??(reading?.landed?takeoff:undefined)
   const control=systems&&setup.vehicle?dispatch(systems,{
-    craft:initial,altitude:next.altitude_m,mass:wet,pose:previous,
+    craft:initial,altitude:next.altitude_m,column,mass:wet,pose:previous,
     hardware:parts,liftReserve:profile?.liftReserve,air:reading,axes:q.axes,dt,power:command.throttle,vehicle:setup.vehicle,
     controls:trialNose?{inhibit:true}:wheels?wheelControls(instant):afloat?ditchControls(instant):instant,
     station:activeTrim&&!column&&t.range<13500?coast(setup,station,initial.time_s-craft.state.time_s).flight.state:undefined,
@@ -736,7 +736,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
   let hits:Hit[]|undefined
   const differential=control?.differential
   let liftTurn:LiftTurn|undefined
-  const outlets=control&&profile?powered(profile,q.throttle,control.state.lift,control.vanes,differential?.balance):undefined
+  const outlets=control&&profile?powered(profile,q.throttle,control.state.lift,control.vanes,control.balance):undefined
   if(outlets&&control){
     q.throttle=outlets.throttle
     control.state.lift=outlets.upward
@@ -896,7 +896,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
    observe(systems,initial,next.state,air?.vertical_m_s??0,wet,q.throttle,kit,control.track,setup.vehicle)
    const basis=body(middle)
    const localTrim:Triple=[dot(trim,basis.nose)/trimN,dot(trim,basis.roof)/trimN,dot(trim,basis.right)/trimN]
-   actuators={main:next.thrust_n/mainN,ventral:(air?.ventral_n??0)/liftN,trim:localTrim,vanes:kit.vanes,balance:differential?.balance}
+   actuators={main:next.thrust_n/mainN,ventral:(air?.ventral_n??0)/liftN,trim:localTrim,vanes:kit.vanes,balance:control.balance}
    if(outlets)actuators.outlets={main:outlets.main,lift:outlets.lift,jets:valvePowers(turn.jets,profile),
       trim:manifold?.power.map(level=>level*trimDuty)}
    const liftFlow=kit.ventral*liftN/liftExhaust(setup)

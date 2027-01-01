@@ -68,3 +68,30 @@ test('only Level may balance powered lift and the pilot retains each commanded a
   assert.equal(fly().differential,undefined)
   assert.ok(fly({controls:{vertical:-1}}).differential)
 })
+
+test('steering at the collective limit reserves headroom without suppressing usable vane travel',()=>{
+  const request=[.25,.2]
+  const vertical=liftN/Math.hypot(1,...request)
+  const keep=trimVanes(request,vertical,liftN)
+  assert.ok(keep>0&&keep<1)
+  const slope=request.map(x=>x*keep)
+  const {balance:[f,r],torque}=balanceLift(vertical,liftN,slope,0,0)
+  assert.ok(mag(torque)<1e-8)
+  assert.ok((1+Math.abs(f)+Math.abs(r))*vertical*Math.hypot(1,...slope)<=liftN+1e-8)
+  assert.equal(trimVanes(request,liftN,liftN),0)
+})
+
+test('a low orbit over a world without an atmosphere has no altitude or lift channel',()=>{
+  const state=installed('kestrel',true,false)
+  const request={
+    craft:{position_m:[6371100,0,0],velocity_m_s:[0,7900,0],fuel_kg:100,time_s:0},
+    pose:{attitude_xyzw:[0,0,0,1],omega_rad_s:[0,0,0],rcs_kg:100,jets:[0,0,0]},
+    altitude:100,column:false,mass:10800,dt:.02,vehicle:'kestrel',power:0,axes:[0,0,0],
+  }
+  for(const controls of [{inhibit:true,ventral:1},{vertical:1},{final:[0,0]}]){
+    const result=dispatch(state,{...request,controls})
+    assert.equal(result.state.active,false)
+    assert.equal(result.state.lift,0)
+    assert.equal(result.differential,undefined)
+  }
+})
