@@ -50,7 +50,7 @@ fn reflectance(c: vec3f) -> vec3f {
 
 // Soil and stone share the mineral survey. Texture mips carry the mean
 // slope and colour past the point where the smaller forms disappear.
-fn ground(p: vec3f, n: vec3f, footprint: f32, big: vec4f, mid: vec4f, fine: vec4f) -> Surface {
+fn ground(p: vec3f, n: vec3f, windSpan: f32, big: vec4f, mid: vec4f, fine: vec4f) -> Surface {
   let climate = fragmentInputs.biome;
   let turf = fragmentInputs.green;
   let dry = fragmentInputs.dry;
@@ -103,26 +103,32 @@ fn ground(p: vec3f, n: vec3f, footprint: f32, big: vec4f, mid: vec4f, fine: vec4
   let relief = ((big.xy - .5) * .1 + (mid.xy - .5) * .36 + (fine.xy - .5) * .31) *
     mix(.42,1.36,rock) * stony;
   var slope = vec3f(relief.x,0.,relief.y);
-  // Each scale dissolves before it can alias. Avoid procedural grain in
-  // the distance while leaving the long leeward folds on the horizon.
-  let drift = sand * stony * (1. - smoothstep(1.2,4.6,footprint));
+  // A grazing pixel can span many crests even at close range. Filter
+  // across the wind, leaving the ridges along the sightline intact.
+  let drift = sand * stony * (1. - smoothstep(2.,7.,windSpan));
   if (drift > 0.) {
     let axis = uniforms.lay;
     let run = dot(p.xz,axis);
-    let bend = run + 1.7 * (mid.z - .5) + .12 * (fine.w - .5);
+    // Let each bed curl and break up on its own scale. Reuse filtered
+    // soil samples so the phases are stable without another noise pass.
+    let bend = run + 6.2 * (big.z - .5) + 2.35 * (mid.z - .5);
     let layers = vec3f(
-      (run + 19. * (big.w - .5)) * .57,
-      bend * 4.83,
-      (bend + .028 * fine.z) * 44.88
+      (run + 46. * (big.w - .5)) * .25,
+      (bend + .47 * (mid.w - .5)) * 3.73,
+      (bend + .091 * (fine.w - .5)) * 37.4
     );
     let cover = vec3f(smoothstep(.33,.7,big.w),
-      smoothstep(.35,.73,mid.w + .45 * (big.w - .5)) * (1. - smoothstep(.14,.52,footprint)),
-      1. - smoothstep(.014,.058,footprint));
-    let weight = drift * cover * vec3f(.046,.119,.18);
+      smoothstep(.40,.74,mid.w + .54 * (big.w - .5)) * (1. - smoothstep(.16,.56,windSpan)),
+      smoothstep(.24,.6,mid.z) * (1. - smoothstep(.015,.054,windSpan)));
+    let weight = drift * cover * vec3f(.035,.082,.115);
     let wave = sin(layers);
-    let lean = dot(weight,wave + .23 * sin(layers*2.));
+    // The steeper lee side is a second harmonic. Integrate it out
+    // earlier than the fundamental to avoid a moving checker pattern.
+    let sharp = 1. - smoothstep(vec3f(1.,.08,.0075),vec3f(3.5,.28,.027),vec3f(windSpan));
+    let rise = cos(layers);
+    let lean = dot(weight,wave + .46 * sharp * wave * rise);
     slope += vec3f(axis.x,0.,axis.y) * lean;
-    tone *= 1. + dot(weight,cos(layers)) * .63;
+    tone *= 1. + dot(weight,rise) * .34;
   }
   let sky = (1. - .30 * saturate(-fragmentInputs.side.w * 1.6)) * saturate(.95 + .34 * grain);
   var porous = 1. - smoothstep(.01,.54,max(max(rock, lava.x),max(ice,snow)));
@@ -291,6 +297,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   // Keep world-space shading anchored while the internal buffer changes
   // size. Derivatives filter samples. The output lens sets detail ranges.
   let footprint = max(range * uniforms.detailGrain,.001);
+  let across = vec2f(dot(dx.xz,uniforms.lay),dot(dy.xz,uniforms.lay));
+  let windSpan = max(footprint,max(abs(across.x),abs(across.y)));
   let q = p.xz + p.y * vec2f(.531,.739);
   let big = textureSample(skin,skinSampler,q / 2187.);
   let mid = textureSample(skin,skinSampler,(q + 13. * (big.zw - .5)) / 149.);
@@ -317,7 +325,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 #endif
   if (hidden < 1.) {
     if (pooled < .18) {
-      surface = ground(p,n,footprint,big,mid,fine);
+      surface = ground(p,n,windSpan,big,mid,fine);
       floorDetail(p,n,range,footprint,span,mid,&surface);
     }
     crowns = forestLight(p.xz,n,view,range,sqrt(span * max(.001,narrow)),big,pooled,lake,&surface);
