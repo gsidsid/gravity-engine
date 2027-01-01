@@ -532,8 +532,12 @@ function vacuumTime(setup:Setup,f:Flight,power:number){
  const v=radial(f.state),root=Math.sqrt(v*v+2*g*room)
  return v<0?2*room/(root-v):(v+root)/g
 }
-function rotate(pose:Pose,q:Pilot,dt:number,authority=1,air_rad_s2:Triple=zero){
+type LiftTurn={acceleration:Triple,seconds:number}
+function rotate(pose:Pose,q:Pilot,dt:number,authority=1,air_rad_s2:Triple=zero,lift?:LiftTurn){
  if(!dt)return pose
+ // The integrator applies external moments either side of an RCS burn.
+ // Limit the lift impulse to the main feed's actual powered interval.
+ if(lift)air_rad_s2=add(air_rad_s2,scale(lift.acceleration,Math.min(1,lift.seconds/dt)))
  const {attitude_xyzw,omega_rad_s,rcs_kg}=pose
  const next=JSON.parse(steer(JSON.stringify({attitude_xyzw,omega_rad_s,rcs_kg,step_s:dt,axes:q.axes,assist:q.assist,authority,air_rad_s2}))) as Pose
  // A tumbling wreck may not spin faster than a checkpoint can hold.
@@ -673,12 +677,20 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
     turning ||= mag(q.axes)>0&&!trialNose
   }
   let hits:Hit[]|undefined
+  const differential=control?.differential
+  let liftTurn:LiftTurn|undefined
+  if(differential&&control){
+    const thrust=control.state.lift*liftN*Math.hypot(1,...control.vanes)
+    const flow=q.throttle*mainN/mainExhaust(setup)+thrust/liftExhaust(setup)
+    liftTurn={acceleration:scale(differential.torque,1/inertia(wet)),seconds:initial.fuel_kg/flow}
+    turning ||= mag(differential.torque)>0
+  }
   const push=loads?.air_rad_s2
-  if(turning)turn=rotate(previous,q,dt,authority,push)
+  if(turning)turn=rotate(previous,q,dt,authority,push,liftTurn)
   else if(dt>0&&mag(turn.jets)>0)turn={...turn,jets:zero}
   // Sample the continuously rotating nose at mid-interval for thrust and
   // heating. End-of-step sensors and contact classification use the final pose.
-  const middle=trialNose?pointed(previous,trialNose):turning&&(column||q.throttle>0)?rotate(previous,q,dt/2,authority,push):turn
+  const middle=trialNose?pointed(previous,trialNose):turning&&(column||q.throttle>0)?rotate(previous,q,dt/2,authority,push,liftTurn):turn
   const nose=trialNose??body(middle).nose
   // Reserve pitch, roll and yaw authority first. Translation may use
   // only what remains after this piece's attitude burn.
@@ -699,7 +711,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
    const flown=stick&&measured.airframe?{...measured.airframe,stick,slope_m2:frame.slope_m2,rest_m2:frame.rest_m2}:undefined
    const terminal=measured.failed||measured.landed||measured.crashed
    if(turning){
-    if(terminal||flown)turn=rotate(previous,q,terminal?Math.min(dt,Math.max(0,measured.state.time_s-before.time_s)):dt,authority,flown?.air_rad_s2)
+    if(terminal||flown)turn=rotate(previous,q,terminal?Math.min(dt,Math.max(0,measured.state.time_s-before.time_s)):dt,authority,flown?.air_rad_s2,liftTurn)
     // Contact belongs to the orientation used for the accepted sweep.
     // Replacing it with a later attitude can briefly lift one foot and
     // discard the impact, repeatedly accepting zero time on the next step.
@@ -752,7 +764,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
    observe(systems,initial,next.state,air?.vertical_m_s??0,wet,q.throttle,kit,control.track,setup.vehicle)
    const basis=body(middle)
    const localTrim:Triple=[dot(trim,basis.nose)/trimN,dot(trim,basis.roof)/trimN,dot(trim,basis.right)/trimN]
-   actuators={main:next.thrust_n/mainN,ventral:(air?.ventral_n??0)/liftN,trim:localTrim,vanes:kit.vanes}
+   actuators={main:next.thrust_n/mainN,ventral:(air?.ventral_n??0)/liftN,trim:localTrim,vanes:kit.vanes,balance:differential?.balance}
    const liftFlow=kit.ventral*liftN/liftExhaust(setup)
    const flow=q.throttle*mainN/mainExhaust(setup)+liftFlow
    const used=Math.max(0,initial.fuel_kg-next.state.fuel_kg)

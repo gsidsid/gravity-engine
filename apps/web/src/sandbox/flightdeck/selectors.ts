@@ -9,7 +9,7 @@ export type Contact = Exclude<keyof Switches, 'mode'>
 export type Override = 'program' | 'approach' | undefined
 export const contacts = ['level','hold','rcs','brake','down','lights'] as const satisfies Contact[]
 export const selectors:Record<Contact, {label:string,legend:string,tip:string,key:string}> = {
-  level: { label:'Level attitude', legend:'Level', tip:'Follow the local horizon when flight mode is active.', key:'U' },
+  level: { label:'Level attitude', legend:'Level', tip:'Keep the wings level. Powered lift engines can steady the ship even with RCS empty.', key:'U' },
   hold: { label:'Altitude hold', legend:'Alt hold', tip:'Hold altitude with lift from the main tank when flight mode is active.', key:'O' },
   rcs: { label:'RCS jets', legend:'RCS jets', tip:'Maneuvering jets use one RCS reserve for rotation and trim.', key:'N' },
   brake: { label:'Velocity brake', legend:'Brake', tip:'Reduce drift on release using lift vectoring and RCS trim.', key:'B' },
@@ -47,6 +47,8 @@ export function indications(t: Tick, override?: Override) {
     if (final) return lamp(s[id], 'Auto', true)
     if (!s[id]) return lamp(false)
     if (override || !state.active || t.air?.landed) return lamp(true, 'Armed', true)
+    if (id === 'level' && t.actuators?.balance && t.actuators.ventral > 0 && fuelKg > 0)
+      return lamp(true, 'Lift')
     if (id === 'hold') {
       if (fuelKg <= 0 || t.hardware?.thrust_fraction === 0) return lamp(true, 'No lift', true)
       if (state.limited) return lamp(true, 'Limit', true)

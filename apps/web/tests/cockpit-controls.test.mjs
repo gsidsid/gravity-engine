@@ -62,6 +62,19 @@ test('level and hold distinguish automatic entry, manual disarm, guidance, climb
   assert.match(flightEnvelope(t),/120 km/)
 })
 
+test('Level shows when the lift engines are balancing the ship independently of the RCS reserve',()=>{
+  const t=fixture()
+  t.pose.rcs_kg=0
+  t.actuators={ventral:.51,balance:[-.3,.2]}
+  assert.equal(indications(t).rcs.status,'Empty')
+  assert.equal(indications(t).level.status,'Lift')
+  t.systems.switches.level=false
+  assert.equal(indications(t).level.status,'Off')
+  t.systems.switches.level=true
+  t.actuators.ventral=0
+  assert.notEqual(indications(t).level.status,'Lift')
+})
+
 test('RCS kg, low and depleted annunciation, veto cause and N toggle all refer to one reserve',()=>{
   const t=fixture(), monitor=flightMonitor()
   assert.deepEqual(Object.keys(indications(t)),contacts)

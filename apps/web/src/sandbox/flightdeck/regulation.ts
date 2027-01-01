@@ -3,6 +3,8 @@
 // and jet commands. All persisted state lives on the simulated timeline.
 import { add, body, clamp, dot, initialPose, local, mag, mu, scale, sub, surfaceVelocity, unit, zero } from '../simulation/frames.ts'
 import type { Air, Hardware, Pose, State, Triple } from '../simulation/schema.ts'
+import { inertia } from '../simulation/airframe.ts'
+import { balanceLift, trimVanes, type Balance } from './liftBalance.ts'
 
 import { equipment, vehicles, type Vehicle } from '../avionics/vehicle.ts'
 export type { Vehicle } from '../avionics/vehicle.ts'
@@ -19,7 +21,7 @@ export type Instruments={
  // Ventral is a rated fraction. Trim asks for inertial acceleration (m/s²).
  ventral?:number,trim?:Triple
 }
-export type Nozzles={main:number,ventral:number,trim:Triple,vanes:[number,number]}
+export type Nozzles={main:number,ventral:number,trim:Triple,vanes:[number,number],balance?:Balance}
 export type Propulsion={
  attitude_xyzw:Pose['attitude_xyzw'],belly:boolean,extension:number,ventral:number,trim_n:Triple,vanes:[number,number]
 }
@@ -142,6 +144,11 @@ export function dispatch(before:FlightState,p:Input){
  const want=controls.vertical??0
  const assist=held&&(s.hold||!!final||!!want)
  const authority=(hardware?.rcs_fraction??1)*Number(s.rcs&&pose.rcs_kg>0)
+ // The lift engines can carry the levelling loop as RCS runs out.
+ // Keep Level independent from the altitude and velocity controllers,
+ // and hand attitude back to the surfaces when air is carrying the ship.
+ const balance=steady&&s.level&&aero&&drive>0&&dt>0?
+   (1-authority*smooth(0,5,pose.rcs_kg))*(1-smooth(200,1400,air?.dynamic_pressure_pa??0)):0
  let poweredStop=0
  if(steady){
    const rate=pose.omega_rad_s
@@ -245,9 +252,15 @@ export function dispatch(before:FlightState,p:Input){
      const budget=Math.sqrt(Math.max(0,(liftN*drive)**2-vertical**2))
      const limit=Math.min(vaneSlope*vertical,budget)
      const across=tangent(required,axis.roof)
-     const allocation=scale(across,Math.min(1,limit/Math.max(.0001,mag(across))))
+     let allocation=scale(across,Math.min(1,limit/Math.max(.0001,mag(across))))
      vanes[0]=dot(allocation,axis.nose)/vertical
      vanes[1]=dot(allocation,axis.right)/vertical
+     if(balance){
+       const scaleDown=trimVanes(vanes,vertical,liftN*drive)
+       vanes[0]*=scaleDown
+       vanes[1]*=scaleDown
+       allocation=scale(allocation,scaleDown)
+     }
      retarding=-dot(allocation,along)-vertical*dot(axis.roof,along)
      required=sub(required,allocation)
    }
@@ -272,7 +285,13 @@ export function dispatch(before:FlightState,p:Input){
    const rate=Math.min(limit,mag(required),pose.rcs_kg*trimExhaust/dt)
    trim=scale(unit(required),rate)
  }
- return {axes,power,trim,vanes,state:out,assist:steady,track:!inAir&&!match&&s.brake&&!controls.inhibit}
+ let differential
+ if(balance&&out.lift>0){
+   const moment=(i:0|2)=>p.axes[i]?0:
+     balance*inertia(mass)*(axes[i]*100*Math.PI/180-(air?.airframe?.air_rad_s2[i]??0))
+   differential=balanceLift(out.lift*liftN,drive*liftN,vanes,moment(0),moment(2))
+ }
+ return {axes,power,trim,vanes,differential,state:out,assist:steady,track:!inAir&&!match&&s.brake&&!controls.inhibit}
 }
 
 // Measured air reaction includes the present flap trim, drag, lift, wind

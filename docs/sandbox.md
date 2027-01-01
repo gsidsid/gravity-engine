@@ -57,6 +57,8 @@ Kestrel has wings, elevons and rudders sized from its hull in the shipyard. Stee
 
 The main engines and the downward lift engines share the main fuel tank. **RCS jets** draw from a separate 100 kg tank for turning and fine translation. The **velocity brake** uses drag and steers the lift engines first. In the atmosphere it eases off automatic RCS trim below 20 kg and leaves the last 5 kg for steering and guided maneuvers. Allow extra room to stop when the tank is low. The lift engines can still brake a hover with RCS off or empty.
 
+For a landing without RCS, leave **Level** on (**U**) and keep the lift engines running with **Alt hold** (**O**) or a climb or descent command. **Lift** on the Level switch means the four downward engines are balancing pitch and roll. They need main fuel and some throttle to spare. The stick takes priority on the axis you move. Turn on **Brake** (**B**) to slow sideways drift and lower the **Gear** (**G**) before descending. Level by itself does not command lift or steer your heading.
+
 Watch the deck, supports and overhead girders as you fly beneath elevated streets. Banked wings and the dorsal fin need extra headroom. The three ports use simplified collision volumes, so allow a margin around the visible structure. Small fixtures, moving cranes and cargo traffic are scenery. Up to nine cargo craft fly over each port. Their routes depend on the site plan and the simulation clock.
 
 **Save checkpoint** in the **⋯** menu keeps one browser-local return point, including a safe landing. Restoring pauses the flight and retains attitude, propellants, temperatures, time and weather.

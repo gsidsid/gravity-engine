@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { initSync } from '../src/pkg/gravity.js'
 import { globe } from '../src/sandbox/simulation/body.ts'
-import { add, cross, initialPose, mag, scale, unit } from '../src/sandbox/simulation/frames.ts'
+import { add, body, cross, dot, initialPose, mag, scale, surfaceVelocity, unit } from '../src/sandbox/simulation/frames.ts'
 import { horizonPose } from '../src/sandbox/flightdeck/regulation.ts'
 import { preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 
@@ -127,3 +127,73 @@ test('a hover brake still vectors lift on main fuel when attitude jets are isola
   await brakeRun(18, 45, false)
   await brakeRun(18, 0)
 })
+
+const radians = Math.PI / 180
+function lean([a,b,c,d], axis, degrees) {
+  const rot = [0,0,0], w = Math.cos(degrees * radians / 2)
+  rot[axis] = Math.sin(degrees * radians / 2)
+  const [x,y,z] = rot
+  return [a*w+d*x+b*z-c*y,b*w+d*y+c*x-a*z,c*w+d*z+a*y-b*x,d*w-a*x-b*y-c*z]
+}
+
+// Roll and pitch in degrees, RCS kg, velocity offsets in the initial
+// forward/right/up frame, switch positions, roll and pitch rates in deg/s.
+async function land(start, [roll,pitch,gas,forward=0,right=0,up=-1,rcs=true,brake=true,p=0,q=0]) {
+  const save = saveFrame(structuredClone(start)), basis = body(save.pose)
+  const {pose,craft} = save
+  pose.attitude_xyzw = lean(lean(pose.attitude_xyzw,0,roll),2,pitch)
+  pose.omega_rad_s = [p*radians,0,q*radians]
+  pose.rcs_kg = gas
+  craft.velocity_m_s = add(craft.velocity_m_s,add(scale(unit(craft.position_m),up),
+    add(scale(basis.nose,forward),scale(basis.right,right))))
+  Object.assign(save.systems.switches,{level:true,hold:true,down:true,rcs,brake})
+  let t = await ask({kind:'restore',save}), last = t, balanced = false, depleted = false
+  const cadence = [.2,.18,.125,.2,.093,.19]
+  for (let i=0; i<125 && !t.air.landed; i++) {
+    last = t
+    t = await ask({kind:'pilot',dt:cadence[i%cadence.length],axes:[0,0,0],throttle:0,
+      assist:true,instruments:{vertical:-1},samples:false})
+    assert.ok(!t.air.crashed && !t.air.failed && !t.craft.impact)
+    if (!rcs || !last.pose.rcs_kg) {
+      assert.equal(t.pose.rcs_kg,last.pose.rcs_kg)
+      assert.equal(mag(t.pose.jets),0)
+      assert.equal(mag(t.actuators.trim),0)
+    }
+    if (gas && !t.pose.rcs_kg && !t.air.landed) depleted = true
+    const {balance,ventral} = t.actuators
+    if (balance && ventral > 0) {
+      const transfer = Math.abs(balance[0]) + Math.abs(balance[1])
+      assert.ok(transfer <= 1+1e-9 && ventral*(1+transfer) <= 1+1e-9)
+      if (transfer > .01) balanced = true
+    }
+  }
+  assert.ok(t.air.landed && t.air.on_pad)
+  assert.ok(t.craft.state.fuel_kg < craft.fuel_kg)
+  assert.ok(dot(body(last.pose).roof,unit(last.craft.state.position_m)) > Math.cos(radians))
+  assert.ok(mag(surfaceVelocity(last.craft.state)) < 2)
+  return {balanced,depleted}
+}
+
+// node tests/entry-authority.test.mjs --landings runs 16 approaches to
+// each of eight stand, altitude and weather combinations in release WASM.
+const sweep = process.argv.includes('--landings')
+const ports = [
+  ['dustport','P1',31,10], ['dustport','P1',12,0], ['spaceport','P1',31,80], ['snowport','P1',31,75],
+  ['dustport','C4',31,50], ['snowport','P1',12,32], ['spaceport','P1',17,100], ['dustport','U1',31,90],
+]
+for (const [mission,stand,height,weather] of sweep ? ports : ports.slice(0,1)) {
+  test(`Level lands on powered lift with RCS empty, depleted in flight and isolated at ${mission} ${stand} ${height}m`,async()=>{
+    const setup = {...preset(mission),vehicle:'kestrel',start:'air',stand,height,weather}
+    const start = await ask({kind:'reset',setup})
+    assert.ok((await land(start,[-12,9,0,-1.8,1.2,-1.75])).balanced)
+    const empty = await land(start,[16,6,.21,1,-1,-2])
+    assert.ok(empty.balanced && empty.depleted)
+    assert.ok((await land(start,[8,-6,100,1,2,-1,false,true,-5,5])).balanced)
+    if (sweep) for (const drift of [
+      [0,0,0], [13,7,0], [15,-6,0,1.5,-2], [5,12,.025,1,-1],
+      [5,10,.017,0,1,-1,true,true,5,-3], [5,-4,0,0,0,-2,false,true,7,7],
+      [-6,8,0,0,.3,-1,false,false,1,-4], [0,0,.1], [0,0,0,6], [12,4,0,-4,-4,-2],
+      [-15,-1,0], [7,3,0,2,2,-1,false,true,0,-5], [-9,3,0,0,0,-2,true,true,4,4],
+    ]) await land(start,drift)
+  })
+}
