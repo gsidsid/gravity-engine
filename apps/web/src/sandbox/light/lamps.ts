@@ -85,6 +85,7 @@ export function light(effect: Effect, lamps: Iterable<Lamp>, eye: Vector3) {
     room--
   }
   pairs.fill(0)
+  let all = 0, rest = 0
   for (let i = 0; i < count; i++) {
     const lamp = ranked[i], j = i * 4
     from[j] = lamp.from.x
@@ -95,10 +96,21 @@ export function light(effect: Effect, lamps: Iterable<Lamp>, eye: Vector3) {
     to[j+1] = lamp.to.y
     to[j+2] = lamp.to.z
     to[j+3] = lamp.shielded ? -lamp.radius : lamp.radius
+    // Any lit point lies within reach of this segment. Bound the final
+    // ranked f32 endpoints in the same world frame as the shaded surface.
+    // A long first source (usually the main flame) can dwarf the other seven.
+    const a = from[j]*from[j] + from[j+1]*from[j+1] + from[j+2]*from[j+2]
+    const b = to[j]*to[j] + to[j+1]*to[j+1] + to[j+2]*to[j+2]
+    const limit = Math.sqrt(Math.max(a, b)) + Math.abs(from[j+3])
+    all = Math.max(all, limit)
+    if (i) rest = Math.max(rest, limit)
     color.set(lamp.color, i*3)
     if (lamp.opticalPair) pairs.set(lamp.opticalPair, j)
   }
   ranked.length = traffic.length = 0
+  // Allow for cancellation at the receiver, including far-off road lights.
+  const pad = .125 + all * .000004
+  effect.setFloat2('lampBounds', (all + pad) ** 2, (rest + pad) ** 2)
   effect.setFloatArray4('lampPair', pairs)
   effect.setFloatArray4('lampFrom', from).setFloatArray4('lampTo', to).setFloatArray3('lampColor', color)
 }

@@ -189,7 +189,7 @@ export function shadeStage(traced: boolean, street = false) {
       'lens', 'clip', 'observer', 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown',
       'kindled', 'pooled', 'fogDensity', 'airMass', 'overview', 'dust', 'dustTone', 'fogBank',
       'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'entryFilm', 'lamps', 'lampFrom', 'lampTo', 'lampPair',
-      'lampColor', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts',
+      'lampColor', 'lampBounds', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts',
       'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens',
     ],
     samplerNames: [

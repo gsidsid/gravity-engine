@@ -20,6 +20,7 @@ if (process.argv.includes('--gpu'))
         read,
       } = window.fixture
       const { installAtmosphere } = await import('/src/sandbox/optics/atmosphere.ts')
+      const { maxExhaust } = await import('/src/sandbox/optics/propulsion.ts')
       const { valleyAir, airFor } = await import('/src/sandbox/view/weather.ts')
       const { registerDeck } = await import('/src/sandbox/optics/deck.ts')
       const { flatDepth, drawDepth } = await import('/tests/gpu-depth-browser.mjs')
@@ -135,10 +136,13 @@ if (process.argv.includes('--gpu'))
           e.setTexture('plate', plate)
           e._bindTexture('sceneDepth', depth)
           apply(e, guide)
-          if (!hasDeck && pulse === 2) {
-            const array = (v) => [...v, ...Array(56).fill(0)]
-            e.setArray4('jetStart', array([0, 0, -2, 1.24])).setArray4('jetSpan', array([0, 0, -7, 3]))
-            e.setFloat4('jetInfo', 1, 3, 1, 0).setFloat3('jetWind', 1, 0, 0.9)
+          if (!hasDeck && pulse >= 2) {
+            const array = (v) => [...v, ...Array((maxExhaust - 1) * 4).fill(0)]
+            const thin = pulse > 2
+            e.setArray4('jetStart', array([0, 0, -2, thin ? .17 : 1.24]))
+              .setArray4('jetSpan', array(thin ? [0, -.4, -1, 3] : [0, 0, -7, 3]))
+            e.setFloat4('jetInfo', 1, 3, 1, 0).setFloat3('jetWind', thin ? 16 : 1, 0, 0.9)
+            if (pulse === 4) e.setFloat3('jetCenter', .04, -.2, -2.5).setFloat3('jetHalf', .5, .65, .95)
           }
           quad.draw()
           engine.unBindFramebuffer(target)
@@ -223,6 +227,15 @@ if (process.argv.includes('--gpu'))
           if (columns.active() !== (mode === 'haze')) throw Error('Unexpected atmospheric integration')
           if (active() !== (hasDeck || mode === 'haze')) throw Error('Wrong atmosphere activation')
           images.push([mode, await draw()])
+        }
+        if (!hasDeck) {
+          // A thinner column leaves clear rays on every side of the box.
+          pulse = 3
+          const full = await draw()
+          pulse = 4
+          const bounded = await draw()
+          if (!full.some((v, i) => v !== images[0][1][i])) throw Error('Thin exhaust was invisible')
+          if (full.some((v, i) => v !== bounded[i])) throw Error('Exhaust culling changed the plate')
         }
         dispose()
         if (light.veil) throw Error('Retiring atmosphere kept a live effect')

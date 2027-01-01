@@ -13,9 +13,43 @@ import { burning, delivered, translation, type Delivery, type Emit, type Transla
 // valves fire alongside four parallel translation ports. Lighting selects
 // the eight most important nearby sources. Refraction retains every exit.
 export const maxExhaust = 19
-export const exhaustUniforms = ['jetStart', 'jetSpan', 'jetInfo', 'jetWind']
+export const exhaustUniforms = ['jetStart', 'jetSpan', 'jetInfo', 'jetWind', 'jetCenter', 'jetHalf']
 const byScene = new WeakMap<Scene, ReturnType<typeof make>>()
 export const propulsionFor = (scene: Scene) => byScene.get(scene)
+
+// In refractUV both centre and width vary linearly down a column, so
+// enclosing its two end balls covers every accepted point between them.
+// Use the actual clipped, rotated f32 spans and the same wind as the shader.
+function exhaustBox(
+  effect: Effect,
+  count: number,
+  start: Float32Array,
+  path: Float32Array,
+  east: number,
+  south: number,
+) {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity
+  east = Math.fround(east)
+  south = Math.fround(south)
+  for (let i = 0; i < count * 4; i += 4) {
+    const x = start[i], y = start[i + 1], z = start[i + 2], r = 1.09 * start[i + 3]
+    const u = path[i], v = path[i + 1], w = path[i + 2]
+    const span = Math.sqrt(u * u + v * v + w * w)
+    const drift = Math.min(.067, span * .005), spread = r + span * .118
+    const a = x + u + east * drift, b = y + v, c = z + w + south * drift
+    x0 = Math.min(x0, x - r, a - spread)
+    y0 = Math.min(y0, y - r, b - spread)
+    z0 = Math.min(z0, z - r, c - spread)
+    x1 = Math.max(x1, x + r, a + spread)
+    y1 = Math.max(y1, y + r, b + spread)
+    z1 = Math.max(z1, z + r, c + spread)
+  }
+  // Cover f32 cancellation in the ray test for a camera up to 4 km away.
+  // More distant cameras retain the original broad test alone.
+  const pad = .125
+  effect.setFloat3('jetCenter', .5 * (x0 + x1), .5 * (y0 + y1), .5 * (z0 + z1))
+  effect.setFloat3('jetHalf', .5 * (x1 - x0) + pad, .5 * (y1 - y0) + pad, .5 * (z1 - z0) + pad)
+}
 
 function make(
   root: TransformNode,
@@ -153,6 +187,7 @@ function make(
       if (classicEye) illuminate(effect, sources, classicEye)
       effect.setFloat4('jetInfo', count, time % 120, air, heat)
       if (!count) return
+      exhaustBox(effect, count, origins, paths, east, south)
       effect.setFloat3('jetWind', east, south, gust)
       effect.setFloatArray4('jetStart', origins)
       effect.setFloatArray4('jetSpan', paths)

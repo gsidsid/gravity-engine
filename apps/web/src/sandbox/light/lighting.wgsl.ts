@@ -36,13 +36,18 @@ fn direct(s: Surface, edge: f32) -> vec3f {
   return nl*(s.body*(1.-f)*.3183+min(shine,60.)*f);
 }
 
+uniform lampBounds: vec2f;
 fn lampsAt(s: Surface) -> vec3f {
+  let bounds = uniforms.lampBounds;
+  let distance2 = dot(s.p,s.p);
+  if (bounds.x>0. && distance2>bounds.x) { return vec3f(0.); }
+  let count = select(i32(uniforms.lamps),1,bounds.y>0. && distance2>bounds.y);
   var sum = vec3f(0.);
   let nv = clamp(dot(s.n,s.v),.02,1.);
   let a = s.rough*s.rough;
   let r = reflect(-s.v,s.n);
   let leaf = s.kind==3;
-  for (var i=0; i<i32(uniforms.lamps); i++) {
+  for (var i=0; i<count; i++) {
     let lampStart = uniforms.lampFrom[i];
     let lampEnd = uniforms.lampTo[i];
     let start = lampStart.xyz-s.p;

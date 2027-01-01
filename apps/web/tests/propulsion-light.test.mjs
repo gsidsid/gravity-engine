@@ -10,6 +10,20 @@ import {
 import { registerDrive } from '../src/sandbox/vessel/driveHeat.ts'
 import { trimPorts } from '../src/sandbox/simulation/installation.ts'
 import { delivered } from '../src/sandbox/optics/nozzles.ts'
+import { light, lampLimit } from '../src/sandbox/light/lamps.ts'
+
+function capture() {
+  const fields = {}
+  const effect = {
+    setFloat: (k, x) => { fields[k] = Math.fround(x); return effect },
+    setFloat2: (k, ...v) => { fields[k] = v.map(Math.fround); return effect },
+    setFloat3: (k, ...v) => { fields[k] = v.map(Math.fround); return effect },
+    setFloat4: (k, ...v) => { fields[k] = v.map(Math.fround); return effect },
+    setFloatArray4: (k, v) => { fields[k] = v.slice(); return effect },
+    setFloatArray3: (k, v) => { fields[k] = v.slice(); return effect },
+  }
+  return { fields, effect }
+}
 
 function fixture() {
   const tick = {
@@ -55,6 +69,72 @@ function fixture() {
     },
   }
 }
+
+test('all bent exhaust, including ground-clipped and cooling exits, fits the uploaded box', () => {
+  const { tick, step, system, matrix } = fixture()
+  tick.actuators.main = tick.actuators.ventral = 1
+  tick.actuators.trim = [.3, -.41, .18]
+  tick.pose.jets = [1, -1, 1]
+  step(0)
+  for (const [time, height, wind, turn] of [
+    [1, 3.1, [88, 0, -103], .53],
+    [2, 150, [-181, 0, 188], -1.63],
+    [3, 16, [-19, 0, 11], 2.77],
+    [3.2, 16, [0, 0, 0], .14],
+  ]) {
+    tick.craft.altitude_m = tick.air.ground_m + height
+    tick.air.environment.wind_m_s = wind
+    if (time === 3) tick.hardware = { parts: Array.from({ length: 19 }, (_, i) => ({ away: i === 17 })) }
+    if (time > 3) {
+      delete tick.hardware
+      tick.pose.jets = tick.actuators.trim = [0, 0, 0]
+      tick.actuators.main = tick.actuators.ventral = 0
+    }
+    matrix.copyFrom(Matrix.RotationYawPitchRoll(turn, .34, -.18))
+    matrix.setTranslationFromFloats(2, -1, 4)
+    step(time)
+    const { fields, effect } = capture()
+    system.bind(effect)
+    const { jetStart: start, jetSpan: span, jetInfo: [count], jetWind: [east, south], jetCenter, jetHalf } = fields
+    if (time < 3) assert.equal(count, maxExhaust)
+    else if (time === 3) assert.ok(count > 0 && count < maxExhaust)
+    else assert.equal(count, 3)
+    assert.ok(jetHalf.every(x => x > 0 && x < 42))
+    for (let i = 0; i < count * 4; i += 4) {
+      const length = Math.hypot(...span.slice(i, i + 3))
+      const drift = Math.min(.067, .005 * length)
+      // Both extremes bound the linear centre +/- width at every fraction.
+      for (const f of [0, 1]) for (let axis = 0; axis < 3; axis++) {
+        const at = start[i + axis] + f * (span[i + axis] + [east, 0, south][axis] * drift)
+        const width = 1.09 * start[i + 3] + length * .118 * f
+        assert.ok(Math.abs(at - jetCenter[axis]) + width < jetHalf[axis])
+      }
+    }
+  }
+})
+
+test('lamp bounds cover the final ranked list after nearby pairs displace shielded hoods', () => {
+  const point = x => ({ x, y: 1, z: -3 })
+  const lamps = Array.from({ length: 12 }, (_, i) => ({
+    from: point(30 + i), to: point(38 + i), reach: 18, radius: .27,
+    color: [3, 4, 2], shielded: true, splitMedian: true,
+  }))
+  lamps.unshift({ from: point(0), to: point(-24), reach: 130, radius: 1.2, color: [110, 70, 95] })
+  for (const x of [4, 8]) lamps.push({
+    from: point(x), to: point(-91), reach: 15, radius: .4, color: [.02, .02, .02],
+    opticalPair: Float32Array.of(.8, 0, .9, 1),
+  })
+  const { fields: f, effect } = capture()
+  light(effect, lamps, point(0))
+  assert.equal(f.lamps, lampLimit)
+  assert.equal(f.lampPair.filter((x, i) => i % 4 === 3 && x !== 0).length, 2)
+  assert.ok(f.lampFrom.some((x, i) => i % 4 === 3 && x < 0))
+  assert.ok(f.lampBounds[0] > f.lampBounds[1] && f.lampBounds[1] > 0)
+  for (let i = 0; i < f.lamps * 4; i += 4) for (const end of [f.lampFrom, f.lampTo]) {
+    const reach = Math.hypot(...end.slice(i, i + 3)) + Math.abs(f.lampFrom[i + 3])
+    assert.ok(reach * reach < f.lampBounds[i ? 1 : 0])
+  }
+})
 
 test('individual ventral lamps and hot columns follow delivered balance and clear it on reset', () => {
   const { tick, step, system } = fixture()

@@ -8,12 +8,20 @@ uniform jetStart: array<vec4f,${maxExhaust}>;
 uniform jetSpan: array<vec4f,${maxExhaust}>;
 uniform jetInfo: vec4f;
 uniform jetWind: vec3f;
+uniform jetCenter: vec3f;
+uniform jetHalf: vec3f;
 fn refractUV(uv: vec2f, ray: vec3f, range: f32) -> vec2f {
   let jets = uniforms.jetInfo;
   if (jets.x < .5 || jets.z < .006) { return uv; }
   let eye = uniforms.cameraWorld[3].xyz;
   let closest = eye+ray*clamp(-dot(eye,ray),0.,range);
   if (dot(closest,closest) > 42.*42.) { return uv; }
+  // At any possible hit, cross(eye-centre,ray) == cross(hit-centre,ray).
+  // Bound each component by the box, including parallel and grazing rays.
+  let halfSize = uniforms.jetHalf;
+  let side = abs(cross(eye-uniforms.jetCenter,ray));
+  let limit = halfSize.yzx*abs(ray.zxy) + halfSize.zxy*abs(ray.yzx);
+  if (halfSize.x>0. && dot(eye,eye)<4096.*4096. && any(side>limit+vec3f(.0001))) { return uv; }
   let wind = vec3f(uniforms.jetWind.x,0.,uniforms.jetWind.y);
   var offset = vec2f(0.);
   var front = range;

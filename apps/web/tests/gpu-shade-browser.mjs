@@ -1,4 +1,5 @@
 import { shadeStage } from '../src/sandbox/light/shade.wgsl.ts'
+import { light } from '../src/sandbox/light/lamps.ts'
 import { drawDepth } from './gpu-depth-browser.mjs'
 
 /** Each strip is one material, with a near and distant surface. Both
@@ -82,7 +83,7 @@ export async function plates(fixture) {
     z.getInternalTexture()._hardwareTexture.underlyingResource.createView(),
     depth.depthStencilTexture._hardwareTexture.underlyingResource,
   )
-  const draw = async (fx, mode, view = 0) => {
+  const draw = async (fx, mode, view = 0, bounded = true) => {
     const dust = mode === 'dust',
       storm = mode === 'storm',
       night = mode === 'night'
@@ -124,10 +125,14 @@ export async function plates(fixture) {
         'skinK',
         ...(mode === 'hot' ? [1600, 1550, 1500, 1450] : [310, 300, 295, 290]),
       )
-      e.setFloat4('stream', 0.6, 0.8, 0, 0).setFloat('lamps', night ? 1 : 0)
-      e.setFloatArray4('lampFrom', Float32Array.of(0, 4, -12, 35, ...new Array(28).fill(0)))
-      e.setFloatArray4('lampTo', Float32Array.of(3, 6, -12, 2, ...new Array(28).fill(0)))
-      e.setFloatArray3('lampColor', Float32Array.of(60, 32, 15, ...new Array(21).fill(0)))
+      e.setFloat4('stream', 0.6, 0.8, 0, 0)
+      // The 13 m strip can receive both lights, 18 m only the first,
+      // and 8.4 km neither. Exercise the renderer's actual ranked uploads.
+      light(e, night ? [
+        { from: { x: 0, y: 4, z: -12 }, to: { x: 3, y: 6, z: -12 }, radius: 2, reach: 35, color: [60, 32, 15] },
+        { from: { x: 0, y: 3, z: -11 }, to: { x: 1, y: 4, z: -11 }, radius: .5, reach: 4, color: [3, 4, 12] },
+      ] : [], { x: 0, y: 1.2, z: 1 })
+      if (!bounded) e.setFloat2('lampBounds', 0, 0)
       e.setFloat('pooled', night ? 1 : 0).setFloat('view', view)
     })
     const out = await fx.read()
@@ -166,6 +171,9 @@ export async function exercise(fixture) {
     const material = await draw(fx, 'day', 6)
     const hot = await draw(fx, 'hot'),
       dust = await draw(fx, 'dust')
+    const night = await draw(fx, 'night')
+    const full = await draw(fx, 'night', 0, false)
+    if (night.some((value, i) => value !== full[i])) throw Error('Lamp culling changed the lit plate')
     rows.push({
       traced,
       material: Array.from(material.slice(4 * 10, 4 * 10 + 4)),
@@ -178,7 +186,7 @@ export async function exercise(fixture) {
       high: difference(await draw(fx, 'driftHigh')),
       dust: difference(dust),
       storm: difference(await draw(fx, 'storm')),
-      night: difference(await draw(fx, 'night')),
+      night: difference(night),
       // Haze matters at 8.4 km. Exclude the 13 m and 18 m strips.
       orbit: difference(await draw(fx, 'orbit'), 8, 88, 48),
       probe: difference(await draw(fx, 'empty')),
