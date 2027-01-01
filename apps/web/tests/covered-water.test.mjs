@@ -18,6 +18,12 @@ if (process.argv.includes('--gpu')) test('only dry ground behind opaque air lose
   assert.notDeepEqual(tile('dry').base,tile('sand').base)
   assert.notDeepEqual(tile('dry').base,tile('hidden').base)
   assert.deepEqual(tile('hidden'),tile('buried'))
+  for (const grid of ['tile','contact']) {
+    const at = key => rows[grid + '.' + key]
+    assert.deepEqual(at('hot'),at('dry'),grid + ' hid an active burn')
+    assert.deepEqual(at('cool'),at('hidden'),grid + ' kept a cold burn')
+    assert.deepEqual(at('other'),at('hidden'),grid + ' used unrelated survey channels')
+  }
   assert.equal(kind('hidden'),1)
   for (const [a,b] of [['bank','bankClear'],['lake','lakeClear'],['lake','deepForest'],
     ['ice','frozen'],['fires','clearFires'],['snowLine','dry'],['spray','dry']])

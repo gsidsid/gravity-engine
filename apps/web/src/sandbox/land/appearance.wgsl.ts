@@ -58,8 +58,7 @@ fn ground(p: vec3f, n: vec3f, windSpan: f32, span: f32, big: vec4f, mid: vec4f, 
   let turf = fragmentInputs.green;
   let dry = fragmentInputs.dry;
   let soil = fragmentInputs.soil;
-  let lava = fragmentInputs.fired;
-  let deposit = fragmentInputs.lasting;
+  let lava = fragmentInputs.history.z;
   let tilt = 1. - n.y;
   let wet = saturate(uniforms.climateAir.y);
   let colour = vec3f(big.z, mid.z, fine.z) - .5;
@@ -69,7 +68,7 @@ fn ground(p: vec3f, n: vec3f, windSpan: f32, span: f32, big: vec4f, mid: vec4f, 
   let soilCover = saturate(dot(turf, vec4f(1.,1.,1.,.6)) + .35 * dry.x);
   let grass = smoothstep(.04,.85,soilCover) * (1. - rock);
   let sand = smoothstep(.08,.58,dry.y + .07 * grain) * (1. - grass) * (1. - rock);
-  let ice = smoothstep(.08,.72,deposit.y) * (1. - rock);
+  let ice = smoothstep(.08,.72,fragmentInputs.history.x) * (1. - rock);
   let ledge = 1. - smoothstep(.13,.48,tilt);
   var snow = smoothstep(.11,.7,dry.z + grain * .25) * ledge * (1. - smoothstep(276.,281.,climate.z));
   // Fixed to the unbent survey, so turning, changing the lens and
@@ -98,7 +97,7 @@ fn ground(p: vec3f, n: vec3f, windSpan: f32, span: f32, big: vec4f, mid: vec4f, 
   }
   base = mix(base, max(stone, vec3f(.19,.18,.165)),rock);
   var tone = reflectance(base);
-  tone = mix(tone,vec3f(.043,.037,.033) * (1. + .84 * grain),saturate(lava.x));
+  tone = mix(tone,vec3f(.043,.037,.033) * (1. + .84 * grain),saturate(lava));
 #ifdef SHORE
   let beach = 1. - smoothstep(.35,3.,p.y - uniforms.shoreLevel + grain * .9);
   tone = mix(tone, (1. + .31 * grain) * vec3f(.32,.235,.139),beach * (1. - rock) * (1. - ice));
@@ -139,7 +138,7 @@ fn ground(p: vec3f, n: vec3f, windSpan: f32, span: f32, big: vec4f, mid: vec4f, 
   }
   let sky = (1. - .30 * saturate(-fragmentInputs.side.w * 1.6)) *
     mix(saturate(.95 + .34 * grain),grassland.shade,growing);
-  var porous = 1. - smoothstep(.01,.54,max(max(rock, lava.x),max(ice,snow)));
+  var porous = 1. - smoothstep(.01,.54,max(max(rock, lava),max(ice,snow)));
 #ifdef SHORE
   porous *= 1. - beach;
 #endif
@@ -206,7 +205,7 @@ fn forestLight(p: vec2f, n: vec3f, view: vec3f, range: f32, span: f32, big: vec4
   if (fill < .008) { return 0.; }
   let blur = smoothstep(.88,6.4,span);
   let change = mix(.062,.47,blur);
-  let season = fragmentInputs.lasting.w;
+  let season = fragmentInputs.history.y;
   let annual = select(200. + 127.5 * season,climate.z,season < .004);
   let mild = climate.z - .5 * max(0.,climate.z - annual - 8.);
   let place = clamp(vec2f(climate.x, (mild - 236.) / 88.), vec2f(${.5/tints}), vec2f(${1-.5/tints}));

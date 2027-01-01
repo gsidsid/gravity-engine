@@ -57,6 +57,10 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
       lake:{depth:.62,mist:true}, lakeClear:{depth:.62}, deepForest:{depth:.62,woods:1},
       ice:{depth:.62,cold:true,mist:true}, frozen:{depth:.62,cold:true},
       fires:{burnt:[1,0,0,0],mist:true}, clearFires:{burnt:[1,0,0,0]},
+      // The fourth fire channel protects the surface through dense air
+      // even before the first channel has changed the soil reflectance.
+      hot:{burnt:[0,0,0,.01],mist:true}, cool:{burnt:[0,0,0,.008],mist:true},
+      other:{state:[1,0,1,0],burnt:[0,1,1,0],mist:true},
       snowLine:{mist:true,limit:3}, spray:{mist:true,tide:20},
     } : {
       soil:{}, globe:{radius:globe.radius_m}, older:{radius:older.radius_m}, grass:{pasture:[1,0,0,0]},

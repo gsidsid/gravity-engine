@@ -95,8 +95,10 @@ varying biome: vec4f;
 varying green: vec4f;
 varying dry: vec4f;
 varying soil: vec4f;
-varying lasting: vec4f;
-varying fired: vec4f;
+// Only state.yw and burnt.xw reach a surface calculation. Carry these
+// four values together at their original precision, including the
+// fractional thresholds used for snow, burnt ground and visibility.
+varying history: vec4f;
 varying illumination: vec2f;
 `
 
@@ -182,7 +184,6 @@ fn main(input: VertexInputs) -> FragmentInputs {
   biome.x = mix(biome.x, vertexInputs.farState.x, parent);
   biome.z = 200. + 127.5 * biome.z;
   state.y = mix(state.y, vertexInputs.farState.y, parent);
-  state.z = mix(state.z, vertexInputs.farState.z, parent);
   pool = 2. * vertexInputs.shape.w - .5;
   let interior = min(vertex.xz - uniforms.aperture.xy, uniforms.aperture.zw - vertex.xz);
   inset = clamp(2. * (min(interior.x, interior.y) - step), 0., 40.);
@@ -223,7 +224,6 @@ fn main(input: VertexInputs) -> FragmentInputs {
   vertexOutputs.green = grass;
   vertexOutputs.dry = dry;
   vertexOutputs.soil = vertexInputs.earth;
-  vertexOutputs.lasting = state;
-  vertexOutputs.fired = vertexInputs.burnt;
+  vertexOutputs.history = vec4f(state.yw, vertexInputs.burnt.xw);
 }
 `

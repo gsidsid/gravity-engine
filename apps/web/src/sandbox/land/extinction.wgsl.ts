@@ -16,9 +16,9 @@ fn airMetres(z: f32) -> f32 {
 fn airShare(p: vec3f, n: vec3f, pooled: f32, range: f32) -> f32 {
   if (uniforms.airScreen.x <= 0. || uniforms.glimpse.a > 0. ||
       range <= 420. || n.y <= .24 || pooled > -.09 ||
-      fragmentInputs.biome.z < 274.25 || fragmentInputs.lasting.y >= .29 ||
+      fragmentInputs.biome.z < 274.25 || fragmentInputs.history.x >= .29 ||
       fragmentInputs.dry.z > .018 * (1. - .65 * fragmentInputs.dry.w) ||
-      fragmentInputs.fired.x >= .019 || fragmentInputs.fired.w >= .009) { return 0.; }
+      fragmentInputs.history.z >= .019 || fragmentInputs.history.w >= .009) { return 0.; }
 #ifdef SHORE
   if (p.y <= uniforms.shoreLevel + 18.) { return 0.; }
 #endif

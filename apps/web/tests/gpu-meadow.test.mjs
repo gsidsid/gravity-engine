@@ -25,9 +25,14 @@ if (process.argv.includes('--gpu')) test('meadow colour and relief belong to the
     return { ...patch, place:next,season:climate(next),east:scale * projected(frame.east),along:-scale * projected(frame.north) }
   }
   const north = [38182437,134500705], equator = [0,179960000]
+  // Wet grass in northern winter isolates the annual temperature from
+  // the dry-season term, which otherwise already dominates the straw.
+  const damp = {...patch,place:north,moist:.86,northSummer:-1,season:seasonAt(north[0]/1e6,-1)}
   const profiles = {
     current:patch, zoom:{...patch,pixel:.08}, high:{...patch,range:3000},
     fresh:{...patch,season:patch.season.map(x => -x),northSummer:-1},
+    mild:{...damp,state:[0,0,0,98/127.5]},
+    frost:{...damp,state:[0,0,0,78/127.5]},
     moved:move(place,[place[0] + 81000,place[1] + 620000]),
     distant:move(place,[place[0] + 5650000,place[1] + 1010000]),
     north:{...patch,place:north,season:climate(north)}, movedNorth:move(north,[38263437,135120705]),
@@ -50,6 +55,7 @@ if (process.argv.includes('--gpu')) test('meadow colour and relief belong to the
     assert.deepEqual(home.base,row('zoom').base)
     assert.deepEqual(home.base,row('high').base)
     assert.deepEqual(home.slope,row('zoom').slope)
+    assert.notDeepEqual(row('frost').base,row('mild').base,stage + ' lost the annual temperature')
     for (const [a,b] of [['current','moved'],['current','distant'],['north','movedNorth'],['equator','movedEquator']])
       assert.ok(distance(row(a).base,row(b).base) < .025,stage + ' field moved with the station at ' + a)
     const straw = row => row.base[0] / row.base[1]

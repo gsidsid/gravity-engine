@@ -33,7 +33,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let y = fragmentInputs.site.y;
   let a = vec3f(.25 - .5 * n, y / 600., .3 + .4 * fragmentInputs.site.w);
   let b = fragmentInputs.green.gbr + fragmentInputs.dry.rga + fragmentInputs.soil.bga;
-  let c = fragmentInputs.biome.xyw + fragmentInputs.lasting.yzw + fragmentInputs.fired.rgb;
+  let c = fragmentInputs.biome.xyw + fragmentInputs.history.xyz + fragmentInputs.history.www;
   fragmentOutputs.color = vec4f(.5 * a + .08 * (b + c), 1.);
 }
 `

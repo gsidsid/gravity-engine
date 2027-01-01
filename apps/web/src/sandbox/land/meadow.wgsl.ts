@@ -75,7 +75,7 @@ fn meadowPatch(q: vec2f, block: vec2f, span: f32, season: vec2f) -> Meadow {
   let grain = .67 * banks + uneven * fleck;
   let dry = .77 * broad.y + .59 * grain.y + .51 * high + .35 * (turf.w - turf.z);
   let damp = saturate(.43 + 1.65 * (climate.x - .45) + .46 * (soil.w - .63) - dry);
-  let year = 200. + 127.5 * fragmentInputs.lasting.w;
+  let year = 200. + 127.5 * fragmentInputs.history.y;
   let straw = meadowStraw(climate,soil.w,select(year,climate.z,year < 201.),.29 * dry - .15 * turf.z,season);
   let shade = saturate(.62 * climate.w + .35 * turf.y + .34 * turf.z);
   let green = mix(vec3f(.350,.353,.149),vec3f(.143,.223,.082),smoothstep(.12,.96,damp));
