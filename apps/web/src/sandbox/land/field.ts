@@ -32,6 +32,8 @@ export type LandData = {
   globe?: true
   /** How far into its summer the land is, 1 to -1. Left out in the middle of it. */
   summer?: number
+  /** Season at the north pole, shared by every station on this date. */
+  northSummer?: number
   /** Mean level of open water, where some of it lies in this survey. */
   sea?: number
   /** Station of the chart that all of this is measured on. */

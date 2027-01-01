@@ -30,11 +30,11 @@ fn meadowField(q: vec2f, origin: vec2f) -> vec2f {
 // Match the seasonal water balance used by grass blades in land/sere.ts.
 // Shallow crowns dry first. The remaining green is concentrated in the
 // deeper soil, hollows and damp banks where blades stay tall.
-fn meadowStraw(climate: vec4f, depth: f32, year: f32, extra: f32) -> f32 {
+fn meadowStraw(climate: vec4f, depth: f32, year: f32, extra: f32, season: vec2f) -> f32 {
   let need = clamp(.45 + .0115 * (climate.z - 287.),.3,.68);
-  let rains = 2. * uniforms.season.x * smoothstep(0.,.3,climate.x);
+  let rains = 2. * season.x * smoothstep(0.,.3,climate.x);
   let lack = need - climate.x - rains + .35 * (.6 - depth);
-  let cooled = max(0.,climate.z - year) * (1. - uniforms.season.y);
+  let cooled = max(0.,climate.z - year) * (1. - season.y);
   let thirsty = smoothstep(-.08,.24,lack + extra) * smoothstep(279.,289.,climate.z);
   let frost = smoothstep(0.,14.,cooled) * smoothstep(0.,10.,284. - climate.z + cooled + 20. * extra);
   return max(thirsty,.6 * frost);
@@ -46,7 +46,7 @@ struct Meadow {
   shade: f32,
 }
 
-fn meadowPatch(q: vec2f, block: vec2f, span: f32) -> Meadow {
+fn meadowPatch(q: vec2f, block: vec2f, span: f32, season: vec2f) -> Meadow {
   let climate = fragmentInputs.biome;
   let turf = fragmentInputs.green;
   let soil = fragmentInputs.soil;
@@ -76,7 +76,7 @@ fn meadowPatch(q: vec2f, block: vec2f, span: f32) -> Meadow {
   let dry = .77 * broad.y + .59 * grain.y + .51 * high + .35 * (turf.w - turf.z);
   let damp = saturate(.43 + 1.65 * (climate.x - .45) + .46 * (soil.w - .63) - dry);
   let year = 200. + 127.5 * fragmentInputs.lasting.w;
-  let straw = meadowStraw(climate,soil.w,select(year,climate.z,year < 201.),.29 * dry - .15 * turf.z);
+  let straw = meadowStraw(climate,soil.w,select(year,climate.z,year < 201.),.29 * dry - .15 * turf.z,season);
   let shade = saturate(.62 * climate.w + .35 * turf.y + .34 * turf.z);
   let green = mix(vec3f(.350,.353,.149),vec3f(.143,.223,.082),smoothstep(.12,.96,damp));
   let hay = mix(vec3f(.5,.425,.227),vec3f(.32,.321,.13),damp);
@@ -107,7 +107,7 @@ fn meadowPatch(q: vec2f, block: vec2f, span: f32) -> Meadow {
 // Project onto a pair of polar stereographic charts. Split the metres at
 // their centres from the fine differences so grass keeps its shape as the
 // flight picks a new tangent plane. The narrow equatorial strip shares both.
-fn meadowPole(d: vec3f, up: vec3f, sign: f32, span: f32) -> Meadow {
+fn meadowPole(d: vec3f, up: vec3f, sign: f32, span: f32, season: vec2f) -> Meadow {
   let north = sign > 0.;
   let anchor = select(uniforms.fieldSouthPole,uniforms.fieldNorthPole,north);
   let direction = up.xy * (sign / (1. + sign * up.z));
@@ -116,7 +116,7 @@ fn meadowPole(d: vec3f, up: vec3f, sign: f32, span: f32) -> Meadow {
   // southern chart prevents a mirrored field at the equator.
   let shifted = scale * (d.xy - direction * d.z);
   let q = anchor.xy + select(vec2f(-shifted.y,shifted.x),shifted,north);
-  let crop = meadowPatch(q,anchor.zw,span * scale);
+  let crop = meadowPatch(q,anchor.zw,span * scale,season);
   let slope = select(vec2f(crop.slope.y,-crop.slope.x),crop.slope,north);
   let tilt = vec3f(slope,-dot(slope,direction));
   let lean = vec2f(dot(tilt,uniforms.fieldEast.xyz),dot(tilt,uniforms.fieldSouth.xyz));
@@ -125,7 +125,7 @@ fn meadowPole(d: vec3f, up: vec3f, sign: f32, span: f32) -> Meadow {
 
 fn meadowAt(p: vec3f, span: f32) -> Meadow {
 #ifndef GLOBE
-  return meadowPatch(p.xz,vec2f(0.),span);
+  return meadowPatch(p.xz,vec2f(0.),span,uniforms.season);
 #else
   let east = uniforms.fieldEast.xyz;
   let south = uniforms.fieldSouth.xyz;
@@ -137,9 +137,16 @@ fn meadowAt(p: vec3f, span: f32) -> Meadow {
   let offset = inv * (p.x * east + p.z * south - up * (d * ${globe.radius_m}. * inv / (1. + inv)));
   let polar = up.z + offset.z * ${1 / globe.radius_m};
   let sign = select(-1.,1.,polar >= 0.);
-  let a = meadowPole(offset,up,sign,span);
+  // The rains follow the grass, even on the 126 km harbour chart.
+  // Use the same latitude curve as Planet::season_at, evaluated once for
+  // both polar projections. fieldEast.w holds summer at the north pole.
+  let summer = uniforms.fieldEast.w * (2. * smoothstep(-.3,.3,polar) - 1.);
+  let far = abs(polar);
+  let belt = smoothstep(.05,.17,far) * (1. - smoothstep(.3,.45,far));
+  let season = vec2f(.14 * summer * belt,summer);
+  let a = meadowPole(offset,up,sign,span,season);
   if (abs(polar) >= .035) { return a; }
-  let b = meadowPole(offset,up,-sign,span);
+  let b = meadowPole(offset,up,-sign,span,season);
   let w = smoothstep(-.035,.035,abs(polar));
   return Meadow(mix(b.tone,a.tone,w),mix(b.slope,a.slope,w),mix(b.shade,a.shade,w));
 #endif

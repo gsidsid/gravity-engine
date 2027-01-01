@@ -8,7 +8,7 @@ import type { Place } from '../simulation/worlds.ts'
 export const fieldBlock = 15_360
 export const fieldScale = 1.36
 
-export function meadowFrame(place?: Place) {
+export function meadowFrame(place?: Place, northSummer = 1) {
   const { east, north, up } = seatOf(place)
   function project(sign: number) {
     // Only the near hemisphere and a narrow overlap are ever drawn.
@@ -20,7 +20,7 @@ export function meadowFrame(place?: Place) {
     return [...metres.map((v, i) => v - blocks[i] * fieldBlock), ...blocks]
   }
   return {
-    fieldEast: [...east, 0],
+    fieldEast: [...east, northSummer],
     fieldSouth: [...north.map(v => -v), 0],
     fieldNorthPole: project(1),
     fieldSouthPole: project(-1),

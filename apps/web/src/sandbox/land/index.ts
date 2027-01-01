@@ -345,7 +345,7 @@ export function createLand(
     slopes.backFaceCulling = false
     slopes.setVector2('lay', new Vector2(...prevailing(data)))
     slopes.setVector2('season', new Vector2(...seasonOf(data)))
-    for (const [name, value] of Object.entries(meadowFrame(data.place)))
+    for (const [name, value] of Object.entries(meadowFrame(data.place, data.northSummer)))
       slopes.setVector4(name, Vector4.FromArray(value))
     slopes.setTexture('crags', crags)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)

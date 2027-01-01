@@ -122,7 +122,7 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
         effect.setFloat3('extent',0,0,512)
         effect.setFloat3('sun',.6,.8,0)
         effect.setFloat2('season',...(settings.season ?? [0,1]))
-        for (const [name,v] of Object.entries(meadowFrame(settings.place))) effect.setFloat4(name,...v)
+        for (const [name,v] of Object.entries(meadowFrame(settings.place,settings.northSummer))) effect.setFloat4(name,...v)
         if (settings.wind) effect.setFloat4('prevailing',...settings.wind)
         if (settings.field) effect.setTexture('skin',detail)
         if (pool) {
