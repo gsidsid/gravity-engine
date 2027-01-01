@@ -4,7 +4,7 @@ import { withGPU } from './gpu-fixture.mjs'
 
 if (process.argv.includes('--gpu'))
   test('ventral gas, apron wash and dust follow the delivered motor differential and reset', async () => {
-    const { draws, dust, added } = await withGPU(async () => {
+    const { draws, dust, added, shadows } = await withGPU(async () => {
       const { scene, fragment, RawTexture3D, Constants } = window.fixture
       const { stage } = await import('/tests/gpu-flight-overlay.mjs')
       const { outflow } = await import('/src/sandbox/undercarriage/exhaust.ts')
@@ -27,6 +27,10 @@ if (process.argv.includes('--gpu'))
         await shot('gas.' + name, plume, [0, -18, .01], [0, -3, 0], .85)
         await shot('wash.' + name, floor, [0, 12, .01], [0, -3, 0], .85)
       }
+      for (const [name, stroke] of [['down', 0], ['loaded', .24], ['restored', 0]]) {
+        wash.update(1, false, 0, 4.1-stroke, undefined, undefined, stroke)
+        await shot(name, floor, [0, 12+stroke, .01], [0, -4.1+stroke, 0], .94)
+      }
       const added = scene.meshes.length - initial
       gas.dispose()
       wash.dispose()
@@ -48,6 +52,22 @@ if (process.argv.includes('--gpu'))
           }
           stat[key] = [total, x / total, y / total]
         }
+      }
+
+      // Use the same camera height above the runway for both poses.
+      // As the trailing links compress, the four contact shadows follow
+      // their standard-width trucks towards the nose and engines.
+      const shadows = { reset: frames.down.data === frames.restored.data }
+      for (const key of ['down','loaded']) {
+        const pixels = new Float32Array(Uint8Array.from(atob(frames[key].data), c => c.charCodeAt(0)).buffer)
+        const weight = [0,0,0,0], span = [0,0,0,0]
+        for (let i=0; i<pixels.length; i+=4) {
+          const x = (i/4 % 128) - 63.5
+          const quadrant = Number(x>0) + 2*Number(i/4/128>=64)
+          weight[quadrant] += pixels[i+3]
+          span[quadrant] += Math.abs(x)*pixels[i+3]
+        }
+        shadows[key] = span.map((total,i)=>total/weight[i])
       }
 
       // Sample the dust skirt just outside each projected nozzle on a
@@ -81,9 +101,14 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
       }
       fx.dispose()
       noise.dispose()
-      return { draws, dust, added }
+      return { draws, dust, added, shadows }
     })
     assert.equal(added, 2)
+    assert.equal(shadows.reset, true)
+    shadows.loaded.forEach((x, i) => {
+      const travel = x - shadows.down[i]
+      assert.ok(travel > 2 && travel < 5, JSON.stringify(shadows))
+    })
     for (const [name, row] of Object.entries(draws)) {
       const why = name + ' ' + JSON.stringify(row)
       assert.ok(row.reset, why)
