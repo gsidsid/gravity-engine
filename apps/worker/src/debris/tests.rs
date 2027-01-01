@@ -235,6 +235,27 @@ fn broken_pieces_keep_separate_ids_and_exchange_impulses() {
 }
 
 #[test]
+fn a_newly_released_motor_spends_only_the_unpaid_part_of_its_first_burn() {
+    let mut q = request();
+    q["step_s"] = json!(0.02);
+    q["hits"] = json!([{"part":2,"at_m":[0.,0.,2.5],"normal":[1.,0.,0.],
+        "fraction":0.25,"speed_m_s":20.,"energy_j":100.,"width_m":0.3}]);
+    q["outlets"] = json!([{"part":2,"force_n":[10000.,0.,0.],"at_m":[0.,0.,3.],
+        "fuel_kg":0.3,"exhaust_m_s":1000.}]);
+    // 10 kg/s for the final 15 ms. No credit can add to the
+    // end-of-step fuel, and the physical impulse is always delivered.
+    for (paid, left) in [(0., 0.15), (0.08, 0.23), (0.2, 0.3)] {
+        q["paid_burn_kg"] = json!(paid);
+        let d = &run(&q)["debris"][0];
+        let fuel = d["outlets"][0]["fuel_kg"].as_f64().unwrap();
+        assert!((fuel - left).abs() < 1e-10);
+        assert!(v(&d["spin_rad_s"]).y > 0.1);
+    }
+    q["paid_burn_kg"] = json!(-1.);
+    assert!(debris(&q.to_string()).is_err());
+}
+
+#[test]
 fn a_powered_piece_turns_under_an_off_center_burn_and_runs_out_of_fuel() {
     let mut q = released();
     let p = v(&q["from"]["position_m"]) + Vec3::z() * 50.;

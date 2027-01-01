@@ -115,6 +115,10 @@ struct Input {
     /// Only on the second call, after the hardware accepted new damage.
     #[serde(default)]
     release: bool,
+    /// The accepted flight has already debited this interval. A motor
+    /// released inside the interval still exerts thrust until its end.
+    #[serde(default)]
+    paid_burn_kg: f64,
     /// The wheels or hull constrain a parked vehicle, but it can
     /// still sustain a fresh hit from a returning piece.
     #[serde(default)]
@@ -271,6 +275,8 @@ impl Input {
         if !(end(&self.from)
             && end(&self.to)
             && !(self.orphaned && (self.grounded || self.release))
+            && (0. ..=1e14).contains(&self.paid_burn_kg)
+            && (self.release || self.paid_burn_kg == 0.)
             && self.time_s.abs() <= 1e11
             && (0. ..=120.001).contains(&self.step_s)
             && self.mass_kg > 0.
@@ -362,6 +368,7 @@ impl Input {
 impl Scene<'_> {
     fn release(&self, path: Path, all: &[Part], rows: &mut Vec<Debris>) -> Result<(), String> {
         let q = self.q;
+        let mut paid = q.paid_burn_kg;
         for parts in q.new_groups(rows) {
             let shape = Shape::group(&self.design, all, &parts)?;
             // A joint can lose its last reserve on the second or third
@@ -396,7 +403,22 @@ impl Scene<'_> {
             // A released tip can already be touching the obstacle. Apply
             // only the remainder to it, never a second step to older rows.
             if f < 1. && q.step_s > 0. {
-                self.advance(None, std::slice::from_mut(&mut group), f * q.step_s)?;
+                let elapsed = f * q.step_s;
+                // The header holds its end-of-step allocation. Restore
+                // just the measured share needed at the instant of the
+                // cut. The ordinary burn consumes it on the remaining
+                // path, even across multiple contact substeps.
+                if paid > 0. {
+                    for o in &mut group.row.outlets {
+                        if o.fuel_kg > 0. {
+                            let rate = o.force_n.norm() / o.exhaust_m_s;
+                            let credit = paid.min(rate * (q.step_s - elapsed));
+                            o.fuel_kg += credit;
+                            paid -= credit;
+                        }
+                    }
+                }
+                self.advance(None, std::slice::from_mut(&mut group), elapsed)?;
             }
             rows.push(group.row);
         }
