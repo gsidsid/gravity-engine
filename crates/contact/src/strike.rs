@@ -2,7 +2,10 @@
 //! that integrates the motion itself and only asks what it runs into, and with
 //! which blow.
 use super::*;
-use rapier3d_f64::parry::{bounding_volume::BoundingSphere, query::contact};
+use rapier3d_f64::parry::{
+    bounding_volume::{BoundingSphere, BoundingVolume},
+    query::{NonlinearRigidMotion, contact},
+};
 pub use rapier3d_f64::prelude::{Isometry, SharedShape};
 
 /// Longest way of any point of the body between two looks, in metres. Nothing
@@ -28,6 +31,17 @@ impl Part {
     }
     fn reach(&self) -> f64 {
         self.ball.center().coords.norm() + self.ball.radius()
+    }
+    /// Along the short rotation in `Path::at` each point has second
+    /// derivative bounded by reach times angle squared. Its chord is
+    /// therefore within one eighth of this bound on the unit interval.
+    pub fn swept_bounds(&self, path: &Path) -> (Point, Point) {
+        let turn = path.from.rotation.angle_to(&path.to.rotation);
+        let pad = self.reach() * turn * turn / 8. + 1e-6;
+        let mut bounds = self.shape.compute_aabb(&path.from);
+        bounds.merge(&self.shape.compute_aabb(&path.to));
+        bounds.loosen(pad);
+        (bounds.mins, bounds.maxs)
     }
 }
 
@@ -84,6 +98,81 @@ pub struct Touch {
     pub depth_m: f64,
     /// Closing speed along the normal, above zero.
     pub speed_m_s: f64,
+}
+
+/// Continuous version for thin convex obstacles. Keep the broad phase
+/// outside Rapier and cast each candidate along the same translation and
+/// short rotation as `Path::at`. Cast time is a *fraction*, whereas the
+/// closing speed and impulse still use the physical velocity at impact.
+pub fn swept(parts: &[Part], path: &Path, obstacles: &[Obstacle]) -> Result<Option<Touch>, String> {
+    if obstacles.is_empty() || parts.is_empty() {
+        return Ok(None);
+    }
+    let motion = NonlinearRigidMotion::new(
+        path.from,
+        Point::origin(),
+        path.to.translation.vector - path.from.translation.vector,
+        (path.to.rotation * path.from.rotation.inverse()).scaled_axis(),
+    );
+    let mut first: Option<Touch> = None;
+    for part in parts {
+        let (low, high) = part.swept_bounds(path);
+        for (obstacle, other) in obstacles.iter().enumerate() {
+            let bounds = other.shape.compute_aabb(&other.place);
+            if (0..3).any(|k| high[k] < bounds.mins[k] || low[k] > bounds.maxs[k]) {
+                continue;
+            }
+            let target = NonlinearRigidMotion::constant_position(other.place);
+            let Some(hit) = crate::query::sweep(
+                (&motion, &part.shape),
+                (&target, &other.shape),
+                first.map_or(1., |t| t.fraction),
+            )?
+            else {
+                continue;
+            };
+            let fraction = hit.time_s;
+            let (normal, point, depth_m) = match (hit.normal_a, hit.contact_a, hit.contact_b) {
+                (Some(n), Some(a), Some(b)) => (-n, nalgebra::center(&a, &b), 0.),
+                _ => {
+                    // The cast deliberately leaves out the normal for an
+                    // initial overlap or a tentative time of impact. Only a
+                    // measured contact can exchange impulse in this case.
+                    let Some(c) = contact(
+                        &path.at(fraction),
+                        part.shape.as_ref(),
+                        &other.place,
+                        other.shape.as_ref(),
+                        1e-5,
+                    )
+                    .map_err(|_| "unsupported swept contact")?
+                    else {
+                        continue;
+                    };
+                    (
+                        -c.normal1.into_inner(),
+                        nalgebra::center(&c.point1, &c.point2),
+                        (-c.dist).max(0.),
+                    )
+                }
+            };
+            let speed_m_s = path.closing(fraction, &point, &normal);
+            if speed_m_s > 1e-6
+                && first.is_none_or(|t| fraction < t.fraction || depth_m > t.depth_m)
+            {
+                first = Some(Touch {
+                    fraction,
+                    part: part.id,
+                    obstacle,
+                    point,
+                    normal,
+                    depth_m,
+                    speed_m_s,
+                });
+            }
+        }
+    }
+    Ok(first)
 }
 
 /// The first touch on the way, of a part that moves into an obstacle. A part
@@ -281,6 +370,64 @@ mod tests {
             let t = first(&fin, &straight(Vec3::x() * 600., 0.1), &[thin]).unwrap();
             assert!((t.fraction * 60. - (x - 0.2)).abs() < 0.01, "{t:?}");
         }
+    }
+
+    #[test]
+    fn swept_fin_finds_the_first_panel_even_between_discrete_looks() {
+        let fin = [Part::convex(2, &block([0.005, 0.1, 0.5], Vec3::zeros())).unwrap()];
+        let panel = |x| {
+            Obstacle::new(
+                Isometry::translation(x, 0., 0.),
+                SharedShape::cuboid(0.005, 4., 2.),
+            )
+        };
+        let path = straight(Vec3::x() * 6_000., 0.05);
+        for x in [0.04, 47.15, 299.97] {
+            let walls = [panel(300.), panel(x)];
+            let hit = swept(&fin, &path, &walls).unwrap().unwrap();
+            assert_eq!((hit.part, hit.obstacle), (2, 1));
+            assert!((hit.fraction * 300. - (x - 0.01)).abs() < 1e-5, "{hit:?}");
+            assert!((hit.normal + Vec3::x()).norm() < 1e-4, "{hit:?}");
+            assert!((hit.point.x - (x - 0.005)).abs() < 1e-5, "{hit:?}");
+        }
+    }
+
+    #[test]
+    fn swept_tip_rotates_into_the_wall_with_both_endpoints_clear() {
+        let tip = [Part::convex(3, &block([0.1; 3], Vec3::z() * 10.)).unwrap()];
+        let turn = |r| Isometry::new(Vec3::zeros(), Vec3::y() * r);
+        let path = Path {
+            from: turn(-0.8),
+            to: turn(0.8),
+            velocity: [Vec3::zeros(); 2],
+            spin: Vec3::y() * 16.,
+        };
+        let wall = [Obstacle::new(
+            Isometry::translation(0., 0., 10.),
+            SharedShape::cuboid(0.5, 1., 0.3),
+        )];
+        let hit = swept(&tip, &path, &wall).unwrap().unwrap();
+        assert_eq!(hit.part, 3);
+        assert!(
+            (0.45..0.5).contains(&hit.fraction) && hit.speed_m_s > 150.,
+            "{hit:?}"
+        );
+        assert!((hit.point.x + 0.5).abs() < 1e-4, "{hit:?}");
+    }
+
+    #[test]
+    fn initial_wall_overlap_only_blocks_motion_into_the_wall() {
+        let wall = [Obstacle::new(
+            Isometry::translation(10., 0., 0.),
+            SharedShape::cuboid(1.1, 2., 2.),
+        )];
+        let outgoing = swept(&ship(), &straight(-Vec3::x(), 0.1), &wall).unwrap();
+        assert!(outgoing.is_none(), "{outgoing:?}");
+        let incoming = swept(&ship(), &straight(Vec3::x(), 0.1), &wall)
+            .unwrap()
+            .unwrap();
+        assert_eq!(incoming.fraction, 0.);
+        assert!((incoming.depth_m - 0.1).abs() < 1e-5);
     }
 
     #[test]
