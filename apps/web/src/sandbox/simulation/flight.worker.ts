@@ -634,6 +634,17 @@ function install({key,city,roads}:Packet){
 // An actual returning piece can interrupt any of the three departures.
 // That encounter belongs to the new flight even when it stops immediately.
 type Departure={unload?:boolean,struck?:boolean}
+// Air and nozzle flow are integrated over the accepted flight interval.
+// When a joint gives way, stop at its cast time and issue the rest of
+// the commands on the smaller hull. The small overlap keeps the cast on
+// the contact side of the endpoint, even on a very old flight clock.
+function atContact(start:number,duration:number,hits:Hit[]){
+ const margin=Math.max(4e-6,Math.abs(start)*Number.EPSILON*4)
+ let fraction=1
+ for(const hit of hits)fraction=Math.min(fraction,hit.fraction??1)
+ const cut=duration*fraction+margin
+ return cut<duration-margin?cut:Infinity
+}
 function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Departure):Generator<Promise<void>,Tick> {
  let departing=launch?.unload
  const q={...command}
@@ -656,6 +667,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
  let next=craft,turn:Turn=pose,air=t.air,parts=t.hardware,felled=t.felled,loosened=t.loosened
  let debris:Debris[]|undefined=t.debris
  let left=q.dt
+ let untilHit=Infinity,recasts=0
  const samples=q.samples?192:0
  const frame=airframeOf(setup.hull)
  do{
@@ -680,6 +692,8 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
   }
   if(felled&&seated!==setup)felled=felledOn(setup.place,seated.place,felled)
   setup=seated
+  const startFlight=next,startSystems=systems,startLift=departing,startImpulse=mainImpulse
+  const startDebris=debris,startIce=loosened,standing=felled
   q.axes=command.axes
   q.assist=command.assist
   const settings=instant.settings??systems?.switches
@@ -723,7 +737,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
   // Keep the mid-step thrust axis within its angular sampling interval,
   // even just after a violent strike at an irregular display cadence.
   const spinLimit=flying&&profile&&!trialNose?.25/Math.max(.01,mag(previous.omega_rad_s)):Infinity
-  const dt=Math.min(left,limit,piece,metering,hotLimit,spinLimit,column?Infinity:safe,iced&&left>0?ringStep(initial,left):Infinity)
+  const dt=Math.min(left,limit,piece,metering,hotLimit,spinLimit,untilHit,column?Infinity:safe,iced&&left>0?ringStep(initial,left):Infinity)
   const last=left-dt<1e-9
   const afloat=trialNose?undefined:reading?.ditching
   const wheels=trialNose?undefined:reading?.rollout??(reading?.landed?takeoff:undefined)
@@ -841,7 +855,6 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
      }else blow=collide(terrain)
    }
    if(blow){
-    if(launch)launch.struck=true
     hits=blow.hits
     if(blow.felled.length)felled=[...felled??[],...blow.felled].slice(-mostFelled)
     turn={...turn,attitude_xyzw:blow.attitude_xyzw,omega_rad_s:blow.omega_rad_s}
@@ -897,7 +910,6 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
     const met=detached(setup,partsText(setup.hull),initial,next.state,previous,turn,wet,parts?.parts,debris,undefined,{balance})
     debris=met.debris
     if(met.hits.length){
-      if(launch)launch.struck=true
       hits=[...hits??[],...met.hits]
       turn={...turn,attitude_xyzw:met.attitude_xyzw,omega_rad_s:met.omega_rad_s}
       const state={...next.state,position_m:met.position_m,velocity_m_s:met.velocity_m_s}
@@ -929,8 +941,25 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
   const previousWear=parts
   const surface=dt>0&&surfaceHit(frame,air,reading,wet,previousWear?.parts)
   if(surface)hits=[...hits??[],...surface]
-  parts=condition(setup,parts,initial,next.state,middle,reading,air,liftBurn,hits)
-  if(parts.parts&&(parts.shed??0)>(previousWear?.shed??0)){
+  const assessed=condition(setup,parts,initial,next.state,middle,reading,air,liftBurn,hits)
+  const splitHull=(assessed.shed??0)>(previousWear?.shed??0)
+  // Resolve the next powered segment with the surviving tanks, valves,
+  // lever arms and control surfaces. In the ring, ice and returning
+  // fragments also share the earlier contact boundary. Bound retries
+  // across a pilot command, including a pile of overlapping fragments.
+  untilHit=Infinity
+  if(hits?.length&&recasts<8&&(splitHull||iced&&startDebris?.length)){
+    untilHit=atContact(initial.time_s,next.state.time_s-initial.time_s,hits)
+    if(untilHit<dt){
+      recasts++
+      next=startFlight;air=reading;turn=previous;systems=startSystems;mainImpulse=startImpulse
+      debris=startDebris;loosened=startIce;felled=standing;departing=startLift
+      continue
+    }
+  }
+  if(launch&&hits?.length)launch.struck=true
+  parts=assessed
+  if(parts.parts&&splitHull){
     const allocation=actuators?.outlets??{main:kestrel.main.map(()=>actuators?.main??0),lift:kestrel.lift.map(()=>actuators?.ventral??0)}
     const split=setup.vehicle==='kestrel'
       ?separation(kestrel,previousWear?.parts,parts.parts,next.state.fuel_kg,allocation,actuators?.vanes??[0,0])

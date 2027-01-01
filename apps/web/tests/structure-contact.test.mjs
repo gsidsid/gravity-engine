@@ -124,9 +124,9 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   // Verify the live engine on both sides of the broken feed, including
   // the actual commanded thrust and the spent local propellant.
   let powered = await place(-d-6)
-  let before = powered.craft.state
+  let approachSave = saveFrame(powered)
   for(let i=0;i<32 && !powered.debris?.some(d=>d.parts.includes(18));i++){
-    before=powered.craft.state
+    approachSave=saveFrame(powered)
     powered=await pilot(.95)
   }
   const motor = t => t.debris.find(d=>d.parts.includes(18))
@@ -136,17 +136,57 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   assert(mag(released.outlets[0].force_n)>75000)
   const header = released.outlets[0].fuel_kg
   assert(header>15 && header<16)
-  // The accepted leg already metered all three engines. The residual
-  // impulse on the loose one cannot spend a second load of propellant.
+  // For the whole frame three running engines draw the same total
+  // mass. At the actual strike they stop sharing it. Measure that instant
+  // independently with shorter flights from the preceding checkpoint.
+  const before=approachSave.craft
   const after=powered.craft.state
   const {mainN,mainExhaust}=engines(setup)
   assert.equal(powered.air.ventral_n,0)
-  const used=.95*mainN/mainExhaust*(after.time_s-before.time_s)
+  const flow=.95*mainN/mainExhaust
+  const duration=after.time_s-before.time_s
+  const used=flow*duration
   assert(Math.abs(before.fuel_kg-used-after.fuel_kg-header)<1e-8)
-  assert(Math.abs(header-(before.fuel_kg-used)*.005)<1e-8)
+  const rate=mag(released.outlets[0].force_n)/released.outlets[0].exhaust_m_s
+  let lo=0,hi=duration
+  for(let i=0;i<16;i++){
+    const dt=(lo+hi)/2
+    await send({kind:'restore',save:structuredClone(approachSave)})
+    const probe=await pilot(.95,1/dt)
+    if(probe.debris?.some(d=>d.parts.includes(18)))hi=dt
+    else lo=dt
+  }
+  assert(hi>0&&hi<duration-.0002,'the break is within the frame')
+  const expected=(before.fuel_kg-flow*hi)*.005-rate*(duration-hi)
+  assert(Math.abs(header-expected)<rate*.00005,`header ${header} vs ${expected}, strike ${hi} s`)
+  assert.equal(powered.actuators.outlets.main[0],0,'the missing valve is off in the same frame')
+  await t.test('a nearly empty header can die before the two attached engines in one frame',async()=>{
+    // There is too little for all three to finish a 60 Hz frame, but
+    // enough for two once the local header and its engine fly away.
+    const initialKg=.114
+    assert(initialKg<used)
+    const fly=async n=>{
+      const save=structuredClone(approachSave)
+      save.craft.fuel_kg=initialKg
+      save.air.state=save.craft
+      let t=await send({kind:'restore',save})
+      for(let i=0;i<n;i++)t=await pilot(.95,60*n)
+      assert(!motor(t).outlets?.length)
+      assert(t.craft.thrust_n>105000&&t.craft.thrust_n<115000)
+      assert(t.craft.state.fuel_kg>.02&&t.craft.state.fuel_kg<.03)
+      assert(validSave(saveFrame(t)))
+      return t
+    }
+    const coarse=await fly(1),fine=await fly(8)
+    assert(Math.abs(coarse.craft.state.fuel_kg-fine.craft.state.fuel_kg)<.00005)
+    assert(mag(sub(coarse.craft.state.velocity_m_s,fine.craft.state.velocity_m_s))<.01)
+  })
+  await send({kind:'restore',save:structuredClone(approachSave)})
+  const repeated=await pilot(.95)
+  assert.deepEqual(repeated.debris,powered.debris)
+  assert.deepEqual(repeated.pose,powered.pose)
   // From the next step on it draws only from its local header.
   powered=await pilot(.95)
-  const rate=mag(released.outlets[0].force_n)/released.outlets[0].exhaust_m_s
   const nextHeader=header-rate*(powered.craft.state.time_s-after.time_s)
   assert(Math.abs(motor(powered).outlets[0].fuel_kg-nextHeader)<1e-8)
   for(let i=1;i<28;i++) powered=await pilot(.95)
