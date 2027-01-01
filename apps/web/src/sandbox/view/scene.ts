@@ -487,6 +487,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     lights:flight&&!!sample.systems?.switches.lights,
     vanes:sample.actuators?.vanes,
     balance:sample.actuators?.balance,
+    rollout:flight?air?.rollout:undefined,rolloutTime_s:t,
     ground:flight&&air?clearance+foot:Infinity,
   })
   port.root.position.copyFrom(offset).scaleInPlace(factor)

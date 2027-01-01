@@ -1,7 +1,8 @@
+import { flightPaint } from '../vessel/paint.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Shell, type V, type Axes } from '../vessel/geometry.ts'
 import type { StockPart } from '../vessel/stock.ts'
-import { landingGeometry, pin, shutter, linkage } from './layout.ts'
+import { landingGeometry, pin, shutter, linkage, wheelLayout, wheels } from './layout.ts'
 
 type Stroke = ReturnType<typeof linkage>
 export type Joint = 'tie' | 'arm' | 'pad' | 'piston' | 'cylinder' | 'left' | 'right'
@@ -122,13 +123,57 @@ export function truckShell(build: Builder) {
   return { shell, coarse, closed, motion }
 }
 
-/** Single draw for every moving link. Upload only on stroke changes.
+// The drive studs are the only non-axisymmetric parts of the moving
+// wheel faces. Rotate them about the level axles without rolling the
+// tyre's faceted contact patch below the solver's support plane.
+function wheelStuds(motion: GearMotion, profile: typeof wheels, mesh: Mesh) {
+  const finish = mesh.getVerticesData('uv2')!
+  const [, rough, metal] = flightPaint.steel
+  const { axleHeight, size, centers } = wheelLayout(profile)
+  const { local, normals } = motion
+  const groups: { indices: number[]; station: number; center: number }[] = []
+  for (const { joint, origin, from, end } of motion.pieces) {
+    if (joint !== 'pad') continue
+    for (const center of centers) {
+      const indices: number[] = []
+      // The six 8 mm radius studs sit on a 53 mm bolt circle, between
+      // the 42 mm locking cap and the raised bead. Use the immutable
+      // cassette coordinates for both generated and baked trucks.
+      for (let i = from; i < end; i += 3) {
+        if (Math.abs(local[i+2]) < profile.track + .068 * size) continue
+        // The zinc brake carrier lip reaches the same bolt circle.
+        const j = (i / 3) * 2
+        if (Math.abs(finish[j] - rough) > .001 || Math.abs(finish[j+1] - metal) > .001) continue
+        const r = Math.hypot(local[i] - center, local[i+1] - axleHeight) / size
+        if (r > .043 && r < .064) indices.push(i)
+      }
+      if (indices.length) groups.push({ indices, station: origin[0], center })
+    }
+  }
+  return (k: Stroke, angle: number, p: Buffer, n: Buffer) => {
+    const c = Math.cos(angle), s = Math.sin(angle)
+    for (const { indices, station, center } of groups) {
+      const side = Math.sign(station)
+      const x0 = station + side * (k.ankleX + center), y0 = k.ankleY + axleHeight
+      for (const i of indices) {
+        const x = side * (local[i] - center), y = local[i+1] - axleHeight
+        p[i] = x0 + c*x - s*y
+        p[i+1] = y0 + s*x + c*y
+        n[i] = c*side*normals[i] - s*normals[i+1]
+        n[i+1] = s*side*normals[i] + c*normals[i+1]
+      }
+    }
+  }
+}
+
+/** Single draw for every moving link. Upload only on pose changes.
  * The vertex stream seen by picking, sunlight and the colour pass is the
  * same. Bind coordinates are immutable so a replay can't accumulate drift. */
 export function articulated(
   build: Builder,
   upload: (shell: Shell | StockPart, coarse: number, closed: number) => Mesh,
   packed?: StockPart,
+  profile = wheels,
 ) {
   const { shell, coarse, closed, motion } = packed?.motion
     ? { shell: packed, coarse: packed.coarse, closed: packed.closed, motion: packed.motion }
@@ -139,21 +184,29 @@ export function articulated(
   const n = 'position' in shell ? shell.normal : new Float32Array(shell.norm)
   mesh.setVerticesData('position', p, true)
   mesh.setVerticesData('normal', n, true)
-  let last = 1
-  return (stroke: number) => {
-    if (stroke === last) return
+  let last = 1, previous = 0, angle = 0
+  let spin: ReturnType<typeof wheelStuds> | undefined
+  return (stroke: number, compression = 0, phase = 0) => {
+    const moving = stroke !== last || compression !== previous
+    if (!moving && angle === phase) return
     const stationaryDoors = last >= 0.2 && stroke >= 0.2
     const stationaryArms = last <= 0.2 && stroke <= 0.2
     last = stroke
-    const k = linkage(stroke)
-    for (const part of pieces) {
+    previous = compression
+    const k = linkage(stroke, compression)
+    if (moving) for (const part of pieces) {
       const door = part.joint === 'left' || part.joint === 'right'
       if (door ? stationaryDoors : stationaryArms) continue
       const [offset, axes] = place(part, k)
       rigid(local, p, part, axes, offset)
       rigid(normals, n, part, axes)
     }
-    mesh.updateVerticesData('position', p, true)
+    if (phase || (!moving && angle)) {
+      spin ??= wheelStuds(motion, profile, mesh)
+      spin(k, phase, p, n)
+    }
+    angle = phase
+    mesh.updateVerticesData('position', p, moving)
     mesh.updateVerticesData('normal', n)
   }
 }

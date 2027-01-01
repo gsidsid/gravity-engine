@@ -1,3 +1,4 @@
+import type { Rollout } from '../simulation/rollout.ts'
 import { mount } from '../vessel/fittings'
 import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
@@ -23,6 +24,9 @@ export type LandingState = {
   lights: boolean
   vanes?: readonly [number, number]
   balance?: LiftBalance
+  /** Solver displacement and signed speed along the runway. */
+  rollout?: Pick<Rollout, 'stroke_m' | 'speed_m_s'>
+  rolloutTime_s?: number
   /** Optical distance and centre to receiving plane, in metres. */
   distance?: number
   ground?: number
@@ -57,11 +61,13 @@ export function createUndercarriage(scene: Scene, root: TransformNode, profile =
     (shell, joint, trim) => truck(shell, joint, trim, profile),
     (shell, coarse, closed) => upload(shell, 'gear', 'landing trucks', coarse, closed),
     prepared('landing trucks'),
+    profile,
   )
   const jets = outflow(scene, root)
   const deck = deckWash(scene, root, profile)
   let previous = -1,
-    parked = false
+    parked = false,
+    last = NaN, speed = 0, phase = 0
   function update(seconds: number, state: LandingState) {
     const distance = state.distance ?? 0
     const detail = distance > 740 ? 0 : distance > 135 ? 1 : 2
@@ -77,10 +83,28 @@ export function createUndercarriage(scene: Scene, root: TransformNode, profile =
     const active = detail > 0 && root.isEnabled() && visibility(root) > 0
     const lights = active && state.lights === true
     const lift = active ? fraction(state.lift) : 0
-    if (active) move(stroke)
+    const rolling = stroke === 1 ? state.rollout : undefined
+    if (rolling) {
+      const time = state.rolloutTime_s ?? seconds
+      const dt = time - last
+      if (dt >= 0 && dt < 1) {
+        // No slip at contact. About body +Z, a forward (+X) roll
+        // turns the bottom of the tyre backwards.
+        phase = (phase - .5 * (speed + rolling.speed_m_s) * dt / profile.radius) % (2 * Math.PI)
+      } else phase = 0
+      last = time
+      speed = rolling.speed_m_s
+    } else {
+      last = NaN
+      phase = 0
+    }
+    const compression = rolling?.stroke_m ?? 0
+    // Only the rim fasteners break the tyre's rotational symmetry.
+    // Their 16 mm heads occupy less than a pixel at a chase distance.
+    if (active) move(stroke, compression, distance < 42 ? phase : 0)
     const ground = active ? (state.ground ?? Infinity) : Infinity
     jets.update(seconds, lights, lift, ground, state.vanes, state.balance)
-    deck.update(stroke, lights, lift, ground, state.vanes, state.balance)
+    deck.update(stroke, lights, lift, ground, state.vanes, state.balance, compression)
   }
   update(0, { gear: 0, lift: 0, lights: false })
   return {

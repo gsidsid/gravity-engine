@@ -14,7 +14,7 @@ import {
   bellySupport,
   linkage,
   armLength,
-  pin,
+  pin, wheels,
 } from '../src/sandbox/undercarriage/layout.ts'
 
 // Same extensionless modules served by Vite, scoped to this fixture.
@@ -266,4 +266,63 @@ test('narrow and overdeep custom lofts preserve the axle and lift sockets', (t) 
       assert.equal(ray.intersectsMesh(mesh, true).hit, false, ray.origin.toString())
     mesh.dispose()
   }
+})
+
+
+test('runway stroke raises all four cassettes and their shadows while the studs roll about each axle', (t) => {
+  const { moving, deck, update } = fixture(t)
+  const pose = (time, compression = .14, distance = 20) => update(1, {
+    rollout: { speed_m_s: wheels.radius * Math.PI, stroke_m: compression },
+    rolloutTime_s: time, distance, ground: landingGeometry.deployed - compression,
+  })
+  update(1, { ground: landingGeometry.deployed })
+  const original = moving.getVerticesData('position').slice()
+  for (const compression of [.015, .14, .24, .14]) {
+    pose(0, compression)
+    const { ankleX, ankleY } = linkage(1, compression)
+    near(Math.hypot(ankleX-pin.x, ankleY-pin.y), armLength)
+    near(pin.toe - ankleY, landingGeometry.deployed - compression)
+    near(moving.getBoundingInfo().boundingBox.minimum.y, compression - landingGeometry.deployed)
+    const { fore, aft } = deck.material._vectors3
+    near(fore.x, landingGeometry.feet[0][0] + ankleX)
+    near(aft.x, landingGeometry.feet[2][0] - ankleX)
+    near(fore.y, -landingGeometry.deployed + compression)
+    near(aft.y, fore.y)
+  }
+  const still = moving.getVerticesData('position').slice()
+  pose(.5)
+  const turning = moving.getVerticesData('position').slice()
+  const moved = new Set(), tires = new Set()
+  const k = linkage(1, .14)
+  for (let i = 0; i < still.length; i += 3) {
+    if (Math.abs(still[i] - turning[i]) < 1e-5 && Math.abs(still[i+1] - turning[i+1]) < 1e-5) continue
+    moved.add(i / 3)
+    const x = still[i], y = still[i+1], z = still[i+2]
+    const foot = landingGeometry.feet.find(([a,,b]) => a * x > 0 && b * z > 0)
+    const level = foot[0] + Math.sign(foot[0]) * k.ankleX
+    const axle = Math.round((x - level) / wheels.pitch)
+    const cx = level + axle * wheels.pitch, cy = k.ankleY - pin.toe + wheels.radius
+    near(turning[i] - cx, y - cy)
+    near(turning[i+1] - cy, cx - x)
+    near(turning[i+2], z)
+    tires.add([foot[0], foot[2], axle, Math.sign(z - foot[2])].join())
+  }
+  assert.equal(tires.size, 4 * wheels.axles * 2)
+  // Rotating a subset of any triangle would tear its edges open.
+  const indices = moving.getIndices()
+  for (let t = 0; t < indices.length; t += 3) {
+    assert.equal(moved.has(indices[t]), moved.has(indices[t+1]))
+    assert.equal(moved.has(indices[t]), moved.has(indices[t+2]))
+  }
+  pose(.5)
+  assert.deepEqual(moving.getVerticesData('position'), turning)
+  pose(.5, .14, 100)
+  assert.deepEqual(moving.getVerticesData('position'), still)
+  pose(.5)
+  assert.deepEqual(moving.getVerticesData('position'), turning)
+  pose(0)
+  assert.deepEqual(moving.getVerticesData('position'), still)
+  update(1, { ground: landingGeometry.deployed })
+  assert.deepEqual(moving.getVerticesData('position'), original)
+  near(deck.material._vectors3.fore.x, landingGeometry.feet[0][0])
 })

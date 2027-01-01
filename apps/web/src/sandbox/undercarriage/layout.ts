@@ -78,10 +78,15 @@ function ease(value: number) {
 
 /** Absolute extension drives every joint, including on reverse and restore.
  * The doors unlock and clear the swept volume before the uplock releases. */
-export function linkage(extension: number) {
+export function linkage(extension: number, compression = 0) {
   const stroke = fraction(extension)
   const door = 2.72 * ease(stroke / 0.2)
-  const arm = travel * ease((stroke - 0.2) / 0.8)
+  // Move the trailing link about its actual pivot. Shortening its
+  // vertical projection swings the wheel centre towards the end of
+  // the hull. The parallel tie holds all three axles level.
+  const arm = stroke === 1 && compression > 0
+    ? Math.asin((drop - Math.min(.24, compression)) / armLength)
+    : travel * ease((stroke - 0.2) / 0.8)
   const dx = armLength * Math.cos(arm)
   const dy = -armLength * Math.sin(arm)
   const lugX = pin.x + pin.lug * dx
