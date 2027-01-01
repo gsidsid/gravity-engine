@@ -1,9 +1,9 @@
-import {globe} from './body.ts'
-import {dot} from './frames.ts'
+import {globe,goTo,RADIUS} from './body.ts'
+import {dot,mag} from './frames.ts'
 import {ports} from './home.ts'
-import type {Setup,Tick} from './schema.ts'
-import {arrival,returning,sameChart,seatOf} from './stations.ts'
-import type {Place,WorldKey} from './worlds.ts'
+import type {Save,Setup,Tick} from './schema.ts'
+import {arrival,felledOn,lofty,offsetOn,reseat,returning,sameChart,seatOf} from './stations.ts'
+import {worldFor,type Place,type WorldKey} from './worlds.ts'
 
 // The launcher may run before goTo changes this thread's active radius.
 // Project onto the same tangent plane that reseat uses during flight.
@@ -29,6 +29,29 @@ export function startChart(s:Setup):Setup {
 
 export function startOffset(s:Setup):[number,number] {
   return s.place&&s.startPlace?metres(s.place,s.startPlace):[0,0]
+}
+
+/** Adopt a validated checkpoint before preloading its roads or reading
+ * support. An older save can carry the previous chart across a jump. Keep
+ * every valid overlap exactly as recorded, including the last low step. */
+export function resumeChart(saved:Save):Save {
+  goTo(saved)
+  if(!saved.air||saved.globe&&!saved.place)return saved
+  const world=worldFor(saved)
+  if(!world)return saved
+  const altitude=mag(saved.craft.position_m)-RADIUS
+  if(altitude>lofty)return saved
+  const [x,z]=offsetOn(saved.place,saved.craft)
+  // Rust's support_for uses square contact lattices of 8 m cells. The
+  // wild lattice has an extra 64 m beyond the last drawn tile.
+  if(Math.max(Math.abs(x),Math.abs(z))<=(world.port?131072:20544))return saved
+  const next=reseat(saved,saved.craft,altitude)
+  if(next===saved)return saved
+  // A reading from another patch is no basis for raising a flying ship.
+  // Let the fresh contact test decide. Landed saves still need settling.
+  if(!saved.air.landed&&!saved.air.crashed)next.air={...saved.air,ground_m:undefined}
+  if(saved.felled)next.felled=felledOn(saved.place,next.place,saved.felled)
+  return next
 }
 
 export function needsSurface(t:Pick<Tick,'setup'|'craft'|'air'>){

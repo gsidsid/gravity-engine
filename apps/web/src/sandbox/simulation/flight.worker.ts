@@ -5,7 +5,7 @@ import init,{sandbox,steer,descent,hardware,skin,outlook,ground_ahead,ground_sea
 import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,validStart,canDepart,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Loosened,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {bodyOf,goTo,ringed} from './body.ts'
 import {knock,ringStep} from './ringed.ts'
-import {startChart,startOffset} from './chartTransfer.ts'
+import {resumeChart,startChart,startOffset} from './chartTransfer.ts'
 import {attitudeOn,directionOn,felledOn,reseat,returning,seatOf,vectorOn} from './stations.ts'
 import {flightSun,sunOver} from './sun.ts'
 import {approachFor,SUNLIGHT,worldFor,validWorld,type WorldKey} from './worlds.ts'
@@ -841,7 +841,6 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
  }
  if(q.kind==='reset')now=await make(q.setup)
  else if(q.kind==='restore'){
-   if(!validSave(q.save))throw Error('Invalid flight checkpoint')
    const {station,complete,air,mission}=q.save
    const setup=checkpointSetup(q.save)
    if(setup.globe&&!setup.place&&air&&mag(q.save.craft.position_m)-RADIUS<=boundary){
@@ -914,8 +913,10 @@ self.onmessage=({data:q}:MessageEvent<Request|{kind:'cancel-load'}>)=>{
  if(q.kind==='cancel-load'){incoming.reset();return}
  if(q.kind==='trees'){trees=q;regrown=true;return}
  pending=pending.then(async()=>{
-   await roadsFor(q)
-   const reply=await apply(q)
+   if(q.kind==='restore'&&!validSave(q.save))throw Error('Invalid flight checkpoint')
+   const request=q.kind==='restore'?{...q,save:resumeChart(q.save)}:q
+   await roadsFor(request)
+   const reply=await apply(request)
    if(reply.kind==='tick'&&reply.roads)void storeRoads(reply.roads.world,reply.roads.numbers)
    self.postMessage(reply)
    if(reply.kind==='tick'){
