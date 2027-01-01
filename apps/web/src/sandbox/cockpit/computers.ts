@@ -15,7 +15,8 @@ import { secondaryFace } from './face'
 import { contour } from './tooling'
 import { paintInstruments } from './instruments'
 import { glass, type PilotControls } from './regions'
-import { cap, station } from './keyplate'
+import { cap, station, railFace } from './keyplate'
+import { paintWarnings } from './warnings'
 import { contacts, indications, selectors } from '../flightdeck/selectors'
 
 // One physical glass mesh for both computers and the overhead keys. Precompensate for perspective
@@ -55,10 +56,17 @@ function faces(scene: Scene, root: TransformNode) {
     for(const [u,v] of [[0,0],[1,0],[1,1],[0,1]]){
       xyz.push(station(i)+(u-.5)*cap.width,cap.y+(.5-v)*cap.height,-cap.depth)
       normals.push(0,0,1)
-      uv.push(2+(i+u)/contacts.length,v)
+      uv.push(2+(i+u)/contacts.length,v*.5)
     }
     indices.push(k,k+1,k+2,k,k+2,k+3)
   }
+  const rail=xyz.length/3
+  for(const [u,v] of [[0,0],[1,0],[1,1],[0,1]]){
+    xyz.push((u-.5)*railFace.width,railFace.y+(.5-v)*railFace.height,-cap.depth)
+    normals.push(0,0,1)
+    uv.push(2+u,.5+v*.5)
+  }
+  indices.push(rail,rail+1,rail+2,rail,rail+2,rail+3)
   mesh.setVerticesData('position', new Float32Array(xyz))
   mesh.setVerticesData('normal', new Float32Array(normals))
   mesh.setVerticesData('uv', new Float32Array(uv))
@@ -70,7 +78,7 @@ function keyFaces(scene:Scene) {
   const canvas=document.createElement('canvas')
   const width=192,height=112
   canvas.width=width*contacts.length
-  canvas.height=height
+  canvas.height=height*2
   const ctx=canvas.getContext('2d')!
   const texture=new DynamicTexture('Overhead · key legends',canvas,scene,true,
     Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,Constants.TEXTUREFORMAT_RGBA,false)
@@ -78,10 +86,11 @@ function keyFaces(scene:Scene) {
   let previous=''
   function update(t:Tick, c:PilotControls, force:boolean) {
     const states=indications(t,c.override)
-    const signature=states?contacts.map(id=>{
+    const keys=states?contacts.map(id=>{
       const {status,selected,lamp}=states[id]
       return status+Number(selected)+lamp
     }).join('/'):'absent'
+    const signature=keys+'|'+(c.alerts?.map(w=>w.title+Number(w.acknowledged)+Number(w.cleared===true)).join('/')??'')
     if(!force&&signature===previous)return
     previous=signature
     ctx.fillStyle='#0c1219'
@@ -115,6 +124,10 @@ function keyFaces(scene:Scene) {
       }
       ctx.restore()
     })
+    ctx.save()
+    ctx.translate(0,height)
+    paintWarnings(ctx,c.alerts??[])
+    ctx.restore()
     texture.update(false,false,true)
   }
   return { texture, update }

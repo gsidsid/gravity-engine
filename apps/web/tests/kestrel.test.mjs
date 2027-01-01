@@ -6,7 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fuelFraction, telemetry } from '../src/sandbox/avionics/telemetry.ts'
 import { flightMonitor, standardAlerts, sounding } from '../src/sandbox/avionics/alerts.ts'
-import { annunciator } from '../src/sandbox/avionics/chime.ts'
+import { annunciator, alarmBus } from '../src/sandbox/avionics/chime.ts'
 import { shapeApproach } from '../src/sandbox/avionics/approach.ts'
 import { orbitPoint, shapeOrbit, nextCircuit } from '../src/sandbox/avionics/orbit.ts'
 import { sample, trajectory, validate, vertices } from '../src/sandbox/maneuver/spline.ts'
@@ -25,7 +25,8 @@ const close = (a, b, tolerance = 1e-6) => assert.ok(Math.abs(a-b) <= tolerance, 
 const code = w => sounding(w)?.code
 
 test('real tank fraction, independent trim reserve and escalation after silence', () => {
-  const m = flightMonitor()
+  let now=0
+  const m = flightMonitor(standardAlerts,()=>now)
   close(fuelFraction(sensors()), .27)
   assert.deepEqual(m.sample(sensors()), [])
   assert.equal(code(m.sample(sensors({ fuel: 749 }))), 'reserve')
@@ -37,9 +38,123 @@ test('real tank fraction, independent trim reserve and escalation after silence'
   assert.equal(code(m.sample(sensors({ fuel: 0 }))), 'dry')
   assert.equal(code(m.sample(sensors({ rcs: 6 }))), 'jets')
   assert.equal(code(m.sample(sensors({ rcs: 0 }))), 'trim')
+  assert.equal(code(m.sample(sensors({ fuel: 640 }))), undefined)
+  now=60_000
   assert.equal(code(m.sample(sensors({ fuel: 640 }))), 'reserve')
   m.reset()
   assert.deepEqual(m.current(), [])
+})
+
+test('ordinary cautions reject a short excursion, latch across dropouts and remember silence across recurrences',()=>{
+  let now=0
+  const m=flightMonitor(standardAlerts,()=>now)
+  const indication=(t,opts)=>{
+    now=t
+    if(opts)m.sample(sensors(opts))
+    return m.panel()
+  }
+  const low={fuel:510}
+  assert.deepEqual(indication(0,low),[])
+  assert.deepEqual(indication(100,{}),[])
+  assert.deepEqual(indication(500,low),[])
+  const first=indication(750)
+  assert.equal(code(first),'reserve')
+  assert.strictEqual(indication(775,low),first)
+  assert.equal(code(indication(900,{})),'reserve')
+  assert.equal(code(indication(1400,low)),'reserve')
+  indication(1600,{})
+  const held=indication(2400)
+  assert.ok(held[0].cleared)
+  assert.equal(code(held),undefined)
+  m.silence(held)
+  assert.ok(m.panel()[0].acknowledged)
+  assert.equal(indication(5249).length,1)
+  assert.deepEqual(indication(5250),[])
+  indication(5300,low)
+  assert.equal(code(indication(5600)),undefined)
+  assert.equal(code(indication(5700,{fuel:220})),'critical')
+  indication(6000,low)
+  assert.equal(code(indication(62_399)),undefined)
+  assert.equal(code(indication(62_400)),'reserve')
+  m.silence(m.panel())
+  assert.equal(code(m.panel()),undefined)
+  m.silence(m.panel())
+  assert.equal(code(m.panel()),'reserve')
+  m.reset()
+  assert.deepEqual(m.panel(),[])
+})
+
+test('a pull-up command appears immediately, stays readable and can be silenced during a gap',()=>{
+  let now=500
+  const m=flightMonitor(standardAlerts,()=>now)
+  const danger=()=>sensors({height:5,rate:-16,down:false})
+  m.sample(danger())
+  assert.equal(code(m.panel()),'terrain')
+  now=700
+  m.sample(sensors())
+  m.silence(m.panel())
+  now=950
+  m.sample(danger())
+  assert.equal(code(m.panel()),undefined)
+  now=1200
+  m.sample({...danger(),craft:sensors({height:5,fuel:0}).craft})
+  assert.equal(code(m.panel()),'dry')
+  now=1300
+  m.sample(sensors())
+  now=5100
+  assert.deepEqual(m.panel().map(w=>w.code).sort(),['dry','gear'])
+  now=5700
+  assert.deepEqual(m.panel(),[])
+})
+
+test('a one-sample ground spike with spare braking margin does not sound or latch',()=>{
+  let now=0
+  const m=flightMonitor(standardAlerts,()=>now)
+  const spike=sensors({height:14,rate:-5.2,down:true})
+  assert.equal(code(m.sample(spike)),'terrain')
+  assert.deepEqual(m.panel(),[])
+  now=30
+  m.sample(sensors())
+  now=300
+  assert.deepEqual(m.panel(),[])
+  m.sample(spike)
+  now=390
+  assert.equal(code(m.panel()),'terrain')
+})
+
+test('the shallow bed needs a gear-down hover rather than an ocean approach',()=>{
+  const m=flightMonitor()
+  const pool=opts=>{
+    const t=sensors({height:19,rate:-1,...opts})
+    t.air.environment={pool_m:.4,water:true,wave_speed_m_s:0}
+    return m.sample(t)
+  }
+  assert.equal(code(pool({speed:30,down:false})),'shoalBrake')
+  assert.equal(code(pool({down:false})),'shoalGear')
+  assert.equal(pool({})[0].code,'shoal')
+  assert.equal(code(pool({})),undefined)
+})
+
+test('a camera change attenuates playing alarms gradually on the existing audio bus',()=>{
+  const changes=[]
+  const param=()=>({value:0,setTargetAtTime(...args){changes.push(args)}})
+  const volume={gain:param(),connect(){return this}}
+  const filter={frequency:param(),Q:param(),connect(other){assert.equal(other,volume);return other}}
+  const ctx={currentTime:12,createBiquadFilter:()=>filter,createGain:()=>volume}
+  const bus=alarmBus(ctx,{})
+  const exterior=volume.gain.value
+  assert.equal(filter.type,'lowpass')
+  assert.ok(filter.frequency.value<1000&&exterior>0)
+  bus.listen(false)
+  assert.equal(changes.length,0)
+  bus.listen(true)
+  bus.listen(true)
+  assert.equal(changes.length,2)
+  assert.ok(changes[0][0]>5000)
+  assert.ok(changes[1][0]>exterior*10)
+  bus.listen(false)
+  assert.equal(changes[3][0],exterior)
+  assert.ok(changes.every(([,when,ramp])=>when===12&&ramp>0&&ramp<.1))
 })
 
 test('radar altitude, stable flare, gear lock time, rising terrain and hysteresis', () => {

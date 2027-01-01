@@ -26,6 +26,9 @@ const messages = {
   seaSink: 'Water · ease descent',
   seaPitch: 'Water · pitch +6°',
   sea: 'Water · gear stowed',
+  shoalBrake: 'Shallows · slow to hover',
+  shoalGear: 'Shallows · lower gear',
+  shoal: 'Shallows · descend slowly',
 } as const
 export type WarningCode = keyof typeof messages
 export type Warning = {
@@ -34,9 +37,71 @@ export type Warning = {
   urgent: boolean
   acknowledged: boolean
   quiet: boolean
+  /** The condition has cleared but the panel still holds the message. */
+  cleared?: boolean
+  confirmMs?: number
 }
 export type Warnings = readonly Warning[]
 export const sounding = (list: Warnings) => list.find(w => !w.acknowledged && !w.quiet)
+
+const identity=(w:Pick<Warning,'code'|'title'>)=>w.code==='damage'?w.title:w.code
+const family=(code:WarningCode)=>code.startsWith('sea')||code.startsWith('shoal')?'sea':
+  code==='dry'||code==='critical'||code==='reserve'?'fuel':
+  code==='jets'||code==='trim'?'rcs':code
+const silenceMs=60_000
+const holdMs=4_500, clearMs=750, confirmMs=230
+type Indication={start:number,lit?:number,clear?:number,reading:Warning}
+
+/** Keep each warning latched long enough to operate the switch. The
+ * sensor thresholds stay instantaneous so a visual hold can never feed
+ * back into pull-up prediction. Use real milliseconds, even at 100x. */
+function panelLamps(){
+  const lamps=new Map<WarningCode,Indication>()
+  let previous:Warnings=[],display:Warnings=[],due=Infinity
+  function read(input:Warnings,now:number){
+    if(previous===input&&now<due)return display
+    previous=input
+    due=Infinity
+    const shown:Warning[]=[]
+    for(const reading of input){
+      let lamp=lamps.get(reading.code)
+      if(!lamp||identity(lamp.reading)!==identity(reading)){
+        lamp={start:now,reading}
+        lamps.set(reading.code,lamp)
+      }
+      lamp.reading=reading
+      lamp.clear=undefined
+      if(lamp.lit===undefined){
+        // Time-critical warnings are immediate. Reject a single sensor
+        // excursion before lighting the ordinary caution lamps.
+        const ready=lamp.start+(reading.confirmMs??(reading.urgent?0:confirmMs))
+        if(now<ready){due=Math.min(due,ready);continue}
+        lamp.lit=now
+      }
+      shown.push(reading)
+    }
+    for(const [code,lamp] of lamps){
+      if(input.some(w=>w.code===code))continue
+      const replaced=input.some(w=>family(w.code)===family(code))
+      if(lamp.lit===undefined||replaced){lamps.delete(code);continue}
+      lamp.clear??=now
+      const remove=Math.max(lamp.lit+holdMs,lamp.clear+clearMs)
+      if(now>=remove){lamps.delete(code);continue}
+      due=Math.min(due,remove)
+      // Keep the original indication across a brief dropout. If the
+      // hazard has passed, mark the held message as cleared and silent.
+      if(now<lamp.clear+clearMs){
+        due=Math.min(due,lamp.clear+clearMs)
+        shown.push(lamp.reading)
+      }else shown.push({...lamp.reading,cleared:true,quiet:true,urgent:false})
+    }
+    const priority=(w:Warning)=>w.cleared?5:w.urgent?(w.acknowledged?1:0):w.quiet?4:w.acknowledged?3:2
+    shown.sort((a,b)=>priority(a)-priority(b))
+    if(shown.length!==display.length||shown.some((w,i)=>w!==display[i]))display=shown
+    return display
+  }
+  return {read,reset(){lamps.clear();previous=[];display=[];due=Infinity}}
+}
 
 // Paired entry/recovery thresholds give every pilot display the same
 // hysteresis. An installation can supply a different envelope.
@@ -56,6 +121,11 @@ export const standardAlerts: AlertPolicy = {
 // Aligned, slow and slightly nose-high is the lower-risk entry. Use
 // water-relative sink and surface track. A side wind is not sideslip.
 function waterApproach(t: Tick, a: Air, closing: number): WarningCode {
+  if(a.environment?.pool_m!==undefined){
+    if(a.horizontal_m_s>3)return 'shoalBrake'
+    if(!t.systems?.switches.down)return 'shoalGear'
+    return 'shoal'
+  }
   if (t.systems?.gear === 1 && clearance(t) <= (equipment(t.setup.vehicle).gear?.lockHeightM ?? 0))
     return 'seaLock'
   if (t.systems?.switches.down || t.systems?.gear !== 0) return 'seaGear'
@@ -69,8 +139,28 @@ function waterApproach(t: Tick, a: Air, closing: number): WarningCode {
   return 'sea'
 }
 
-export function flightMonitor(policy = standardAlerts) {
+export function flightMonitor(policy = standardAlerts,clock=()=>performance.now()) {
   let active: Warnings = []
+  const lamps=panelLamps()
+  const mutedUntil=new Map<string,number>()
+  let indication:Warnings=[],lastPanel:Warnings=[],nextExpiry=Infinity
+  const muted=(w:Warning,now:number)=>(mutedUntil.get(identity(w))??-Infinity)>now
+  function refresh(list:Warnings,now:number){
+    let changed=false
+    for(const w of list)if(w.acknowledged!==muted(w,now)){changed=true;break}
+    return changed?list.map(w=>({...w,acknowledged:muted(w,now)})):list
+  }
+  function panel(){
+    const now=clock()
+    const rows=lamps.read(active,now)
+    if(rows!==lastPanel||now>=nextExpiry){
+      for(const [id,until] of mutedUntil)if(until<=now)mutedUntil.delete(id)
+      nextExpiry=Math.min(...mutedUntil.values())
+      lastPanel=rows
+      indication=refresh(rows,now)
+    }
+    return indication
+  }
   let last: { time: number, ground: number, rise: number } | undefined
   function sample(t: Tick): Warnings {
     const air = airAt(t)
@@ -78,9 +168,9 @@ export function flightMonitor(policy = standardAlerts) {
     const limit = (code: WarningCode, pair: readonly [number, number]) =>
       pair[Number(active.some(w => w.code === code))]
     const fit = equipment(t.setup.vehicle)
-    const add = (code: WarningCode, urgent = false, quiet = false) => {
+    const add = (code: WarningCode, urgent = false, quiet = false,confirmMs?:number) => {
       const acknowledged = !!active.find(w => w.code === code)?.acknowledged
-      next.push({ code, title: messages[code], urgent, acknowledged, quiet })
+      next.push({ code, title: messages[code], urgent, acknowledged, quiet,confirmMs })
     }
     const ratio = fuelFraction(t)
     const h = clearance(t), env = air?.environment
@@ -105,16 +195,21 @@ export function flightMonitor(policy = standardAlerts) {
         (!t.systems?.switches.down || timeToGo < (1 - gear) * fit.gear.travelS + .4)
       const mass = dryOf(t.setup, t.hardware) + (t.setup.shield ?? 0) + t.craft.state.fuel_kg
       const rated = fit.airControl ? fit.engines.liftN : fit.engines.mainN
-      const braking = Math.max(1, rated * (t.hardware?.thrust_fraction ?? 1) / mass - 9.81)
+      const installed = fit.airControl ? t.hardware?.pod?.integrity : t.hardware?.thrust_fraction
+      const braking = Math.max(1, rated * (installed ?? 1) / mass - 9.81)
       const stop = closing * (.8 + closing / (2 * braking))
       const urgent = (cannotLand || lateGear) && (
         closing > .3 && (timeToGo < limit('terrain', policy.terrainS) || h < stop) ||
         h < 1.5 && (speed > fit.contact.maxSpeedMps || closing > .1))
       const afloat = sea && !!air.ditching && !air.ditching.capsized
       const rising = sea && air.vertical_m_s > 1 && closing === 0
-      if (sea && !afloat && !rising && h < policy.gearM[Number(active.some(w => w.code.startsWith('sea')))])
+      if (sea && !afloat && !rising && h < policy.gearM[Number(active.some(w => family(w.code)==='sea'))])
         advice = waterApproach(t, air, closing)
-      if (urgent && !runway && !afloat && !rising && advice !== 'sea') add('terrain', true)
+      if (urgent && !runway && !afloat && !rising && advice !== 'sea') {
+        // A single elevated sample can produce a brief false approach.
+        // Skip confirmation when impact is close or braking is marginal.
+        add('terrain',true,false,timeToGo<1.25||h<Math.max(3,stop*1.2)?0:90)
+      }
     } else last = undefined
 
     if (ratio <= 0) add('dry', true)
@@ -126,7 +221,7 @@ export function flightMonitor(policy = standardAlerts) {
       next.push({code:'damage',...damage,acknowledged,quiet:false})
     }
     if (t.pose.rcs_kg <= 0) add('trim')
-    if (advice) add(advice, false, advice === 'sea')
+    if (advice) add(advice, false, advice === 'sea'||advice==='shoal'&&air!.vertical_m_s>=-3)
     if (air && !sea && h < limit('gear', policy.gearM) && fit.gear && gear < 1 && !t.systems?.switches.down)
       add('gear')
     if (air && t.systems?.limited) add('lift')
@@ -139,18 +234,33 @@ export function flightMonitor(policy = standardAlerts) {
       add('low', false, gear === 1 && air.vertical_m_s >= -3 && air.horizontal_m_s < fit.contact.maxSpeedMps)
     }
     const same = next.length === active.length && next.every((v, i) =>
-      v.code === active[i].code && v.quiet === active[i].quiet && v.title === active[i].title)
+      v.code === active[i].code && v.quiet === active[i].quiet && v.title === active[i].title &&
+      v.confirmMs===active[i].confirmMs)
     if (!same) active = next
+    const now=clock()
+    active=refresh(active,now)
+    lamps.read(active,now)
     return active
   }
   return {
     sample,
+    panel,
     current: () => active,
-    silence() {
-      const acknowledge = active.some(w => !w.acknowledged)
-      active = active.map(w => ({ ...w, acknowledged: acknowledge }))
+    silence(list:Warnings=active) {
+      const now=clock()
+      const acknowledge=list.some(w=>!muted(w,now))
+      for(const w of list){
+        const id=identity(w)
+        if(acknowledge)mutedUntil.set(id,now+silenceMs)
+        else mutedUntil.delete(id)
+      }
+      nextExpiry=now
+      active=refresh(active,now)
       return active
     },
-    reset() { last = undefined; active = [] },
+    reset() {
+      last=undefined;active=[];lamps.reset();mutedUntil.clear()
+      indication=[];lastPanel=[];nextExpiry=Infinity
+    },
   }
 }

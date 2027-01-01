@@ -1,7 +1,7 @@
 import { Quaternion as Q, Vector3 as V } from '@babylonjs/core/Maths/math.vector.js'
 import { clamp } from '../simulation/frames.ts'
 import { smooth } from '../view/navigation.ts'
-import { fullPlate, overhead } from './regions.ts'
+import { caution, fullPlate, overhead } from './regions.ts'
 
 type View = { eye:V, nose:V, roof:V }
 
@@ -63,6 +63,9 @@ export function locateControls(host:HTMLElement) {
   host.style.setProperty('--bank-width', overhead.width*100+'%')
   host.style.setProperty('--bank-height', overhead.height*100+'%')
   host.style.setProperty('--bank-top', overhead.top*100+'%')
+  host.style.setProperty('--caution-top',caution.top*100+'%')
+  host.style.setProperty('--caution-height',caution.height*100+'%')
+  host.style.setProperty('--caution-key',caution.key*100+'%')
   return (w:number, h:number, level:number, fov:number, angle:number, seat:number,
     panel:number, turn?:Q) => {
     if (!seat || level > 1.345) {

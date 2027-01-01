@@ -133,10 +133,18 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
  const trials=useRef<ReturnType<typeof simulator>|null>(null)
  const [monitor]=useState(()=>flightMonitor(deck.alerts))
  const [alerts,announce]=useState<Warnings>([])
+ const indicated=useRef<Warnings>(alerts)
+ function displayAlerts(){
+   const next=monitor.panel()
+   if(next!==indicated.current){indicated.current=next;announce(next)}
+   return next
+ }
  function silence(){
-   const next=monitor.silence()
-   announce(next)
-   sound.current?.warn(control.current.active?sounding(next):undefined)
+   const c=control.current
+   if(c.cam!=='pilot'||c.view!=='flight'||!indicated.current.length)return
+   monitor.silence(indicated.current)
+   const next=displayAlerts()
+   sound.current?.warn(c.active?sounding(next):undefined,true)
  }
  const sound=useRef<ReturnType<typeof cabin>|null>(null)
  const latest=useRef<Tick|undefined>(undefined)
@@ -319,7 +327,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    grounded('');explain('');lifting.current=false;departure.cancel();waitingToLift(false)
    sound.current?.reset()
    placePin(undefined)
-   monitor.reset();announce([])
+   monitor.reset();displayAlerts()
    requested.current=undefined;openSystems(undefined)
    release();cancel();drafts.current={};setRoute(undefined);pane(null);predict(undefined);editNode(emptyNode());invalidate()
    ui.current?.navigate(stops.ship,true)
@@ -628,8 +636,8 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      restarting.current=false
      goTo(s.setup)
      latest.current=s;ui.current?.observe(s,!prior)
-     const previous=monitor.current(),nextAlerts=monitor.sample(s)
-     if(previous!==nextAlerts)announce(nextAlerts)
+     monitor.sample(s)
+     displayAlerts()
      if(s.systems&&requested.current){
        const desired=requested.current
        if((Object.keys(desired) as (keyof Switches)[]).every(k=>desired[k]===s.systems!.switches[k]))requested.current=undefined
@@ -700,12 +708,13 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      const c=control.current,live=latest.current,sim=worker.current,predictor=trials.current
      if(!sim||!live||restarting.current)return
      const active=loaded.current&&c.active&&!stopped(live)
-     sound.current?.warn(active?sounding(monitor.current()):undefined)
+     const inCabin=c.cam==='pilot'&&c.view==='flight'
+     const panelAlerts=displayAlerts()
+     sound.current?.warn(active&&c.view==='flight'?sounding(panelAlerts):undefined,inCabin)
      const jets=active?live.pose.jets:zero,ambient=airAt(live)
      const delivered=active?live.craft.thrust_n/engines(live.setup).mainN:0
      sound.current?.update(delivered,jets,active&&ambient?clamp(ambient.heat_w/16000000):0)
      if(departure.frame(live,dt,loaded.current&&c.view==='flight'&&!document.hidden&&!orders.current?.worldPanel))sendDepart()
-     const inCabin=c.cam==='pilot'&&c.view==='flight'
      const shake=frameLoads.sample(live,active,inCabin,dt)
      ui.current?.vibration(shake)
      sound.current?.frame(live,active,inCabin,access(live,dockTime(live)),shake)
@@ -854,10 +863,10 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
     trial,aim,started:!!program?.started,local:planned.scope==='local',draft:!program,at:planned.at??pending?.at??0
   }:undefined
   orders.current={worldPanel:panel==='world',view,local,pathPlot,surfacePin,placePin,camera:cam,power,throttle:coupled||program?.node.course?power:throttle/100,assist,steering,align:!!target&&!program?.automatic,pod:current.pod,hull:current.hull,shield:current.shield??0,forecast:view==='map'?forecast:route,running:active,cue,
-    override:coupled?'approach':program?.automatic?'program':undefined}
+    alerts:cam==='pilot'&&view==='flight'&&!hit?alerts:undefined,override:coupled?'approach':program?.automatic?'program':undefined}
   ui.current?.control(orders.current)
   if(!active&&latest.current&&!restarting.current)setTick(latest.current)
- },[view,local,cam,power,throttle,assist,steering,!!target,draft,setup,forecast,route,active,yard,program,localDraft,spec,waypoint,surfacePin,panel])
+ },[view,local,cam,power,throttle,assist,steering,!!target,draft,setup,forecast,route,active,yard,program,localDraft,spec,waypoint,surfacePin,panel,alerts,hit])
  useEffect(()=>{due.current=0},[active,program?.node,assist])
  useEffect(()=>{
   if(!notice)return
@@ -884,7 +893,10 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    if(e.target instanceof HTMLInputElement&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.code))return
    if(e.code==='Space'&&e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible')&&!held.current.has('Space'))return
    unlock()
-   if(e.code==='KeyY'&&alerts.length){silence();return}
+   if(e.code==='KeyY'&&alerts.length&&flight&&cam==='pilot'){
+     if(!e.repeat){sound.current?.click();silence()}
+     return
+   }
    if(e.code==='KeyH'){cinema(!hide);return}
    if(e.code==='KeyF'){ui.current?.focus();return}
    if(e.code==='KeyM'||e.code==='Digit2'){switchView(targetBand()==='orbit'?'flight':'map');return}
@@ -1002,7 +1014,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
       <Key label="Speed up" disabled={actualRate===rates.at(-1)||hit} onClick={()=>changeRate(1)}><ChevronRight/></Key>
     </div>}
    </div>
-   {(flight||map)&&tick&&!hit&&!panel&&<FlightReadout data={deck.sample(tick)} alerts={alerts} local={local} silence={silence}/>}
+   {(flight||map)&&tick&&!hit&&!panel&&<FlightReadout data={deck.sample(tick)} alerts={alerts} cockpit={flight&&cam==='pilot'} local={local} silence={silence}/>}
    {flying&&!hit&&!panel&&rolling&&<output className="runway-mark" data-short={air!.rollout!.remaining_m<300}>{rolling}</output>}
    {(flying||map)&&tick&&!hit&&!panel&&<WaypointHud tick={tick} map={map} surface={surfaceMap} pin={surfacePin}
       center={position=>position?ui.current?.plot.center(position):ui.current?.plot.look('ship')} clear={()=>placePin(undefined)}/>}

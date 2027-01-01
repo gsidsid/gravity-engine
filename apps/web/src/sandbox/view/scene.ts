@@ -87,7 +87,7 @@ const plainAir=new Color3()
 const outOfRings=Quaternion.RotationAxis(new Vector3(1,0,0),-Math.PI/2)
 
 export type {Camera} from './navigation'
-export type Controls={override?:Override,worldPanel?:boolean,surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
+export type Controls={alerts?:import('../avionics/alerts').Warnings,override?:Override,worldPanel?:boolean,surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
 export type EntryFrame={altitude:number,time:number,angle:number,pitch:number,heat:number,skin:number,shield:number,failed:boolean}
 const V=Vector3,tau=2*Math.PI
 const from=(a:Triple)=>new V(...a)
@@ -721,7 +721,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     if(seated||screens)computers??=createShipComputers(scene,camera,cockpit.root,globeCanvas)
       computers?.update(sample,{
           throttle:ctrl.throttle??0,assist:!!ctrl.assist,steering:!!ctrl.steering,
-          align:!!ctrl.align,power,seat,panel:seated?lens.panel:0,override:ctrl.override,plate:mounted
+          align:!!ctrl.align,power,seat,panel:seated?lens.panel:0,override:ctrl.override,plate:mounted,alerts:ctrl.alerts
       },sunDir,refresh,daylight)
     if(toGlass||rehearsing&&screens>1){
       screen??=createManeuverScreen(scene,camera,cockpit.root,chart)

@@ -102,7 +102,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let dy = dpdy(uv);
   if (uv.x>1.5) {
     let at = uv-vec2f(2.,0.);
-    local = vec2f(fract(at.x*6.),at.y);
+    local = vec2f(select(fract(at.x*6.),at.x,at.y>.5),fract(at.y*2.));
     beam = textureSampleGrad(keyGlass,keyGlassSampler,at,.5*dx,.5*dy).rgb;
     halo = textureSampleGrad(keyGlass,keyGlassSampler,at,1.4*dx,1.4*dy).rgb;
   }

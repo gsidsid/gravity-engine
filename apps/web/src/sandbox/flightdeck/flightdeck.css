@@ -54,8 +54,8 @@
 [data-overhead] .flight-key:active:enabled{background:#97fcf828;box-shadow:inset 0 3px 7px #000a}
 .flight:not(.local,[data-overhead]) .flight-readout{top:calc(var(--cap) + 48px)}
 .flight:not(.local,[data-overhead]) .flight-actions{right:calc(var(--edge) + 280px)}
-.flight:not(.local) .flight-alerts{top:calc(var(--cap) + 147px);z-index:5}
-.flight[data-looking]:not(.local) .flight-alerts{top:auto;bottom:24%}
+.flight:not(.local,[data-overhead]) .flight-alerts{top:calc(var(--cap) + 147px)}
+.flight[data-looking]:not(.local,[data-overhead]) .flight-alerts{top:auto;bottom:24%}
 .flight-switchboard .flight-contact[data-lamp=wait] b{color:var(--warm)}
 .flight-actions span+span{color:var(--ice);border-left:1px solid #a2e0e33d;padding-left:10px}
 .flight-actions [data-caution=true],.flight-actions span.engine-latched{color:var(--warm)}

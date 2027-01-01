@@ -1,4 +1,4 @@
-import { annunciator } from '../avionics/chime'
+import { alarmBus, annunciator } from '../avionics/chime'
 import type { Warning } from '../avionics/alerts'
 import { pressureCycle, jetCurve } from '../acoustics/propulsion'
 import { mounts, type Vibration } from '../transmission'
@@ -47,7 +47,8 @@ export function mixer(ctx: AudioContext) {
 
   const drive = pressureCycle()
   const mounting=mounts(ctx,guard)
-  const alarm=annunciator(ctx,guard)
+  const warningLine=alarmBus(ctx,guard)
+  const alarm=annunciator(ctx,warningLine.input)
   let field:ReturnType<typeof soundscape>|undefined
   try {
     field=soundscape(ctx,guard)
@@ -199,7 +200,10 @@ export function mixer(ctx: AudioContext) {
     })))
   return {
     ready,
-    warn(w?:Warning){alarm.sound(enabled?w:undefined)},
+    warn(w?:Warning,inside=false){
+      warningLine.listen(inside)
+      alarm.sound(enabled?w:undefined)
+    },
     frame(tick:Tick,active:boolean,cockpit:boolean,bay?:BayAudio,shake?:Vibration){
       // Observe the accepted controls once per audio frame, even when
       // throttle has remained exactly zero since the last input.
@@ -332,7 +336,7 @@ export function cabin() {
       signal.addEventListener('abort', cancel, { once: true })
     },
     enable,
-    warn(w?:Warning){engine?.warn(w)},
+    warn(w?:Warning,inside=false){engine?.warn(w,inside)},
     frame(tick:Tick,active:boolean,cockpit:boolean,bay?:BayAudio,shake?:Vibration){
       engine?.frame(tick,active,cockpit,bay,shake)
     },
