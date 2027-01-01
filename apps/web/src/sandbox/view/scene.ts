@@ -324,7 +324,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     const delta=camera.movement.rotationAccumulatedPixels
     const gain=camera.angularSensibilityY/Math.max(320,h)
     turn=head.step(level,-delta.x*gain,-delta.y*gain,dt,still.matches)
-    delta.set(0,0)
+    delta.setAll(0)
     motion.reset()
   }else head.clear()
   motion.step(still.matches)
