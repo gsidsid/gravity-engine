@@ -27,8 +27,12 @@ const interior = [
 ] as const
 // A storm off the westward island, and the sea directly under the entry vector.
 export const island: Destination = {id:'island',title:'Island coast',mission:'meadow',place:[-800_000,1_880_000],kind:'Ocean'}
+export const mountainMeadow: Destination = {
+  id:'mountain-meadow',title:'Mountain meadow',mission:'meadow',place:[38_182_437,134_500_705],kind:'Terrain',
+}
 export const destinations: Destination[] = [
   ...cities, island, {id:'origin', title:'Equatorial ocean',mission:'meadow',place:[0,0],kind:'Ocean'},
+  mountainMeadow,
   ...interior.map(([mission,title]):Destination => ({id:mission,title,mission,place:siteFor(mission)!.place,kind:'Terrain'}))
 ]
 
