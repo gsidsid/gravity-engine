@@ -2,6 +2,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { afterDraws } from '../src/gpu/commands.ts'
 import { canopyGPU, canopyReady } from '../src/sandbox/genesis/canopyGPU.ts'
+import { canopyOf } from '../src/sandbox/light/canopy.ts'
 import { closedCrown, reedSpan, shrubSpan } from '../src/sandbox/genesis/order.ts'
 
 // One submission holds a turn, a zoom, an empty view and a return. Inspect
@@ -82,7 +83,8 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
   material.isReadyForSubMesh(small,small.subMeshes[0],true)
   await Promise.all([cards.prepared,sub.effect.whenCompiledAsync(),small.subMeshes[0].effect.whenCompiledAsync()])
   if (!canopyReady(engine)) throw Error('Canopy kernel not published')
-  const views = [[1,.001],[-1,.001],[1,.00001],[1,.00001,10000],[1,.00001]]
+  const views = [[1,.001],[-1,.001],[1,.00001],[1,.00001,10000],[1,.00001],
+    [1,.001],[1,.001,0,.08,.85],[1,.001,0,.08,.33],[1,.001,0,.006,.85],[1,.001]]
   const stride = (10 + count) * 4
   const cold = stride * views.length
   const staging = device.createBuffer({ size: cold+20, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
@@ -95,7 +97,10 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
   afterDraws(engine).copyBufferToBuffer(initial.buffer.underlyingResource,0,staging,cold,20)
   small.render(small.subMeshes[0],false)
   const expected = []
-  for (const [k,[sign,pixel,z=0]] of views.entries()) {
+  for (const [k,[sign,pixel,z=0,depth=0,tone=.85]] of views.entries()) {
+    const coat = canopyOf(scene)
+    coat.laden.w = depth
+    coat.tone.y = tone
     const gaze = { x:0,y:0,z:sign }, edges = Float64Array.from(Array(4).fill([0,0,sign]).flat())
     const eye = { x:0,y:0,z, gaze, cone:.8, edges, pixel }
     empty.update(eye)
@@ -127,7 +132,8 @@ export async function exercise({ scene, engine, device, RawTexture, Constants, S
           if (i%8 !== 1 || pixel < .001) ids.push(i)
           continue
         }
-        if (s.z === 2300 ? i%3 !== 1 || pixel < .001 : i%4 >= 2 || i%4 === 0 && pixel < .001) ids.push(i)
+        if (s.z === 2300 ? i%3 !== 1 || pixel < .001 || depth > 0 && tone > .47 :
+          i%4 >= 2 || i%4 === 0 && pixel < .001) ids.push(i)
       }
     }
     expected.push(ids)

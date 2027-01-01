@@ -222,7 +222,9 @@ fn plant() {
   }
   // Only closed trees have a matching far canopy on the land.
   if (tree && (!genes || PlantKinds.kindForm[i].y >= -.5)) {
-    height = origin.w*(1. - standShare(origin.w,uniforms.detailGrain,d));
+    let conifer = select((i < 3),(PlantKinds.kindForm[i].y > .5),genes);
+    let snow = smoothstep(.005,.065,uniforms.laden.w)*smoothstep(.47,.68,uniforms.ladenTone.y);
+    height = origin.w*(1. - standShare(origin.w,uniforms.detailGrain,d,select(0.,snow,conifer)));
     if (height <= 0.) { return; }
   }
   let stage = 2.5*fract(detail.w);

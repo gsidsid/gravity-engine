@@ -33,7 +33,7 @@ fn visible(i: u32) -> bool {
     let shrub = max(47.,f32(code)*view.pixels*${1/(8*forms.shrub.forms[1].until)});
     let reed = 64.*(f32(code)-${firstReed - 1}.);
     let limit = select(select(shrub,reed,code >= ${firstReed}u),
-      standEnd(tree.w*view.pixels),code == ${closedCrown}u);
+      standEnd(tree.w*view.pixels,view.edges[0].w),code == ${closedCrown}u);
     let radius = limit + view.travel + 1.;
     if (dot(p.xz,p.xz) > radius*radius) { return false; }
     if (code >= ${firstReed}u) {

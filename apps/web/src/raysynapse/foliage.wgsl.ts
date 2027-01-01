@@ -20,8 +20,8 @@ alias Plant4 = vec4f;
 // small closed crowns over to it by projected size. Give even a sapling
 // the full transition. Telephoto views retain the original survey edge.
 export const standDetail = /* wgsl */ `
-fn standEnd(heightInPixelsAtOneMetre: f32) -> f32 {
-  return clamp(heightInPixelsAtOneMetre/3.5,1350.,3860.);
+fn standEnd(heightInPixelsAtOneMetre: f32, onSnow: f32) -> f32 {
+  return clamp(heightInPixelsAtOneMetre/mix(3.5,2.,onSnow),1350.,3860.);
 }
 
 // Shoreline sedge is authored as dense, overlapping cards. At the
@@ -44,10 +44,12 @@ fn reedShare(height: f32, grain: f32, d: f32) -> f32 {
   return 1. - smoothstep(reedLimit,2.6,height/max(1e-7,grain*d));
 }
 
-fn standShare(tall: f32, grain: f32, d: f32) -> f32 {
+fn standShare(tall: f32, grain: f32, d: f32, onSnow: f32) -> f32 {
   let pixels = tall/max(1e-7,grain);
-  let begin = clamp(pixels/12.,720.,2900.);
-  return smoothstep(begin,standEnd(pixels),d);
+  // A white snow coat hides the continuous forest on the terrain.
+  // Carry the actual conifer silhouettes to two pixels in that case.
+  let begin = clamp(pixels/mix(12.,3.1,onSnow),720.,2900.);
+  return smoothstep(begin,standEnd(pixels,onSnow),d);
 }
 
 fn profileShare(centreW: f32, radius: f32, height: f32, grain: f32, elevation: f32, cone: bool) -> f32 {

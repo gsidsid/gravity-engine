@@ -5,6 +5,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { compute, submission } from '../../gpu/commands.ts'
 import { gpu } from '../../gpu/device.ts'
 import { lightView } from '../light/dispatch.ts'
+import { canopyOf } from '../light/canopy.ts'
 import { canopyPages, inFrame, pageSize, type Bank, type Eye } from './order.ts'
 import { canopySelection } from './canopy.wgsl.ts'
 
@@ -43,6 +44,7 @@ export const canopyReady = (engine: WebGPUEngine) => {
  * cross the queue. A hidden survey cannot overwrite another survey's list. */
 export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, stands: readonly Bank[]) {
   const engine = gpu(mesh.getScene().getEngine()), device = engine._device
+  const coat = canopyOf(mesh.getScene())
   let current = programs.get(device)
   if (!current) programs.set(device, current = prepare(device))
   const program = current
@@ -101,7 +103,11 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
         return
       }
       pending = undefined
-      if (previous && (eye.pixel ?? 0) * zoom >= (previous.pixel ?? 0) &&
+      // Bound the vertex fade across the whole snow transition, even
+      // when a stationary camera retains the classification. Sand and
+      // regolith also fill the depth channel but have a darker albedo.
+      const snow = Number(coat.laden.w > .005 && coat.tone.y > .47)
+      if (previous && data[7] === snow && (eye.pixel ?? 0) * zoom >= (previous.pixel ?? 0) &&
         (eye.pixel ?? 0) <= (previous.pixel ?? 0) * zoom && inFrame(previous, eye, swing) &&
         (eye.x - previous.x) ** 2 + (eye.y - previous.y) ** 2 + (eye.z - previous.z) ** 2 < travel ** 2) return
       const { pages, candidates } = canopyPages(stands, eye, pageTable)
@@ -111,6 +117,7 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
       // Largest focal length allowed before the next classification.
       data[3] = eye.pixel ? zoom / eye.pixel : 1e9
       for (let i = 0; i < 12; i++) data[4 + i + Math.floor(i / 3)] = eye.edges?.[i] ?? 0
+      data[7] = snow // edges[0].w, outside the three edge normal components
       words[20] = pages * pageSize
       words[21] = indices
       data[22] = travel
