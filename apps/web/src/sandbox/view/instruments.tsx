@@ -48,12 +48,13 @@ export const emptyNode=(t=0,local=false,flight?:Tick):NodeSpec=>{
 export function Result({t,restart,restore,depart,departing,takeoff}:{t:Tick,departing?:boolean,restart:()=>void,restore?:()=>void,depart?:()=>void,takeoff?:()=>void}){
  const safe=t.air?.landed&&!t.hardware?.failed
  const failure=t.hardware?.failure
+ const grounded=t.air?.ditching?.bed
  const cause=failure?{cockpit:'Cockpit breached',tank:'Fuel tank ruptured',hull:'Hull failure',engine:'All engines lost'}[failure]:
-   t.air?.ditching?.capsized?'Capsized':t.air?.failed?'Thermal failure':undefined
- const afloat=safe&&t.air?.ditching?.settled
+   t.air?.ditching?.capsized?(grounded?'Struck bottom':'Capsized'):t.air?.failed?'Thermal failure':undefined
+ const afloat=safe&&t.air?.ditching?.settled&&!grounded
  return <section role="status" aria-label={afloat?'Splashdown':safe?'Touchdown':cause??'Impact'} className={'outcome'+(safe?' safe':'')}>
    {safe?<Check/>:<TriangleAlert/>}
-   <span>{afloat?'Splashdown':cause??(pretty(t.air?.environment?.speed_m_s??t.air?.airspeed_m_s??t.craft.speed_m_s,2)+' m/s')}</span>
+   <span>{afloat?'Splashdown':safe&&grounded?'Shallow water landing':cause??(pretty(t.air?.environment?.speed_m_s??t.air?.airspeed_m_s??t.craft.speed_m_s,2)+' m/s')}</span>
    {takeoff&&<button type="button" className="depart" disabled={departing} onClick={takeoff}
      title="Release the brake and hold full power. Pull back with S to rotate. Enter cuts power."><PlaneTakeoff size={17}/>Takeoff roll</button>}
    {depart&&<button type="button" className="depart" disabled={departing} onClick={depart}><ArrowUpFromLine size={17}/>{departing&&!takeoff?'Preparing lift':'Lift off'}</button>}

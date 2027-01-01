@@ -3,7 +3,7 @@ import { damageReport } from '../avionics/damage'
 import { useLayoutEffect, useRef, type PointerEvent } from 'react'
 import { ChevronDown, ChevronUp, SlidersHorizontal, X } from 'lucide-react'
 import type { LandingPart } from '../undercarriage'
-import { pretty, type Tick } from '../simulation/schema'
+import { canDepart, pretty, type Tick } from '../simulation/schema'
 import type { Switches } from './regulation'
 import { contacts, selectors, flightEnvelope, indications, type Contact, type Override } from './selectors'
 import { runwayStart } from '../simulation/rollout'
@@ -64,7 +64,10 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
   const damaged=t.setup.vehicle==='kestrel'&&t.hardware?.parts?.some(p=>p.away||p.damage>=.005)
   const report=damaged&&open&&damageReport(t.hardware)
   const fault=damaged||state.limited||!t.craft.state.fuel_kg&&active||trimKg<=0||bank.brake.lamp==='wait'&&!override
-  const prompt=t.air?.ditching?'AFLOAT':stopped?'PARKED':t.air?.rollout?'RUNWAY':state.limited?'LIFT LIMIT':trimKg<=0?'RCS DEPLETED':!s.rcs?'RCS OFF':
+  const water=t.air?.ditching, wheels=t.air?.rollout
+  const failed=t.hardware?.failed||t.air?.crashed||t.air?.failed
+  const prompt=failed?'FAILURE':water?.bed?'SHALLOWS':water?'AFLOAT':stopped?'PARKED':wheels?.off_strip?'GROUND':wheels?'RUNWAY':
+    state.limited?'LIFT LIMIT':trimKg<=0?'RCS DEPLETED':!s.rcs?'RCS OFF':
     override?'AUTO':active?(s.hold?'ALT HOLD':'FLIGHT'):inAir?'MANUAL':'ORBIT'
   const primary=target?.part==='gear'?'down':target?.part==='lights'?'lights':target?.part==='lift'?'hold':undefined
   const row=(id:Contact,quick=false)=>{
@@ -131,8 +134,14 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
       </button>
       <footer><span>RCS {pretty(trimKg,1)} kg</span><span>{inAir?'Lift '+pretty(lift*100)+'%':'Δv '+pretty(t.craft.delta_v_m_s??0)+' m/s'}</span></footer>
       <div className="flight-instruction">
-        {t.air?.rollout?'B toggles wheel brakes. Steer with A and D. Pull back with S at speed.':
-          t.air?.ditching?'Let the hull settle. Lift off uses the main tank.':
+        {failed?'Flight ended. Restart or restore a checkpoint.':
+          wheels?.off_strip?'B toggles the wheel brakes. Let the gear settle before lifting off.':
+          wheels?'B toggles wheel brakes. Steer with A and D. Pull back with S at speed.':
+          stopped&&t.setup.vehicle==='kestrel'&&!canDepart(t)?'Lift off unavailable. Check fuel and damage.':
+          water?.bed&&water.settled?'Resting on the bottom. Use Lift off to clear the shallows.':
+          water?.bed?'Contact with the bottom. Let the ship come to rest.':
+          water?.settled?'Use Lift off to leave the water on ventral thrust.':
+          water?'Let the hull settle. Lift off uses the main tank.':
           stopped&&runwayStart(t,1,false)?'Release the brake with B and hold Space to roll. Pull back with S at speed.':
           stopped?'Landing lights are available on the ground. Lift off to use flight controls.':
           override?'A flight program has control. Changing any switch except lights returns control to you.':
