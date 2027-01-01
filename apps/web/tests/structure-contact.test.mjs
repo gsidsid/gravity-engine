@@ -187,17 +187,17 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
     const landed=await send({kind:'reset',setup:{...setup,start:'landed',stand:'P1',height:0,weather:0}})
     assert.ok(landed.air.landed)
     const parked=saveFrame({...landed,hardware:clipped.hardware,debris:clipped.debris})
-    async function park(speed){
+    async function park(velocity,at=[-23,1.3,-4.55]){
       const save=structuredClone(parked),d=tip(save)
       const inertial=v=>rotate(save.pose.attitude_xyzw,v)
-      d.at_m=add(save.craft.position_m,inertial([-23,1.3,-4.55]))
-      d.velocity_m_s=add(save.craft.velocity_m_s,inertial([speed,0,0]))
+      d.at_m=add(save.craft.position_m,inertial(at))
+      d.velocity_m_s=add(save.craft.velocity_m_s,inertial(velocity))
       d.turn=[...save.pose.attitude_xyzw]
       d.spin_rad_s=[0,0,0]
       d.armed=true
       return send({kind:'restore',save})
     }
-    const still=await park(85)
+    const still=await park([85,0,0])
     let hit=still
     for(let i=0;i<10&&!hit.hardware.parts[17].away;i++)hit=await settle()
     assert.deepEqual(hit.craft.state.position_m,still.craft.state.position_m)
@@ -206,7 +206,25 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
     assert.ok(hit.debris.some(row=>row.parts.includes(17)))
     assert.ok(hit.debris.every(row=>!row.outlets?.some(o=>mag(o.force_n)>0)))
     assert.ok(validSave(saveFrame(hit)))
-    let safe=await park(-5)
+    // The first 400 ms of vertical departure are piloted flight. A
+    // returning panel here can rupture the tank before liftoff completes.
+    const waiting=await park([0,0,-170],[6,1,31])
+    const fatal=await send({kind:'depart'})
+    assert.equal(reply.departure,true)
+    assert.equal(fatal.hardware.failure,'tank')
+    assert.ok(fatal.hardware.failed&&fatal.craft.state.fuel_kg<waiting.craft.state.fuel_kg)
+    assert.ok(fatal.craft.state.time_s>0&&fatal.craft.state.time_s<.4)
+    const saved=saveFrame(fatal)
+    assert.ok(validSave(saved))
+    const replay=await send({kind:'restore',save:structuredClone(saved)})
+    assert.equal(reply.departure,undefined)
+    assert.deepEqual(replay.hardware,fatal.hardware)
+    assert.deepEqual(replay.debris,fatal.debris)
+    assert.ok(debrisInterval(replay)>0)
+    const wreckage=await settle()
+    assert.ok(wreckage.after.wreck)
+    assert.equal(wreckage.craft.state.time_s,fatal.craft.state.time_s)
+    let safe=await park([-5,0,0])
     for(let i=0;i<240&&debrisInterval(safe);i++)safe=await settle()
     assert.equal(debrisInterval(safe),0)
     assert.ok(tip(safe).resting)
@@ -215,6 +233,7 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
     const resumed=await send({kind:'restore',save:structuredClone(saveFrame(safe))})
     assert.equal(debrisInterval(resumed),0)
     const lift=await send({kind:'depart'})
+    assert.equal(reply.departure,true)
     assert.ok(!lift.air.landed&&!lift.air.crashed)
     assert.equal(lift.after,undefined)
     assert.equal(lift.debris.length,1)

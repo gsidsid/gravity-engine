@@ -623,7 +623,12 @@ function install({key,city,roads}:Packet){
  if(city)try{lay_city(key,city)}catch{/* Unsupported charts are rebuilt on demand. */}
  if(roads)lay_roads(key,roads)
 }
-function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=false):Generator<Promise<void>,Tick> {
+// A failed power or clearance check leaves a parked checkpoint untouched.
+// An actual returning piece can interrupt any of the three departures.
+// That encounter belongs to the new flight even when it stops immediately.
+type Departure={unload?:boolean,struck?:boolean}
+function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Departure):Generator<Promise<void>,Tick> {
+ let departing=launch?.unload
  const q={...command}
  if(command.instruments!==undefined&&!validInstrument(command.instruments))throw Error('Invalid flight controls')
  const instant=command.instruments??{}
@@ -874,6 +879,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
     const met=detached(setup,partsText(setup.hull),initial,next.state,previous,turn,wet,parts?.parts,debris,undefined,{balance})
     debris=met.debris
     if(met.hits.length){
+      if(launch)launch.struck=true
       hits=[...hits??[],...met.hits]
       turn={...turn,attitude_xyzw:met.attitude_xyzw,omega_rad_s:met.omega_rad_s}
       const state={...next.state,position_m:met.position_m,velocity_m_s:met.velocity_m_s}
@@ -932,20 +938,21 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
 function* depart(t:Tick,roll?:Extract<Request,{kind:'depart'}>['roll']):Generator<Promise<void>,Tick>{
  if(!canDepart(t)||!t.air||!t.systems||t.setup.vehicle!=='kestrel')
    throw Error('Departure requires a powered Kestrel resting on its gear or afloat.')
+ const launch:Departure={}
  if(t.air.ditching?.settled){
    // Take the wave-relative state as it stands. The lift motors must
    // actually unload the hull. Preserve damage, fuel and the RCS switch.
    const settings={...t.systems.switches,mode:'on' as const,level:true,hold:true,brake:false}
-   const rise=yield* pilot(t,{kind:'pilot',dt:.8,axes:zero,throttle:0,assist:true,samples:true,instruments:{settings,vertical:1}})
-   if(rise.air?.landed)throw Error('Insufficient lift to clear the water.')
+   const rise=yield* pilot(t,{kind:'pilot',dt:.8,axes:zero,throttle:0,assist:true,samples:true,instruments:{settings,vertical:1}},undefined,false,launch)
+   if(!launch.struck&&rise.air?.landed)throw Error('Insufficient lift to clear the water.')
    return rise
  }
  if(roll){
    if(!runwayStart(t,roll.throttle,roll.settings.brake)||!roll.settings.down)
      throw Error('Line up on the runway and release the brake before applying power.')
    const taxi=yield* pilot(t,{kind:'pilot',dt:1/30,axes:zero,throttle:roll.throttle,
-     assist:true,samples:true,instruments:{settings:roll.settings}})
-   if(taxi.air?.landed)throw Error('Insufficient thrust to start the takeoff roll.')
+     assist:true,samples:true,instruments:{settings:roll.settings}},undefined,false,launch)
+   if(!launch.struck&&taxi.air?.landed)throw Error('Insufficient thrust to start the takeoff roll.')
    return taxi
  }
  // A landed tick records velocity at first contact. Once parked, the hull
@@ -960,7 +967,9 @@ function* depart(t:Tick,roll?:Extract<Request,{kind:'depart'}>['roll']):Generato
  if(!air.landed||!air.environment||air.environment.water||air.environment.obstruction)
    throw Error('The current landing site does not support a safe departure.')
  const rest={...t,air,pose,systems,craft:{...craft,state}}
- const climb=yield* pilot(rest,{kind:'pilot',dt:.4,axes:zero,throttle:0,assist:true,samples:true,instruments:{vertical:1}},undefined,false,true)
+ launch.unload=true
+ const climb=yield* pilot(rest,{kind:'pilot',dt:.4,axes:zero,throttle:0,assist:true,samples:true,instruments:{vertical:1}},undefined,false,launch)
+ if(launch.struck)return climb
  const up=climb.air
  if(!up||up.landed||up.failed||up.crashed||climb.hardware?.failed||up.vertical_m_s<=0||
     climb.craft.state.fuel_kg<=0||climb.craft.altitude_m<=craft.altitude_m)
@@ -1099,9 +1108,13 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
      now=future
    }
  }
- if(aboveSite(now.setup,now.air))return {kind:'tick',tick:now}
- now.haven=havenOf(now,q.kind==='reset'||q.kind==='restore')
- return {kind:'tick',tick:now,roads:newRoads(now.setup)}
+ const reply:Reply={kind:'tick',tick:now}
+ if(q.kind==='depart')reply.departure=true
+ if(!aboveSite(now.setup,now.air)){
+   now.haven=havenOf(now,q.kind==='reset'||q.kind==='restore')
+   reply.roads=newRoads(now.setup)
+ }
+ return reply
 }
 // Queue reset, restore and flight operations in request order. The initial
 // survey and both packaged assets are independent of WASM startup.

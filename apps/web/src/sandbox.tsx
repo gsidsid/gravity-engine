@@ -614,7 +614,14 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
          pendingJump.current=undefined;travel(false);restarting.current=false;foresee()
          explain(reply.message);return
        }
-       if(lifting.current){lifting.current=false;departure.cancel();waitingToLift(false);requested.current=undefined;stop();grounded(reply.message);return}
+       if(lifting.current){
+         lifting.current=false;departure.cancel();waitingToLift(false);requested.current=undefined;stop()
+         // A parked collision can finish while launch is queued behind it.
+         // Keep the actual failure visible when the worker then rejects lift.
+         if(latest.current&&lostHull(latest.current))freeze()
+         else grounded(reply.message)
+         return
+       }
        fail(reply.message);freeze();return
      }
      if(reply.kind!=='tick')return
@@ -629,8 +636,12 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
        }
        accepted()
      }
-     if(lifting.current&&!reply.tick.air?.landed){
+     // A returning fragment can halt a launch before gear unloads.
+     // Wait for the launch reply, including a new terminal result.
+     if(lifting.current&&reply.departure){
        lifting.current=false;waitingToLift(false);pause(false)
+     }else if(departure.active&&lostHull(reply.tick)){
+       departure.cancel();waitingToLift(false)
      }
      const c=control.current,s=reply.tick
      const prior=restarting.current?undefined:latest.current
