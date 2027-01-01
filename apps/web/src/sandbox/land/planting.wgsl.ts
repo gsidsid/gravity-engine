@@ -22,18 +22,7 @@ fn skylight(grid: vec2f) -> vec2f {
 
 // A root samples the same pair of triangles as the camera's contact
 // lattice, then the tile atlas. Only curvature depends on the world origin.
-export const plantGround = /* wgsl */ `
-${terrainHeight}
-${curveWGSL}
-uniform bounds: vec4f;
-uniform nested: f32;
-uniform sun: vec3f;
-uniform extent: vec3f;
-var heightfield: texture_2d<f32>;
-${skylight}
-var cover: texture_2d<f32>;
-var coverSampler: sampler;
-
+export const rootHeight = /* wgsl */ `
 fn cellOffset(p: vec2f) -> vec2f {
   let v = abs(p);
   let offset = min(v,vec2f(12.)) * 4. + clamp(v - 12.,vec2f(0.),vec2f(16.)) * 2.
@@ -54,6 +43,20 @@ fn rooted(p: vec2f, world: vec2f, fallback: f32) -> f32 {
   }
   return drawnHeight(p,fallback) - drop;
 }
+`
+
+export const plantGround = /* wgsl */ `
+${terrainHeight}
+${curveWGSL}
+uniform bounds: vec4f;
+uniform nested: f32;
+uniform sun: vec3f;
+uniform extent: vec3f;
+var heightfield: texture_2d<f32>;
+${skylight}
+var cover: texture_2d<f32>;
+var coverSampler: sampler;
+${rootHeight}
 
 #ifdef WOODLAND
 uniform crownFrame: vec4f;

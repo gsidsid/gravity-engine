@@ -125,6 +125,27 @@ if (process.argv.includes('--gpu')) {
       return mixed
     }))
   })
+  if (!paired) test('shared branch motion follows gusts, jets and the first frame of a new chart', async () => {
+    const { direct, shared, views } = await withGPU(async () => {
+      const { exercise, queuedRoots } = await import('/tests/gpu-limbs-browser.mjs')
+      const frames = { d:75, weather:true, stages:['gust','later','jet','wake','rebase','back','snow'] }
+      const direct = {}, shared = {}
+      for (const id of ['spruce','aspen','palm']) {
+        const frame = { ...frames, id }
+        Object.assign(direct, await exercise(window.fixture, frame))
+        Object.assign(shared, await exercise(window.fixture, frame, id !== 'palm', true))
+      }
+      return { direct, shared, views:await queuedRoots(window.fixture) }
+    })
+    verify(shared,direct)
+    for (const id of ['spruce','aspen','palm']) {
+      for (const mode of ['gust','jet','wake','rebase','snow'])
+        assert.notDeepEqual(shared[id+'.later'],shared[id+'.'+mode],id+'.'+mode)
+      assert.deepEqual(shared[id+'.later'],shared[id+'.back'],id+' returning to the original chart')
+    }
+    assert.deepEqual([views[0],views[8]], [7,-18])
+    assert.deepEqual([views[4],views[12]], [3,6])
+  })
   if (!paired) test('a broadleaf keeps its pigment between live sprays and its own measured body', async () => {
     const probe = {id:'aspen', d:155, stages:[0,.19,.37]}
     const [limbs,crowns] = await withGPU(async probe => [

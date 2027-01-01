@@ -6,6 +6,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
+import { gpu } from '../../gpu/device.ts'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
@@ -36,11 +37,14 @@ import { draw as drawSprigs, sprigCover } from '../genesis/sprigmap'
 import { frost, lawn } from '../genesis/lawn'
 import { CrownWeather } from '../genesis/crownWeather.ts'
 import { canopyLayers, canopyName, crownMaterial, emptyCanopy, type CanopyLayer } from '../genesis/crownMaterial.ts'
-import { growingWoods, studyWoods, type Projection } from '../genesis/woods'
+import { growingWoods, limbRoom, studyWoods, type Projection } from '../genesis/woods'
+import { prepareRootWind, rootWind } from '../genesis/rootWind.ts'
 import { pendingPlants } from '../genesis/pendingPlants.ts'
 import { longest, tipped } from '../genesis/fallen'
 import type { Felled } from '../simulation/schema'
 import { stood } from '../simulation/trees'
+import { bodyOf } from '../simulation/body.ts'
+import { fall } from './curve.ts'
 import { canopyOf, canopyUniforms } from '../light/canopy'
 import { airflowOf, airUniforms } from '../particles/airflow'
 
@@ -166,6 +170,7 @@ export function* stands(
   // Begin the branch survey while the light and meshes are assembled.
   if (lively && woodland) void drawSprigs()
   const study = lively && woodland ? studyWoods(4101) : undefined
+  if (study) void prepareRootWind(gpu(scene.getEngine()), limbRoom)
   const stop = study && root.onDisposeObservable.addOnce(study.stop)
   const pending = pendingPlants(root)
   const cover = new RawTexture(
@@ -474,6 +479,14 @@ export function* stands(
   const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat,
     (_, form) => rootedPlant(crownMaterial(scene, common.defines, 'Trees from branches', form)),
     4101, dry, study, inherited, undefined, understory) : undefined
+  const motion = wild && rootWind(gpu(scene.getEngine()), wild.roots, terrain)
+  const curvature = motion ? fall(1, bodyOf(data).radius_m) : 0
+  let nested = false
+  if (wild && motion) {
+    pending.hold(motion)
+    wild.material.setStorageBuffer('movingRoots', motion.buffer)
+    wild.material.setDefine('SHARED_ROOTS', true)
+  }
   if (shelf && scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
     const shore = approachingLand(root, data)
     const approach: LaunchPlant[] = []
@@ -899,11 +912,12 @@ export function* stands(
         }
         bounds.set(east[0], south[0], east[n - 1], south[n - 1])
       } else bounds.setAll(0)
+      nested = !!surface?.nested
       for (const mat of materials)
         mat
           .setTexture('heightfield', elevation)
           .setVector4('bounds', bounds)
-          .setFloat('nested', surface?.nested ? 1 : 0)
+          .setFloat('nested', Number(nested))
     },
     /** True heights for the records on a square of ground, for whatever is
      * chosen or shaded by distance. The pictures read the drawn tile. */
@@ -990,6 +1004,9 @@ export function* stands(
       // Upload the list of live replacements in the same frame as the
       // close meshes, including removals when leaving the ground.
       wild?.update(x, y, z, lens.getDirection(ahead), cone, arrival, elapsed)
+      // The list can be unchanged while the wind, exhaust or ground moves.
+      // Issue this only after this chart's latest root records are uploaded.
+      if (wild?.stats.branches) motion?.update(root, elevation, bounds, nested, curvature, flow)
       turf?.update(x, y, z, outputLens().pixel, passing ? passage.priority : undefined)
       if (!branches || !grass || !clumps) return
       const i = Math.round(x / branchStep),
@@ -1030,6 +1047,7 @@ export function* stands(
       herb40?.dispose()
       shelf?.dispose()
       wild?.dispose()
+      motion?.dispose()
       elevation.dispose()
       if (!drawn) terrain.dispose()
       atlas.dispose()

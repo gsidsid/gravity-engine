@@ -25,7 +25,8 @@ const hooks = registerHooks({
   },
 })
 const { woods } = await import('./canopy-fixture.mjs')
-const { woods: assemble, growingWoods } = await import('../src/sandbox/genesis/woods.ts')
+const { woods: assemble, growingWoods, limbRoom } = await import('../src/sandbox/genesis/woods.ts')
+const { rootWindFits, prepareRootWind, rootWind } = await import('../src/sandbox/genesis/rootWind.ts')
 const { canopyLayers, canopyName, crownMaterial } = await import('../src/sandbox/genesis/crownMaterial.ts')
 const { grove } = await import('../src/sandbox/genesis/grove.ts')
 // A separate visit for the shared sheet. The other tests deliberately
@@ -36,6 +37,33 @@ hooks.deregister()
 const world = 4101
 const palm = natives.findIndex((s) => s.id === 'palm')
 const record = (x) => [x, 0, 0, 12, 0, 0, 0.42, palm]
+
+test('shared tree motion fits the WebGPU minimum and keeps the ordinary shader on restricted adapters', async () => {
+  const limits = {
+    maxComputeWorkgroupsPerDimension: 65535, maxComputeWorkgroupSizeX: 256, maxComputeInvocationsPerWorkgroup: 256,
+    maxStorageBuffersPerShaderStage: 8, maxSampledTexturesPerShaderStage: 16, maxBindingsPerBindGroup: 1000,
+    maxStorageBufferBindingSize: 128 << 20, maxBufferSize: 256 << 20, maxUniformBufferBindingSize: 65536,
+  }
+  assert.ok(rootWindFits(limits, limbRoom))
+  for (const restriction of [
+    { maxStorageBuffersInVertexStage: 0 }, { maxStorageBuffersPerShaderStage: 0 },
+    { maxStorageBufferBindingSize: 32 * limbRoom - 1 }, { maxBufferSize: 32 * limbRoom - 1 },
+    { maxComputeWorkgroupsPerDimension: 23 }, { maxComputeInvocationsPerWorkgroup: 32 },
+    { maxSampledTexturesPerShaderStage: 2 }, { maxUniformBufferBindingSize: 256 },
+  ]) {
+    const engine = { _device: { limits: { ...limits, ...restriction } } }
+    assert.equal(rootWindFits(engine._device.limits, limbRoom), false)
+    assert.equal(prepareRootWind(engine, limbRoom), undefined)
+    assert.equal(rootWind(engine, { getSize: () => ({ width: limbRoom }) }), undefined)
+  }
+  // A stand that finishes growing before the optional kernel finishes
+  // compiling must not begin a frame reading an uninitialized table.
+  const cold = { _device: { limits, createShaderModule() {}, async createComputePipelineAsync() { return {} } } }
+  const ready = prepareRootWind(cold, limbRoom)
+  assert.equal(rootWind(cold, { getSize: () => ({ width: limbRoom }) }), undefined)
+  await ready
+  assert.equal(prepareRootWind(cold, limbRoom), ready)
+})
 
 test('standing trees have crowns before the worker measures the site', () => {
   const quick = firstHabits(), measured = habits(world)

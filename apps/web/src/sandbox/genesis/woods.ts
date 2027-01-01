@@ -71,8 +71,8 @@ function addresses(old: readonly Stand[], next: readonly Stand[]) {
   }
 }
 /** Trees made of branches held at once, and requests under way. */
-const limbRoom = 1536,
-  batch = 24
+export const limbRoom = 1536
+const batch = 24
 export const forest = (species: number, height: number) => wooded(species, height)
 
 // A mean silhouette costs hundreds of milliseconds to measure but only a
@@ -615,7 +615,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   if (source) source.handoff = inherit
   let disposed = false
   const result = {
-    material,
+    material, roots,
     weights: fade.weights,
     meshes: rings.map((r) => r.mesh),
     stats,

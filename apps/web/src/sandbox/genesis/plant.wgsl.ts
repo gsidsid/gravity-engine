@@ -5,8 +5,7 @@ import { bough, sag, stem, wall } from './sway.ts'
 
 // Vegetation moves in the same velocity field as grass. The steady gust is
 // measured up in the boughs, while wash and jets push just above the roots.
-const stemWind = airflow + /* wgsl */ `
-uniform treeDensity: f32;
+export const stemForces = /* wgsl */ `
 fn gustAt(foot: vec3f, tall: f32) -> vec2f {
   var v = uniforms.airWind.xz;
   if (uniforms.airPlace.w > 0.) { v += airGust(foot + vec3f(0.,.6*tall,0.)).xz; }
@@ -25,6 +24,15 @@ fn leanAt(v: vec2f, foot: vec3f, tall: f32, seed: f32) -> vec2f {
   let pulse = wind.w*(26./sqrt(max(.01,tall))) + seed*40.;
   return swing + wash.xz*.24*sqrt(min(1.,${4*wall}/max(.01,tall))) * (1. + .3*sin(pulse) + .14*sin(pulse*2.3 + 1.));
 }
+fn stemMotionAt(foot: vec3f, tall: f32, seed: f32) -> vec4f {
+  let v = gustAt(foot,tall);
+  return vec4f(v,leanAt(v,foot,tall,seed));
+}
+`
+
+const stemWind = airflow + /* wgsl */ `
+uniform treeDensity: f32;
+${stemForces}
 `
 
 export const stemMotion = stemWind + /* wgsl */ `
@@ -34,11 +42,11 @@ fn stemLean(foot: vec3f, tall: f32, seed: f32) -> vec2f {
 `
 
 export const boughMotion = stemWind + /* wgsl */ `
-fn sway(q: vec3f, foot: vec3f, tall: f32, seed: f32, give: f32) -> vec3f {
+fn moveBough(q: vec3f, movement: vec4f, tall: f32, seed: f32, give: f32) -> vec3f {
   if (give <= 0.) { return q; }
   let off = length(q.xz);
   let r = max(0.,off - .015)*smoothstep(.02,.16,q.y);
-  let v = gustAt(foot,tall);
+  let v = movement.xy;
   let pressure = uniforms.treeDensity*dot(v,v);
   let hold = give*r*(pressure/(pressure + ${bough.half}.));
   let beat = uniforms.airWind.w*22./sqrt(max(.4,tall));
@@ -49,8 +57,12 @@ fn sway(q: vec3f, foot: vec3f, tall: f32, seed: f32, give: f32) -> vec3f {
   if (uniforms.laden.x > 0.) {
     y -= min(.4*max(0.,q.y),give*${sag.most}*(1. - exp(-${sag.reach}*r*r))*uniforms.laden.x);
   }
-  p += q.y*q.y*give*leanAt(v,foot,tall,seed);
+  p += q.y*q.y*give*movement.zw;
   return vec3f(p.x,y,p.y);
+}
+fn sway(q: vec3f, foot: vec3f, tall: f32, seed: f32, give: f32) -> vec3f {
+  if (give <= 0.) { return q; }
+  return moveBough(q,stemMotionAt(foot,tall,seed),tall,seed,give);
 }
 `
 

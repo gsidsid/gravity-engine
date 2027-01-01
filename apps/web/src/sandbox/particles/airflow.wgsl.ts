@@ -2,13 +2,15 @@ import { gustScale, jetLimit, wakeLimit } from './airflow.ts'
 
 // The same moving air acts on every stem. A wake advects along its axis,
 // and overlapping jets add momentum before conversion back to velocity.
-export const airflow = /* wgsl */ `
+const airUniforms = /* wgsl */ `
 uniform airWind: vec4f;
 uniform airPlace: vec4f;
 uniform airJets: array<vec4f,${jetLimit * 3}>;
 uniform airWake: array<vec4f,${wakeLimit}>;
 uniform airWakeFlow: array<vec4f,${wakeLimit}>;
+`
 
+export const airField = /* wgsl */ `
 fn jetNormal(g: vec4f) -> vec3f {
   return vec3f(g.x,sqrt(max(.01,1. - g.x * g.x - g.w * g.w)),g.w);
 }
@@ -83,6 +85,8 @@ fn airBend(v: vec3f, stiffness: f32) -> vec3f {
   return v / max(.001,sqrt(s)) * (s / (s + stiffness * stiffness));
 }
 `
+
+export const airflow = airUniforms + airField
 
 // Keep this optional so vegetation does not carry the flake displacement
 // path. A falling drop moves around the gas and then the wall jet.

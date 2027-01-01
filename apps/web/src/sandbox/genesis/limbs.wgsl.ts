@@ -46,6 +46,9 @@ uniform detailGrain: f32;
 uniform plantFrame: f32;
 uniform sprigCover: f32;
 var roots: texture_2d<f32>;
+#ifdef SHARED_ROOTS
+var<storage, read> movingRoots: array<vec4f>;
+#endif
 ${crownColor}
 ${branchHandover}
 ${crownTone}
@@ -68,7 +71,12 @@ fn build() {
   if (!open && uniforms.sprigCover >= 1.) { return; }
   let tall = origin.w;
   let seed = detail.z;
-  var p = vec3f(origin.x,heightAt(origin.xyz),origin.z);
+#ifdef SHARED_ROOTS
+  let y = movingRoots[2*slot + 1].x;
+#else
+  let y = heightAt(origin.xyz);
+#endif
+  var p = vec3f(origin.x,y,origin.z);
   let foot = (uniforms.world*vec4f(p,1.)).xyz;
   let eye = uniforms.cameraPosition - foot;
   let d = length(eye);
@@ -90,7 +98,11 @@ fn build() {
   // Each blade carries the coordinates of its own snow, even mid-gust.
   let h = blade.position.y;
   let root = max(0.,h*tall);
+#ifdef SHARED_ROOTS
+  var q = moveBough(blade.position,movingRoots[2*slot],tall,seed,habit.z);
+#else
   var q = sway(blade.position,foot,tall,seed,habit.z);
+#endif
   let rest = (blade.position - q)*tall;
   let over = q.y*tall;
   q.y -= .022*smoothstep(18.,38.,d);
