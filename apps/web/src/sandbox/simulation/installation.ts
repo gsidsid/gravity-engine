@@ -25,6 +25,10 @@ export type Installation = {
   /** Parallel translation jets with vectorable outlets. */
   trim?:Mount[]
   fuel:Reservoir[]
+  /** A balanced design may already have a measured wet inertia about its
+   * origin and pressure regulation referenced to a specific mass. By
+   * default use the actual convex parts and fixed nozzle ratings. */
+  calibration?:{gyration_m2:number,referenceKg:number}
 }
 export type Allocation = NonNullable<Nozzles['outlets']>
 
@@ -35,7 +39,7 @@ const ports=layout()
 // Stock attitude power is regulated to 100 degrees/s² at the undamaged
 // vehicle's inertia. The valve layout and measured exhaust supply its
 // torque, so there is no invisible counterforce if a valve disappears.
-const rate=100*Math.PI/180, datum=inertia(12000)
+const rate=100*Math.PI/180, referenceKg=12000, datum=inertia(referenceKg)
 const attitude:Thruster[]=ports.map(p=>{
   const arm=exitPoint(p)
   const direction=scale(p.direction,-1)
@@ -58,6 +62,7 @@ export const trimPorts:Mount[]=ports.filter(p=>p.command[1]!==0).map(p=>({
  * local header tanks equalize in flight. A separation partitions the
  * existing propellant once, proportional to connected tank capacity. */
 export const kestrel:Installation={
+  calibration:{gyration_m2:inertia(1),referenceKg},
   main:drives.map(([at_m,r])=>({part:at_m[2]?side(at_m[2]):0,at_m,
     force_n:[engines.mainN*r*r/area,0,0],exhaust_m_s:engines.mainExhaust})),
   lift:landingGeometry.motors.map(p=>({part:p[0]>0?3:2,at_m:[...p],
@@ -74,13 +79,15 @@ export function strength(parts:Level[]|undefined,i:number){
 export type Wrench={force:Triple,torque:Triple,flow:number}
 /** Sum force, r × F and actual mass flow independently. Opposed forces
  * can cancel completely without cancelling the propellant they consume. */
-export function wrench(mounts:Mount[],power:number[],center:Triple,direction?:Triple):Wrench{
+export function wrench(mounts:Mount[],power:number[],center:Triple,
+  vector?:Triple|((mount:Mount,fraction:number)=>Triple)):Wrench{
   let force=zero,torque=zero,flow=0
   for(let i=0;i<mounts.length;i++){
     const fraction=power[i]
     if(!fraction)continue
     const m=mounts[i]
-    const f=direction?scale(direction,mag(m.force_n)*fraction):scale(m.force_n,fraction)
+    const f=typeof vector==='function'?vector(m,fraction):
+      vector?scale(vector,mag(m.force_n)*fraction):scale(m.force_n,fraction)
     force=add(force,f)
     torque=add(torque,cross(sub(m.at_m,center),f))
     flow+=mag(f)/m.exhaust_m_s
@@ -124,10 +131,41 @@ function lostStores(frame:Airframe,levels:Level[],fuel:number,design:Installatio
   }
   return moment
 }
+
+/** Uncalibrated installations need no assumptions about symmetry, part
+ * order or drawing origin. The occupied tanks share the fuel load. In
+ * the absence of a separate reservoir, distribute it with the dry mass.
+ * Use the diagonal body moments from the same hulls as the contact solver. */
+function assembled(frame:Airframe,levels:Level[],design:Installation,dry:number,wet:number,fuel?:number):Geometry{
+  const weights=frame.parts.map(p=>p.mass_share??1)
+  const total=weights.reduce((s,m)=>s+m,0)
+  const shares=weights.map(()=>0)
+  for(const t of design.fuel)if(!levels[t.part]?.away)shares[t.part]+=t.share
+  const capacity=shares.reduce((s,w)=>s+w,0)
+  const live=weights.reduce((s,w,i)=>levels[i]?.away?s:s+w,0)
+  if(!(wet>0&&live>0))throw Error('No attached mass for a propulsion installation')
+  const stores=capacity?clamp(fuel??wet-dry*live/total,0,wet):0
+  let center=zero
+  for(let i=0;i<weights.length;i++){
+    const mass=levels[i]?.away?0:(wet-stores)*weights[i]/live+(capacity?stores*shares[i]/capacity:0)
+    weights[i]=mass
+    center=add(center,scale(frame.centers_m[i],mass/wet))
+  }
+  let rotational=zero
+  for(let i=0;i<weights.length;i++)if(weights[i]){
+    const r=sub(frame.centers_m[i],center)
+    rotational=add(rotational,scale(add(frame.gyration_m2[i],squaredDistance(r)),weights[i]))
+  }
+  if(!rotational.every(v=>Number.isFinite(v)&&v>0))throw Error('Invalid assembly inertia')
+  return {center,rotational}
+}
+
 /** The flight datum includes the balanced payload. Subtract the exact
  * convex dry mass and parallel-axis moments of every missing part.
  * Ratios preserve the vehicle's calibrated moments when undamaged. */
 export function geometry(frame:Airframe,levels:Level[],dry:number,wet:number,design=kestrel,fuel?:number):Geometry{
+  if(!design.calibration)return assembled(frame,levels,design,dry,wet,fuel)
+  const gyration=design.calibration.gyration_m2
   let shift=zero,whole=zero,lost=zero
   const total=frame.parts.reduce((s,p)=>s+(p.mass_share??1),0)
   let removed=0
@@ -148,47 +186,70 @@ export function geometry(frame:Airframe,levels:Level[],dry:number,wet:number,des
   const rotational=whole.map((value,i)=>{
     const intact=value/dry*(wet+removed)
     const retained=intact-lost[i]-parallel[i]
-    return Math.max(.1*inertia(wet),inertia(wet+removed)*retained/Math.max(intact,1e-9))
+    return Math.max(.1*(gyration*wet),gyration*(wet+removed)*retained/Math.max(intact,1e-9))
   }) as Triple
   return {center,rotational}
 }
 
 export const acceleration=(rotational:Triple,torque:Triple):Triple=>torque.map((t,i)=>t/rotational[i]) as Triple
 export type Couple={axis:Triple,force:Triple,flow:number}
-export type Damage = Geometry & {main:number[],lift:number[],jets:number[],trim:number[],servos:number[],couples:Couple[],liftReserve:number}
-const mean=(mounts:Mount[],powers:number[])=>{
+export type Damage = Geometry & {
+  design:Installation
+  main:number[], lift:number[], jets:number[], trim:number[], servos:number[], couples:Couple[]
+  mainN:number, liftN:number, mainReserve:number, liftReserve:number
+}
+const rating=(mounts:Mount[],powers:number[])=>{
   let available=0,total=0
   for(let i=0;i<mounts.length;i++){
     const n=mag(mounts[i].force_n)
     total+=n;available+=n*powers[i]
   }
-  return total?available/total:0
+  return {total,reserve:total?available/total:0}
+}
+
+function checkDesign(frame:Airframe,design:Installation){
+  const part=(id:number)=>Number.isInteger(id)&&id>=0&&id<frame.parts.length
+  const positive=(v:number)=>Number.isFinite(v)&&v>0
+  const vector=(v:Triple)=>v.length===3&&v.every(Number.isFinite)
+  const valve=(m:Mount)=>part(m.part)&&positive(m.exhaust_m_s)&&vector(m.at_m)&&vector(m.force_n)
+  const {main,lift,attitude,trim,fuel,calibration}=design
+  if(!(main.every(valve)&&lift.every(valve)&&(!trim||trim.every(valve))&&
+    attitude.every(m=>valve(m)&&vector(m.command))&&fuel.every(t=>part(t.part)&&positive(t.share))&&
+    (!calibration||positive(calibration.gyration_m2)&&positive(calibration.referenceKg))))
+    throw Error('Invalid propulsion installation for this airframe')
 }
 
 /** Independent channels +X, -X, +Y, -Y, +Z, -Z. The controller requests
  * valve openings; the worker integrates these measured response vectors. */
 export function installation(frame:Airframe,hardware:Hardware|undefined,dry:number,wet:number,design=kestrel,fuel?:number):Damage|undefined{
-  const levels=hardware?.parts
-  if(!levels?.some(p=>p.away||p.damage>0))return
+  // Only the stock installation has a proven balanced central-force
+  // equivalent. An intact asymmetric layout can turn on the first burn.
+  if(design===kestrel&&!hardware?.parts?.some(p=>p.away||p.damage>0))return
+  if(design!==kestrel)checkDesign(frame,design)
+  const levels=hardware?.parts??[]
+  if(levels.length&&levels.length!==frame.parts.length)throw Error('Mismatched installation wear')
   const mass=geometry(frame,levels,dry,wet,design,fuel)
   const own=(m:Mount)=>strength(levels,m.part)
   const main=design.main.map(own)
   const jets=design.attitude.map(own)
   const trim=design.trim?.map(own)??[]
-  const lift=design.lift.map(m=>Math.min(own(m),hardware!.pod.integrity))
+  const lift=design.lift.map(m=>Math.min(own(m),hardware?.pod?.integrity??1))
   const servos=frame.parts.flatMap((p,i)=>p.hinge?[Math.min(strength(levels,i),p.on===undefined?1:strength(levels,p.on))]:[])
-  const correction=inertia(wet+dry*(hardware!.shed??0))/datum
+  const regulator=design.calibration
+  const correction=regulator?(wet+dry*(hardware?.shed??0))/regulator.referenceKg:1
   const couples=Array.from({length:6},(_,k)=>{
     const group=design.attitude.map((v,i)=>Math.max(0,(k%2?-1:1)*v.command[k>>1])*jets[i])
     const load=wrench(design.attitude,group,mass.center)
     return {axis:acceleration(mass.rotational,scale(load.torque,correction)),force:scale(load.force,correction),flow:load.flow}
   })
-  return {...mass,main,lift,jets,trim,servos,couples,liftReserve:mean(design.lift,lift)}
+  const drive=rating(design.main,main),vertical=rating(design.lift,lift)
+  return {...mass,design,main,lift,jets,trim,servos,couples,mainN:drive.total,liftN:vertical.total,
+    mainReserve:drive.reserve,liftReserve:vertical.reserve}
 }
 
 /** Translate in the requested body direction. An off-centre resultant
  * turns the ship too. A missing manifold consumes no gas. */
-export function translate(profile:Damage,requested:Triple,design=kestrel){
+export function translate(profile:Damage,requested:Triple,design=profile.design){
   const ports=design.trim??[]
   const rating=ports.reduce((sum,p)=>sum+mag(p.force_n),0)
   if(!rating||!mag(requested))return
@@ -199,24 +260,36 @@ export function translate(profile:Damage,requested:Triple,design=kestrel){
   return {power,response}
 }
 
-export function valvePowers(jets:Triple,profile?:Damage,design=kestrel){
+export function valvePowers(jets:Triple,profile?:Damage,design=profile?.design??kestrel){
   return design.attitude.map((m,i)=>clamp(dot(jets,m.command))*(profile?.jets[i]??1))
+}
+
+// Shortest rotation from body up to the vane axis. This also carries a
+// canted nozzle's own boresight through the same turn after separation.
+function deflect(m:Mount,normal:Triple,fraction:number){
+  if(m.force_n[0]===0&&m.force_n[2]===0)return scale(normal,m.force_n[1]*fraction)
+  const f=scale(m.force_n,fraction)
+  const axis:Triple=[normal[2],0,-normal[0]]
+  const swing=cross(axis,f)
+  return add(f,add(swing,scale(cross(axis,swing),1/(1+normal[1]))))
 }
 
 /** Commanded collective and bounded differential allocation on each
  * surviving motor. Never ask a surviving outlet for more than its rating. */
 export function powered(profile:Damage,main:number,lift:number,vanes:readonly [number,number],
-  balance:readonly [number,number]|undefined,design=kestrel){
-  const ask=main/Math.max(1e-12,mean(design.main,profile.main))
+  balance?:readonly [number,number],design=profile.design){
+  const ask=main/Math.max(1e-12,profile.mainReserve)
   const axial=profile.main.map(limit=>limit*clamp(ask))
   const fore=wrench(design.main,axial,profile.center)
   const normal=unit([vanes[0],1,vanes[1]])
   const collective=lift/Math.max(1e-12,profile.liftReserve*normal[1])
   const belly=design.lift.map((m,i)=>profile.lift[i]*clamp(collective*liftFactor(m.at_m,balance)))
-  const under=wrench(design.lift,belly,profile.center,normal)
+  const under=wrench(design.lift,belly,profile.center,(m,fraction)=>deflect(m,normal,fraction))
+  const torque=add(fore.torque,under.torque)
+  const {mainN,liftN}=profile
   return {main:axial,lift:belly,flow:fore.flow+under.flow,
-    acceleration:acceleration(profile.rotational,add(fore.torque,under.torque)),
-    upward:under.force[1]/engines.liftN,throttle:fore.force[0]/engines.mainN}
+    force:add(fore.force,under.force),torque,acceleration:acceleration(profile.rotational,torque),
+    upward:liftN?under.force[1]/liftN:0,throttle:mainN?fore.force[0]/mainN:0}
 }
 
 /** Partition by actual connected component, never by pilot selection.
@@ -244,8 +317,8 @@ export function separation(design:Installation,before:Level[]|undefined,after:Le
     for(const kind of ['main','lift'] as const)for(const [i,m] of design[kind].entries()){
       if(!disconnected(m.part)||group(m.part)!==id||after[m.part].damage>=1)continue
       const opening=commanded[kind][i]??0
-      const vector=kind==='lift'?scale(unit([vanes[0],1,vanes[1]]),mag(m.force_n)):m.force_n
-      bank.push({...m,force_n:scale(vector,opening),fuel_kg:0})
+      const force_n=kind==='lift'?deflect(m,unit([vanes[0],1,vanes[1]]),opening):scale(m.force_n,opening)
+      bank.push({...m,force_n,fuel_kg:0})
     }
     const rates=bank.map(o=>mag(o.force_n)/o.exhaust_m_s)
     const total=rates.reduce((s,v)=>s+v,0)
