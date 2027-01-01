@@ -6,6 +6,8 @@ import { createRequire } from 'node:module'
 import { unpack } from 'raysynapse/dist/shaders.js'
 import { flightSource } from '../scripts/raysynapse.ts'
 import { flightShader } from '../src/raysynapse/display.ts'
+import { ResolvePrograms } from '../src/raysynapse/resolve.ts'
+import { shutterShader } from '../src/raysynapse/shutter.ts'
 import { AdaptiveScale, daylightExposure, daylightMinimum, LightingHistory, readLens, Recovery, selectScale } from '../src/raysynapse/view.ts'
 import { frameBudget } from '../src/sandbox/optics/budget.ts'
 import { lensMesh } from '../src/raysynapse/navigation.ts'
@@ -95,6 +97,15 @@ test('native camera uploads are borrowed, upper-left, subpixel and exact-size', 
   const lens = {}
   readLens(lens, bytes.subarray(24), 56, 1024)
   assert.deepEqual(lens, { width: 1280, height: 720, phase: 6, feedback: f[100], jx: f[108], jy: -f[109], preExposure: .5 })
+  for (const [flags, defocus, radius, expected] of [
+    [0, 0, 1.1, 1], [1, 0, 1.5, 1], [4, 0, 1.1, 2], [8, 0, 1.1, 2],
+    [4, .01, 1.1, 0], [0, 0, 2, 0], [8, 0, 32, 0],
+  ]) {
+    f[135] = flags
+    f[141] = defocus
+    f[143] = radius
+    assert.equal(readLens(lens, bytes.subarray(24), 56, 1024), expected)
+  }
   for (const [index, invalid] of [[100,-.1],[100,1],[101,.5],[101,-1],[101,1024],
     [116,0],[116,NaN],[116,Infinity],[119,0],[119,Infinity],[119,NaN],[119,2 ** 127]]) {
     const saved = f[index]
@@ -107,6 +118,52 @@ test('native camera uploads are borrowed, upper-left, subpixel and exact-size', 
   assert.ok(Number.isFinite(lens.jx))
   assert.throws(() => readLens(lens, bytes, 80, 1024), /Invalid/)
   assert.throws(() => readLens(lens, bytes, 80, 512), /layout/)
+})
+
+test('resolve variants stay local to the pipeline and can finish out of order without blocking a draw', async () => {
+  const cache = new ResolvePrograms(), pending = []
+  const device = {
+    createRenderPipelineAsync(desc) {
+      const job = Promise.withResolvers()
+      pending.push({ desc, ...job })
+      return job.promise
+    },
+  }
+  const module = {}, layout = {}
+  const desc = { layout, fragment: { module, entryPoint: 'psResolve', targets: [{}, {}], constants: { other: 7 } } }
+  const kept = { ...desc, fragment: { ...desc.fragment, targets: [null, {}] } }
+  cache.module(module, 'override flightGrid: u32 = 0u;')
+  cache.grid = 2
+  for (const ignore of [{ ...desc, layout: 'auto' }, { ...desc, fragment: { ...desc.fragment, module: {} } },
+    { ...desc, fragment: { ...desc.fragment, entryPoint: 'other' } }]) {
+    const p = cache.track(ignore, {})
+    assert.strictEqual(cache.select(device, p), p)
+  }
+  assert.equal(pending.length, 0)
+  const pair = cache.track(desc, {}), one = cache.track(kept, {})
+  for (const [grid, p] of [[2, pair], [1, pair], [1, one], [2, pair], [0, pair]]) {
+    cache.grid = grid
+    assert.strictEqual(cache.select(device, p), p)
+  }
+  assert.deepEqual(pending.map(j => j.desc.fragment.constants.flightGrid), [2, 1, 1])
+  assert.ok(pending.every(({ desc }) => desc.layout === layout && desc.fragment.constants.other === 7))
+  assert.strictEqual(pending[2].desc.fragment.targets, kept.fragment.targets)
+  assert.deepEqual(desc.fragment.constants, { other: 7 })
+  const native = {}, reduced = {}
+  pending[1].resolve(native)
+  pending[2].reject(Error('Unavailable variant'))
+  await Promise.resolve()
+  cache.grid = 1
+  assert.strictEqual(cache.select(device, pair), native)
+  assert.strictEqual(cache.select(device, one), one)
+  pending[0].resolve(reduced)
+  await Promise.resolve()
+  assert.strictEqual(cache.select(device, pair), native)
+  cache.grid = 2
+  assert.strictEqual(cache.select(device, pair), reduced)
+  cache.grid = 0
+  assert.strictEqual(cache.select(device, pair), pair)
+  assert.equal(pending.length, 3)
 })
 
 test('the camera starts native at 720p, with a separate recovery threshold at high DPI', () => {
@@ -344,7 +401,8 @@ if (process.argv.includes('--gpu')) {
   test('paired camera samples match the SDK for translucent lights, cut frames and moving edges', async () => {
     const base = JSON.parse(sdk('shaders/base.json'))
     const original = new Map(unpack(base, base)).get(physical)
-    const cases = await withGPU(compareResolve, [original, flightShader(physical, original)])
+    const flight = flightShader(physical, original)
+    const cases = await withGPU(compareResolve, [original, flight, shutterShader(physical, flight)])
     assert.deepEqual(cases, ['native', 'reduced', 'cut', 'moving', 'recovery', 'single', 'crown'])
   })
 

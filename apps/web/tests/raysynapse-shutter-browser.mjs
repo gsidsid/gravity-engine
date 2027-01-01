@@ -24,12 +24,15 @@ export async function expose({ programs, cases }) {
     '}',
   ].join('\n') })
   try {
-    const pipelines = await Promise.all(programs.map(code => device.createRenderPipelineAsync({
+    const compile = (code, constants) => device.createRenderPipelineAsync({
       layout: 'auto', vertex: { module: triangle, entryPoint: 'vertex' },
-      fragment: { module: device.createShaderModule({ code }), entryPoint: 'psResolve', targets: [{ format }, { format }] },
-    })))
+      fragment: { module: device.createShaderModule({ code }), constants, entryPoint: 'psResolve', targets: [{ format }, { format }] },
+    })
+    const dynamic = await Promise.all(programs.map(code => compile(code)))
+    const specialized = await Promise.all([1, 2].map(flightGrid => compile(programs[1], { flightGrid })))
     const rows = []
     for (const [w, h] of [[64, 32], [43, 21], [32, 16]]) {
+      const pipelines = [...dynamic, specialized[Number(w < width)]]
       const colour = image([w, h], T.TEXTURE_BINDING | T.COPY_DST)
       const motion = image([w, h], T.TEXTURE_BINDING | T.COPY_DST)
       const inputs = [{buffer:frame}, colour.createView(), motion.createView(), previous.createView(), sampler, null,
@@ -39,7 +42,9 @@ export async function expose({ programs, cases }) {
           entries: values.flatMap((resource, binding) => resource ? [{binding, resource}] : []),
         })))
       let reference
-      for (const { program, pixels, shutter, limit, cut, key } of cases) {
+      let expected
+      const compare = cases.flatMap(c => c.program === 1 ? [c, { ...c, program: 2 }] : [c])
+      for (const { program, pixels, shutter, limit, cut, key } of compare) {
         const constants = new Float32Array(256)
         constants[71] = constants[119] = 1
         constants.set([w, h, 1 / w, 1 / h], 88)
@@ -71,6 +76,13 @@ export async function expose({ programs, cases }) {
         device.queue.submit([encoder.finish()])
         await read.mapAsync(GPUMapMode.READ)
         const imageData = new Float16Array(read.getMappedRange())
+        const bits = new Uint16Array(imageData.buffer)
+        if (program === 1) expected = bits.slice()
+        if (program === 2) {
+          if (!expected.every((v, i) => v === bits[i])) throw Error('Specialized shutter mismatch ' + w + ' ' + key)
+          read.unmap()
+          continue
+        }
         if (!reference) reference = imageData.slice()
         let sharp = 0, covered = 0, leak = 0, max = 0, invalid = 0
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {

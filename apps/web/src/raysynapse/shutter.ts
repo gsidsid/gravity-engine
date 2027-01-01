@@ -77,14 +77,21 @@ fn flightStreak(p: vec2i, motion: vec4f, raw: vec4f, sharp: vec3f) -> vec3f {
 export function shutterShader(name: string, source: string) {
   if (name !== 'physical-temporal-linear-resolve-ps.wgsl') return source
   const site = 'q.mv=vec4<f32>(aB,gD);if(qH()){aB=qz(io,aB).xyz;}'
+  const grid = 'var im:bool=((b.ak.w)>=4.0f);'
   if (source.indexOf(site) < 0 || source.indexOf(site) !== source.lastIndexOf(site) ||
+      source.indexOf(grid) < 0 || source.indexOf(grid) !== source.lastIndexOf(grid) ||
       !source.includes('fn qV()->f32{return clamp(b.gH.w,1.0f,32.0f)*ro();}') ||
       source.includes('fn flightStreak('))
     throw Error('Review the RaySynapse short shutter resolve')
-  return shortExposure + source.replace(site, /* wgsl */ `
+  // Zero preserves the dynamic camera for first use, long streaks and
+  // defocus. Otherwise the driver can drop the unused reconstruction
+  // program from this full-screen fragment, even on paused frames.
+  return 'override flightGrid: u32 = 0u;\n' + shortExposure + source
+    .replace(grid, 'let im = flightGrid == 2u || (flightGrid == 0u && b.ak.w >= 4.);')
+    .replace(site, /* wgsl */ `
     q.mv = vec4f(aB, gD);
     if (qH()) {
-      if (b.gH.y == 0. && b.gH.w <= 1.5) { aB = flightStreak(H, ac, cG, aB); }
+      if (flightGrid != 0u || (b.gH.y == 0. && b.gH.w <= 1.5)) { aB = flightStreak(H, ac, cG, aB); }
       else { aB = qz(io, aB).xyz; }
     }
   `)

@@ -5,6 +5,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera.js'
 import type { LightFrame } from '../sandbox/light/pipeline'
 import { Navigation } from './navigation.ts'
 import { flightShader } from './display.ts'
+import { ResolvePrograms } from './resolve.ts'
 import { exterior, FlightShutter, halfStreak, shutterShader } from './shutter.ts'
 import { FlightShot, SurfacePass, type Fields, type Lens } from './raster.ts'
 import { AdaptiveScale, daylightExposure, daylightMinimum, LightingHistory, readLens } from './view.ts'
@@ -17,6 +18,7 @@ type FlightRenderer = Renderer & { selectFlightView(): void }
  * The hooks are installed in this instance's Wasm imports by the SDK port. */
 export class RaySynapse {
   readonly shader = (name: string, source: string) => shutterShader(name, flightShader(name, source))
+  readonly resolves = new ResolvePrograms()
   private readonly shutter = new FlightShutter()
   private readonly blur = new URLSearchParams(globalThis.location?.search).get('motionBlur') !== '0'
   private readonly reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -103,7 +105,7 @@ export class RaySynapse {
   // Called by the native WebGPU host before it consumes the camera.
   constants(bytes: Uint8Array, offset: number, size: number) {
     if (!this.layers) return
-    readLens(this.lens, bytes, offset, size)
+    this.resolves.grid = readLens(this.lens, bytes, offset, size)
     this.supplied = true
   }
 
@@ -188,6 +190,7 @@ export class RaySynapse {
       if (this.completed) this.scale.submitted(this.device.queue)
       return this.completed
     } finally {
+      this.resolves.grid = 0
       this.layers = undefined
       this.fields = undefined
       this.commands = undefined

@@ -106,6 +106,16 @@ function lossEvents(device) {
     for (const key of ['errors', 'lost'])
       edit('Module.preinitializedWebGPUDevice?.engineWatch?.' + key,
         '(Module.gravity?Module.gravityWatch:Module.preinitializedWebGPUDevice?.engineWatch)?.' + key)
+    // Retain the SDK's own layout for each physical resolve. Only this
+    // Wasm instance sees the optional specialized WebGPU pipelines.
+    edit('a=Y(a).createShaderModule(b);',
+      'a=Y(a).createShaderModule(b);Module.gravity?.resolves?.module(a,b.code);')
+    edit('Y(a).createRenderPipelineAsync(c).then(e=>{',
+      'Y(a).createRenderPipelineAsync(c).then(e=>{Module.gravity?.resolves?.track(c,e);')
+    edit('b=c.createRenderPipeline(b);',
+      'const program=c.createRenderPipeline(b);b=Module.gravity?.resolves?.track(b,program)??program;')
+    edit('wgpuRenderPassEncoderSetPipeline:(a,b)=>{Y(a).setPipeline(Y(b))}',
+      'wgpuRenderPassEncoderSetPipeline:(a,b)=>{const p=Y(b);Y(a).setPipeline(Module.gravity?.resolves?.select(Module.preinitializedWebGPUDevice,p)??p)}')
     // Emdawn: ScenePass::writeFrame and the camera pass in webgpu/transport.cpp.
     // Observe *only* the CPU upload of Constants. No mapped buffers or readback.
     edit('Y(a).writeBuffer(Y(b),c,q.subarray(d,d+e),0,e)',

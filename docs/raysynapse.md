@@ -52,6 +52,8 @@ When the simulation and camera are both still at native resolution, a pixel can 
 
 In the external ship view the camera applies a two-millisecond shutter to moving surfaces. Reduced motion disables this pass, as does `?motionBlur=0`. Cockpit instruments and HUD text remain outside the shutter. All passes use the same WebGPU device. The [pmndrs composer](https://github.com/pmndrs/postprocessing/blob/main/src/core/EffectComposer.js) expects a Three.js WebGL renderer, so this fork uses RaySynapse's existing native bloom and temporal resolve.
 
+The [resolve cache](../apps/web/src/raysynapse/resolve.ts) reads the actual camera upload each frame. It compiles separate native and reduced-resolution versions of the physical resolve in the background so the GPU can skip the unused sampling path. Both versions keep the original pipeline layout and attachments. The general shader draws during compilation and stays available if a driver rejects a variant or the camera uses defocus or a long exposure.
+
 Sustained frame pressure can switch the material grid to RaySynapse's 67% reconstruction path. Larger displays can step down to 50% after another two slow measurement windows. Both grids need at least 360,000 pixels and a short dimension of 400 pixels. For example, a 1280×720 display can use 858×483. A 1919×1079 display can use either 1286×723 or 960×540. The renderer filters out isolated stalls and requires healthy frame intervals and queue headroom to increase resolution. Canvas aspect, controls and overlays stay at display size. Fine moving details can soften with a smaller input. Reconstruction cannot remove all geometry, CPU or simulation costs.
 
 ## Run the checks

@@ -22,10 +22,12 @@ export async function compareResolve(sources) {
       return vec4f(corner * 2. - 1., 0., 1.);
     }
   ` })
-  const programs = await Promise.all(sources.map(code => device.createRenderPipelineAsync({
+  const program = (code, constants) => device.createRenderPipelineAsync({
     layout, vertex: { module: triangle, entryPoint: 'vertex' },
-    fragment: { module: device.createShaderModule({ code }), entryPoint: 'psResolve', targets: [{ format }, { format }] },
-  })))
+    fragment: { module: device.createShaderModule({ code }), constants, entryPoint: 'psResolve', targets: [{ format }, { format }] },
+  })
+  const dynamic = await Promise.all(sources.map(code => program(code)))
+  const specialized = await Promise.all([1, 2].map(flightGrid => program(sources.at(-1), { flightGrid })))
   const owned = []
   const keep = item => { owned.push(item); return item }
   const buffer = (size, usage) => keep(device.createBuffer({ size, usage }))
@@ -59,6 +61,7 @@ export async function compareResolve(sources) {
       ['crown', W, H, 0],
     ]) {
       const crown = name === 'crown'
+      const programs = [...dynamic, specialized[Number(flags >= 4)]]
       const light = texture(w, h, (x, y) => crown ? [.8, .8, .8, 1] : [
         x % 7 ? .07 : 4, y % 5 ? .1 : 12, .03, [0, .25, .7, 1][(x + y) % 4],
       ])
@@ -85,7 +88,7 @@ export async function compareResolve(sources) {
       })
       let expected
       for (const program of programs) {
-        if (crown && program !== programs.at(-1)) continue
+        if (crown && program === programs[0]) continue
         const encoder = device.createCommandEncoder()
         encoder.clearBuffer(next)
         const pass = encoder.beginRenderPass({

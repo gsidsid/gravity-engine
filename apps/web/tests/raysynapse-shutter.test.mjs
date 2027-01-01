@@ -43,7 +43,7 @@ test('the shutter stays off for maps, panels, diagnostics and reduced motion', (
 test('short streaks follow the sharp history write and reject incompatible SDK updates', () => {
   assert.ok(short.indexOf('q.mv = vec4f(aB, gD)') < short.indexOf('aB = flightStreak('))
   assert.equal(shutterShader('output-ps.wgsl', stock), stock)
-  for (const source of [short, stock + stock, stock.replace('qz(io,aB)', 'qz(io,E)')])
+  for (const source of [short, stock + stock, stock.replace('qz(io,aB)', 'qz(io,E)'), stock.replace('var im:bool=', 'let im:bool=')])
     assert.throws(() => shutterShader(name, source), /Review the RaySynapse/)
 })
 

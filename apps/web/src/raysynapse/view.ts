@@ -161,7 +161,7 @@ export class AdaptiveScale {
 // memory. In particular the two axes have opposite signs on Babylon RTTs.
 export function readLens(lens: Lens, bytes: Uint8Array, offset: number, size: number) {
   if (size !== 1024) throw Error('Unexpected RaySynapse frame layout')
-  const f = new Float32Array(bytes.buffer, bytes.byteOffset + offset, 120)
+  const f = new Float32Array(bytes.buffer, bytes.byteOffset + offset, 144)
   const width = f[88], height = f[89], jx = f[108], jy = -f[109]
   // configurePhotometry writes gain and attachment scale to reserved[1].
   // Match transport.slang for all custom surfaces. Resolve removes scale
@@ -180,4 +180,8 @@ export function readLens(lens: Lens, bytes: Uint8Array, offset: number, size: nu
   lens.feedback = f[100]
   lens.phase = f[101]
   lens.preExposure = preExposure
+  // Use the native upload, not the requested quality or canvas size.
+  // Match psResolve's frame.finishBloom.w, optics.y and optics.w tests.
+  if (f[141] === 0 && f[143] <= 1.5) return f[135] >= 4 ? 2 : 1
+  return 0
 }
