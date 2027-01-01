@@ -97,7 +97,7 @@ impl Scene<'_> {
         let mut linear = Vec3::zeros();
         let mut angular = Vec3::zeros();
         if let Some(w) = &self.world
-            && p.norm() - self.pull.r < 120_000.
+            && p.norm() - self.pull.r < AIR_M
         {
             let (air, _) = self.q.weather.observe(w, p, (time * 1e6).round() as i64)?;
             if air.density_kg_m3 > 0. {
@@ -124,17 +124,18 @@ impl Scene<'_> {
         let end_spin = end_spin + angular * 0.5;
         let mid = turn.try_slerp(&end_turn, 0.5, 1e-12).unwrap_or(turn);
         let impulse = turn * linear + mid * (thrust / average);
-        let (end, velocity) = if self.world.is_none() && used == 0. {
-            let (r, v) = gravity_dynamics::coast(self.pull.mu, p.into(), v.into(), dt)?;
-            (Vec3::from(r), Vec3::from(v))
-        } else {
-            // Kick-drift-kick, with the thrust centroid at the middle
-            // of each reservoir's actual burn.
-            let gravity = |r: Vec3| r * (-self.pull.mu / r.norm().powi(3));
-            let g = gravity(p);
-            let end = p + (v + 0.5 * (g * dt + turn * linear)) * dt + mid * (travel / average);
-            (end, v + impulse + (g + gravity(end)) * (dt * 0.5))
-        };
+        let (end, velocity) =
+            if (self.world.is_none() || p.norm() - self.pull.r >= AIR_M) && used == 0. {
+                let (r, v) = gravity_dynamics::coast(self.pull.mu, p.into(), v.into(), dt)?;
+                (Vec3::from(r), Vec3::from(v))
+            } else {
+                // Kick-drift-kick, with the thrust centroid at the middle
+                // of each reservoir's actual burn.
+                let gravity = |r: Vec3| r * (-self.pull.mu / r.norm().powi(3));
+                let g = gravity(p);
+                let end = p + (v + 0.5 * (g * dt + turn * linear)) * dt + mid * (travel / average);
+                (end, v + impulse + (g + gravity(end)) * (dt * 0.5))
+            };
         let inverse_kg = 1. / (mass - used);
         Ok(Leg {
             path: Path {

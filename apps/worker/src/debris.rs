@@ -25,6 +25,38 @@ mod tests;
 
 const GAP_M: f64 = 0.015;
 const FRICTION: f64 = 0.45;
+/// Same outer limit as flight.worker's atmospheric integration.
+const AIR_M: f64 = 120_000.;
+
+/// Only radial motion can reach the atmosphere. Subtracting the full
+/// orbital speed would needlessly resolve a distant station and make a
+/// circular orbit switch from the analytic coast to a ballistic step.
+fn vacuum_seconds(pull: Pull, p: Vec3, v: Vec3, burn_dv: f64) -> f64 {
+    let radius = p.norm();
+    let top = pull.r + AIR_M;
+    if radius <= top {
+        return 0.;
+    }
+    if burn_dv == 0. {
+        let parameter = p.cross(&v).norm_squared() / pull.mu;
+        let eccentricity = (1. + parameter * (v.norm_squared() / pull.mu - 2. / radius))
+            .max(0.)
+            .sqrt();
+        if parameter / (1. + eccentricity) > top {
+            return f64::INFINITY;
+        }
+    }
+    // Before the first crossing, radial acceleration is bounded below
+    // by minus the gravity at the boundary. This also covers radial falls.
+    let speed = p.dot(&v) / radius - burn_dv;
+    let g = pull.mu / (top * top);
+    let root = (speed * speed + 2. * g * (radius - top)).sqrt();
+    if speed < 0. {
+        2. * (radius - top) / (root - speed)
+    } else {
+        (root + speed) / g
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -385,12 +417,30 @@ pub fn debris(input: &str) -> Result<String, String> {
     let pull = Pull::around(q.centre, q.globe || q.world.is_some_and(|w| w.globe));
     // No landing patch or weather query for distant orbital coasts or for
     // dormant fragments riding a rotating surface.
-    let nearby = |p: Vec3, v: Vec3| p.norm() - pull.r - v.norm() * q.step_s < 120_000.;
+    // Even if each motor were the only dry mass attached to its tank
+    // and spent its fuel entirely downwards, can it reach the air?
+    let near = |p, v, outlets: &[Outlet]| {
+        let dv = outlets
+            .iter()
+            .filter(|o| o.force_n.norm_squared() > 0.)
+            .map(|o| o.fuel_kg * o.exhaust_m_s / (q.dry_kg * design.frame.mass_share(o.part)))
+            .sum();
+        vacuum_seconds(pull, p, v, dv) <= q.step_s
+    };
     let low = if q.release {
-        nearby(q.from.position_m, q.from.velocity_m_s)
+        near(q.from.position_m, q.from.velocity_m_s, &q.outlets)
     } else {
-        rows.iter()
-            .any(|r| !r.resting && nearby(r.at_m, r.velocity_m_s))
+        rows.iter().any(|r| {
+            if r.resting && !r.powered() {
+                // A crewed craft can wake a grounded piece in this step.
+                (q.from.position_m - r.at_m).norm()
+                    <= 2. * ship.radius
+                        + (q.to.position_m - q.from.position_m).norm()
+                        + r.velocity_m_s.norm() * q.step_s
+            } else {
+                near(r.at_m, r.velocity_m_s, &r.outlets)
+            }
+        })
     };
     let world = q.world.filter(|_| low).map(WorldKey::resolve).transpose()?;
     let scene = Scene {

@@ -221,6 +221,22 @@ fn a_remote_fragment_coasts_and_a_resting_one_rotates_with_the_planet() {
     assert!((v(&rest["debris"][0]["velocity_m_s"]) - Pull::OLDER.turn().cross(&at)).norm() < 1e-7);
 }
 
+#[test]
+fn orbital_guard_excludes_fast_tangential_coasts_but_promotes_descent_and_thrust() {
+    for pull in [Pull::OLDER, Pull::GLOBE] {
+        let p = Vec3::x() * (pull.r + AIR_M + 1200.);
+        let v = Vec3::y() * (pull.mu / p.norm()).sqrt();
+        assert!(vacuum_seconds(pull, p, v, 0.).is_infinite());
+        assert!(vacuum_seconds(pull, p, v, 100.) < 12.);
+        let inward = -Vec3::x() * 100.;
+        let t = vacuum_seconds(pull, p, inward, 0.);
+        let (r, _) = gravity_dynamics::coast(pull.mu, p.into(), inward.into(), t).unwrap();
+        assert!(Vec3::from(r).norm() >= pull.r + AIR_M);
+        assert!((7. ..12.).contains(&t));
+        assert_eq!(vacuum_seconds(pull, Vec3::x() * pull.r, v, 0.), 0.);
+    }
+}
+
 /// A thin face lands on rotating level ground, sleeps, and is awakened
 /// by an actual return pass. All checks go through the checkpoint API.
 #[test]

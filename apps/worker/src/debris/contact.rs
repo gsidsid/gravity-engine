@@ -360,12 +360,17 @@ impl Scene<'_> {
                     });
                 }
                 let force = !r.resting
-                    && (r.powered()
-                        || self.world.is_some() && r.at_m.norm() - self.pull.r < 120_000.);
+                    && (r.powered() || self.world.is_some() && r.at_m.norm() - self.pull.r < AIR_M);
                 if near || force {
                     limit = limit
                         .min(0.4 / r.spin_rad_s.norm().max(0.01))
                         .min(if force { 0.025 } else { 1. });
+                }
+                if !force && !r.resting && self.world.is_some() {
+                    // A long coast can end below the air boundary. Switch
+                    // to atmospheric substeps on the crossing itself.
+                    let coast = vacuum_seconds(self.pull, r.at_m, r.velocity_m_s, 0.);
+                    limit = limit.min(coast.max(0.025));
                 }
             }
             let dt = limit.max(self.q.step_s / 128.).min(left);

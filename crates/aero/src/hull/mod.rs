@@ -97,12 +97,15 @@ pub struct Section {
 }
 
 type Sums = [[f64; 6]; SUMS];
-type Node = Box<[[[f32; 6]; SUMS]]>;
+type Pressure = [[f32; 6]; SUMS];
+type Node = Box<[OnceLock<Pressure>]>;
 
 pub struct Hull {
     pieces: Vec<Piece>,
     patches: Vec<Patch>,
     sections: Vec<Section>,
+    /// In patch order, including hidden faces that a rebuild can expose.
+    by_section: Vec<Vec<usize>>,
     lost: BTreeSet<usize>,
     nodes: Vec<OnceLock<Node>>,
     /// Tables of the hinged parts, each in the frame that turns with it.
@@ -312,6 +315,10 @@ impl Hull {
             span = [span[0].inf(&p.at_m), span[1].sup(&p.at_m)];
         }
         let sections = divide(&pieces, &mut patches);
+        let mut by_section = vec![vec![]; sections.len()];
+        for (i, p) in patches.iter().enumerate() {
+            by_section[p.section].push(i);
+        }
         let turned = hinge::tables(&pieces, &sections);
         let axis = (span[1] - span[0]).imax();
         let middle = 0.5 * (span[0] + span[1]);
@@ -334,6 +341,7 @@ impl Hull {
             pieces,
             patches,
             sections,
+            by_section,
             lost: BTreeSet::new(),
             nodes: empty(),
             turned,
@@ -465,7 +473,8 @@ impl Hull {
             let flow = direction(i);
             let from = self.sections[table.section].at_m;
             let mut out = [[0.; 6]; SUMS];
-            for p in &self.patches {
+            for &index in &self.by_section[table.section] {
+                let p = &self.patches[index];
                 if p.part == table.part && self.outside(p, &self.lost) {
                     let seen = Patch {
                         at_m: h.moved(p.at_m, angle),
@@ -481,12 +490,23 @@ impl Hull {
             out.map(|row| row.map(|v| v as f32))
         })
     }
-    fn node(&self, i: usize) -> &Node {
-        self.nodes[i].get_or_init(|| {
-            let sums = self.direct(direction(i));
-            sums.iter()
-                .map(|s| s.map(|row| row.map(|v| v as f32)))
-                .collect()
+    /// An isolated engine can tumble through hundreds of directions the
+    /// intact craft never sees. Fill only the requested section. Shadows
+    /// are still cast by all solids and sums follow the order in direct().
+    fn node(&self, i: usize, section: usize) -> &Pressure {
+        let cells =
+            self.nodes[i].get_or_init(|| self.sections.iter().map(|_| OnceLock::new()).collect());
+        cells[section].get_or_init(|| {
+            let mut sums = [[0.; 6]; SUMS];
+            let flow = direction(i);
+            let from = self.sections[section].at_m;
+            for &index in &self.by_section[section] {
+                let p = &self.patches[index];
+                if self.outside(p, &self.lost) {
+                    sums_of(p, flow, from, &mut sums, || self.clear(p, flow, &self.lost));
+                }
+            }
+            sums.map(|row| row.map(|v| v as f32))
         })
     }
     /// Fill every table entry now. Returns the number of bytes that it holds.
@@ -497,7 +517,10 @@ impl Hull {
                 let more: usize = turned
                     .map(|(h, k)| std::mem::size_of_val(self.turned_node(h, k, i)))
                     .sum();
-                std::mem::size_of_val(&**self.node(i)) + more
+                let fixed: usize = (0..self.sections.len())
+                    .map(|section| std::mem::size_of_val(self.node(i, section)))
+                    .sum();
+                fixed + more
             })
             .sum()
     }
@@ -612,7 +635,7 @@ impl Hull {
                         }
                     }
                 }
-                None => take(&self.node(node)[section], part),
+                None => take(self.node(node, section), part),
             }
         }
         let mut add = |sum: &[f64; 6], scale: f64, at: Vec3| {
@@ -1071,6 +1094,42 @@ fn divide(pieces: &[Piece], patches: &mut [Patch]) -> Vec<Section> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_section_is_lazy_and_matches_every_direct_sum_before_and_after_loss() {
+        // Overlapping, sliced hull sections, so losing one exposes faces
+        // and changes the shielding, while retaining all section numbers.
+        let blocks = (0..4)
+            .map(|i| Block {
+                id: i + 1,
+                pose: Pose::translation(i as f64 * 2.8, 0., 0.),
+                half_extents_m: Vec3::new(1.5, 1., 0.75),
+                form: None,
+                lifting: false,
+                hinge: None,
+            })
+            .collect();
+        let hull = Hull::compile(blocks).unwrap();
+        let compare = |h: &Hull| {
+            assert!(h.sections.len() > 3);
+            let last = h.sections.len() - 1;
+            h.node(2, last);
+            let cells = h.nodes[2].get().unwrap();
+            assert!(cells[last].get().is_some());
+            assert!(cells[..last].iter().all(|n| n.get().is_none()));
+            for i in (0..NODES).step_by(37).chain([2, NODES - 1]) {
+                let full = h.direct(direction(i));
+                for s in (0..h.sections.len()).rev() {
+                    let expected = full[s].map(|row| row.map(|v| v as f32));
+                    assert_eq!(*h.node(i, s), expected);
+                }
+            }
+        };
+        compare(&hull);
+        let loss = hull.lose(&BTreeSet::from([2]));
+        assert!(!loss.bared.is_empty());
+        compare(&hull.rebuilt(&loss));
+    }
 
     #[test]
     fn separated_foil_uses_only_its_planform_until_face_pressure_blends_in() {
