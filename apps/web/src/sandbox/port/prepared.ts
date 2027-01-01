@@ -2,10 +2,15 @@ import { terminals } from '../citykit/effluent/ports.ts'
 import { cross, dot, sub } from '../vessel/geometry'
 import { shellBuffers } from '../vessel/buffers'
 import { orderFittings } from '../visibility/islands'
+import type { Fixtures } from '../urban/fixtures'
 import type { Built } from '../view/slices'
 import type { Works } from './kit'
 
-export type Prepared = Built<typeof prepareWorks>
+export type Prepared = Built<typeof prepareWorks> & {
+  fixtures?: Fixtures
+  /** Local minima followed by maxima, measured on the uploaded positions. */
+  localBounds?: readonly [number, number, number, number, number, number]
+}
 
 /** Finish every physical and optical attribute before touching a scene.
  * A terminal assembly worker can hand these exact buffers to the renderer. */

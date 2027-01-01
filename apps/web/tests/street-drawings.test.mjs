@@ -6,6 +6,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { extractMinAndMax } from '@babylonjs/core/Maths/math.functions.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { finish } from '../src/sandbox/view/slices.ts'
@@ -27,6 +28,7 @@ const { drawStreet } = await import('../src/sandbox/view/streetModels.ts')
 const { paving } = await import('../src/sandbox/urban/pavement/courts.ts')
 const { Streets } = await import('../src/sandbox/urban/batches.ts')
 const { drawSection } = await import('../src/sandbox/urban/admiralty/drawing.ts')
+const { surveyFixtures } = await import('../src/sandbox/urban/fixtures.ts')
 const original = globalThis.self
 const worker = globalThis.self = {}
 try { await import('../src/sandbox/view/streetModels.worker.ts') } finally {
@@ -51,9 +53,16 @@ test('one live worker reproduces ordered facades, surveyed paving and terminal e
     worker.onmessage({ data: structuredClone(order) })
     const g = new Works()
     if (order.paving) paving(g, ...order.paving)
-    else if (order.section) finish(drawSection(g, order))
+    else if ('section' in order) finish(drawSection(g, order))
     else drawStreet(g, order)
-    assert.deepEqual(received, finish(prepareWorks(g, false, true)))
+    const expected = finish(prepareWorks(g, false, true))
+    if ('section' in order && order.level > 0) {
+      expected.fixtures = surveyFixtures(expected.data, expected.panel, expected.lamps)
+      const p = expected.data.position
+      const { minimum, maximum } = extractMinAndMax(p, 0, p.length / 3)
+      expected.localBounds = [...minimum.asArray(), ...maximum.asArray()]
+    }
+    assert.deepEqual(received, expected)
   }
 })
 
@@ -266,7 +275,16 @@ if (process.argv.includes('--dist')) {
       try { return [await draw('/assets/' + entry), await draw(url)] }
       finally { URL.revokeObjectURL(url) }
     }, { source: await independent('view/streetModels.worker.ts'), entry, orders })
-    for (const [i, data] of orders.entries())
+    for (const [i, data] of orders.entries()) {
       assert.ok(isDeepStrictEqual(actual[i], expected[i]), 'Different response for ' + JSON.stringify(data))
+      if ('section' in data && data.level > 0) {
+        assert.ok(actual[i].fixtures.rows.length > 0)
+        assert.equal(actual[i].localBounds.length, 6)
+      } else {
+        const part = actual[i].part ?? actual[i]
+        assert.equal(part.fixtures, undefined)
+        assert.equal(part.localBounds, undefined)
+      }
+    }
   })
 }
