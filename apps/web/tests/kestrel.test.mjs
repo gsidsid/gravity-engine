@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { fuelFraction, telemetry } from '../src/sandbox/avionics/telemetry.ts'
 import { flightMonitor, standardAlerts, sounding } from '../src/sandbox/avionics/alerts.ts'
 import { annunciator, alarmBus } from '../src/sandbox/avionics/chime.ts'
+import { paintWarnings } from '../src/sandbox/cockpit/warnings.ts'
 import { shapeApproach } from '../src/sandbox/avionics/approach.ts'
 import { orbitPoint, shapeOrbit, nextCircuit } from '../src/sandbox/avionics/orbit.ts'
 import { sample, trajectory, validate, vertices } from '../src/sandbox/maneuver/spline.ts'
@@ -121,6 +122,34 @@ test('acknowledging a later warning leaves an earlier one on its original timer'
   assert.equal(m.panel().find(w=>w.code==='jets').acknowledged,true)
   now=119_300
   assert.ok(m.panel().every(w=>!w.acknowledged))
+})
+
+test('the overhead lamp follows the sounding hazard when a silenced emergency overlaps a caution',()=>{
+  let now=0
+  const m=flightMonitor(standardAlerts,()=>now)
+  const approach={height:5,rate:-16,down:true}
+  const lines=()=>{
+    const labels=[]
+    paintWarnings({createLinearGradient(){return {addColorStop(){}}},fillRect(){},
+      fillText(text){labels.push(text)}},m.panel())
+    return labels
+  }
+  m.sample(sensors(approach))
+  assert.equal(code(m.panel()),'terrain')
+  m.silence(m.panel())
+  now=100
+  m.sample(sensors({...approach,fuel:620}))
+  now=350
+  assert.equal(code(m.panel()),'reserve')
+  assert.equal(m.panel()[0].code,'reserve')
+  assert.deepEqual(lines().slice(-2),['FUEL LOW','MUTED · PULL UP'])
+  assert.ok(lines().includes('CAUT'))
+  // Recheck the mute deadline even when no fresh telemetry arrives.
+  now=60_000
+  assert.equal(code(m.panel()),'terrain')
+  assert.equal(m.panel()[0].code,'terrain')
+  assert.deepEqual(lines().slice(-2),['PULL UP','FUEL LOW'])
+  assert.ok(lines().includes('WARN'))
 })
 
 test('a pull-up command appears immediately, stays readable and can be silenced during a gap',()=>{

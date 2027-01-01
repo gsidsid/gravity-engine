@@ -1,6 +1,6 @@
 import { Fuel } from 'lucide-react'
 import { pretty, rangeLabel } from '../simulation/schema'
-import type { Warnings } from './alerts'
+import { warningLabel, type Warnings } from './alerts'
 import type { FlightData } from './telemetry'
 import './status.css'
 
@@ -33,7 +33,7 @@ export function FlightReadout({ data, local, cockpit, alerts, silence }: Readout
       <div className="flight-alerts" data-urgent={urgent} data-muted={muted} data-clear={!!alerts[0].cleared}>
         <b aria-hidden="true">Master<br/>{urgent?'Warn':'Caut'}</b>
         <div role="status" aria-live={urgent ? 'assertive' : 'polite'} aria-atomic>
-          {alerts.map(w => <span key={w.code} data-warning={w.code}>{w.cleared?'Clear · ':''}{w.title}</span>)}
+          {alerts.map(w => <span key={w.code} data-warning={w.code}>{warningLabel(w,!muted)}</span>)}
         </div>
         <button type="button" onClick={silence} title={action+' (Y) · '+alerts.map(w=>w.title).join(' · ')}
           aria-label={action} aria-keyshortcuts="Y" aria-pressed={muted}>

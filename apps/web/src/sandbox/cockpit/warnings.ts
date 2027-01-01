@@ -1,11 +1,11 @@
-import type { Warnings } from '../avionics/alerts.ts'
+import { warningLabel, type Warnings } from '../avionics/alerts.ts'
 
 /** Second row of the overhead texture, in the same six 192 × 112 units
  * as the rockers. Only repainted as the warning state changes. */
 export function paintWarnings(ctx:CanvasRenderingContext2D,alerts:Warnings){
   const first=alerts[0],pending=alerts.some(w=>!w.acknowledged)
   const urgent=first?.urgent
-  const lamp=!first||first.cleared?'#708093':!pending?'#ebb786':urgent?'#ff6340':'#ffb54a'
+  const lamp=!first||first.cleared?'#708093':first.acknowledged?'#ebb786':urgent?'#ff6340':'#ffb54a'
   ctx.fillStyle='#090f17'
   ctx.fillRect(0,0,1152,112)
   ctx.textAlign='center'
@@ -20,7 +20,7 @@ export function paintWarnings(ctx:CanvasRenderingContext2D,alerts:Warnings){
     ctx.fillRect(x+7,down?8:4,178,3)
   }
   key(0,true)
-  const lit=!!first&&!first.cleared&&pending
+  const lit=!!first&&!first.cleared&&!first.acknowledged
   if(lit){
     ctx.fillStyle=ctx.shadowColor=urgent?'#a72a13':'#925009'
     ctx.shadowBlur=16
@@ -50,11 +50,12 @@ export function paintWarnings(ctx:CanvasRenderingContext2D,alerts:Warnings){
   ctx.fillStyle=ctx.shadowColor=colour
   ctx.shadowBlur=lit?7:0
   ctx.font='bold '+(second?'40':'49')+'px monospace'
-  const label=(w:typeof first)=>(w.cleared?'CLEAR · ':'')+w.title.toUpperCase()
+  const label=(w:typeof first)=>warningLabel(w,pending).toUpperCase()
   ctx.fillText(label(first),576,second?46:73,728)
   if(second){
     ctx.font='bold 31px monospace'
-    ctx.fillStyle=second.urgent&&!second.acknowledged?'#ff987a':'#efcda1'
+    if(second.acknowledged||second.cleared)ctx.shadowBlur=0
+    ctx.fillStyle=second.cleared?'#91a2af':second.acknowledged?'#9ebdbd':second.urgent?'#ff987a':'#efcda1'
     ctx.fillText(label(second)+(alerts.length>2?'  +'+(alerts.length-2):''),576,89,728)
   }
 }

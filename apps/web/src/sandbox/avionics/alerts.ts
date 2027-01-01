@@ -43,6 +43,13 @@ export type Warning = {
 }
 export type Warnings = readonly Warning[]
 export const sounding = (list: Warnings) => list.find(w => !w.acknowledged && !w.quiet)
+export const warningLabel = (w: Warning, mixed: boolean) =>
+  (w.cleared ? 'Clear · ' : mixed && w.acknowledged ? 'Muted · ' : '') + w.title
+
+// The top line and the tone identify the same hazard. Acknowledged
+// emergencies still precede information such as an ordinary landing cue.
+const priority = (w: Warning) => w.cleared ? 5 : w.quiet ? 4 :
+  (w.acknowledged ? 2 : 0) + (w.urgent ? 0 : 1)
 
 const identity=(w:Pick<Warning,'code'|'title'>)=>w.code==='damage'?w.title:w.code
 const family=(code:WarningCode)=>code.startsWith('sea')||code.startsWith('shoal')?'sea':
@@ -97,8 +104,6 @@ function panelLamps(){
         shown.push(lamp.reading)
       }else shown.push({...lamp.reading,cleared:true,quiet:true,urgent:false})
     }
-    const priority=(w:Warning)=>w.cleared?5:w.urgent?(w.acknowledged?1:0):w.quiet?4:w.acknowledged?3:2
-    shown.sort((a,b)=>priority(a)-priority(b))
     if(shown.length!==display.length||shown.some((w,i)=>w!==display[i]))display=shown
     return display
   }
@@ -159,7 +164,10 @@ export function flightMonitor(policy = standardAlerts,clock=()=>performance.now(
       for(const [id,until] of mutedUntil)if(until<=now)mutedUntil.delete(id)
       nextExpiry=Math.min(...mutedUntil.values())
       lastPanel=rows
-      indication=refresh(rows,now)
+      // Mutes can expire with no sensor update, including on pause.
+      // Keep the latch in sensor order across acknowledgement changes.
+      const visible=refresh(rows,now)
+      indication=visible.length<2?visible:[...visible].sort((a,b)=>priority(a)-priority(b))
     }
     return indication
   }
