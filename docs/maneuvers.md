@@ -24,9 +24,9 @@ The local chart accepts 12 points with speeds up to 1,200 m/s. A surface forecas
 
 On a surface flight, press **M** or scroll out and select a visible spot on the globe. Return to flight for true bearing, surface distance and a nose-relative arrow. The waypoint rotates with the planet and never takes over steering. Clear it from the display. Restarting or restoring a checkpoint clears the mark and unfinished guidance.
 
-Use the cockpit systems panel or **G** for gear, **B** for braking, **J** for flight mode, **L** for lights and **N** for reaction jets. **I** and **K** command vertical motion. The gear takes time to travel and locks near the ground. The wheels follow the landing struts. There is no taxi model.
+Use the cockpit switches or **G** for gear, **B** for braking, **J** for flight mode, **L** for lights and **N** for reaction jets. **I** and **K** command vertical motion. The gear takes time to travel and locks near the ground. On a runway steer with **A** and **D** and brake with **B**. See [landing and saving](sandbox.md#landing-and-saving) for runway and water approaches.
 
-The flight strip shows main fuel against tank capacity and the separate jet reserve. Missions can begin with a partial load. Low and critical warnings start at 15% and 5%. Low altitude, gear, lift and terrain warnings use the current vehicle and measured clearance. Press **Y** or use the bell to silence current alarms or rearm them. New hazards, escalation and hazards that clear and return can sound again. A gentle, gear-down flare keeps the low altitude indication quiet. Sound also follows pause and the instrument menu’s mute switch.
+The flight strip shows main fuel against tank capacity and the separate RCS reserve. Missions can begin with a partial load. Low and critical warnings start at 15% and 5%. Low altitude, gear, lift and terrain warnings use the current vehicle and measured clearance. In the cockpit press **Y** or select **Silence** on the overhead panel. The current warnings stay quiet for one real minute, including recurrences. Press again to rearm. New hazards and escalations can still sound. A gentle, gear-down flare keeps the low altitude indication quiet. Sound also follows pause and the instrument menu’s mute switch.
 
 ## Fit another cockpit
 

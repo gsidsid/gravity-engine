@@ -24,6 +24,33 @@ const { measuredFace, fittings } = await import('../src/sandbox/port/fenestratio
 const { dot, sub } = await import('../src/sandbox/vessel/geometry.ts')
 hooks.deregister()
 
+test('wall runs and projecting fittings emerge continuously at their own approach distances',()=>{
+  const face={ id:tile.glazing, width:24,height:12 }
+  function parts(distance){
+    const result={}
+    fittings(face,distance,(kind,x,y,z,w,h,d)=>{result[kind]??={x,y,z,w,h,d}})
+    return result
+  }
+  const full=parts(0)
+  assert.deepEqual(parts(40),full)
+  for(const [part,limit,band] of [['jamb',155,46],['ledge',155,46],['anchor',61,19],['rib',61,19]]){
+    let last=full[part].d
+    for(let d=limit-band;d<=limit;d++){
+      const view=parts(d)[part]
+      if(view){
+        assert.equal(view.x,full[part].x)
+        assert.equal(view.y,full[part].y)
+        if(part==='jamb')assert.equal(view.h,12)
+        if(part==='ledge')assert.equal(view.w,24.012)
+      }
+      const depth=view?.d??0
+      assert.ok(depth<=last&&last-depth<.08*full[part].d)
+      last=depth
+    }
+    assert.equal(last,0)
+  }
+})
+
 // Independent exhaustive selection. Compare actual instance matrices so
 // changing the order of equal-distance faces also trips the test.
 function reference(eye, faces) {

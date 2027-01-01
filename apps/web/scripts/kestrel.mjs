@@ -1,5 +1,6 @@
 // Browser smoke and interaction checks. Run with Node 24 after tools/wasm.sh.
 // Optional GRAVITY_URL points at an existing local Vite server.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -9,7 +10,7 @@ import { checkWaypoints } from './waypoint-checks.mjs'
 
 const out=resolve(process.argv[2]??'artifacts/kestrel')
 const selection=process.argv.slice(3)
-const cases=['cockpit','alarms','land','orbit','layout','map']
+const cases=['cockpit','switches','alarms','land','orbit','layout','map']
 for (const name of selection) assert.ok(cases.includes(name),'Unknown check: '+name)
 const enabled=name=>!selection.length||selection.includes(name)
 await mkdir(out,{recursive:true})
@@ -25,7 +26,7 @@ try{
   }
   const url=process.env.GRAVITY_URL??server.resolvedUrls.local[0]
   const desktop={width:1440,height:900}
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio']})
+  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio', ...webGPUArgs()]})
   const page=await browser.newPage({viewport:desktop, reducedMotion:'reduce'})
   page.setDefaultTimeout(Number(process.env.GRAVITY_TIMEOUT??90000))
   const errors=[]
@@ -36,9 +37,21 @@ try{
   // audio context in place and mute only at the browser device.
   await page.addInitScript(()=>{
     const start = OscillatorNode.prototype.start
+    const connect = AudioNode.prototype.connect
+    const path = new WeakMap()
+    AudioNode.prototype.connect=function(node,...args){
+      path.set(this,node)
+      return connect.call(this,node,...args)
+    }
     window.tones=[]
     OscillatorNode.prototype.start=function(...args){
       window.tones.push(this.frequency.value)
+      if(this.frequency.value===660){
+        const filter=path.get(path.get(this)),bus=path.get(filter)
+        if(filter instanceof BiquadFilterNode&&bus instanceof GainNode){
+          window.alarmPath=()=>({cutoff:filter.frequency.value,amount:bus.gain.value})
+        }
+      }
       return start.call(this,...args)
     }
   })
@@ -92,6 +105,10 @@ try{
     await wait('fuel',fixture.craft.fuel_kg.toFixed(6))
     await wait('gear',fixture.systems.gear.toFixed(4))
     await wait('status','Paused')
+    // A restored physics sample can precede the new device frame. Wait
+    // for the same input gate a pilot sees before sending any shortcuts.
+    await page.locator('#space[data-state=ready]').waitFor()
+    await page.locator('.hud:not([inert])').waitFor()
   }
   const levelFixture=(data,fuel,height,rate=0,down=true)=>{
     const next=structuredClone(data), r=6371000+height
@@ -104,6 +121,80 @@ try{
     return next
   }
   try {
+    if (enabled('switches')) {
+      await open()
+      await wait('status','Paused')
+      const names=['Toggle level attitude','Toggle altitude hold','Toggle RCS jets','Toggle velocity brake','Toggle landing gear','Toggle landing lights']
+      const reachable=async()=>{for(const name of [...names,'Flight systems'])await usable(name)}
+      const flip=async(name,shortcut)=>{
+        const el=button(name), before=await el.getAttribute('aria-pressed')
+        const selected=async v=>page.locator('[aria-label="'+name+'"][aria-pressed="'+v+'"]').waitFor()
+        await click(name)
+        await selected(before==='true'?'false':'true')
+        if(shortcut)await key(shortcut)
+        else await click(name)
+        await selected(before)
+      }
+      await page.locator('main[data-overhead]').waitFor()
+      await reachable()
+      const attitude=await field('attitude'),fuel=await field('fuel'),trim=await field('rcs')
+      const home=await button(names[0]).boundingBox()
+      await page.mouse.move(715,443)
+      await page.mouse.down()
+      await page.mouse.move(800,470,{steps:8})
+      await page.mouse.up()
+      await page.locator('main[data-overhead][data-looking]').waitFor()
+      await reachable()
+      const turned=await button(names[0]).boundingBox()
+      assert.ok(Math.abs(turned.x-home.x)>25,'glance must move the physical key')
+      await shot('overhead-look')
+      for(const [index,shortcut] of ['u','o','n','b','g','l'].entries())await flip(names[index],shortcut)
+      // Confirm actual keyboard focus, Space and Enter don't bleed into
+      // the manual or sustained engine controls, even while paused.
+      await button(names[0]).focus()
+      await key('Tab')
+      assert.ok(await button(names[1]).evaluate(el=>el===document.activeElement))
+      const selected=await field('hold')
+      await key('Space')
+      await wait('hold',selected==='true'?'false':'true')
+      await key('Enter')
+      await wait('hold',selected)
+      assert.equal(await field('status'),'Paused')
+      assert.equal(await field('latched'),'false')
+      await key('f')
+      await page.locator('main[data-overhead]:not([data-looking])').waitFor()
+      const reset=await button(names[0]).boundingBox()
+      assert.ok(Math.abs(reset.x-home.x)<1,'recenter restores the plate')
+      await click('Cockpit')
+      await wait('band','ship')
+      await reachable()
+      await flip(names[0])
+      await flip(names[2],'n')
+      await shot('exterior-switches')
+      for(const [width,height] of [[1024,768],[844,390],[390,844],[360,760]]){
+        await page.setViewportSize({width,height})
+        await settle()
+        await reachable()
+        if(width===390)await shot('switches-mobile')
+      }
+      await click('Cockpit')
+      await wait('band','cockpit')
+      await reachable()
+      await flip(names[1])
+      await flip(names[5],'l')
+      assert.equal(await field('attitude'),attitude)
+      assert.equal(await field('fuel'),fuel)
+      assert.equal(await field('rcs'),trim)
+      await page.setViewportSize(desktop)
+      await page.goto(new URL('sandbox.html?start=landed&at=-10.5883,-99.8597,0&heading=255&weather=98&time=12:45',url).href,{waitUntil:'domcontentloaded'})
+      await page.locator('#space[data-state=ready]').waitFor()
+      await usable('Lift off')
+      assert.ok(await button(names[4]).isDisabled(),'parked gear cannot retract')
+      await flip(names[5],'l')
+      await flip(names[2],'n')
+      await shot('parked-lights')
+      console.log('Overhead controls, head look, exterior, mobile and parked switches passed')
+    }
     if (enabled('cockpit')) {
       await open()
       await wait('status','Paused')
@@ -120,8 +211,8 @@ try{
       await key('b')
       await wait('brake','true')
       await click('Flight systems')
-      for (const name of ['Landing gear','Altitude hold','Climb','Descend','Approach lights']) await usable(name)
-      await click('Approach lights')
+      for (const name of ['Landing gear','Altitude hold','Climb','Descend','Landing lights']) await usable(name)
+      await click('Landing lights')
       await wait('lit','false')
       await click('Close flight systems')
       await key('l')
@@ -140,7 +231,7 @@ try{
       await page.keyboard.up('Alt')
       await page.waitForFunction(x=>document.querySelector('[aria-label="Scan radius"]').innerText!==x,r0)
       assert.equal(await field('view'),'local')
-      for(let i=0;i<6;i++)await page.mouse.wheel(0,120)
+      for(let i=0;i<4;i++)await page.mouse.wheel(0,120)
       await wait('band','cockpit')
       await wait('view','flight')
       assert.equal(await field('clock'),'0.00000')
@@ -150,15 +241,33 @@ try{
       await open()
       const snap=await save()
       await restore(levelFixture(snap,570,26))
-      await page.locator('[data-warning=reserve]').waitFor()
-      await page.locator('[data-warning=low]').waitFor()
-      await click('Cockpit')
-      await wait('band','cockpit')
-      await shot('low-fuel')
+      await wait('band','ship')
+      assert.equal(await page.locator('.flight-alerts').count(),0)
+      await key('y')
       assert.equal(await page.evaluate(()=>window.tones.filter(v=>v===660).length),0)
       await click('Resume flight')
       await page.waitForFunction(()=>window.tones.includes(660)&&window.tones.includes(440))
+      await page.waitForFunction(()=>window.alarmPath?.().cutoff<1000)
+      const outside=await page.evaluate(()=>window.alarmPath())
+      assert.ok(outside.amount>0&&outside.amount<.12)
+      await click('Cockpit')
+      await wait('band','cockpit')
+      await page.waitForFunction(()=>window.alarmPath().cutoff>5000&&window.alarmPath().amount>1)
+      const inside=await page.evaluate(()=>window.alarmPath())
+      assert.ok(inside.amount>10*outside.amount)
+      console.log('Alarm bus, exterior and cockpit',outside,inside)
+      await page.locator('[data-warning=reserve]').waitFor({state:'attached'})
+      await page.locator('[data-warning=low]').waitFor({state:'attached'})
+      await usable('Silence alarms')
+      await shot('low-fuel')
       await click('Silence alarms')
+      await page.locator('.flight-alerts[data-muted=true]').waitFor()
+      await click('Cockpit')
+      await wait('band','ship')
+      assert.equal(await page.locator('.flight-alerts').count(),0)
+      await key('y')
+      await click('Cockpit')
+      await wait('band','cockpit')
       await page.locator('.flight-alerts[data-muted=true]').waitFor()
       await key('v')
       await wait('view','local')
@@ -172,15 +281,18 @@ try{
       await key('y')
       await page.locator('.flight-alerts[data-muted=true]').waitFor()
       await restore(levelFixture(snap,1100,21,-14,false))
-      await page.locator('[data-warning=terrain]').waitFor()
       await click('Cockpit')
       await wait('band','cockpit')
+      await page.locator('[data-warning=terrain]').waitFor({state:'attached'})
+      await usable('Silence alarms')
       await shot('terrain-alert')
       await click('Resume flight')
       await page.waitForFunction(()=>window.tones.includes(1175)&&window.tones.includes(848))
       await key('p')
       await restore(levelFixture(snap,220,55))
-      await page.locator('[data-warning=critical]').waitFor()
+      await click('Cockpit')
+      await wait('band','cockpit')
+      await page.locator('[data-warning=critical]').waitFor({state:'attached'})
       await click('Instruments')
       await click('Mute sound')
       await key('Escape')

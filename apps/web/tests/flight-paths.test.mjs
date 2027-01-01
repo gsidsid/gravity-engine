@@ -64,6 +64,26 @@ test('the vertical routes reach their advertised altitude at the requested speed
   for (const p of hold) close(length(p, hold[0]), 0)
 })
 
+test('a low pass descends from a high arrival to the measured surface while keeping the start, speed and roof clearance', () => {
+  for (const speed of [160, 535]) {
+    const profile = 'contour'
+    const path = course({ seed: 68341, speed, rate: 30, steps: 300, profile })
+    assert.ok(path.every(p => p.up === 0))
+    const ground = () => 115
+    const roofs = path.map((_, i) => i === 190 ? 206 : -Infinity)
+    const planned = followSurvey(path, ground, 545, speed, 45, roofs, true)
+    close(planned[0].up, 0)
+    close(545 + planned[190].up - roofs[190], 45)
+    close(545 + planned.at(-1).up - ground(), 45)
+    for (let i = 1; i < planned.length; i++) {
+      const a=planned[i-1], b=planned[i]
+      close(length(a, b), speed * (b.seconds - a.seconds))
+      assert.ok(545 + b.up >= ground() + 45 - 1e-6)
+      assert.ok(Math.abs(b.up - a.up) <= .58 * speed / 30 + 1e-6)
+    }
+  }
+})
+
 test('followSurvey raises both sides of a ridge once, keeping time and the first pose', () => {
   const path = Array.from({ length: 25 }, (_, i) => ({ east: i * 10, south: 0, up: 0, seconds: i }))
   let calls = 0
@@ -181,6 +201,39 @@ const f1 = {
   },
 }
 const readers = { structures, urbanStructures, address, building }
+
+// The surveyed tower beside Range 04's R3 terraces reaches 608 m.
+for (const [stand, x, leg] of [['R3-A', -2136, 37], ['R3-C', -2060, 58]])
+  test(stand + ' clears the departure tower without teleporting or increasing 3D speed', () => {
+    const path = course({ seed: 68341, steps: 300, speed: 160, profile: 'contour' })
+    const site = { base: 384, central: [[-2234, -1037, 24, 50, 224]], districts: [] }
+    const { roofs, segments } = routeObstacles(path, [x, -735], site, readers)
+    const start = 371.75, ground = () => 180, margin = 45
+    const plan = followSurvey(path, ground, start, 160, margin, roofs, true)
+    const old = followSurvey(path, ground, start, 160, margin, roofs)
+    assert.equal(segments.findIndex(Number.isFinite), leg)
+    assert.ok(start + old[leg - 1].up < segments[leg])
+    assert.deepEqual(plan[0], path[0])
+    close(start + plan[leg - 1].up - segments[leg], margin)
+    close(start + plan.at(-1).up, ground() + margin)
+    for (let i = 1; i < plan.length; i++) {
+      const a = plan[i - 1], b = plan[i]
+      assert.equal(b.east, path[i].east)
+      assert.equal(b.south, path[i].south)
+      close(length(a, b), 160 * (b.seconds - a.seconds))
+      assert.ok(start + Math.min(a.up, b.up) >= segments[i] + margin - 1e-6)
+    }
+  })
+
+test('an unavoidable first segment remains a failed margin, even in contour mode', () => {
+  const path = course({ seed: 68341, steps: 8, speed: 160, profile: 'contour' })
+  const site = { base: 384, central: [[0, 0, 24, 50, 224]], districts: [] }
+  const { roofs, segments } = routeObstacles(path, [0, 0], site, readers)
+  const plan = followSurvey(path, () => 180, 371.75, 160, 45, roofs, true)
+  assert.deepEqual(plan[0], path[0])
+  assert.ok(371.75 + Math.min(plan[0].up, plan[1].up) < segments[1])
+})
+
 for (const speed of [535, 2140]) test(`an orbital pass at ${speed} m/s clears the F1 city without hiding its historical collision`, () => {
   const path = course({ seed: 68341, steps: 1250, speed, profile: 'orbit' })
   const origin = [838, -2115], altitude = 505, margin = 150
@@ -443,38 +496,65 @@ test('chase grid uses the active chart under the lens independently of contact u
   assert.equal(surfaceClearance(600, 550), 50)
 })
 
-test('flight GPU timer follows the original frame, bounds its queue and discards disjoint samples', () => {
-  let available = false, disjoint = false, active, disposed = 0
-  const ext = {TIME_ELAPSED_EXT:1, GPU_DISJOINT_EXT:2}
-  const gl = {
-    QUERY_RESULT_AVAILABLE:3, QUERY_RESULT:4, getExtension:()=>ext,
-    createQuery:()=>({}), deleteQuery:()=>disposed++,
-    beginQuery:(_,q)=>{assert.ok(!active); active=q},
-    endQuery:()=>{assert.ok(active); active=null},
-    getParameter:()=>disjoint,
-    getQueryParameter:(_,key)=>{
-      if(key===3)return available
-      assert.equal(key,4)
-      assert.ok(available && !disjoint)
-      return 3750000
+test('WebGPU timestamps follow submitted frames, bound backlog and reject reversed stamps', async () => {
+  const open = Function('GPUBufferUsage','GPUMapMode','return (' + flightTimer.toString() + ')')(
+    {QUERY_RESOLVE:1,COPY_SRC:2,MAP_READ:4,COPY_DST:8}, {READ:1})
+  let disposed = 0, submitted = false, reversed = false
+  const after = [], boundaries = []
+  const device = {
+    features: new Set(['timestamp-query']),
+    createShaderModule: ({code}) => code,
+    createComputePipeline: ({compute}) => compute.module,
+    createQuerySet: () => ({destroy(){disposed++}}),
+    createBuffer: () => ({
+      async mapAsync(){assert(submitted)},
+      getMappedRange(){return new BigUint64Array([5000000n,reversed?0n:8750000n]).buffer},
+      unmap(){},destroy(){disposed++},
+    }),
+  }
+  const engine = {
+    _device:device, _endCurrentRenderPass(){},
+    onEndFrameObservable:{addOnce(fn){after.push(fn)}},
+    _renderEncoder:{
+      beginComputePass({timestampWrites}){
+        boundaries.push(timestampWrites.beginningOfPassWriteIndex??timestampWrites.endOfPassWriteIndex)
+        let marked = false
+        return {
+          setPipeline(code) { assert.match(code, /@compute/) },
+          dispatchWorkgroups(n) { marked = n === 1 },
+          end() { assert.ok(marked) },
+        }
+      },
+      resolveQuerySet(){},copyBufferToBuffer(){},
     },
   }
+  const submit = async () => {
+    submitted = true
+    for(const fn of after.splice(0))fn()
+    await new Promise(resolve => setImmediate(resolve))
+    submitted = false
+  }
   const report={}, first={}, second={}, third={}
-  const timer=flightTimer(gl,report,1)
+  const timer=open(engine,report,1)
   timer.begin();timer.end(first)
   timer.begin();timer.end(second)
   assert.equal(report.skipped,1)
   assert.equal(first.gpuMs,undefined)
-  available=true;timer.begin();timer.end(third)
+  assert.equal(report.outstanding,1)
+  await submit()
   assert.equal(first.gpuMs,3.75)
   assert.equal(second.gpuMs,undefined)
-  disjoint=true;timer.begin();timer.end({})
+  reversed=true
+  timer.begin();timer.end(third)
+  const closed=timer.close()
+  await submit()
+  await closed
   assert.equal(third.gpuMs,undefined)
-  disjoint=available=false;timer.close()
-  assert.equal(disposed,2)
-  assert.deepEqual(report,{supported:true,measured:1,invalid:1,outstanding:1,skipped:1})
+  assert.deepEqual(boundaries,[0,1,0,1])
+  assert.equal(disposed,3)
+  assert.deepEqual(report,{supported:true,measured:1,invalid:1,outstanding:0,skipped:1})
   const missing={}
-  assert.equal(flightTimer({getExtension:()=>null},missing),undefined)
+  assert.equal(flightTimer({_device:{features:new Set()}},missing),undefined)
   assert.equal(missing.supported,false)
 })
 

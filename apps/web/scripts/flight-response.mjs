@@ -1,6 +1,6 @@
 // Browser instrumentation for propulsion-response.mjs. The comparison is over
 // one actual draw on the production target, before later passes and HUD layers.
-// Deliberate readback stalls make this unsuitable for performance measurements.
+// Diagnostic pass splits and readbacks make this unsuitable for timing runs.
 export function contribution(before, after, width, height) {
   if (before.length !== width * height * 4 || after.length !== before.length)
     throw Error('Expected equal RGBA targets')
@@ -42,126 +42,121 @@ function observe(pixels, contribution, changed) {
   const maps = (window.flightMaps = {})
   const currents = (window.airCurrents = {})
   const litLayer = new WeakMap()
-  const shader = new WeakMap(),
-    program = new WeakMap(),
-    current = new WeakMap()
-  const gl = WebGL2RenderingContext.prototype
-  let frame = 0,
-    armed = new Set()
+  const observed = new WeakSet(), programs = new WeakMap()
+  let frame = 0, armed = new Set()
   if (pixels) {
-    requestAnimationFrame(function next() {
-      frame++
-      requestAnimationFrame(next)
-    })
-    window.inspectFlight = (keys) => {
+    window.inspectFlight = keys => {
       armed = new Set(keys)
       const start = frame
-      window.measured = () =>
-        keys.every((key) => proof[key]?.samples.length >= 2) || frame - start >= 120
+      window.measured = () => keys.every(key => proof[key]?.samples.length >= 2 || proof[key]?.error) ||
+        frame - start >= 120
     }
   }
-  function listen(key, read) {
-    const original = gl[key]
-    gl[key] = function (...args) {
-      const result = original.apply(this, args)
-      read(this, ...args)
-      return result
-    }
-  }
-  listen('shaderSource', (_, handle, source) => {
-    const kind =
-      source.includes('vRun') && source.includes('hullReveal')
-        ? 'plume'
-        : source.includes('vanes') &&
-            source.includes('phase,face,reach') &&
-            source.includes('power')
-          ? 'lift'
-          : source.includes('bodyAt') && source.includes('flameLight')
-            ? 'cloud'
-            : source.includes('vLong') && source.includes('vShow')
-              ? 'grit'
-              : source.includes('launch.w') && source.includes('mist') && source.includes('opacity')
-                ? 'spray'
-                : pixels && source.includes('dropFall') && source.includes('airPlace')
-                  ? 'weather'
-                  : pixels && source.includes('weatherDrift')
-                    ? 'weatherDrift'
-                    : pixels && source.includes('creepWind') && source.includes('dustTone')
-                      ? 'dust'
-                      : undefined
-    // On capable GPUs a volume carries the lifted soil instead of individual puffs.
-    // Only its composite can prove that it changed the visible picture.
-    if (source.includes('bodyMap') && source.includes('surfaceGuide') && source.includes('flameLight'))
-      shader.set(handle, 'layerLight')
-    else if (source.includes('sampler2D cloud;') && source.includes('body(c.rgb/c.a,c.a)'))
-      shader.set(handle, 'layerOver')
-    else if (kind) shader.set(handle, kind)
-  })
-  listen('attachShader', (_, p, h) => {
-    if (shader.has(h)) program.set(p, { p, kind: shader.get(h) })
-  })
-  listen('useProgram', (ctx, p) => current.set(ctx, program.get(p)))
 
-  // Do not change the engine's framebuffer, pixel-store state or buffers.
-  function target(ctx) {
-    const [x, y, width, height] = ctx.getParameter(ctx.VIEWPORT)
-    const read = ctx.getParameter(ctx.READ_FRAMEBUFFER_BINDING)
-    if (
-      read !== ctx.getParameter(ctx.DRAW_FRAMEBUFFER_BINDING) ||
-      (read && ctx.getParameter(ctx.SAMPLES)) ||
-      ctx.getParameter(ctx.PIXEL_PACK_BUFFER_BINDING)
-    )
-      throw Error('Cannot sample this target without changing renderer state')
-    const type = ctx.getParameter(ctx.IMPLEMENTATION_COLOR_READ_TYPE)
-    if (
-      ctx.getParameter(ctx.IMPLEMENTATION_COLOR_READ_FORMAT) !== ctx.RGBA ||
-      ![ctx.UNSIGNED_BYTE, ctx.FLOAT, ctx.HALF_FLOAT].includes(type)
-    )
-      throw Error('Unsupported color attachment')
-    function capture() {
-      const data =
-        type === ctx.UNSIGNED_BYTE
-          ? new Uint8Array(width * height * 4)
-          : type === ctx.FLOAT
-            ? new Float32Array(width * height * 4)
-            : new Uint16Array(width * height * 4)
-      ctx.readPixels(x, y, width, height, ctx.RGBA, type, data)
-      return type === ctx.HALF_FLOAT ? new Float16Array(data.buffer) : data
+  function classify(effect) {
+    if (programs.has(effect)) return programs.get(effect)
+    // Use the compiled bindings. Source text can be stripped by Babylon or
+    // rewritten by shader migration. "ground" must be an actual uniform to
+    // distinguish the jet body from the illuminated pool below the ship.
+    const block = effect._pipelineContext.uniformBuffer
+    const has = (...names) => names.every(name => block?.has(name))
+    const attrs = (...names) => names.every(name => effect.getAttributesNames().includes(name))
+    const samples = (...names) => names.every(name => effect.getSamplers().includes(name))
+    const kind = has('box', 'command', 'hullReveal', 'small', 'gas', 'air') ? 'plume'
+      : has('vanes', 'power', 'hullReveal', 'ground') ? 'lift'
+      : has('flameLight') && samples('bodyMap', 'surfaceGuide') ? 'layerLight'
+      : samples('cloud') ? 'layerOver'
+      : has('flameLight') && attrs('place', 'state', 'motion') ? 'cloud'
+      : has('pixel', 'sunLight', 'skyLight') && attrs('place', 'tone', 'motion') ? 'grit'
+      : has('origin', 'air') && attrs('launch', 'carried', 'impulse') ? 'spray'
+      : pixels && has('dropFall', 'airPlace') ? 'weather'
+      : pixels && has('weatherDrift') ? 'weatherDrift'
+      : pixels && has('creepWind', 'dustTone') ? 'dust'
+      : undefined
+    const item = kind && { kind }
+    programs.set(effect, item)
+    return item
+  }
+
+  // This diagnostic has exclusive access to two copies before and after a
+  // single Babylon draw. Ending the render pass makes its target copyable.
+  // Babylon resumes with loadOp=load. No extra frame or draw is replayed.
+  function target(engine) {
+    const current = engine._currentRenderTarget
+    const texture = current ? current.texture?._hardwareTexture?.underlyingResource : engine._context.getCurrentTexture()
+    if (!texture || texture.sampleCount !== 1 || !(texture.usage & GPUTextureUsage.COPY_SRC))
+      throw Error('The effect has no copyable WebGPU colour attachment')
+    const { width, height, format } = texture
+    const bytes = { rgba8unorm: 1, bgra8unorm: 1, rgba16float: 2, rgba32float: 4 }[format]
+    if (!bytes) throw Error('Unsupported effect colour attachment ' + format)
+    const row = width * 4 * bytes, stride = Math.ceil(row / 256) * 256, span = height * stride
+    const buffer = engine._device.createBuffer({
+      label: 'Flight • effect evidence', size: span * 2, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    })
+    function copy(offset) {
+      engine._endCurrentRenderPass()
+      engine._renderEncoder.copyTextureToBuffer({ texture }, { buffer, offset, bytesPerRow: stride }, [width, height])
     }
-    const before = capture()
-    return () => {
-      const after = capture()
-      const metrics = contribution(before, after, width, height)
-      // This image depicts where the effect contributes. It is normalized to
-      // its own peak. Energy and peak in the JSON retain the actual strength.
-      function png() {
-        const canvas = document.createElement('canvas')
-        canvas.width = width
-        canvas.height = height
-        const pen = canvas.getContext('2d'),
-          image = pen.createImageData(width, height)
-        const factor = (type === ctx.UNSIGNED_BYTE ? 1 / 255 : 1) / metrics.peak
-        for (let i = 0; i < before.length; i += 4) {
-          const dst = 4 * width * (height - 1 - Math.floor(i / (4 * width))) + (i % (4 * width))
-          for (let c = 0; c < 3; c++)
-            image.data[dst + c] = 255 * Math.sqrt(Math.abs(after[i + c] - before[i + c]) * factor)
-          image.data[dst + 3] = 255
+    // Resolve a pending lazy clear before taking the baseline.
+    engine._getRenderPassForDraw()
+    copy(0)
+    return async () => {
+      copy(span)
+      try {
+        await new Promise(done => engine.onEndFrameObservable.addOnce(done))
+        await buffer.mapAsync(GPUMapMode.READ)
+        const data = new Uint8Array(buffer.getMappedRange())
+        function plane(offset) {
+          const out = new Uint8Array(row * height)
+          for (let i = 0; i < height; i++) {
+            const at = offset + i * stride
+            out.set(data.subarray(at, at + row), (current ? i : height - i - 1) * row)
+          }
+          if (format === 'bgra8unorm') {
+            for (let i = 0; i < out.length; i += 4) {
+              const b = out[i]
+              out[i] = out[i + 2]
+              out[i + 2] = b
+            }
+          }
+          return bytes === 1 ? out : bytes === 2 ? new Float16Array(out.buffer) : new Float32Array(out.buffer)
         }
-        pen.putImageData(image, 0, 0)
-        return canvas.toDataURL().split(',')[1]
-      }
-      return { metrics, png }
+        const before = plane(0), after = plane(span)
+        const metrics = contribution(before, after, width, height)
+        // This image depicts where the effect contributes. It is normalized to
+        // its own peak. Energy and peak in the JSON retain the actual strength.
+        function png() {
+          const canvas = document.createElement('canvas')
+          canvas.width = width
+          canvas.height = height
+          const pen = canvas.getContext('2d'),
+            image = pen.createImageData(width, height)
+          const factor = (bytes === 1 ? 1 / 255 : 1) / metrics.peak
+          for (let i = 0; i < before.length; i += 4) {
+            const dst = 4 * width * (height - 1 - Math.floor(i / (4 * width))) + (i % (4 * width))
+            for (let c = 0; c < 3; c++)
+              image.data[dst + c] = 255 * Math.sqrt(Math.abs(after[i + c] - before[i + c]) * factor)
+            image.data[dst + 3] = 255
+          }
+          pen.putImageData(image, 0, 0)
+          return canvas.toDataURL().split(',')[1]
+        }
+        return { metrics, png }
+      } finally { buffer.destroy() }
     }
   }
   function inspect(ctx) {
-    const item = current.get(ctx)
-    if (!item || item.done || ctx.canvas.id !== 'space') return
-    const { p, kind } = item
+    const effect = ctx._currentEffect
+    const item = effect && classify(effect)
+    if (!item || item.done) return
+    const { kind } = item
     function uniform(name) {
-      const loc = ctx.getUniformLocation(p, name)
-      if (!loc) throw Error('Missing ' + kind + ' uniform ' + name)
-      const value = ctx.getUniform(p, loc)
-      return typeof value === 'number' ? value : Array.from(value)
+      const block = effect._pipelineContext.uniformBuffer, first = name.endsWith('[0]')
+      const field = first ? name.slice(0, -3) : name
+      const at = block?._uniformLocations[field]
+      if (at === undefined) throw Error('Missing ' + kind + ' uniform ' + name)
+      const count = first ? 4 : block._uniformSizes[field], values = block.getData()
+      return count === 1 ? values[at] : Array.from(values.subarray(at, at + count))
     }
     let key = kind
     if (kind === 'weatherDrift' || kind === 'dust') {
@@ -224,7 +219,7 @@ function observe(pixels, contribution, changed) {
     if (!armed.has(key) && !(kind === 'weather' && armed.has('lift'))) return
     const record = (proof[key] ??= { attempts: 0, samples: [] })
     if (
-      record.error ||
+      record.error || record.pending ||
       record.samples.length >= 2 ||
       record.samples.at(-1)?.frame === frame ||
       // Newly lifted material takes simulation time to reach the eye.
@@ -234,30 +229,36 @@ function observe(pixels, contribution, changed) {
       return
     record.attempts++
     try {
-      const read = target(ctx)
+      const read = target(ctx), sampled = frame
+      record.pending = true
       return () => {
-        try {
-          const { metrics, png } = read()
+        void read().then(({ metrics, png }) => {
           if (!changed(record.samples[0], metrics)) return
-          record.samples.push({ frame, clock, ...sample, ...metrics })
+          record.samples.push({ frame: sampled, clock, ...sample, ...metrics })
           ;(maps[key] ??= []).push(png())
-        } catch (e) {
-          record.error = String(e)
-        }
+        }).catch(e => { record.error = String(e) }).finally(() => { record.pending = false })
       }
-    } catch (e) {
-      record.error = String(e)
-    }
+    } catch (e) { record.error = String(e) }
   }
-  for (const fn of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) {
-    const original = gl[fn]
-    gl[fn] = function (...args) {
-      const finish = inspect(this)
-      const result = original.apply(this, args)
-      finish?.()
-      return result
+
+  // Only the flight-proof build exposes this scene. The production runtime
+  // has no observer, no pass split and no readback.
+  requestAnimationFrame(function watch() {
+    frame++
+    const engine = window.__scene?.getEngine()
+    if (engine && !observed.has(engine)) {
+      observed.add(engine)
+      const draw = engine._draw
+      engine._draw = function (...args) {
+        const finish = args[3] > 0 && !this._snapshotRendering.play ? inspect(this) : undefined
+        const result = draw.apply(this, args)
+        finish?.()
+        return result
+      }
+      window.flightObserverReady = true
     }
-  }
+    requestAnimationFrame(watch)
+  })
 }
 
 export function flightObserver(pixels) {

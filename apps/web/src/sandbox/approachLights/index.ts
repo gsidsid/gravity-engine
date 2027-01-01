@@ -1,6 +1,5 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Constants } from '@babylonjs/core/Engines/constants'
+import { overlay } from '../renderer/overlay.ts'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -44,19 +43,15 @@ function batch(
 ) {
   let current: string | undefined
   let selected: ReturnType<typeof selectedStand>
-  const shader = new ShaderMaterial(
+  const shader = overlay(
     'Approach • optical transfer',
     scene,
     { vertexSource, fragmentSource },
     {
       attributes: ['position', 'color', 'axis', 'corner', 'pulse'],
       uniforms: ['worldView', 'projection', 'air', 'control', 'guide'],
-      needAlphaBlending: true,
     },
   )
-  shader.disableDepthWrite = true
-  shader.backFaceCulling = false
-  shader.alphaMode = Constants.ALPHA_ONEONE
   const air = new Vector4(),
     control = new Vector4(),
     guide = new Vector4()

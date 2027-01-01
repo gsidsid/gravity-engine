@@ -5,8 +5,8 @@
 mod galleries;
 mod gate;
 mod gateway;
-pub(super) use gate::{approaches, low_ground};
 pub(in crate::planet::settlement) use gate::footprint;
+pub(super) use gate::{approaches, low_ground};
 mod inner;
 mod leases;
 mod motorways;
@@ -14,6 +14,8 @@ mod province;
 use super::{Grid, Land, Point, Rect, Site, Stream, Theme, Town, WorldKey, centre};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
+
+type Trunk = (usize, usize, usize, usize, Vec<[i32; 3]>);
 
 // The contact query keeps metric boxes. To send a neighbourhood to the
 // renderer once, store the local addresses as integers around each street.
@@ -38,7 +40,7 @@ pub(super) struct Capital {
     // From and to ward, service, purpose and equidistant samples along
     // the guideway [ASL running face, ground, free for a support].
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    trunks: Vec<(usize, usize, usize, usize, Vec<[i32; 3]>)>,
+    trunks: Vec<Trunk>,
     // A1 survey every 32 m beyond P1 [obstruction ASL, ground, free].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     arterial: Vec<[i32; 3]>,
@@ -80,19 +82,38 @@ impl Capital {
             APRON.map(|(a, r)| [x + a * c + 207. * s, z - a * s + 207. * c, y, r])
         })
     }
-    fn berths(&self) -> impl Iterator<Item = [f64; 4]> + '_ {
+    pub(super) fn berths(&self) -> impl Iterator<Item = [f64; 4]> + '_ {
         self.apron_berths().chain(self.upper_berths()).chain(
             self.basins
                 .iter()
                 .map(|&[x, z, y, _, _, _, _, _, b, d]| [x, z, y - d, b - 38.]),
         )
     }
-    pub(super) fn is_deck(&self, x: f64, z: f64, roof: f64) -> bool {
-        self.berths()
-            .any(|[a, b, y, r]| y == roof && (a - x).powi(2) + (b - z).powi(2) <= r * r)
-    }
     pub(super) fn empty(&self) -> bool {
         self.wards.is_empty() && self.quays.is_empty() && self.basins.is_empty()
+    }
+
+    // Every building is seated relative to its own ward. Its contact keeps
+    // the ward axes even when the doorway turns and the half-sizes swap.
+    pub(super) fn lease_frames(&self) -> impl Iterator<Item = [f64; 4]> {
+        let total = self.houses.len() + self.frontage.len();
+        self.wards
+            .iter()
+            .flat_map(move |&[x, z, u, v, _, _, c, s, first, count, ..]| {
+                let ward = Rect { x, z, u, v, c, s };
+                let start = first as usize;
+                let end = start.saturating_add(count as usize).min(total);
+                (start..end).map(move |i| {
+                    let (a, b) = if let Some(&[a, b, ..]) = self.houses.get(i) {
+                        (a, b)
+                    } else {
+                        let word = self.frontage[i - self.houses.len()];
+                        (((word >> 9) & 1023) as i32 - 512, (word & 511) as i32 - 256)
+                    };
+                    let [x, z] = ward.point(f64::from(a), f64::from(b));
+                    [x, z, c, s]
+                })
+            })
     }
 }
 
@@ -154,6 +175,7 @@ struct SiteFit {
     lot: Rect,
     level: f64,
     depth: f64,
+    suspended: bool,
 }
 
 fn grade(r: Rect, land: &mut Land<'_>, cut: f64, margin: f64) -> Result<Option<SiteFit>, String> {
@@ -190,6 +212,7 @@ fn grade(r: Rect, land: &mut Land<'_>, cut: f64, margin: f64) -> Result<Option<S
         lot: r,
         level,
         depth: trim(level - low + 31.),
+        suspended: false,
     }))
 }
 
@@ -285,7 +308,7 @@ fn piers(plan: &Plan, t: &mut Town, grid: &mut Grid, land: &mut Land<'_>) -> Res
             if i > 0 {
                 let [a, b] = q.point(-268.5, -102.);
                 let previous: &[f64; 9] = fronts.last().unwrap();
-                t.add(
+                t.span(
                     Rect {
                         x: a,
                         z: b,
@@ -293,6 +316,7 @@ fn piers(plan: &Plan, t: &mut Town, grid: &mut Grid, land: &mut Land<'_>) -> Res
                         v: 15.9,
                         ..q
                     },
+                    deck.min(previous[2]) + 34.,
                     deck.max(previous[2]) + 58.28,
                 );
             }
@@ -384,7 +408,7 @@ pub(super) fn build(
     // The small apron banks and dug-in landing pits need clear sky.
     // Allocate them after the main port has claimed its air rights.
     let airspace = gate::approaches(key.theme)?;
-    for &(area, _) in &airspace.records {
+    for &(area, ..) in &airspace.records {
         grid.add(area, 1.);
     }
     super::basins::excavate(site, key, land, street, grid)?;

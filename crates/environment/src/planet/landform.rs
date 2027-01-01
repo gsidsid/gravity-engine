@@ -241,13 +241,9 @@ fn interpolate_noise<const DERIVATIVE: bool>(r: V, corners: &[[[V; 2]; 2]; 2]) -
     let side = |a: usize| [(r[a], 1. - u[a], -d[a]), (r[a] - 1., u[a], d[a])];
     let (wide, high, deep) = (side(0), side(1), side(2));
     let mut out = [0.; 4];
-    for z in 0..2 {
-        let (at_z, w_z, e_z) = deep[z];
-        for y in 0..2 {
-            let (at_y, w_y, e_y) = high[y];
-            for x in 0..2 {
-                let (at_x, w_x, e_x) = wide[x];
-                let g = corners[z][y][x];
+    for (plane, &(at_z, w_z, e_z)) in corners.iter().zip(&deep) {
+        for (row, &(at_y, w_y, e_y)) in plane.iter().zip(&high) {
+            for (&g, &(at_x, w_x, e_x)) in row.iter().zip(&wide) {
                 let value = dot(g, [at_x, at_y, at_z]);
                 let all = w_x * w_y * w_z;
                 out[0] += value * all;
@@ -516,11 +512,23 @@ impl Hasher for Mixer {
     }
 }
 
+// Scalar keys let Wasm compare and hash coordinates directly. Arrays here
+// otherwise pass through byte comparisons for millions of valley lookups.
+type CellKey = (i64, i64, i64);
+type LayerKey = (u64, u64);
+
+fn layer_key(level: usize, [i, j, k]: [i64; 3]) -> LayerKey {
+    (
+        ((i as u64) << 32) | u64::from(j as u32),
+        ((k as u64) << 32) | level as u64,
+    )
+}
+
 /// Patches worked out so far. A memo only saves time: a fresh one gives the
 /// same land.
 #[derive(Debug, Default)]
 pub struct Memo {
-    all: HashMap<[u64; 2], Swath, BuildHasherDefault<Mixer>>,
+    all: HashMap<LayerKey, Swath, BuildHasherDefault<Mixer>>,
     /// Nearby cells by octave. Allocate only the octaves reached.
     near: [Option<Box<[Around; 64]>>; OCTAVES],
     paths: glacier::Paths,
@@ -553,7 +561,7 @@ impl Memo {
 /// The three neighbours on each axis occupy distinct slots modulo four.
 #[derive(Clone, Copy, Debug, Default)]
 struct Around {
-    cell: [i64; 3],
+    cell: CellKey,
     state: Survey,
     swath: Swath,
 }
@@ -916,10 +924,7 @@ impl Land<'_> {
 
     /// The patch of waves in one cell of an octave's lattice.
     fn swath(&self, memo: &mut Memo, octave: usize, cell: [i64; 3], centre: V) -> Swath {
-        let key = [
-            ((cell[0] as u64) << 32) | u64::from(cell[1] as u32),
-            ((cell[2] as u64) << 32) | octave as u64,
-        ];
+        let key = layer_key(octave, cell);
         if let Some(s) = memo.all.get(&key) {
             return *s;
         }
@@ -1013,12 +1018,12 @@ impl Land<'_> {
                     // without its actual wave reaching a single vertex.
                     // Remember the centre even when no survey was needed.
                     let around = &mut slots[Around::slot(cell)];
-                    if around.state == Survey::Empty || around.cell != cell {
+                    if around.state == Survey::Empty || around.cell != cell.into() {
                         let seed = self.seed ^ mix(0x9b05 + octave as u32);
                         let o = spread(hash(seed, cell[0], cell[1], cell[2]));
                         around.swath.centre =
                             std::array::from_fn(|a| cell[a] as f64 + 0.5 + 0.42 * o[a]);
-                        around.cell = cell;
+                        around.cell = cell.into();
                         around.state = Survey::Located;
                     }
                     let centre = around.swath.centre;

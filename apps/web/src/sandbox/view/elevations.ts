@@ -40,6 +40,11 @@ export function primeElevations(theme: PortTheme) {
   }).finally(() => {
     if (pending === request) pending = undefined
   })
+  return () => {
+    if (pending !== request) return
+    request.abort()
+    pending = undefined
+  }
 }
 
 export function elevations(theme: PortTheme) {

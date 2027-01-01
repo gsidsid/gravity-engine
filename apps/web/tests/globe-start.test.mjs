@@ -166,6 +166,8 @@ async function lift(t) {
   assert.ok(rise > 0 && rise < .5 * dt * dt * motor.liftN / dryOf(t.setup))
   assert.equal(u.systems.gear, 1)
   assert.equal(u.actuators.main, 0)
+  assert.equal(u.systems.switches.rcs, t.systems.switches.rcs)
+  assert.equal(u.systems.switches.lights, t.systems.switches.lights)
   await request({ kind: 'depart' }, 'error')
   assert.deepEqual((await fly(0)).craft.state, u.craft.state)
   return u
@@ -200,7 +202,21 @@ test('a rocky site is parked on real nearby level ground and can depart again af
   await fly(1)
   const touchdown = await fly(4, -1)
   assert.ok(touchdown.air.vertical_m_s < 0)
-  await lift(await restore(touchdown))
+  const settings = { ...touchdown.systems.switches, rcs: false, lights: false }
+  const isolated = await request({ kind: 'systems', settings })
+  const restored = await restore(isolated)
+  assert.equal(restored.systems.switches.rcs, false)
+  assert.ok(restored.pose.rcs_kg > 0)
+  const rise = await lift(restored)
+  assert.equal(rise.pose.rcs_kg, touchdown.pose.rcs_kg)
+  assert.equal(mag(rise.pose.jets), 0)
+  assert.equal(mag(rise.actuators.trim), 0)
+  // Same-frame switch and takeoff with a pending observation in the worker.
+  await restore(touchdown)
+  const combined = await request({ kind: 'depart', settings })
+  assert.deepEqual(combined.craft.state, rise.craft.state)
+  assert.deepEqual(combined.pose, rise.pose)
+  assert.deepEqual(combined.systems, rise.systems)
 })
 
 test('the landing search avoids a known crown, and an exhausted launch stays parked', async () => {
@@ -255,15 +271,17 @@ test('a legacy scenario still uses its authored approach and sink rate', async (
   near(t.craft.altitude_m - t.air.ground_m, old.height)
 })
 
-test('entering air over the original port requests the city exactly once at the first atmosphere crossing', async () => {
+test('a descent over the launch port requests the city once before entry and reuses it across the boundary', async () => {
   downloads.length = 0
   const t = await reset(setup('dustport', 'orbit', 125000))
+  assert.deepEqual(downloads, [], 'a circular orbit does not need the street plan')
   const save = saveFrame(t)
   const { up, east } = seatOf(save.place)
   save.craft.position_m = scale(up, globe.radius_m + 120001.6)
   save.craft.velocity_m_s = add(scale(up, -10), scale(east, 225))
-  await request({ kind: 'restore', save })
-  assert.deepEqual(downloads, [])
+  const descending = await request({ kind: 'restore', save })
+  assert.equal(descending.air, undefined)
+  assert.deepEqual(downloads.sort(), ['city', 'roads'], 'prepare both packages while still in vacuum')
   const entry = await fly(.2)
   assert.ok(entry.air.environment)
   await fly(.2)
@@ -329,4 +347,24 @@ test('the same globe area reacts to clear and extreme weather in the actual work
     assert.deepEqual(clearAgain.air,clear.air)
     assert.deepEqual(clearAgain.ground,clear.ground)
   }
+})
+
+test('a low Copper gallery start clears the neighbouring ward under the wing without moving the requested location', async () => {
+  const initial = launchParameters('?start=air&at=24.89,34.31,11&heading=110&time=09:00&weather=10','kestrel').setup
+  const flight = await reset(initial)
+  const [east, south] = flight.air.environment.offset_m
+  near(east, -31592.12930093124, 1e-5)
+  near(south, 15673.288727715257, 1e-5)
+  near(flight.air.ground_m, 295)
+  // The aft wheel projects onto the adjacent 313 m slab. The centre
+  // stays over the lower gallery and the requested heading is unchanged.
+  near(flight.craft.altitude_m, 313 + 4.1 + .3)
+  near(mag(surfaceVelocity(flight.craft.state)), 0)
+  assert.equal(flight.setup.heading, 110)
+  assert.equal(flight.setup.height, 11)
+  assert.deepEqual((await restore(flight)).craft.state, flight.craft.state)
+  const next = await fly(.1)
+  assert.ok(!next.air.crashed && !next.air.failed && !next.hardware.failed)
+  const high = await reset({ ...initial, height: 100 })
+  near(high.craft.altitude_m, 295 + 100)
 })

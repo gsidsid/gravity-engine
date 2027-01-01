@@ -1,29 +1,15 @@
 import assert from 'node:assert/strict'
-import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { levels, pack, sides, tallest } from '../src/sandbox/genesis/far.ts'
-import { crowns } from '../src/sandbox/genesis/farview.ts'
-import * as foliage from '../src/sandbox/land/foliage.ts'
-
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    if (context.parentURL?.includes('/src/sandbox/')) {
-      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
-    }
-    return next(name, context)
-  },
-})
-const { cards } = await import('../src/sandbox/light/growth.ts')
-hooks.deregister()
+import { crowns } from '../src/sandbox/genesis/crowns.wgsl.ts'
 
 // The conical approximation used to choose the 2% trunk sample when the
 // ray passed down the axis. Compare the rendered section to the actual
 // projected outline, independently for every side of each packed tree.
 test('an overhead view retains the broad lower boughs of spruce, fir and larch', () => {
-  const shader = crowns(cards(foliage)).fragmentSource.replace(/\s/g, '')
-  assert.ok(shader.includes('floatbase_=cone?mix(.02,crownSpan.x/6.,smoothstep(.7,.96,-dir.y)):.02;'))
-  assert.ok(shader.includes('floatu=(base_-q.y)/dir.y,v=(crownSpan.x-q.y)/dir.y;'))
+  const shader = crowns.fragmentSource.replace(/\s/g, '')
+  assert.ok(shader.includes('letbase=select(.02,mix(.02,span.x/6.,smoothstep(.7,.96,-dir.y)),cone);'))
+  assert.ok(shader.includes('letu=(base-q.y)/dir.y;letv=(span.x-q.y)/dir.y;'))
   assert.ok(shader.includes('t=clamp(t,t0,t1);'))
   for (const species of [0, 1, 2]) {
     let shoulder = 0, projected = 0, foot = 0

@@ -10,11 +10,14 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { fall } from '../src/sandbox/land/curve.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
+import { terminalLevel } from '../src/sandbox/urban/admiralty/detail.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
-      if (name === '../light/pipeline' && /\/(urban\/illuminance|port\/finish)\.ts$/.test(context.parentURL))
+      if (name === '../../gpu/fields' && context.parentURL.endsWith('/urban/daylight.ts'))
+        return { shortCircuit: true, url: 'data:text/javascript,export class Field { constructor(scene, fields) { this.texture=fields.texture } dispose(){} }' }
+      if (name.endsWith('/light/pipeline') && /\/(urban\/(illuminance|daylight)|citykit\/companies\/afterglow)\.ts$/.test(context.parentURL))
         return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf=s=>s.pipe' }
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
       if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
@@ -24,10 +27,48 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
+const { daylight } = await import('../src/sandbox/urban/daylight.ts')
 const { Streets, place } = await import('../src/sandbox/urban/batches.ts')
-const { PortFinish } = await import('../src/sandbox/port/finish.ts')
+const { TerminalMaterial, shellLayout, shellProgram } = await import('../src/sandbox/port/exterior/material.ts')
+const { terminal } = await import('./terminal-fixture.mjs')
 const { reliefs } = await import('../src/sandbox/port/relief.ts')
+const { Works } = await import('../src/sandbox/port/kit.ts')
+const { legend } = await import('../src/sandbox/citykit/fabric/armour.ts')
+const { uploadWorks } = await import('../src/sandbox/port/upload.ts')
 hooks.deregister()
+
+test('terminal levels use the live lens and hold the selected drawing through a shallow reversal', () => {
+  const pixel = 0.0015
+  assert.equal(terminalLevel(2500, pixel, 0), 0)
+  assert.equal(terminalLevel(2500, pixel / 3, 0), 1, 'telephoto')
+  assert.equal(terminalLevel(5000, pixel / 8, 0), 0, 'bounded streaming')
+  assert.equal(terminalLevel(990, 0.006, 0), 1, 'wide view of the undercroft')
+  let last = 0
+  assert.deepEqual([2100, 1990, 2015, 2250, 2310, 1990, 375, 382, 429, 441]
+    .map((d) => last = terminalLevel(d, pixel, last)), [0, 1, 1, 1, 0, 1, 2, 2, 2, 1])
+})
+
+test('large flight signs retain exactly their lit cap triangles in the approach drawing', () => {
+  function sign(standard, mid, height) {
+    const g = new Works()
+    legend({ g, standard, mid }, 'RANGE', -988, 394, -600.98, 257, height)
+    const { idx, pos } = g.g
+    const top = Math.max(...pos.filter((_, i) => i % 3 === 2))
+    const caps = []
+    for (let i = 0; i < idx.length; i += 3) {
+      const points = idx.slice(i, i + 3).map((j) => pos.slice(j * 3, j * 3 + 3))
+      if (points.every((p) => p[2] === top)) caps.push(points)
+    }
+    return { caps, count: idx.length / 3 }
+  }
+  const far = sign('flight', false, 21)
+  const near = sign('flight', true, 21)
+  assert.ok(far.count > 0 && far.count < near.count)
+  assert.equal(far.caps.length, far.count)
+  assert.deepEqual(far.caps, near.caps)
+  assert.equal(sign('flight', false, 7).count, 0)
+  assert.equal(sign('alpine', false, 21).count, 0)
+})
 
 function district(t) {
   const engine = new NullEngine({ renderWidth: 1920, renderHeight: 1080 })
@@ -41,6 +82,41 @@ function district(t) {
   t.after(() => { scene.dispose(); engine.dispose() })
   return { engine, scene, camera, root, streets }
 }
+
+test('hidden city draws bind a neutral roof until the finished atlas is published', t => {
+  const { root, scene, engine } = district(t)
+  // The null engine has no storage view. Actual page writes and format
+  // are covered in gpu-light-wells.test.mjs.
+  scene.pipe.frame = { sunward: new Vector3(0,1,0), kindled: 4 }
+  scene.pipe.fields = { texture: { name: 'Light wells' } }
+  const sky = daylight(root, { wards: [[]], houses: [] }, [], new Uint16Array())
+  t.after(() => sky.dispose())
+  const textures = new Map()
+  const bind = (name, value) => textures.set(name, value)
+  const ubo = { setFloat: bind, setFloat4: (key,...values) => bind(key,values), setTexture: bind, _bindTexture: bind }
+  root.rotation.y = 1.2
+  const m = root.computeWorldMatrix(true).m
+  sky.bind(ubo)
+  assert.equal(textures.get('cityGain'), .25)
+  assert.deepEqual(textures.get('cityFrame'), [m[0],m[2],m[8],m[10]])
+  const survey = textures.get('citySurvey')
+  assert.equal(survey, scene.pipe.fields.texture)
+  assert.equal(textures.get('cityRoofs'), engine.emptyTexture)
+  assert.notEqual(textures.get('cityRoofs'), survey)
+  sky.publish()
+  textures.clear()
+  sky.bind(ubo)
+  assert.equal(textures.get('citySurvey'), survey)
+  const roofs = textures.get('cityRoofs')
+  assert.equal(roofs.name, 'City • Roofs and elevations')
+  assert.ok(roofs.getSize().width > 1)
+  assert.ok(textures.has('cityPosters'))
+  textures.clear()
+  sky.bind(ubo,true)
+  assert.equal(textures.get('cityRoofs'),roofs)
+  assert.equal(textures.get('citySurvey'),survey)
+  assert.ok(!textures.has('cityPosters'))
+})
 
 test('the bridge survey rejects only wholly unseen spans through yaw, grades, uneven scales and turns', t => {
   const { root, camera, streets } = district(t)
@@ -120,67 +196,75 @@ test('unseen utility lights retain their near placements through dusk and contex
   assert.deepEqual(submit(), [-64, -900, 460])
 })
 
-test('the material pass keeps survey and weather inputs, while the forward draw owns its own lamps and probe', () => {
-  const bound = new Map()
-  const write = (name, ...values) => bound.set(name, values)
-  const ubo = { updateFloat4: write, updateFloat: write, setTexture: write }
-  const mesh = {
-    isVerticesDataPresent: name => name === 'portFace',
-    metadata: { daylight: { bind: () => write('citySurvey', 'page') }, cityEntry: { share: .375 } },
+test('only the forward terminal bakes contact heights and declares its own light rig', t => {
+  const { scene, root } = district(t)
+  for (const forward of [false, true]) {
+    if (forward) delete scene.pipe
+    const field = { time:0, climate:1 }
+    const material = new TerminalMaterial(scene,field,scene.pipe,{})
+    const wall = new Works()
+    wall.box(0x918888, [0, 1, 0], [1, 2, .2])
+    wall.relief = { width: 2, height: 2, top: 1, bottom: -1 }
+    const mesh = uploadWorks(wall, material, root, 'machined')
+    assert.equal(reliefs.has(mesh), forward)
+    const previewSlots = ['partSpan','portFocus','lampBase0','apronEye','lockLens']
+    if (forward) {
+      const {samplers,uniformsNames,defines} = shellProgram(shellLayout(mesh,false,true))
+      assert.ok(samplers.includes('portHeights'))
+      assert.ok(!samplers.includes('grainMap'))
+      for(const name of previewSlots)assert.ok(uniformsNames.includes(name),name)
+      assert.ok(defines.includes('SURVEYED_PARTS'))
+    } else {
+      // An existing preview relief must not leak into the flight material.
+      reliefs.set(mesh,{})
+      mesh.metadata = { daylight:{} }
+      const { uniformsNames, samplers } = shellProgram(shellLayout(mesh,false))
+      assert.ok(!samplers.includes('portHeights'))
+      for (const name of previewSlots) assert.ok(!uniformsNames.includes(name),name)
+      for (const name of ['sun','projectionA','terminalOrigin','canopyNear'])
+        assert.ok(uniformsNames.includes(name),name)
+    }
+    mesh.dispose()
   }
-  const sub = { getMesh: () => mesh, effect: { setTexture: write, _bindTexture: write } }
-  const engine = { emptyCubeTexture: 'empty cube', emptyTexture3D: 'empty flux' }
-  const cube = { isCube: true, isReady: () => true }
-  const scene = {
-    pipe: { portShare: .625 },
-    getLightByName: () => ({ direction: { x: .25, y: -.75, z: .5 } }),
-    metadata: { gravityRadianceTarget: 'vessel', gravityRadianceOrigin: { x: 3, y: 5, z: 7 }, gravityRadiance: cube },
-  }
-  const finish = Object.assign(Object.create(PortFinish.prototype), {
-    field: { time: 45, climate: 2, site: { name: 'COPPER' },
-      local: { lights: [{ lamp: { at: [1, 2, 3], color: 0x448844, size: 1 }, strength: .6 }] } },
-    print: { map: 'plates', small: 'mips', grid: [1,2,3,4], place: [5,6,7,8] },
-    surfaces: { grain: 'grain', finish: 'finish' },
-  })
-  reliefs.set(mesh, { texture: 'relief', bounds: { width: 9, height: 8, bottom: 1, top: 2 } })
-  const bind = () => {
-    bound.clear()
-    finish.bindForSubMesh(ubo, scene, engine, sub)
-  }
-  bind()
-  assert.deepEqual(bound.get('portFlux'), ['empty flux'])
-  assert.deepEqual(bound.get('citySurvey'), ['page'])
-  assert.deepEqual(bound.get('citySun'), [-.25, .75, -.5, 1])
+})
+
+test('only the inspection camera binds a probe, machined relief and local lamps', t => {
+  const flight=terminal(t)
+  flight.mesh.metadata={cityEntry:{share:.375}}
+  flight.field.climate=2
+  assert.ok(flight.check())
+  const bound=flight.bind()
   assert.deepEqual(bound.get('portShare'), [.375])
-  assert.deepEqual(bound.get('legendMap'), ['plates'])
-  assert.deepEqual(bound.get('portDust'), [.663, .436, .237, .317])
-  assert.deepEqual(bound.get('grainMap'), ['grain'])
-  assert.deepEqual(bound.get('finishMap'), ['finish'])
-  for (const key of ['portScene', 'portFocus', 'lampBase0', 'lampPower0', 'apronEye', 'lockAngle', 'portHeights'])
+  assert.deepEqual(bound.get('portClimate'), [2])
+  assert.deepEqual(bound.get('portFlux'), [flight.engine.emptyTexture3D])
+  assert.deepEqual(bound.get('grainMap'), [flight.sheets.grain])
+  assert.deepEqual(bound.get('finishMap'), [flight.sheets.finish])
+  for (const key of ['portScene','portFocus','lampBase0','lampPower0','apronEye','lockAngle','portHeights'])
     assert(!bound.has(key), key)
-  finish.field.texture = 'irradiance'
-  bind()
-  assert.deepEqual(bound.get('portFlux'), ['irradiance'])
-  finish.surfaces = undefined
-  bind()
-  assert.deepEqual(bound.get('portScene'), [cube])
-  assert.deepEqual(bound.get('portFocus'), [3, 5, 7, 1])
-  assert.deepEqual(bound.get('lampBase0'), [1, 2, 3, 1.29])
-  assert.deepEqual(bound.get('portHeights'), ['relief'])
-  assert.deepEqual(bound.get('partSpan'), [9, 8, 1, 2])
-  scene.metadata.portCapture = true
-  bind()
-  assert.deepEqual(bound.get('portScene'), ['empty cube'])
+  flight.field.texture='irradiance'
+  flight.scene.incrementRenderId()
+  assert.deepEqual(flight.bind().get('portFlux'),['irradiance'])
+  const {field,scene,engine,mesh,check,bind}=terminal(t,{inspection:true})
+  field.local={ lights:[{lamp:{at:[1,2,3],color:0x448844,size:1},strength:.6}] }
+  const cube={isCube:true,isReady:()=>true}
+  scene.metadata={gravityRadianceTarget:'vessel',gravityRadianceOrigin:{x:3,y:5,z:7},gravityRadiance:cube}
+  reliefs.set(mesh,{texture:'relief',bounds:{width:9,height:8,bottom:1,top:2}})
+  assert.ok(check())
+  const shown=bind()
+  assert.deepEqual(shown.get('portScene'), [cube])
+  assert.deepEqual(shown.get('portFocus'), [3, 5, 7, 1])
+  assert.deepEqual(shown.get('lampBase0'), [1, 2, 3, 1.29])
+  assert.deepEqual(shown.get('portHeights'), ['relief'])
+  assert.deepEqual(shown.get('partSpan'), [9, 8, 1, 2])
+  assert.ok(!shown.has('grainMap')&&!shown.has('finishMap'))
+  scene.metadata.portCapture=true
+  scene.incrementRenderId()
+  assert.deepEqual(bind().get('portScene'), [engine.emptyCubeTexture])
 })
 
 test('only streets built without a preview are unconditionally opaque', () => {
-  const finish = Object.assign(Object.create(PortFinish.prototype), { name: 'PortMetal', surfaces: {} })
-  const mesh = { isVerticesDataPresent: () => false, metadata: { daylight: {}, streetInstances: true } }
-  const defines = {}
-  const opaque = () => {
-    finish.prepareDefines(defines, {}, mesh)
-    return defines.CITY_OPAQUE
-  }
+  const mesh = { getVerticesData:()=>null, isVerticesDataPresent:()=>false, metadata:{daylight:{},streetInstances:true} }
+  const opaque = () => shellProgram(shellLayout(mesh,true)).phase==='solid'
   assert.equal(opaque(), true)
   for (const share of [0, .2, .99999, 1]) {
     mesh.metadata.cityEntry = { share }

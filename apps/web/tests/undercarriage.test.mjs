@@ -14,7 +14,7 @@ import {
   bellySupport,
   linkage,
   armLength,
-  pin,
+  pin, wheels,
 } from '../src/sandbox/undercarriage/layout.ts'
 
 // Same extensionless modules served by Vite, scoped to this fixture.
@@ -37,6 +37,7 @@ const hooks = registerHooks({
   },
 })
 const { createUndercarriage } = await import('../src/sandbox/undercarriage/index.ts')
+const { strip, takeFittings } = await import('../src/sandbox/vessel/fittings.ts')
 const { setReveal } = await import('../src/sandbox/vessel/reveal.ts')
 const { layout, exitPoint } = await import('../src/sandbox/thrusters/index.ts')
 const { floods } = await import('../src/sandbox/undercarriage/fittings.ts')
@@ -69,12 +70,12 @@ test('locked dimensions, equal lift moments and two-stage door interlock', () =>
   }
 })
 
-function fixture(t) {
+function fixture(t, profile = wheels) {
   const engine = new NullEngine(),
     scene = new Scene(engine)
   scene.useRightHandedSystem = true
   const root = new TransformNode('test ship', scene)
-  const rig = createUndercarriage(scene, root)
+  const rig = createUndercarriage(scene, root, profile)
   const hard = scene.meshes.filter((m) => rig.part(m))
   const moving = hard.find((m) => m.name.endsWith('trucks'))
   const gas = scene.meshes.find((m) => m.name.endsWith('optics'))
@@ -99,11 +100,14 @@ test('actual articulated vertices keep level shoes, clear the RCS jets, reverse 
   const { hard, moving, update } = fixture(t)
   for (const m of hard) {
     const count = m.getTotalVertices()
-    for (const kind of ['position', 'normal', 'bent', 'transfer']) {
+    // The exterior uses panel seams and baked sky exposure in the colour
+    // alpha channel. Directional bounce streams belong to the cabin.
+    for (const [kind, width] of Object.entries({ position: 3, normal: 3, plate: 3, color: 4, uv: 2, uv2: 2 })) {
       const buffer = m.getVerticesData(kind)
-      assert.equal(buffer.length, count * 3)
+      assert.equal(buffer.length, count * width)
       assert.ok(buffer.every(Number.isFinite), m.name + ' ' + kind)
     }
+    for (const kind of ['bent', 'transfer']) assert.equal(m.isVerticesDataPresent(kind), false)
     assert.ok(m.getIndices().every((i) => i >= 0 && i < count))
   }
   const rays = layout().flatMap((port) => {
@@ -263,4 +267,107 @@ test('narrow and overdeep custom lofts preserve the axle and lift sockets', (t) 
       assert.equal(ray.intersectsMesh(mesh, true).hit, false, ray.origin.toString())
     mesh.dispose()
   }
+})
+
+for (const profile of [wheels, { axles: 2, radius: .13, pitch: .46, track: .24 }])
+  test(`runway stroke raises the ${profile.axles}-axle cassettes and shadows while the studs rotate`, (t) => {
+    checkRolling(t, profile)
+  })
+
+function checkRolling(t, profile) {
+  const { moving, deck, update } = fixture(t, profile)
+  const pose = (time, compression = .14, distance = 20) => update(1, {
+    rollout: { speed_m_s: profile.radius * Math.PI, stroke_m: compression },
+    rolloutTime_s: time, distance, ground: landingGeometry.deployed - compression,
+  })
+  update(1, { ground: landingGeometry.deployed })
+  const original = moving.getVerticesData('position').slice()
+  const normals = moving.getVerticesData('normal').slice()
+  for (const compression of [.015, .14, .24, .14]) {
+    pose(0, compression)
+    const { ankleX, ankleY } = linkage(1, compression)
+    near(Math.hypot(ankleX-pin.x, ankleY-pin.y), armLength)
+    near(pin.toe - ankleY, landingGeometry.deployed - compression)
+    near(moving.getBoundingInfo().boundingBox.minimum.y, compression - landingGeometry.deployed)
+    const { fore, aft } = deck.material._vectors3
+    near(fore.x, landingGeometry.feet[0][0] + ankleX)
+    near(aft.x, landingGeometry.feet[2][0] - ankleX)
+    near(fore.y, -landingGeometry.deployed + compression)
+    near(aft.y, fore.y)
+  }
+  const still = moving.getVerticesData('position').slice()
+  pose(.5)
+  const turning = moving.getVerticesData('position').slice()
+  const moved = new Set(), tires = new Set()
+  const k = linkage(1, .14)
+  for (let i = 0; i < still.length; i += 3) {
+    if (Math.abs(still[i] - turning[i]) < 1e-5 && Math.abs(still[i+1] - turning[i+1]) < 1e-5) continue
+    moved.add(i / 3)
+    const x = still[i], y = still[i+1], z = still[i+2]
+    const foot = landingGeometry.feet.find(([a,,b]) => a * x > 0 && b * z > 0)
+    const level = foot[0] + Math.sign(foot[0]) * k.ankleX
+    const axle = Math.round((x - level) / profile.pitch)
+    const cx = level + axle * profile.pitch, cy = k.ankleY - pin.toe + profile.radius
+    near(turning[i] - cx, y - cy)
+    near(turning[i+1] - cy, cx - x)
+    near(turning[i+2], z)
+    tires.add([foot[0], foot[2], axle, Math.sign(z - foot[2])].join())
+  }
+  assert.equal(tires.size, 4 * profile.axles * 2)
+  // Rotating a subset of any triangle would tear its edges open.
+  const indices = moving.getIndices()
+  for (let t = 0; t < indices.length; t += 3) {
+    assert.equal(moved.has(indices[t]), moved.has(indices[t+1]))
+    assert.equal(moved.has(indices[t]), moved.has(indices[t+2]))
+  }
+  pose(.5)
+  assert.deepEqual(moving.getVerticesData('position'), turning)
+  pose(.5, .14, 100)
+  assert.deepEqual(moving.getVerticesData('position'), still)
+  pose(.5)
+  assert.deepEqual(moving.getVerticesData('position'), turning)
+  pose(0)
+  assert.deepEqual(moving.getVerticesData('position'), still)
+  pose(.5)
+  // Both strut and wheel rotation reset on this same update.
+  update(1, { ground: landingGeometry.deployed })
+  assert.deepEqual(moving.getVerticesData('position'), original)
+  assert.ok(moving.getVerticesData('normal').every((v, i) => v === normals[i]))
+  near(deck.material._vectors3.fore.x, landingGeometry.feet[0][0])
+}
+
+
+test('a snapped truck keeps exactly its own compressed corners, plate and pose through a reset', t => {
+  const {root,moving,update} = fixture(t)
+  update(1,{rollout:{stroke_m:.17,speed_m_s:8},rolloutTime_s:1})
+  const full = Array.from(moving.getIndices())
+  const count = moving.subMeshes[0].indexCount
+  const node = new TransformNode('released',root.getScene())
+  const owns = (x,y,z) => x<0 && z<0
+  strip(root,p=>!owns(...p))
+  takeFittings(root,node,owns)
+  const mesh = node.getChildMeshes().find(m=>m.name.includes('trucks'))
+  const socket = moving.getIndices()
+  const original = full.filter((_,i) => {
+    const t = i-i%3
+    return socket[t+1] !== full[t+1] || socket[t+2] !== full[t+2]
+  })
+  const copy = mesh.getIndices()
+  assert.equal(copy.length,full.length/4)
+  assert.equal(original.length,copy.length)
+  for (const kind of moving.getVerticesDataKinds()) {
+    const before = moving.getVerticesData(kind), after = mesh.getVerticesData(kind)
+    const stride = moving.getVertexBuffer(kind).getSize()
+    for (let i=0; i<copy.length; i++) for (let j=0; j<stride; j++) {
+      if (before[original[i]*stride+j] !== after[copy[i]*stride+j]) assert.fail(kind+' index '+i)
+    }
+  }
+  const frozen = mesh.getVerticesData('position').slice()
+  update(0)
+  assert.deepEqual(mesh.getVerticesData('position'),frozen)
+  update(1)
+  strip(root,()=>true)
+  assert.deepEqual(Array.from(moving.getIndices()),full)
+  assert.equal(moving.subMeshes[0].indexCount,count)
+  node.dispose()
 })

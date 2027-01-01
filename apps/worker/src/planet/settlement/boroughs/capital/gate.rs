@@ -64,7 +64,10 @@ pub(in crate::planet::settlement) fn footprint(
         }
         let [east, south] = Rect { x, z, u, v, c, s }.point(a, b);
         rows.push([
-            east, south, u * c.abs() + v * s.abs(), v * c.abs() + u * s.abs(),
+            east,
+            south,
+            u * c.abs() + v * s.abs(),
+            v * c.abs() + u * s.abs(),
         ]);
     }
     Ok(rows)
@@ -162,13 +165,14 @@ pub(super) fn raise(t: &mut Town, theme: Theme, base: f64) -> Result<(), String>
             y + level,
         );
     }
-    for &[a, b, u, v, _, top] in anchorage(role)? {
-        t.add(
+    for &[a, b, u, v, bottom, top] in anchorage(role)? {
+        t.span(
             Rect {
                 u,
                 v,
                 ..frame.shift(a, b)
             },
+            y + bottom,
             y + top,
         );
     }

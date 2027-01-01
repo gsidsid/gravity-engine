@@ -222,5 +222,5 @@ function atlas() {
 
 export function surfaces(scene: Scene) {
   const { marking, pixels } = atlas()
-  return hardware(scene, 'station.porcelain', pixels, true, marking)
+  return hardware(scene, 'station.porcelain', marking, pixels)
 }

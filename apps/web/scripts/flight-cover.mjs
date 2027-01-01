@@ -10,73 +10,58 @@ function once(source, from, to) {
   return source.replace(from, () => to)
 }
 
+// Resolve the pre-cloud material and signed depth with the same nearest
+// tap as the visible pixel. Only this fixture adds a second storage output.
 export function coverMaterial(code) {
   assert(!code.includes('auditSurface'), 'Already instrumented')
-  const index = code.indexOf('export const resolveShader =')
-  const tail = code.indexOf('export const shrinkShader =', index)
-  assert(index >= 0 && tail > index)
-  let part = code.slice(index, tail)
-  const color = 'layout(location=0) out vec4 outColor;'
-  part = once(part, color, color+'layout(location=1) out vec4 auditSurface;')
-  part = once(part, 'void main(){', 'void main(){\n  auditSurface=vec4(0.);')
-  part = once(part, 'bool distant=sky;', `auditSurface.r=float(code&7);
-  auditSurface.a=sky?0.:(ship?-1.:1.)*min(depth,65000.);
-  bool distant=sky;`)
-  return code.slice(0,index)+part+code.slice(tail)
+  const image = '@group(0) @binding(9) var outputImage: texture_storage_2d<rgba16float, write>;'
+  code = once(code, image, image+`
+@group(0) @binding(11) var surfaceImage: texture_storage_2d<rgba16float, write>;
+var<private> auditSurface: vec4f;`)
+  // Private values start at zero, including a wholly invalid footprint.
+  code = once(code, 'var distant = sky;', `auditSurface = vec4f(f32(code & 7), 0., 0., signedDepth(sky, ship, depth));
+  var distant = sky;`)
+  return once(code, 'textureStore(outputImage, id, result);',
+    'textureStore(outputImage, id, result);\n  textureStore(surfaceImage, id, auditSurface);')
 }
 
-// A second framebuffer exposes the renderbuffer as attachment zero to
-// depthReader. Defer replacement until the drawable actually changes.
-export function captureSurface(gl, owner, target, draw) {
-  const {width,height} = target
-  let item=owner.auditSurface
-  if (!item || item.width!==width || item.height!==height) {
-    const buffer=gl.getParameter(gl.RENDERBUFFER_BINDING)
-    const read=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
-    if (item) {
-      gl.deleteFramebuffer(item._framebuffer)
-      gl.deleteRenderbuffer(item.color)
-    }
-    item={width,height,_framebuffer:gl.createFramebuffer(),color:gl.createRenderbuffer()}
-    try {
-      gl.bindRenderbuffer(gl.RENDERBUFFER,item.color)
-      gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA16F,width,height)
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,item._framebuffer)
-      gl.framebufferRenderbuffer(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,item.color)
-      if(gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)
-        throw Error('Cannot read the cover diagnostic')
-    } finally {
-      gl.bindRenderbuffer(gl.RENDERBUFFER,buffer)
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,read)
-    }
-    owner.auditSurface=item
-  }
-  item.frame=undefined
-  gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.RENDERBUFFER,item.color)
-  try {
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1])
-    if(gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)
-      throw Error('Cannot attach the cover diagnostic')
-    draw()
-    item.frame=owner.count
-  } finally {
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0])
-    gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.RENDERBUFFER,null)
-  }
+export function coverTemporal(code) {
+  const layout = '{ binding: 10, visibility, texture: {} },'
+  code = once(code, layout, layout+"\n      { binding: 11, visibility, storageTexture: { format: 'rgba16float' } },")
+  return once(code, 'f.output.texture!, f.emission]', 'f.output.texture!, f.emission, f.auditSurface]')
 }
 
-export function coverPipeline(code) {
+export function coverImages(code) {
+  // The display bank releases its own attachments on resize and shutdown.
+  if (code.includes("'raysynapse'")) {
+    assert(!code.includes('Surface before clouds'), 'Already instrumented')
+    return once(code, '    w, h, main, lit, depth:', `    get signed() { return signed ??= bank.single('Visible signed depth', size, true) },
+    get audit() { return audit ??= bank.single('Surface before clouds', size, true) },
+    w, h, main, lit, depth:`).replace('let air: Target', 'let signed: Target, audit: Target\n  let air: Target')
+  }
+  const reference = 'image: [0, 1].map('
+  assert(!code.includes('Surface before clouds'), 'Already instrumented')
+  return once(code, reference, "audit: bank.single('Surface before clouds', size, true),\n    "+reference)
+}
+
+export function coverPipeline(code, cover = true) {
+  if (code.includes('this.ray.publish({')) {
+    assert(!code.includes('inspectDepth'), 'Already instrumented')
+    const release = '  private falling()'
+    const mark = code.lastIndexOf('  }', code.indexOf(release))
+    assert(mark > code.indexOf('this.ray.publish({'), 'Missing RaySynapse field boundary')
+    return "import { inspectDepth } from '/scripts/raysynapse-depth.mjs'\n" + code.slice(0,mark) +
+      `    this.inspectDepth ??= inspectDepth(this.ray.surfaces)
+    this.inspectDepth(t, this.ray.fields)
+    ${cover ? 'this.auditSurface = { texture: t.audit.texture, frame: this.count }' : ''}
+` + code.slice(mark)
+  }
   assert(!code.includes('auditSurface'), 'Already instrumented')
-  const start=code.indexOf("this.bind('resolve', t.image[now])")
-  const end=code.indexOf('let source = t.image[now]',start)
-  assert(start>=0 && end>start)
-  const draw='this.draw()'
-  return code.slice(0,start)+once(code.slice(start,end),draw,
-    ';('+captureSurface.toString()+')(engine._gl,this,t.image[now],()=>this.draw())') + code.slice(end)
+  return once(code, 'this.temporal.run({', `this.auditSurface = { texture: t.audit.texture, frame: this.count }
+      this.temporal.run({
+        auditSurface: t.audit.texture,`)
 }
 
-// Sky can replace positive ground. No other signed depth may change.
-// A stale or incomplete capture must fail instead of clearing a raw flag.
 export function coverSamples(visible, surface) {
   if(!visible || !surface || visible.length!==surface.length || !visible.length)
     throw Error('Incomplete depth pair')

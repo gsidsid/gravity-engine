@@ -7,107 +7,107 @@ import type { V } from '../../vessel/geometry'
 import type { Batch } from './optics'
 import { ink } from './press'
 
+import { figure, ribbon } from './figures.wgsl.ts'
+
 // Both the surface and the selected luminous edges use the same motion.
-// A full turn reads the internal section from either end of the drive.
 // Signed travel is reserved for the fixed optical heads and their shafts.
-const field=String.raw`
-attribute vec3 position,axis,uv;
-attribute vec4 spec;
-vec3 dye(float rgb) {
-  vec3 code=mod(floor(rgb/vec3(65536.,256.,1.)),256.)/255.;
-  return code*code;
+const field = figure + /* wgsl */ `
+fn turnAt(o: vec3f) -> mat2x2f {
+  let phase = o.x*.0031+o.z*.0018;
+  return rotation(phase+uniforms.air.x*(.093+.023*sin(phase)));
 }
-mat2 rotation(vec3 o) {
-  float phase=o.x*.0031+o.z*.0018;
-  float a=phase+air.x*(.093+.023*sin(phase));
-  return mat2(cos(a),sin(a),-sin(a),cos(a));
-}
-float intensity(vec3 p){
-  return visibilityAt(p)*air.w*smoothstep(9.,54.,distance(eye,p));
+fn intensity(p: vec3f) -> f32 {
+  return visibilityAt(p)*uniforms.air.w*smoothstep(9.,54.,distance(uniforms.eye,p));
 }
 `
 
-export const surfaceVertex=field+String.raw`
-varying vec3 tone;
-varying vec4 samplePoint;
-void main(){
-  if(spec.w<0.){
-    vec3 toEye=eye-axis;
-    float facing=dot(toEye,uv)/max(.01,length(toEye));
-    vec3 labelPoint=position;
-    if(facing<0.)labelPoint.xz=2.*axis.xz-labelPoint.xz;
-    tone=dye(spec.z)*intensity(labelPoint)*spec.x*smoothstep(.09,.34,abs(facing));
-    samplePoint=vec4(0.,0.,0.,-1.);
-    gl_Position=projection*inView(labelPoint);
-    return;
+const samples = /* wgsl */ `
+varying tone: vec3f;
+varying samplePoint: vec4f;
+`
+
+export const surfaceVertex = field + samples + /* wgsl */ `
+@vertex
+fn main(input: VertexInputs) -> FragmentInputs {
+  let spec = input.spec;
+  let axis = input.axis;
+  let dye = radiant(spec.z);
+  var at = input.position;
+  if (spec.w<0.) {
+    let toEye = uniforms.eye-axis;
+    let facing = dot(toEye,input.uv)/max(.01,length(toEye));
+    if (facing<0.) { at = vec3f(2.*axis.x-at.x,at.y,2.*axis.z-at.z); }
+    vertexOutputs.tone = dye*intensity(at)*spec.x*smoothstep(.09,.34,abs(facing));
+    vertexOutputs.samplePoint = vec4f(0.,0.,0.,-1.);
+  } else {
+    let turn = turnAt(axis);
+    let q = yaw(turn,input.position-axis);
+    let n = yaw(turn,input.uv);
+    at = axis+q;
+    let ray = uniforms.eye-at;
+    let f = dot(n,ray)/max(.02,length(ray));
+    let edge = 1.-abs(f);
+    let side = 1.-.78*smoothstep(.01,.16,-f);
+    let light = .26+.38*max(0.,dot(n,vec3f(-.42,.79,.44)))+1.73*edge*edge;
+    vertexOutputs.tone = dye*intensity(at)*side*spec.x*(light+spec.y);
+    vertexOutputs.samplePoint = vec4f(q,spec.w);
   }
-  mat2 turn=rotation(axis);
-  vec3 q=position-axis,n=uv;
-  q.xz=turn*q.xz;
-  n.xz=turn*n.xz;
-  vec3 at=axis+q,ray=eye-at;
-  float f=dot(n,ray)/max(.02,length(ray));
-  float edge=1.-abs(f);
-  float side=1.-.78*smoothstep(.01,.16,-f);
-  float light=.26+.38*max(0.,dot(n,vec3(-.42,.79,.44)))+1.73*edge*edge;
-  tone=dye(spec.z)*intensity(at)*side*spec.x*(light+spec.y);
-  samplePoint=vec4(q,spec.w);
-  gl_Position=projection*inView(at);
+  vertexOutputs.position = uniforms.projection*inView(at);
 }
 `
 
-export const surfaceFragment=String.raw`
-precision highp float;
-uniform vec4 air;
-varying vec3 tone;
-varying vec4 samplePoint;
-void main(){
-  if(samplePoint.w<0.){gl_FragColor=vec4(tone,1.);return;}
-  float y=samplePoint.y,phase=samplePoint.w;
-  float row=y*.83+phase*41.;
-  float fine=1.-smoothstep(.21,.63,fwidth(row));
-  float grating=1.+fine*(.17*cos(6.283185*row)-.032*cos(12.56637*row));
-  float readout=fract(air.x*.101+phase);
-  float trail=(readout-.5)*241.-y;
-  float beam=exp(-abs(trail)*.19);
-  float fade=1.-.16*exp(-abs(trail-5.)*.49);
-  gl_FragColor=vec4(tone*grating*fade*(.88+.91*beam),1.);
-}
-`
-
-export const projectorVertex=field+String.raw`
-uniform float pixel;
-varying float across;
-varying vec3 beam;
-void main(){
-  vec3 q=position-axis,t=uv;
-  if(spec.w>=0.) {
-    mat2 turn=rotation(axis);
-    q.xz=turn*q.xz;
-    t.xz=turn*t.xz;
+export const surfaceFragment = samples + /* wgsl */ `
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let y = input.samplePoint.y;
+  let phase = input.samplePoint.w;
+  let row = y*.83+phase*41.;
+  let fine = 1.-smoothstep(.21,.63,fwidth(row));
+  var tone = input.tone;
+  if (phase>=0.) {
+    let grating = 1.+fine*(.17*cos(6.283185*row)-.032*cos(12.56637*row));
+    let readout = fract(uniforms.air.x*.101+phase);
+    let trail = (readout-.5)*241.-y;
+    let beam = exp(-abs(trail)*.19);
+    let fade = 1.-.16*exp(-abs(trail-5.)*.49);
+    tone = tone*grating*fade*(.88+.91*beam);
   }
-  vec4 p=inView(q+axis);
-  vec3 d=mat3(worldView)*t;
-  vec2 ray=d.xy-p.xy*d.z/(abs(p.z)<.01?-.01:p.z);
-  vec2 normal=vec2(ray.y,-ray.x)/max(.0001,length(ray));
-  float w=abs(spec.x);
-  float span=max(w,min(14.,abs(p.z)*pixel*1.58));
-  across=sign(spec.x);
-  p.xy+=normal*across*span;
-  float flow=pow(max(0.,.5+.5*cos(6.283185*abs(spec.w)-air.x*1.23)),8.);
-  float power=intensity(q+axis)*abs(spec.y)*w/span;
-  beam=dye(spec.z)*(.91+flow*.52)*power;
-  gl_Position=projection*p;
+  fragmentOutputs.color = vec4f(tone,1.);
 }
 `
 
-export const projectorFragment=String.raw`
-precision highp float;
-varying float across;
-varying vec3 beam;
-void main(){
-  float r=across*across;
-  gl_FragColor=vec4(beam*(exp(-13.*r)+.128*exp(-3.2*r)),1.);
+export const projectorVertex = field + ribbon + /* wgsl */ `
+varying beam: vec3f;
+@vertex
+fn main(input: VertexInputs) -> FragmentInputs {
+  let spec = input.spec;
+  var q = input.position-input.axis;
+  var t = input.uv;
+  if (spec.w>=0.) {
+    let turn = turnAt(input.axis);
+    q = yaw(turn,q);
+    t = yaw(turn,t);
+  }
+  let point = q+input.axis;
+  let p = inView(point);
+  let w = abs(spec.x);
+  let span = max(w,min(14.,abs(p.z)*uniforms.pixel*1.58));
+  let across = sign(spec.x);
+  let flow = pow(max(0.,.5+.5*cos(6.283185*abs(spec.w)-uniforms.air.x*1.23)),8.);
+  let power = intensity(point)*abs(spec.y)*w/span;
+  vertexOutputs.across = across;
+  vertexOutputs.beam = radiant(spec.z)*(.91+flow*.52)*power;
+  vertexOutputs.position = uniforms.projection*(p+vec4f(perpendicular(p,t)*across*span,0.,0.));
+}
+`
+
+export const projectorFragment = /* wgsl */ `
+varying across: f32;
+varying beam: vec3f;
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let r = input.across*input.across;
+  fragmentOutputs.color = vec4f(input.beam*(exp(-13.*r)+.128*exp(-3.2*r)),1.);
 }
 `
 

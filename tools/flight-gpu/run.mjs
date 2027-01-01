@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { availableParallelism, cpus, totalmem } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const tool = fileURLToPath(new URL('./', import.meta.url))
@@ -138,8 +139,7 @@ async function browserProbe(browser, position, config) {
       })
     })
     await page.goto('http://127.0.0.1/')
-    const extension = { webgl: 'frag', webgpu: 'wgsl' }[config.backend]
-    const shader = extension && readFileSync(join(tool, 'horizon.' + extension), 'utf8')
+    const shader = config.backend === 'webgpu' ? readFileSync(join(tool, 'horizon.wgsl'), 'utf8') : undefined
     const result = await page.evaluate(async (c) => (await import('/browser.mjs')).probe(c), {
       ...config,
       shader,
@@ -166,13 +166,17 @@ function metrics(times) {
 }
 
 async function compare() {
-  const browser = await chromium.launch({ channel: 'chrome', timeout: 90000 })
+  const browser = await chromium.launch({
+    channel: process.env.GRAVITY_BROWSER ?? 'chrome', args: ['--enable-gpu'], timeout: 90000,
+  })
+  const backends = ['cpu', 'webgpu', 'metal']
   try {
     const report = {
       samples,
       units: 'ms per grid',
       date: new Date().toISOString(),
       node: process.version,
+      host: { cpu: cpus()[0]?.model, logicalCPUs: cpus().length, availableParallelism: availableParallelism(), memoryBytes: totalmem() },
       revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
       macOS: execFileSync('sw_vers', ['-productVersion'], { encoding: 'utf8' }).trim(),
       chrome: browser.version(),
@@ -203,8 +207,7 @@ async function compare() {
         const batch = key ? 64 : 12
         writeFileSync(path, bytes)
         const results = {}
-        const order = ['cpu', 'webgl', 'webgpu', 'metal']
-        if (mission === 'ice') order.reverse()
+        const order = mission === 'ice' ? backends.toReversed() : backends
         const maps = [expected]
         for (const backend of order) {
           const result =
@@ -233,13 +236,13 @@ async function compare() {
             diff.changed + '/' + diff.pixels + ' differ, max ' + diff.max,
             ...p50,
           )
-          maps[1 + ['cpu', 'webgl', 'webgpu', 'metal'].indexOf(backend)] = sky
+          maps[1 + backends.indexOf(backend)] = sky
         }
-        // Left to right: production, JS, WebGL 2, WebGPU and Metal.
-        const image = Buffer.alloc(5 * n * n)
+        // Reference, browser JavaScript, WebGPU and native Metal.
+        const image = Buffer.alloc(maps.length * n * n)
         for (let y = 0; y < n; y++)
-          maps.forEach((m, i) => image.set(m.subarray(n * y, n * (y + 1)), n * (5 * y + i)))
-        await sharp(image, { raw: { width: 5 * n, height: n, channels: 1 } })
+          maps.forEach((m, i) => image.set(m.subarray(n * y, n * (y + 1)), n * (maps.length * y + i)))
+        await sharp(image, { raw: { width: maps.length * n, height: n, channels: 1 } })
           .png()
           .toFile(join(run, name + '.png'))
         report.cases.push({

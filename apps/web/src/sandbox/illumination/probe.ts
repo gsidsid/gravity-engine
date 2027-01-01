@@ -75,7 +75,7 @@ export function capture(
     () => {
       const origin = flight?.origin ?? scene.metadata?.gravityRadianceOrigin as Vector3 | undefined
       const list = target.renderList
-      if (!origin || !list || !drawing()) return
+      if (!origin || !list || !drawing() || scene._viewHistoryIsReadOnly) return
       const ground = scene.getMeshByName('Geological surface')
       const root = ground?.parent?.getWorldMatrix()
       if (root) root.getTranslationToRef(delta)
@@ -125,7 +125,7 @@ export function capture(
   }
   const select: NonNullable<typeof target.getCustomRenderList> = (face, list, count) => {
     const origin = flight?.origin ?? scene.metadata?.gravityRadianceOrigin
-    if (!origin || !list || !drawing()) return null
+    if (!origin || !list || !drawing() || scene._viewHistoryIsReadOnly) return null
     if (face === 0) {
       endBanks()
       contact.reset()
@@ -153,6 +153,7 @@ export function capture(
       if (visible) bucket[n++] = mesh
     }
     bucket.length = n
+    streamed?.publish()
     return bucket
   }
   target.getCustomRenderList = select
@@ -169,7 +170,7 @@ export function capture(
     endBanks()
     restoreOrigin()
     target.skipInitialClear = false
-    if ((left || queued) && drawing()) target.resetRefreshCounter()
+    if ((left || queued) && drawing() && !scene._viewHistoryIsReadOnly) target.resetRefreshCounter()
   })
   return () => {
     endBanks()

@@ -1,14 +1,3 @@
-/* Only shown when pushing past an optical stop. Free zoom never asks the
-   pilot for a second action or hides the current field of view. */
-.sandbox[data-limit]:not(.cinema,.overlay)::after {
- content: "Scroll further  /  " attr(data-limit);
- pointer-events:none;
- position:absolute;z-index:11;top:18%;left:50%;transform:translateX(-50%);
- padding:7px 13px 8px;letter-spacing:.045em;text-transform:uppercase;font:500 10px 'IBM Plex Mono',monospace;
- color:#edf5f6;border-radius:2px;text-shadow:0 1px 2px #0a1114;
- background:linear-gradient(#81e2de,#81e2de) left bottom / calc(100% * var(--travel,0)) 2px no-repeat,#0b1923c9;
- box-shadow:0 6px 20px #01081324;
-}
 .flight-actions,.flight-switchboard {
   position:absolute;z-index:4;right:var(--edge);top:calc(var(--cap) + 47px);
   background:var(--hud-glass,#05151fc9);border:1px solid #b2e6eb47;backdrop-filter:blur(12px);color:#d4e8eb;
@@ -16,10 +5,61 @@
 }
 .flight-actions{height:32px;display:flex;align-items:stretch;font-size:.695rem;letter-spacing:.025em}
 .flight-actions button{padding:0 9px;display:flex;align-items:center;gap:6px}
-.flight-actions button+button{border-left:1px solid #a2e0e33d}
-.flight-actions b{color:#c8d5d9;text-transform:uppercase}
-.flight-actions [aria-pressed=true] b{color:var(--ice)}
-.flight-actions [data-moving=true] b{color:var(--warm)}
+/* The active switch plate and its hit targets share one set of buttons.
+   Away from the windscreen, lay the plate below the fuel strip. */
+.flight-bank{position:absolute;inset:0;z-index:4;pointer-events:none;transform-origin:center}
+.flight-bank>div{
+  position:absolute;top:calc(var(--cap) + 85px);right:var(--edge);width:25.75rem;height:max(54px,2.6rem);
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;padding:4px;
+  border-radius:6px;border:1px solid #9eb4bb80;
+  background:linear-gradient(#354551ed,#0b141bf0 8%,#06111bf0 92%,#22323d);
+  box-shadow:0 3px 10px #0004,inset 0 1px #ebfaff36
+}
+.flight-key{
+  --lamp:#c0ced5;--glow:transparent;
+  position:relative;border:1px solid #586772;border-bottom-color:#121a21;
+  border-radius:3px;box-shadow:0 2px 0 #000b,inset 0 1px #dae9f540,inset 0 -2px #06131ad4;
+  background:linear-gradient(#394b57,#24323d 52%,#141e28);color:#e4ecf1;
+  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;
+  text-transform:uppercase;font:600 .66rem/1.1 'Inter Variable',sans-serif;white-space:nowrap;
+  transition:filter 95ms,transform 75ms,box-shadow 80ms
+}
+.flight-key[aria-pressed=true]{
+  --lamp:var(--ice);--glow:#5afdeb99;
+  background:linear-gradient(#132431,#1a2c38 45%,#304351);
+  box-shadow:inset 0 3px 3px #0005,inset 0 -1px #d6ecff3b
+}
+.flight-key[data-lamp=wait]{--lamp:var(--warm);--glow:#ffac5277}
+.flight-key i{width:32%;height:3px;margin-bottom:1px;border-radius:1px;background:#071117;box-shadow:0 1px 1px #ffffff24}
+.flight-key:not([data-lamp=off]) i{background:var(--lamp);box-shadow:0 0 6px var(--glow)}
+.flight-key b{font:500 .66rem/1.15 var(--mono);color:var(--lamp);font-variant-numeric:tabular-nums}
+.flight-key:disabled,.flight-contact[data-contact=down]:disabled{opacity:.84}
+.flight-key:hover:enabled{filter:brightness(1.2)}
+.flight-key:active:enabled{transform:translateY(1px);filter:brightness(1.45);box-shadow:inset 0 4px 6px #0008}
+.flight-key:focus-visible{z-index:1;outline:2px solid var(--ice);outline-offset:1px}
+.flight-key:focus-visible::after{
+  content:attr(aria-keyshortcuts);position:absolute;top:calc(100% + 6px);
+  border:1px solid var(--ice);border-radius:3px;padding:3px 6px;
+  color:var(--ice);background:#10222e;font:500 .75rem/1 var(--mono)
+}
+[data-projected] :is(.radar-socket,.sphere,.controls){transform:var(--deck-transform)}
+[data-overhead] .flight-bank{transform:var(--bank-transform)}
+[data-overhead] .flight-bank>div{
+  right:auto;left:calc((100% - var(--bank-width))/2);top:var(--bank-top);
+  width:var(--bank-width);height:var(--bank-height);border:none;padding:0;gap:0;background:none;box-shadow:none
+}
+/* The physical bank always has six columns, even if the browser's
+   default text size activates a compact layout. Its hidden legends
+   must not enlarge the transparent hit targets past the faces. */
+[data-overhead] .flight-key{min-height:0;background:none;border:0;box-shadow:none}
+[data-overhead] .flight-key>*{display:none}
+[data-overhead] .flight-key:hover:enabled{background:#c3f4ff10;box-shadow:inset 0 0 0 1px #bae9e855}
+[data-overhead] .flight-key:active:enabled{background:#97fcf828;box-shadow:inset 0 3px 7px #000a}
+.flight:not(.local,[data-overhead]) .flight-readout{top:calc(var(--cap) + 48px)}
+.flight:not(.local,[data-overhead]) .flight-actions{right:calc(var(--edge) + 17.5rem)}
+.flight:not(.local,[data-overhead]) .flight-alerts{top:calc(var(--cap) + 147px)}
+.flight[data-looking]:not(.local,[data-overhead]) .flight-alerts{top:auto;bottom:24%}
+.flight-switchboard .flight-contact[data-lamp=wait] b{color:var(--warm)}
 .flight-actions span+span{color:var(--ice);border-left:1px solid #a2e0e33d;padding-left:10px}
 .flight-actions [data-caution=true],.flight-actions span.engine-latched{color:var(--warm)}
 .flight-actions button:hover,.flight-actions button[aria-expanded=true]{background:#10333de8;border-color:#9ddbdb94}
@@ -30,6 +70,11 @@
 .flight-switchboard :is(header,.flight-select,footer){justify-content:space-between}
 .flight-switchboard header{font:500 .85rem/1.3 'Inter Variable',sans-serif;padding-bottom:7px;color:white}
 .flight-switchboard header button{display:grid;place-items:center;width:28px;height:28px}
+.airframe-report{margin:0 0 10px;padding:7px 9px;background:#ed995e0e;border-left:2px solid var(--warm);font-size:.7rem;line-height:1.7}
+.airframe-report>div{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.airframe-report>div:first-child{border-bottom:1px solid #efab6333;padding-bottom:4px;margin-bottom:4px;color:var(--warm)}
+.airframe-report b{font-weight:500;color:var(--warm)}
+.airframe-report [data-lost=true] b{color:#ffc1b1;text-transform:uppercase;letter-spacing:.08em}
 .flight-contact,.flight-select{min-height:36px;border-top:1px solid #b1ced026;text-align:left}
 .flight-contact i{width:5px;height:5px;background:#8da5ae66;border-radius:50%;margin:0 2px 0 4px}
 .flight-contact[aria-pressed=true] i{background:#a9f5f0;box-shadow:0 0 9px #83f5ffbd}
@@ -46,10 +91,48 @@
 .flight-level button:active:not(:disabled){box-shadow:inset 0 0 0 1px #b9efefab}
 .flight-switchboard footer {border-top:1px solid #cae5e52e;padding-top:11px}
 .flight-instruction{font:400 .73rem/1.38 'Inter Variable',sans-serif;color:#b9cbd2;margin-top:7px}
-@media(max-width:48em){.flight-actions{top:calc(var(--cap) + 89px)}.flight-switchboard{max-height:calc(100dvh - var(--cap) - 143px);top:calc(var(--cap) + 128px)}.flight-actions span+span{display:none}}
-@media(max-width:36em){.flight-actions{top:calc(var(--cap) + 37px);left:var(--edge);right:auto;height:29px}.flight-actions span{display:none}.arrival-controls{left:calc(var(--edge) + 121px)}.flight-switchboard{top:calc(var(--cap) + 72px);left:9px;right:auto;max-height:calc(100dvh - var(--cap) - 81px)}}
+@media(max-width:70em){
+  .flight-bank>div{width:23.625rem}
+  .flight:not(.local,[data-overhead]) .flight-actions{right:calc(var(--edge) + 16.125rem)}
+  .flight-actions .strip-meter{display:none}
+}
+@media(max-width:56em){
+  .flight-bank>div{width:22.44rem}
+  .flight-key,.flight-key b{font-size:.605rem}
+  .flight:not(.local,[data-overhead]) .flight-actions{right:calc(var(--edge) + 13rem)}
+  .flight-actions span+span{display:none}
+}
+@media(max-width:48em){
+  .flight:not(.local,[data-overhead]) .flight-actions,.flight:not(.local,[data-overhead]) .flight-readout{top:calc(var(--cap) + 85px)}
+  .flight-bank>div{top:calc(var(--cap) + 121px)}
+  .flight:not(.local) .flight-alerts{top:calc(var(--cap) + 181px)}
+  .flight-switchboard{max-height:calc(100dvh - var(--cap) - 143px);top:calc(var(--cap) + 128px)}
+}
+@media(36em < width <= 56em) and (max-height:40em){
+  .flight:not([data-overhead]) .flight-bank>div{
+    width:12.375rem;height:max(99px,4.4rem);grid-template-columns:repeat(3,minmax(0,1fr))
+  }
+  .flight:not(.local,[data-overhead]) .flight-alerts{left:var(--edge);translate:none;top:calc(var(--cap) + 130px);max-width:48%}
+}
+@media(max-width:36em){
+  .flight:not(.local,[data-overhead]) .flight-actions{top:calc(var(--cap) + 37px);left:var(--edge);right:auto;height:29px}
+  .flight-actions span{display:none}
+  .flight-actions button{padding:0 6px}
+  .flight-actions .flight-systems-button{min-width:30px;justify-content:center}
+  .arrival-controls{left:calc(var(--edge) + 36px)}
+  .flight:not(.local,[data-overhead]) .flight-readout{top:calc(var(--cap) + 108px)}
+  .flight:not([data-overhead]) .flight-bank>div{top:calc(var(--cap) + 142px);left:50%;translate:-50%;right:auto;width:min(96%,23.375rem);gap:2px;padding:3px}
+  .flight-key,.flight-key b{font-size:clamp(.535rem,2.6vw,.65rem)}
+  .flight:not(.local) .flight-alerts{top:calc(var(--cap) + 148px + max(54px,2.6rem))}
+  .flight-switchboard{top:calc(var(--cap) + 72px);left:9px;right:auto;max-height:calc(100dvh - var(--cap) - 81px)}
+}
+@media(max-width:22em){
+  .flight:not([data-overhead]) .flight-bank>div{
+    height:max(95px,4.4rem);grid-template-columns:repeat(3,minmax(0,1fr))
+  }
+  .flight:not(.local,[data-overhead]) .flight-alerts{top:calc(var(--cap) + 148px + max(95px,4.4rem))}
+}
 @media(max-height:36em){.flight-switchboard:not([data-part]){top:7px;max-height:calc(100dvh - 14px)}}
-
-@media(max-width:65em){.flight-actions .strip-meter{display:none}}
-@media(max-width:55em){.flight-actions .quick-brake{display:none}}
-@media(max-width:36em){.flight-actions button {padding:0 5px}.flight-actions .flight-systems-button {min-width:29px;justify-content:center}}
+@media(forced-colors:active) {
+  .flight-key[aria-pressed=true]{border:2px solid Highlight}
+}

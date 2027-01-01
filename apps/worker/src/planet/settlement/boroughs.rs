@@ -136,7 +136,10 @@ impl Rect {
     fn bounds(self) -> (Key, Key) {
         let [u, v] = self.extent();
         let bin = |d: f64| (d / 128.).floor() as i32;
-        ((bin(self.x - u), bin(self.z - v)), (bin(self.x + u), bin(self.z + v)))
+        (
+            (bin(self.x - u), bin(self.z - v)),
+            (bin(self.x + u), bin(self.z + v)),
+        )
     }
     fn cells(self) -> impl Iterator<Item = Key> {
         let ((a, b), (x, z)) = self.bounds();
@@ -150,7 +153,9 @@ impl Rect {
 struct Grid {
     ready: Option<package::Contacts>,
     cells: HashMap<Key, Vec<usize>>,
-    records: Vec<(Rect, f64)>,
+    // Rect, roof, underside in radial metres. Grounded plots have no
+    // lower cutoff. A deck, bridge or truss occupies a finite interval.
+    records: Vec<(Rect, f64, f64)>,
 }
 impl Grid {
     fn indices(&self, cell: Key) -> Option<&[usize]> {
@@ -163,13 +168,17 @@ impl Grid {
     fn scatter(&mut self) {
         self.ready = None;
         self.cells.clear();
-        for (i, &(r, _)) in self.records.iter().enumerate() {
+        for (i, &(r, ..)) in self.records.iter().enumerate() {
             for k in r.cells() {
                 self.cells.entry(k).or_default().push(i);
             }
         }
     }
     fn add(&mut self, r: Rect, h: f64) {
+        self.span(r, f64::NEG_INFINITY, h);
+    }
+    fn span(&mut self, r: Rect, floor: f64, h: f64) {
+        debug_assert!(floor <= h);
         if self.ready.is_some() {
             self.scatter();
         }
@@ -177,12 +186,15 @@ impl Grid {
         for k in r.cells() {
             self.cells.entry(k).or_default().push(i);
         }
-        self.records.push((r, h));
+        self.records.push((r, h, floor));
     }
     fn top(&self, r: Rect) -> f64 {
+        self.top_below(r, f64::INFINITY)
+    }
+    fn top_below(&self, r: Rect, crown: f64) -> f64 {
         let mut highest = f64::NEG_INFINITY;
-        let mut test = |&(q, h): &(Rect, f64)| {
-            if h > highest && r.intersects(q) {
+        let mut test = |&(q, h, bottom): &(Rect, f64, f64)| {
+            if h > highest && bottom <= crown && r.intersects(q) {
                 highest = h
             }
         };
@@ -209,11 +221,50 @@ impl Grid {
 }
 
 impl Town {
+    /// Compact and mutable city indexes expose the same ordered row IDs.
+    /// Only intersecting rows get a shape. A long span may appear in more
+    /// than one cell, but it must not impart its impulse twice.
+    pub(super) fn cast(&self, q: &mut super::obstacles::Survey) {
+        let [x, z, w, d] = q.area;
+        let area = Rect::flat(x, z, w, d);
+        let mut rows = Vec::new();
+        let mut consider = |i: usize| {
+            let (r, roof, bottom) = self.bins.records[i];
+            if roof >= q.low && bottom <= q.top && area.intersects(r) {
+                rows.push(i);
+            }
+        };
+        if w + d > 2400. {
+            (0..self.bins.records.len()).for_each(consider);
+        } else {
+            for cell in area.cells() {
+                if let Some(keys) = self.bins.indices(cell) {
+                    keys.iter().copied().for_each(&mut consider);
+                }
+            }
+            rows.sort_unstable();
+            rows.dedup();
+        }
+        for i in rows {
+            let (r, roof, bottom) = self.bins.records[i];
+            q.rotated([r.x, r.z, r.u, r.v], [bottom, roof], [r.c, r.s]);
+        }
+        for (&[a, b, y, ..], edges) in self.landings.iter().zip(&self.decks) {
+            if q.meets([a, b, 95., 95.], [f64::NEG_INFINITY, y]) {
+                q.platform([a, b], edges, y);
+            }
+        }
+    }
+
     pub(super) fn peak(&self) -> f64 {
         self.highest
     }
+    #[cfg(test)]
     pub(super) fn roof(&self, x: f64, z: f64, dx: f64, dz: f64) -> f64 {
-        let mut h = self.bins.top(Rect::flat(x, z, dx, dz));
+        self.roof_below(x, z, dx, dz, f64::INFINITY)
+    }
+    pub(super) fn roof_below(&self, x: f64, z: f64, dx: f64, dz: f64, crown: f64) -> f64 {
+        let mut h = self.bins.top_below(Rect::flat(x, z, dx, dz), crown);
         for (&[a, b, y, ..], edges) in self.landings.iter().zip(&self.decks) {
             if h >= y || (a - x).abs() > dx + 95. || (b - z).abs() > dz + 95. {
                 continue;
@@ -239,15 +290,29 @@ impl Town {
         }
         h
     }
+    #[cfg(test)]
     pub(super) fn is_deck(&self, x: f64, z: f64, roof: f64) -> bool {
+        self.deck_within([x, z], [0.; 2], [roof; 2])
+    }
+    pub(super) fn deck_within(&self, [x, z]: Point, [dx, dz]: Point, [low, high]: Point) -> bool {
         self.landings
             .iter()
-            .any(|&[a, b, y, ..]| roof == y && (a - x).hypot(b - z) <= 36.)
-            || self.capital.is_deck(x, z, roof)
+            .map(|&[a, b, y, ..]| [a, b, y, 36.])
+            .chain(self.capital.berths())
+            .any(|[a, b, y, r]| {
+                y >= low
+                    && y <= high
+                    && ((x - a).abs() - dx).max(0.).powi(2) + ((z - b).abs() - dz).max(0.).powi(2)
+                        <= r * r
+            })
     }
     fn add(&mut self, r: Rect, h: f64) {
         self.highest = self.highest.max(h);
         self.bins.add(r, h);
+    }
+    fn span(&mut self, r: Rect, floor: f64, roof: f64) {
+        self.highest = self.highest.max(roof);
+        self.bins.span(r, floor, roof);
     }
 }
 
@@ -483,7 +548,8 @@ fn arrivals(
             v: 63.,
             ..bearing.shift(0., -125.)
         };
-        if approaches.blocked(q) || grid.blocked(q.expanded(6.))
+        if approaches.blocked(q)
+            || grid.blocked(q.expanded(6.))
             || town
                 .landings
                 .iter()

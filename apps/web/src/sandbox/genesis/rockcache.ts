@@ -1,461 +1,329 @@
-import { patch_place_glsl, rock_patch_glsl } from './rockcache.glsl.ts'
-import { type Air, type Make, sub, weather } from './skin.ts'
-import { skin_glsl, skinUniforms, skinValues } from './skin.glsl.ts'
-import { type Cell, KEPT, LARGEST, plan, type Seen, type Tiles } from './patches.ts'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
+import { finishSide, placeSide, shadeSide } from './rockcache.wgsl.ts'
+import { type RockPattern, rockBytes, rockPatterns } from './skin.wgsl.ts'
+import { type Cell, type Held, LARGEST, plan, type Seen, type Tiles } from './patches.ts'
 
 // The surface of rock is too slow to work out for every pixel of every frame.
-// This draws it once for each side of each stone into a shared texture, a few
-// thousand texels a frame, and keeps it. patches.ts decides what comes next.
-//
-// A side is drawn in two steps: the skin into a small scratch picture, from
-// the stone's own triangles, in strips over several frames; then the slope of
-// its relief from neighbouring texels, together with a rim around every edge.
-//
-// `frame` changes bindings, viewport, depth, blend and cull state. Tell the
-// engine to forget what it knows afterwards (Babylon: `wipeCaches(true)`).
-
-export { rock_patch_glsl }
+// Draw the actual triangles once per side, a few thousand texels a frame.
+// Patches are published only once the slope and edge dilation are complete.
 export type Stone = {
-  /** Range in the index buffer. */
   first: number
   count: number
-  /** Which of the `rocks` it is made of. */
   rock: number
-  /** Half sides of its box in metres. */
   box: readonly [number, number, number]
 }
-/** Stones that share buffers. Layouts are in rockcache.glsl.ts. */
+/** Six worker texels per stone. Flight appends a seventh texel for
+ * the patch address and packs multiple tiles into the same page. */
 export type Tile = {
-  vertices: WebGLBuffer
-  /** 32-bit indices. */
-  indices: WebGLBuffer
-  /** RGBA32F, six texels wide, one row for each stone. */
-  table: WebGLTexture
+  vertices: GPUBuffer
+  indices: GPUBuffer
+  indexFormat?: GPUIndexFormat
+  table: GPUTexture
+  firstRow?: number
   stones: readonly Stone[]
 }
 export type RockCache = ReturnType<typeof rockCache>
 
-const screen = `#version 300 es
-void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`
+const maxSides = 32
+
+const toneFormat = 'rgba8unorm-srgb', formFormat = 'rgba8unorm', depthFormat = 'depth24plus'
+const programs = new WeakMap<GPUDevice, ReturnType<typeof buildPrograms>>()
+
+// All charts on a device share the same program and readiness. A replacement
+// device owns fresh pipelines. Only the texture views and recipe rows vary.
+function buildPrograms(device: GPUDevice) {
+  const uniform: GPUBindGroupLayoutEntry = {
+    binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+    buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 32 },
+  }
+  const placeLayout = device.createBindGroupLayout({
+    entries: [
+      uniform,
+      { binding: 1, visibility: GPUShaderStage.VERTEX, texture: { sampleType: 'unfilterable-float' } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT,
+        buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: rockBytes } },
+    ],
+  })
+  const visibility = GPUShaderStage.COMPUTE
+  const finishLayout = device.createBindGroupLayout({
+    entries: [
+      { ...uniform, visibility },
+      { binding: 1, visibility, texture: {} },
+      { binding: 2, visibility, texture: {} },
+      { binding: 3, visibility, storageTexture: { format: 'rgba8unorm' } },
+      { binding: 4, visibility, storageTexture: { format: 'rgba8unorm' } },
+    ],
+  })
+
+  // The backend can still defer work until the first submitted triangle.
+  function waitFor<T>(label: string, pending: Promise<T>) {
+    let pipeline: T | undefined
+    let failure: Error | undefined
+    void pending.then(
+      value => { pipeline = value },
+      error => { failure = new Error(label + ': ' + String(error)) },
+    )
+    return () => {
+      if (failure) throw failure
+      return pipeline
+    }
+  }
+  const build = (descriptor: GPURenderPipelineDescriptor) =>
+    waitFor(descriptor.label ?? 'Stone surface', device.createRenderPipelineAsync(descriptor))
+  const vertex: GPUVertexState = {
+    module: device.createShaderModule({ label: 'Place stone side', code: placeSide }),
+    entryPoint: 'place',
+    buffers: [{ arrayStride: 16, attributes: [
+      { shaderLocation: 0, offset: 0, format: 'uint16x4' },
+      { shaderLocation: 1, offset: 8, format: 'uint8x4' },
+    ] }],
+  }
+  const layout = device.createPipelineLayout({ bindGroupLayouts: [placeLayout] })
+  const shape = build({
+    label: 'Stone depth', layout, vertex,
+    depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: 'less' },
+  })
+  const finishModule = device.createShaderModule({ label: 'Rock rim and gradient', code: finishSide })
+  const finish = waitFor('Rock atlas', device.createComputePipelineAsync({
+    label: 'Rock atlas', layout: device.createPipelineLayout({ bindGroupLayouts: [finishLayout] }),
+    compute: { module: finishModule, entryPoint: 'finish' },
+  }))
+  const skin = build({
+    label: 'Rock skin', layout, vertex,
+    fragment: {
+      module: device.createShaderModule({ label: 'Rock skin', code: shadeSide }), entryPoint: 'shade',
+      targets: [{ format: toneFormat }, { format: formFormat }],
+    },
+    depthStencil: { format: depthFormat, depthWriteEnabled: false, depthCompare: 'equal' },
+  })
+  return { placeLayout, finishLayout, shape, skin, finish, submitted: false }
+}
 
 export function rockCache(
-  gl: WebGL2RenderingContext,
+  engine: WebGPUEngine,
   o: {
-    rocks: readonly { make: Make; air: Air }[]
+    rocks: readonly RockPattern[]
     seed: number
-    /** Pages of 1536 x 1024 texels, across and down, two or more. 8 bytes a texel. */
+    /** Pages of 1536 x 1024 texels, across and down, two or more. */
     pages?: readonly [number, number]
-    /** Texels to draw each frame. */
     texels?: number
   },
 ) {
+  const device = engine._device
+  const program = programs.get(device) ?? buildPrograms(device)
+  programs.set(device, program)
+  const { placeLayout, finishLayout, shape, skin, finish } = program
   const [across, down] = o.pages ?? [2, 3]
   const wide = across * 3 * LARGEST,
     high = down * 2 * LARGEST
   let texels = o.texels ?? 39000
+  const { TEXTURE_BINDING, COPY_SRC, COPY_DST, STORAGE_BINDING, RENDER_ATTACHMENT } = GPUTextureUsage
+  const texture = (
+    label: string, format: GPUTextureFormat, usage: GPUTextureUsageFlags,
+    width = LARGEST, height = LARGEST, viewFormats?: GPUTextureFormat[],
+  ) => device.createTexture({ label, format, size: [width, height], usage, viewFormats })
+  const tone = texture('Rock tone', toneFormat, TEXTURE_BINDING | COPY_DST, wide, high)
+  const form = texture('Rock slope', formFormat, TEXTURE_BINDING | STORAGE_BINDING, wide, high)
+  const scratchUsage = RENDER_ATTACHMENT | TEXTURE_BINDING
+  const rawTone = texture('Stone colour', toneFormat, scratchUsage, LARGEST, LARGEST, ['rgba8unorm'])
+  const rawForm = texture('Stone height', formFormat, scratchUsage)
+  const depth = texture('Stone surface', depthFormat, RENDER_ATTACHMENT)
+  const scratch = [rawTone.createView(), rawForm.createView()]
+  const depthView = depth.createView()
+  // sRGB is a sampled format. Move its encoded bytes through an ordinary
+  // unorm storage view and a compatible copy, without a second gamma pass.
+  const rim = texture('Stone colour rim', 'rgba8unorm', STORAGE_BINDING | COPY_SRC)
 
-  const texture = (format: number, w: number, h: number, filter: number) => {
-    const t = gl.createTexture()!
-    gl.bindTexture(gl.TEXTURE_2D, t)
-    gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    return t
-  }
-  // Every WebGL2 device can draw on these formats. Asking would wait for all the
-  // work that the graphics card has queued, over a second while a place loads.
-  const target = (colours: WebGLTexture[], depth?: WebGLRenderbuffer) => {
-    const f = gl.createFramebuffer()!
-    gl.bindFramebuffer(gl.FRAMEBUFFER, f)
-    colours.forEach((t, i) =>
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0),
-    )
-    if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth)
-    gl.drawBuffers(colours.map((_, i) => gl.COLOR_ATTACHMENT0 + i))
-    return f
-  }
-  const before = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
-  gl.activeTexture(gl.TEXTURE0)
-  const tone = texture(gl.SRGB8_ALPHA8, wide, high, gl.LINEAR),
-    form = texture(gl.RGBA8, wide, high, gl.LINEAR),
-    atlas = target([tone, form])
-  const depth = gl.createRenderbuffer()!
-  gl.bindRenderbuffer(gl.RENDERBUFFER, depth)
-  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, LARGEST, LARGEST)
-  const raw_tone = texture(gl.SRGB8_ALPHA8, LARGEST, LARGEST, gl.NEAREST),
-    raw_form = texture(gl.RGBA8, LARGEST, LARGEST, gl.NEAREST),
-    scratch = target([raw_tone, raw_form], depth)
-  gl.bindFramebuffer(gl.FRAMEBUFFER, before)
-  gl.bindTexture(gl.TEXTURE_2D, null)
+  // A separate dynamic offset for each side. Queue writes to one shared
+  // address would change every previously encoded draw in this submission.
+  const stride = Math.max(32, device.limits.minUniformBufferOffsetAlignment)
+  const values = new ArrayBuffer(maxSides * stride)
+  const floats = new Float32Array(values)
+  const ints = new Int32Array(values)
+  const params = device.createBuffer({
+    label: 'Rock side parameters', size: values.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  })
+  const recipes = rockPatterns(device, o.rocks, o.seed)
+  const paramsBinding = { binding: 0, resource: { buffer: params, size: 32 } }
+  const finishGroup = device.createBindGroup({
+    layout: finishLayout,
+    entries: [
+      paramsBinding,
+      { binding: 1, resource: rawTone.createView({ format: 'rgba8unorm' }) },
+      { binding: 2, resource: scratch[1] },
+      { binding: 3, resource: rim.createView() },
+      { binding: 4, resource: form.createView() },
+    ],
+  })
 
-  // Compile side by side and ask only once they are done, so nothing stalls.
-  const side_by_side = gl.getExtension('KHR_parallel_shader_compile')
-  const build = (vertex: string, fragment: string) => {
-    const p = gl.createProgram()!
-    const parts = [
-      [gl.VERTEX_SHADER, vertex],
-      [gl.FRAGMENT_SHADER, fragment],
-    ] as const
-    const shaders = parts.map(([type, source]) => {
-      const s = gl.createShader(type)!
-      gl.shaderSource(s, source)
-      gl.compileShader(s)
-      gl.attachShader(p, s)
-      return s
-    })
-    gl.linkProgram(p)
-    let places: Record<string, WebGLUniformLocation | null> | null = null
-    const ready = () => {
-      if (places) return true
-      if (side_by_side && !gl.getProgramParameter(p, side_by_side.COMPLETION_STATUS_KHR)) return false
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-        const why = shaders.map((s) => gl.getShaderInfoLog(s)).join('\n') + gl.getProgramInfoLog(p)
-        if (gl.isContextLost()) return false
-        throw new Error('rock shader: ' + why)
-      }
-      places = {}
-      const count = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number
-      for (let i = 0; i < count; i++) {
-        const name = gl.getActiveUniform(p, i)!.name
-        places[name] = gl.getUniformLocation(p, name)
-      }
-      shaders.forEach((s) => gl.deleteShader(s))
-      return true
-    }
-    return { p, ready, at: (name: string) => places?.[name] ?? null }
-  }
-  const head = '#version 300 es\n'
-  const place = head + patch_place_glsl
-  const materials = o.rocks.map(({ make, air }, i) => ({
-    key: sub(o.seed, i),
-    values: skinValues(make, weather(air, make)),
-  }))
-  const skin = build(place, head + skin_glsl + skinUniforms + skin_side)
-  let current = -1
-  const shape = build(place, head + 'precision mediump float;\nvoid main() {}')
-  const finish = build(screen, head + finish_side)
-  const empty = gl.createVertexArray()!
-
-  type Kept = Tile & { patches: WebGLTexture; vao: WebGLVertexArrayObject }
+  type Kept = Tile & { patches: GPUTexture; group: GPUBindGroup }
+  const groups = new WeakMap<GPUTexture, GPUBindGroup>()
   const tiles = new Map<number, Kept>()
   const boxes: Tiles = new Map()
   const row = new Float32Array(4)
-  const work = plan(across, down, boxes, (h) => {
-    const t = tiles.get(h.tile)
-    if (!t) return
-    const p = h.shown
-    row.set(p ? [p.x, p.y, p.s, p.ready] : [0, 0, 0, 0])
-    gl.bindTexture(gl.TEXTURE_2D, t.patches)
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, h.stone, 1, 1, gl.RGBA, gl.FLOAT, row)
-  })
+  const changed = new Set<Held>()
+  const work = plan(across, down, boxes, h => { if (tiles.has(h.tile)) changed.add(h) })
 
-  const layout = (vertices: WebGLBuffer, indices: WebGLBuffer) => {
-    const vao = gl.createVertexArray()!
-    gl.bindVertexArray(vao)
-    gl.bindBuffer(gl.ARRAY_BUFFER, vertices)
-    gl.vertexAttribPointer(0, 3, gl.SHORT, true, 16, 0)
-    gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 16, 6)
-    gl.vertexAttribPointer(2, 3, gl.BYTE, true, 16, 8)
-    gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_BYTE, 16, 11)
-    for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i)
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
-    gl.bindVertexArray(null)
-    return vao
+  function bake(
+    pass: GPURenderPassEncoder, pipeline: GPURenderPipeline, t: Kept, stone: Stone,
+    offset: number, s: number, line: number, lines: number,
+  ) {
+    pass.setPipeline(pipeline)
+    pass.setViewport(0, 0, s, s, 0, 1)
+    pass.setScissorRect(0, line, s, lines)
+    pass.setBindGroup(0, t.group, [offset, stone.rock * recipes.stride])
+    pass.setVertexBuffer(0, t.vertices)
+    pass.setIndexBuffer(t.indices, t.indexFormat ?? 'uint32')
+    pass.drawIndexed(stone.count, 1, stone.first)
+    pass.end()
   }
-  const bake = (program: ReturnType<typeof build>, t: Pick<Kept, 'stones' | 'vao' | 'table'>,
-    c: { stone: { stone: number }; patch: { s: number }; side: number }) => {
-    const s = t.stones[c.stone.stone]!
-    gl.useProgram(program.p)
-    // The private program holds its uniforms even while the depth and
-    // slope programs run. A launch trial may interrupt a partially drawn side.
-    if (program === skin && current !== s.rock) {
-      const material = materials[s.rock]!
-      gl.uniform4fv(program.at('strata[0]'), material.values)
-      gl.uniform1ui(program.at('stoneKey'), material.key)
-      current = s.rock
-    }
-    gl.uniform1i(program.at('table'), 0)
-    gl.uniform1i(program.at('side'), c.side)
-    gl.uniform1f(program.at('cell'), c.patch.s)
-    gl.bindVertexArray(t.vao)
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, t.table)
-    gl.drawElements(gl.TRIANGLES, s.count, gl.UNSIGNED_INT, s.first * 4)
-  }
-  const slope = (x: number, y: number, s: number, width: number, height: number) => {
-    gl.disable(gl.DEPTH_TEST)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, atlas)
-    gl.viewport(x, y, s, s)
-    gl.useProgram(finish.p)
-    gl.bindVertexArray(empty)
-    gl.activeTexture(gl.TEXTURE1)
-    gl.bindTexture(gl.TEXTURE_2D, raw_form)
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, raw_tone)
-    gl.uniform1i(finish.at('tone'), 0)
-    gl.uniform1i(finish.at('form'), 1)
-    gl.uniform2i(finish.at('from'), x, y)
-    gl.uniform1i(finish.at('cell'), s)
-    gl.uniform2f(finish.at('step_m'), (2 * width) / (s - 2), (2 * height) / (s - 2))
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
+  const target = (view: GPUTextureView, clear = false): GPURenderPassColorAttachment => ({
+    view, loadOp: clear ? 'clear' : 'load', storeOp: 'store', clearValue: [0, 0, 0, 0],
+  })
+  const depthPass = (encoder: GPUCommandEncoder) => encoder.beginRenderPass({
+    colorAttachments: [],
+    depthStencilAttachment: {
+      view: depthView, depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1,
+    },
+  })
+  const skinPass = (encoder: GPUCommandEncoder, clear: boolean) => encoder.beginRenderPass({
+    colorAttachments: scratch.map(view => target(view, clear)),
+    depthStencilAttachment: { view: depthView, depthReadOnly: true },
+  })
+  function gradient(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline, offset: number, size: number) {
+    const pass = encoder.beginComputePass({ label: 'Finish stone side' })
+    pass.setPipeline(pipeline)
+    pass.setBindGroup(0, finishGroup, [offset])
+    pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(size / 8))
+    pass.end()
   }
   let going: { cell: Cell; line: number } | null = null
-  let rehearsed = false
 
   return {
-    /** Colour and roughness, slope and height: for `rock_patch`. */
     tone,
     form,
     size: [wide, high] as const,
     plan: work,
-    set texels(n: number) {
-      texels = n
-    },
-    /** True once every shader is compiled. */
-    ready: () => shape.ready() && skin.ready() && finish.ready(),
-    /** Exercise native pipelines once on their actual attachments. No
-     * allocation in the patch plan, clear, publication or advance of a
-     * partially drawn side. As for frame(), the caller resets engine state. */
+    set texels(n: number) { texels = n },
+    ready: () => !!(shape() && skin() && finish()),
     rehearse(rock: number) {
-      if (rehearsed || !materials[rock] || gl.isContextLost()) return true
-      if (!shape.ready() || !skin.ready() || !finish.ready()) return false
-      const back = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
-      const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
-      const view = gl.getParameter(gl.VIEWPORT) as Int32Array
-      const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array
-      const modes = [gl.SCISSOR_TEST, gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.STENCIL_TEST]
-      const enabled = modes.map(mode => gl.isEnabled(mode))
-      const mask = gl.getParameter(gl.COLOR_WRITEMASK) as boolean[]
-      const write = gl.getParameter(gl.DEPTH_WRITEMASK) as boolean
-      const compare = gl.getParameter(gl.DEPTH_FUNC) as number
-      const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null
-      const active = gl.getParameter(gl.ACTIVE_TEXTURE) as number
-      const before = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null
-      const buffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING) as WebGLBuffer | null
-      const vertices = gl.createBuffer()!, indices = gl.createBuffer()!
-      gl.activeTexture(gl.TEXTURE1)
-      const unit1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null
-      gl.activeTexture(gl.TEXTURE0)
-      const unit0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null
-      const table = texture(gl.RGBA32F, 6, 1, gl.NEAREST)
-      const vao = layout(vertices, indices)
-      try {
-        const vertex = new Uint8Array(16)
-        vertex[8] = 127
-        gl.bindVertexArray(vao)
-        gl.bufferData(gl.ARRAY_BUFFER, vertex, gl.STATIC_DRAW)
-        // All 28 triangles refer to the same vertex. Neither depth nor
-        // colour can be written, even if a real bake is between strips.
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(84), gl.STATIC_DRAW)
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 6, 1, gl.RGBA, gl.FLOAT,
-          Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, rock, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0))
-        const tile = { vao, table, stones: [{ first: 0, count: 84, box: [1, 1, 1] as const, rock }] }
-        const cell = { stone: { stone: 0 }, patch: { s: KEPT }, side: 0 }
-        gl.disable(gl.BLEND)
-        gl.disable(gl.CULL_FACE)
-        gl.disable(gl.STENCIL_TEST)
-        gl.bindFramebuffer(gl.FRAMEBUFFER, scratch)
-        gl.viewport(0, 0, KEPT, KEPT)
-        gl.disable(gl.SCISSOR_TEST)
-        gl.colorMask(false, false, false, false)
-        gl.depthMask(true)
-        gl.enable(gl.DEPTH_TEST)
-        gl.depthFunc(gl.LESS)
-        bake(shape, tile, cell)
-        gl.colorMask(true, true, true, true)
-        gl.depthMask(false)
-        gl.depthFunc(gl.EQUAL)
-        gl.enable(gl.SCISSOR_TEST)
-        gl.scissor(0, 0, KEPT, KEPT)
-        bake(skin, tile, cell)
-        // The finishing triangle has no vertex buffer. A zero-area
-        // scissor keeps the shader and write mask identical to a real draw.
-        gl.scissor(0, 0, 0, 0)
-        slope(0, 0, KEPT, 1, 1)
-        rehearsed = true
-        return true
-      } finally {
-        gl.bindVertexArray(before)
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
-        gl.deleteVertexArray(vao)
-        gl.deleteBuffer(vertices)
-        gl.deleteBuffer(indices)
-        gl.deleteTexture(table)
-        gl.activeTexture(gl.TEXTURE1)
-        gl.bindTexture(gl.TEXTURE_2D, unit1)
-        gl.activeTexture(gl.TEXTURE0)
-        gl.bindTexture(gl.TEXTURE_2D, unit0)
-        gl.activeTexture(active)
-        gl.useProgram(program)
-        gl.colorMask(mask[0], mask[1], mask[2], mask[3])
-        gl.depthMask(write)
-        gl.depthFunc(compare)
-        modes.forEach((mode, i) => enabled[i] ? gl.enable(mode) : gl.disable(mode))
-        gl.scissor(scissor[0], scissor[1], scissor[2], scissor[3])
-        gl.bindFramebuffer(gl.FRAMEBUFFER, back)
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read)
-        gl.viewport(view[0], view[1], view[2], view[3])
+      if (program.submitted || rock >= o.rocks.length) return true
+      const geometry = shape(), paint = skin(), resolve = finish()
+      if (!geometry || !paint || !resolve) return false
+      // Before the launch fence, draw one real triangle into scratch. The
+      // second parameter record has a zero cell so finish writes no atlas.
+      for (const t of tiles.values()) {
+        const stone = t.stones.find(s => s.count >= 3 && s.rock < o.rocks.length)
+        if (!stone) continue
+        const triangle = { ...stone, count: 3 }
+        const encoder = device.createCommandEncoder({ label: 'First rock surface' })
+        floats[1] = 4
+        ints[6] = t.firstRow ?? 0
+        bake(depthPass(encoder), geometry, t, triangle, 0, 4, 0, 4)
+        bake(skinPass(encoder, true), paint, t, triangle, 0, 4, 0, 4)
+        gradient(encoder, resolve, stride, 1)
+        device.queue.writeBuffer(params, 0, values, 0, 2 * stride)
+        device.queue.submit([encoder.finish()])
+        program.submitted = true
+        break
       }
+      return true
     },
-    /** Returns the table of patches of this tile: RGBA32F, one row for each stone. */
+    /** Standalone six-column tables own a separate patch texture. The
+     * flight scene supplies a shared page for both records and patches. */
     add(id: number, tile: Tile) {
       if (tiles.has(id)) this.drop(id)
-      const patches = texture(gl.RGBA32F, 1, Math.max(1, tile.stones.length), gl.NEAREST)
-      const vao = layout(tile.vertices, tile.indices)
-      tiles.set(id, { ...tile, patches, vao })
+      const patches = tile.firstRow === undefined ?
+        texture('Rock patch addresses', 'rgba32float', TEXTURE_BINDING | COPY_DST, 1, Math.max(1, tile.stones.length)) : tile.table
+      let group = groups.get(tile.table)
+      if (!group) {
+        group = device.createBindGroup({
+          layout: placeLayout,
+          entries: [paramsBinding, { binding: 1, resource: tile.table.createView() }, { binding: 2, resource: recipes.resource }],
+        })
+        groups.set(tile.table, group)
+      }
+      tiles.set(id, { ...tile, patches, group })
       boxes.set(id, tile.stones)
       return patches
     },
-    /** The buffers and the table of the tile stay the caller's. */
+    /** Geometry and the original table remain owned by the scene. */
     drop(id: number) {
       const t = tiles.get(id)
       if (!t) return
-      work.drop(id)
+      // A retired row may still have a pending draw. Omit the planner's
+      // final clear, the new tenant clears its address after submission.
       tiles.delete(id)
+      work.drop(id)
       boxes.delete(id)
-      gl.deleteTexture(t.patches)
-      gl.deleteVertexArray(t.vao)
+      if (t.firstRow === undefined) t.patches.destroy()
     },
-    /** Draws a share of what is missing. Returns how many texels it drew. */
     frame(seen: readonly Seen[]) {
       work.look(seen)
-      if (!shape.ready() || !finish.ready() || !skin.ready()) return 0
-      const back = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
-      const view = gl.getParameter(gl.VIEWPORT) as Int32Array
-      let spent = 0
-      gl.disable(gl.BLEND)
-      gl.disable(gl.CULL_FACE)
-      gl.disable(gl.STENCIL_TEST)
-      // Small sides cost more than their texels say.
-      for (let sides = 0; spent < texels && sides < 32; sides++) {
+      const geometry = shape(), paint = skin(), resolve = finish()
+      if (!geometry || !paint || !resolve) return 0
+      let encoder: GPUCommandEncoder | undefined
+      let spent = 0, bytes = 0
+      for (let sides = 0; spent < texels && sides < maxSides; sides++) {
         if (going && !work.alive(going.cell)) going = null
         if (!going) {
           const cell = work.next()
           if (!cell) break
           going = { cell, line: 0 }
-          // First the outermost layer, so that the skin runs once a texel.
-          gl.bindFramebuffer(gl.FRAMEBUFFER, scratch)
-          gl.viewport(0, 0, cell.patch.s, cell.patch.s)
-          gl.disable(gl.SCISSOR_TEST)
-          gl.colorMask(true, true, true, true)
-          gl.depthMask(true)
-          gl.enable(gl.DEPTH_TEST)
-          gl.depthFunc(gl.LESS)
-          gl.clearColor(0, 0, 0, 0)
-          gl.clearDepth(1)
-          gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-          gl.colorMask(false, false, false, false)
-          bake(shape, tiles.get(cell.stone.tile)!, cell)
         }
-        const { cell } = going,
-          { s } = cell.patch
+        encoder ??= device.createCommandEncoder({ label: 'Rock surfaces' })
+        const { cell, line } = going
+        const { s } = cell.patch
         const t = tiles.get(cell.stone.tile)!
-        const lines = Math.min(s - going.line, Math.max(1, Math.ceil((texels - spent) / s)))
-        gl.bindFramebuffer(gl.FRAMEBUFFER, scratch)
-        gl.viewport(0, 0, s, s)
-        gl.enable(gl.SCISSOR_TEST)
-        gl.scissor(0, going.line, s, lines)
-        gl.colorMask(true, true, true, true)
-        gl.depthMask(false)
-        gl.enable(gl.DEPTH_TEST)
-        gl.depthFunc(gl.EQUAL)
-        bake(skin, t, cell)
-        gl.disable(gl.SCISSOR_TEST)
+        const stone = t.stones[cell.stone.stone]
+        const a = cell.side >> 1
+        const x = cell.patch.x + a * s, y = cell.patch.y + (cell.side & 1) * s
+        const offset = bytes, k = offset / 4
+        bytes += stride
+        ints[k] = cell.side
+        floats[k + 1] = s
+        ints[k + 2] = x
+        ints[k + 3] = y
+        floats[k + 4] = (2 * stone.box[(a + 1) % 3]) / (s - 2)
+        floats[k + 5] = (2 * stone.box[(a + 2) % 3]) / (s - 2)
+        ints[k + 6] = t.firstRow ?? 0
+        if (!line) {
+          // Compute depth once and keep it across all the strips.
+          bake(depthPass(encoder), geometry, t, stone, offset, s, 0, s)
+        }
+        const lines = Math.min(s - line, Math.max(1, Math.ceil((texels - spent) / s)))
+        bake(skinPass(encoder, !line), paint, t, stone, offset, s, line, lines)
         spent += lines * s
         going.line += lines
         if (going.line < s) break
-        // Slopes and the rim, into the shared texture.
-        const { box } = t.stones[cell.stone.stone]!,
-          a = cell.side >> 1
-        const x = cell.patch.x + a * s,
-          y = cell.patch.y + (cell.side & 1) * s
-        slope(x, y, s, box[(a + 1) % 3]!, box[(a + 2) % 3]!)
+        gradient(encoder, resolve, offset, s)
+        encoder.copyTextureToTexture({ texture: rim }, { texture: tone, origin: [x, y] }, [s, s])
         work.drawn(cell)
         going = null
       }
-      gl.bindVertexArray(null)
-      gl.colorMask(true, true, true, true)
-      gl.depthMask(true)
-      gl.depthFunc(gl.LEQUAL)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, back)
-      gl.viewport(view[0]!, view[1]!, view[2]!, view[3]!)
+      if (encoder) {
+        device.queue.writeBuffer(params, 0, values, 0, bytes)
+        device.queue.submit([encoder.finish()])
+        program.submitted = true
+      }
+      // Publish only the last address and face mask for a stone, after
+      // the atlas writes it points to are in the device queue.
+      for (const h of changed) {
+        const t = tiles.get(h.tile)!
+        const p = h.shown
+        row.set(p ? [p.x, p.y, p.s, p.ready] : [0, 0, 0, 0])
+        const x = t.firstRow === undefined ? 0 : 6
+        device.queue.writeTexture({ texture: t.patches, origin: { x, y: (t.firstRow ?? 0) + h.stone } }, row, {}, [1, 1])
+      }
+      changed.clear()
       return spent
     },
     dispose() {
       for (const id of [...tiles.keys()]) this.drop(id)
-      for (const t of [tone, form, raw_tone, raw_form]) gl.deleteTexture(t)
-      for (const f of [atlas, scratch]) gl.deleteFramebuffer(f)
-      for (const p of [shape, finish, skin]) gl.deleteProgram(p.p)
-      gl.deleteRenderbuffer(depth)
-      gl.deleteVertexArray(empty)
+      for (const t of [tone, form, rawTone, rawForm, depth, rim]) t.destroy()
+      params.destroy()
+      recipes.resource.buffer.destroy()
     },
   }
 }
-
-/** The skin of one side of a stone, dry. Wet, snow and new dust come later. */
-const skin_side = `
-uniform highp uint stoneKey;
-in vec3 v_at;
-in vec3 v_normal;
-flat in vec4 v_turn, v_name, v_ground, v_box;
-flat in float v_half, v_height;
-uniform float cell;
-uniform int side;
-layout(location = 0) out vec4 tone;
-layout(location = 1) out vec4 form_;
-vec3 spin(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-void main() {
-  uint name = uint(v_name.x) | uint(v_name.y) << 16;
-  vec3 n = normalize(v_normal), world = spin(v_turn, n), p = v_at * v_box.xyz;
-  int a = side >> 1;
-  float fine = 2. * max(v_box[(a + 1) % 3], v_box[(a + 2) % 3]) / (cell - 2.);
-  ivec3 o = piece(name);
-  // Above the ground, in metres. The sky is hidden close to it and below.
-  float up = v_height + spin(v_turn, p).y;
-  float open = (0.35 + 0.65 * rise(world.y, -0.7, 0.6)) * (0.4 + 0.6 * rise(up, 0., 0.25));
-  float dust = 0.002 * (1. - rise(up, 0., 0.4));
-  float coarse = clamp(0.16 * v_half, 0.01, 1.1);
-  Place at = Place(o, p, p.y + float(o.y), world, open, 25., 0.2, bare(name, n), 0., dust, coarse, fine);
-  Make rock = stoneType();
-  Weather weather = stoneWeather();
-  Form f = form(stoneKey, rock, weather, at);
-  tone = paint(stoneKey, rock, weather, at, f);
-  float h = clamp((f.h + 0.064) / 0.128, 0., 1.) * 65535.;
-  form_ = vec4(floor(h / 256.), floor(mod(h, 256.)), f.pit * 255., 255.) / 255.;
-}`
-
-const finish_side = `
-precision highp float;
-precision highp int;
-uniform sampler2D tone, form;
-uniform ivec2 from;
-uniform int cell;
-uniform vec2 step_m;
-layout(location = 0) out vec4 to_tone;
-layout(location = 1) out vec4 to_form;
-vec4 read(ivec2 p) { return texelFetch(form, clamp(p, ivec2(0), ivec2(cell - 1)), 0); }
-float height(vec4 f) { return (floor(f.r * 255. + 0.5) * 256. + floor(f.g * 255. + 0.5)) / 65535. * 0.128 - 0.064; }
-float slope(ivec2 p, ivec2 d, float mid, float metres) {
-  vec4 a = read(p - d), b = read(p + d);
-  float l = a.a > 0.5 ? height(a) : mid, r = b.a > 0.5 ? height(b) : mid;
-  return (r - l) / (metres * max(1., float(a.a > 0.5) + float(b.a > 0.5)));
-}
-void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy) - from;
-  // Texels that no triangle covers repeat their nearest neighbour.
-  if (read(p).a < 0.5) {
-    ivec2 best = p; int least = 99;
-    for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
-      int d = i * i + j * j;
-      if (d < least && read(p + ivec2(i, j)).a > 0.5) { least = d; best = p + ivec2(i, j); }
-    }
-    p = clamp(best, ivec2(0), ivec2(cell - 1));
-  }
-  vec4 f = read(p);
-  float h = height(f);
-  vec2 g = vec2(slope(p, ivec2(1, 0), h, step_m.x), slope(p, ivec2(0, 1), h, step_m.y));
-  to_tone = texelFetch(tone, p, 0);
-  to_form = vec4(0.5 + 0.5 * sign(g) * sqrt(min(abs(g) * 0.5, 1.)), clamp(0.5 + h / 0.064, 0., 1.), f.b);
-}`

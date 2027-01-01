@@ -1,10 +1,9 @@
+import { campaignRows, posterWidth, posterHeight } from './campaigns.ts'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import type { V } from '../../vessel/geometry'
 
-export const campaignRows=12
-export const posterWidth=2048
-export const posterHeight=256*campaignRows
+export { campaignRows, posterWidth, posterHeight }
 const glass=metal.glass(0x18242a)
 
 // Atlas page directions as seen from the pavement. The small portrait

@@ -99,10 +99,12 @@ pub(super) struct Haven {
     pub gate_m: Option<f64>,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Spot {
     pub height: f64,
     tilt_deg: f64,
     water: bool,
+    pool: bool,
     obstruction: bool,
 }
 
@@ -117,6 +119,7 @@ impl World {
             height: ground.height,
             tilt_deg: ground.normal.angle(&up).to_degrees(),
             water: ground.water,
+            pool: ground.pool_m.is_some(),
             obstruction: ground.obstruction,
         })
     }
@@ -156,16 +159,16 @@ impl World {
         altitude: f64,
         to: [f64; 2],
         ground: f64,
+        clear: f64,
         trees: &Trees,
-    ) -> Option<f64> {
+    ) -> Option<Approach> {
         let low = ground + GATE_M;
         let length = (to[0] - from[0]).hypot(to[1] - from[1]);
         let n = (length / GRAIN_M).ceil().max(1.);
-        // A ship that is already lower than the margin only has to keep to it.
-        let clear = (altitude - self.spot(from)?.height).clamp(0., CLEAR_M);
         // Do not climb over a ridge for a place that is just behind it.
         let most = low.max(altitude) + length / 2.;
         let mut gate = low;
+        let mut crowns = low;
         for i in 1..=n as u32 {
             let t = f64::from(i) / n;
             let at = [0, 1].map(|k| from[k] + (to[k] - from[k]) * t);
@@ -175,8 +178,8 @@ impl World {
             // out of reach end here, before the ground is read.
             gate = gate.max(over(self.facilities.roof(at[0], at[1], CLEAR_M, CLEAR_M)));
             // Trees around the start are beside the ship already.
-            if t * length > ROOM_M {
-                gate = gate.max(over(trees.top(at, ROOM_M / 2.)));
+            if !trees.plots.is_empty() && crowns <= most && t * length > ROOM_M {
+                crowns = crowns.max(over(trees.top(at, ROOM_M / 2.)));
             }
             if gate > most {
                 return None;
@@ -186,8 +189,18 @@ impl World {
                 return None;
             }
         }
-        Some(gate)
+        Some(Approach {
+            bare: gate,
+            open: (crowns <= most).then_some(gate.max(crowns)),
+        })
     }
+}
+
+/// A fallback on covered ground only needs to clear terrain and walls.
+/// Keep both heights so a blocked route can skip the loose rock survey.
+struct Approach {
+    bare: f64,
+    open: Option<f64>,
 }
 
 /// A search that goes on from where it was, so that a flight can share it out
@@ -202,7 +215,7 @@ pub(super) struct Seek {
     altitude: f64,
     reach: f64,
     trees: Trees,
-    none: Trees,
+    below: Option<Spot>,
     /// The next place to try: distance between places, ring and place on it.
     spread: f64,
     r: f64,
@@ -218,7 +231,7 @@ impl Seek {
             altitude: q.altitude_m,
             reach: q.reach_m,
             trees,
-            none: Trees::default(),
+            below: None,
             spread: SPREAD,
             r: 0.,
             k: 0,
@@ -228,29 +241,43 @@ impl Seek {
 
     /// Tries up to `places` more. `None` if there are places left to try.
     pub fn advance(&mut self, places: u32) -> Option<Option<Haven>> {
-        let Some(below) = self.world.spot(self.from) else {
+        if self.below.is_none() {
+            self.below = self.world.spot(self.from);
+        }
+        let Some(below) = self.below else {
             return Some(None);
         };
         if self.world.land.is_some() {
             for _ in 0..places {
                 if self.r > self.reach {
-                    // The finer search only looks for a clearing, where there
-                    // is level ground at all.
-                    if self.spread == FINE || self.second.is_none() {
+                    // The inner rings are already as dense as the fine
+                    // search. Only refine when there is level land in reach.
+                    if self.spread == FINE || self.second.is_none() || self.reach <= STEP_M / SPREAD
+                    {
                         return Some(self.rest(&below));
                     }
-                    (self.spread, self.r, self.k) = (FINE, 0., 0);
+                    (self.spread, self.r, self.k) = (FINE, STEP_M / SPREAD, 0);
                 }
                 let (r, k) = (self.r, self.k);
                 let step = STEP_M.max(self.spread * r);
                 let count = (std::f64::consts::TAU * r / step).ceil().max(1.);
                 self.k += 1;
                 if f64::from(self.k) >= count {
-                    self.r += step;
+                    // Always include the edge of the promised search disk.
+                    self.r = if r < self.reach {
+                        (r + step).min(self.reach)
+                    } else {
+                        r + step
+                    };
                     self.k = 0;
                 }
-                let a = std::f64::consts::TAU * f64::from(k) / count;
-                let found = self.place([self.from[0] + r * a.cos(), self.from[1] + r * a.sin()]);
+                // A half-step offset probes the gaps between coarse spokes.
+                let turn = if self.spread == FINE { 0.5 } else { 0. };
+                let a = std::f64::consts::TAU * (f64::from(k) + turn) / count;
+                let found = self.place(
+                    [self.from[0] + r * a.cos(), self.from[1] + r * a.sin()],
+                    below.height,
+                );
                 if found.is_some() {
                     return Some(found);
                 }
@@ -261,7 +288,7 @@ impl Seek {
     }
 
     /// The place, if it is open. If not, it may still be the best so far.
-    fn place(&mut self, offset_m: [f64; 2]) -> Option<Haven> {
+    fn place(&mut self, offset_m: [f64; 2], below: f64) -> Option<Haven> {
         // The least costly question first.
         let least = self.second.as_ref().map_or(-1., |s| s.0);
         let room = self.trees.room(offset_m);
@@ -270,22 +297,36 @@ impl Seek {
         }
         let w = &self.world;
         let spot = w.footing(offset_m)?;
+        // Many level sites in a city are behind the same wall. Check
+        // reachability before generating rocks for each candidate.
+        let route = if offset_m == self.from {
+            None
+        } else {
+            let margin = (self.altitude - below).clamp(0., CLEAR_M);
+            Some(w.gate(
+                self.from,
+                self.altitude,
+                offset_m,
+                spot.height,
+                margin,
+                &self.trees,
+            )?)
+        };
         let room = room.min(w.between(offset_m));
         if room <= least {
             return None;
         }
         let clear = room >= ROOM_M;
-        let above = if clear { &self.trees } else { &self.none };
-        let away = offset_m != self.from;
-        let gate_m = w.gate(self.from, self.altitude, offset_m, spot.height, above);
-        if away && gate_m.is_none() {
-            return None;
-        }
+        let gate_m = match route {
+            None => None,
+            Some(path) if clear => Some(path.open?),
+            Some(path) => Some(path.bare),
+        };
         let found = Haven {
             offset_m,
             ground_m: spot.height,
             water: false,
-            gate_m: gate_m.filter(|_| away),
+            gate_m,
         };
         if clear {
             return Some(found);
@@ -299,7 +340,7 @@ impl Seek {
             return Some(found);
         }
         // The waves move on before the ship arrives, so aim at their mean.
-        let sea = self.world.sea.as_ref();
+        let sea = self.world.sea.as_ref().filter(|_| !below.pool);
         below.water.then_some(Haven {
             offset_m: self.from,
             ground_m: sea.map_or(below.height, |s| s.mean_m),

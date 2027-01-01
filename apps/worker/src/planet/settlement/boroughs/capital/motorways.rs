@@ -116,17 +116,83 @@ fn trace(wards: &[Ward], a: usize, b: usize, n: usize, y: f64) -> Option<Road> {
     Some(road)
 }
 
-// In the collision survey each volume is the top of its signed box.
-// Short transverse caps are separate from the deep, much narrower feet.
+// Use the same support intervals and spring geometry as
+// urban/motorways/section.ts. Keep the ledges either side of a bowed
+// lower chord clear even where the centre is almost 34 m below the deck.
+fn lower_chord(t: &mut Town, rows: &[Station], w: Rect) {
+    let length = |edge: &[Station]| (edge[1][0] - edge[0][0]).hypot(edge[1][2] - edge[0][2]);
+    let run: f64 = rows.windows(2).map(length).sum();
+    if run < 279. {
+        return;
+    }
+    let drop = (run / 18. - 12.8).min(19.2);
+    let mut travelled = 0.;
+    for edge in rows.windows(2) {
+        let ([x, y, z, ..], [a, _, b, ..]) = (edge[0], edge[1]);
+        let len = length(edge);
+        let (c, s) = ((a - x) / len, (z - b) / len);
+        let skew = (c * w.s - s * w.c).abs();
+        let n = (len / 99.).ceil() as usize;
+        let step = len / n as f64;
+        for k in 0..n {
+            let cut = travelled + k as f64 * step;
+            let f = (0.5 * run).clamp(cut, cut + step) / run;
+            let r = Rect {
+                x,
+                z,
+                u: step * 0.5 + 6.53 * skew + 0.06,
+                v: 6.53,
+                c,
+                s,
+            }
+            .shift((k as f64 + 0.5) * step, 0.);
+            t.span(r, y - 14.5 - 4. * f * (1. - f) * drop, y - 13.);
+        }
+        travelled += len;
+    }
+}
+
+// Only paired, straight transfer halls have shafts below the road.
+// Keep in step with citykit/lifts/survey.ts.
+fn paired_lifts(t: &Town, rows: &[Station]) -> bool {
+    if rows.len() < 3 {
+        return false;
+    }
+    let last = rows.len() - 1;
+    let landing = |i: usize, j: usize, sign: f64| {
+        let [x, y, z, owner, role] = rows[i];
+        let [a, h, b, ..] = rows[j];
+        let w = t.capital.wards[owner as usize - 1];
+        let r = plot(w);
+        let (along, across) = offset(r, x, z);
+        let (dx, dz) = (a - x, b - z);
+        (role == 2.
+            && y == h
+            && y - w[4] >= 39.
+            && r.u >= 52.
+            && (dx * r.s + dz * r.c).abs() <= 0.002
+            && (dx * r.c - dz * r.s) * sign >= 56.
+            && across.abs() <= 0.01
+            && (along + sign * (r.u - 5.)).abs() <= 0.01)
+            .then_some(r)
+    };
+    let (Some(a), Some(b)) = (landing(0, 1, 1.), landing(last, last - 1, -1.)) else {
+        return false;
+    };
+    (rows[0][1] - rows[last][1]).abs() < 0.001 && (a.c - b.c).hypot(a.s - b.s) < 0.00001
+}
+
 fn record(t: &mut Town, rows: Road) {
     let w = plot(t.capital.wards[rows[0][3] as usize - 1]);
-    for edge in rows.windows(2) {
+    let lifts = paired_lifts(t, &rows);
+    let mut first = 0;
+    for (i, edge) in rows.windows(2).enumerate() {
         let ([x, y, z, ..], [a, _, b, ..]) = (edge[0], edge[1]);
         let len = (a - x).hypot(b - z);
         // End cuts are parallel to the first tower. Project both
         // corners onto the tangent of each skew deck in the weave.
         let skew = ((a - x) * w.s + (b - z) * w.c).abs() / len;
-        t.add(
+        t.span(
             Rect {
                 x: (x + a) * 0.5,
                 z: (z + b) * 0.5,
@@ -135,8 +201,13 @@ fn record(t: &mut Town, rows: Road) {
                 c: (a - x) / len,
                 s: (z - b) / len,
             },
+            y - 13.,
             y + 1.46,
         );
+        if edge[1][4] != 0. || i + 2 == rows.len() {
+            lower_chord(t, &rows[first..=i + 1], w);
+            first = i + 1;
+        }
     }
     for (j, &[x, y, z, owner, role]) in rows.iter().enumerate() {
         if role == 0. {
@@ -148,51 +219,139 @@ fn record(t: &mut Town, rows: Road) {
         frame.z = z;
         frame.u = 3.4;
         frame.v = 22.;
-        t.add(frame, y - 3.);
+        t.span(frame, y - 19., y - 3.);
         if role == 1. {
-            t.add(Rect { u: 1.65, ..frame }, y + 9.);
+            t.span(Rect { u: 1.65, ..frame }, y + 5.4, y + 9.);
         }
         if role == 3. {
             let delta = foot(w, x, z).expect("purchased return");
-            t.add(
+            t.span(
                 Rect {
                     v: 8.6,
                     ..frame.shift(0., delta)
                 },
+                w[4],
                 y - 9.,
             );
-            t.add(
+            t.span(
                 Rect {
                     v: 22_f64.max(delta.abs() + 8.6),
                     ..frame
                 },
+                y - 39.,
                 y - 8.,
             );
         } else {
             for side in [-1., 1.] {
-                t.add(
+                t.span(
                     Rect {
                         v: 3.2,
                         ..frame.shift(0., 19. * side)
                     },
+                    w[4],
                     y + 13.,
                 );
+            }
+            let rise = y - w[4];
+            if rise >= 82. {
+                let h = (26. + (rise - 82.) * 0.21).min(68.);
+                let top = y - 16.62;
+                let depth = if role == 2. { 0.4 } else { 0.25 };
+                t.span(Rect { v: 18.2, ..frame }, top - depth * h, top);
+                for side in [-1., 1.] {
+                    t.span(
+                        Rect {
+                            v: 7.6,
+                            ..frame.shift(0., side * 10.6)
+                        },
+                        top - h * 0.555,
+                        top - h * 0.25,
+                    );
+                    t.span(
+                        Rect {
+                            v: 4.2,
+                            ..frame.shift(0., side * 14.)
+                        },
+                        top - h,
+                        top - h * 0.555,
+                    );
+                }
             }
         }
         if role == 2. {
             let hand = if j == 0 { 1. } else { -1. };
-            t.add(frame, y + 9.);
-            t.add(
+            if lifts {
+                for side in [-9.94, 9.94] {
+                    let guide = Rect {
+                        u: 3.98,
+                        v: 2.54,
+                        ..frame.shift(7.26 * hand, side)
+                    };
+                    t.span(guide, w[4], y);
+                    let end = 25.739 + 0.06;
+                    t.span(
+                        Rect {
+                            u: (end - 11.24) * 0.5,
+                            ..guide.shift((end + 11.24) * 0.5 * hand - 7.26 * hand, 0.)
+                        },
+                        w[4],
+                        w[4] + 6.29,
+                    );
+                }
+            }
+            t.span(frame, y + 3.7, y + 9.);
+            t.span(
                 Rect {
                     u: 18.,
                     v: 13.48,
                     ..frame.shift(18. * hand, 0.)
                 },
+                y - 13.,
                 y + 14.,
             );
         }
     }
     t.capital.motorways.push(rows);
+}
+
+#[cfg(test)]
+mod contacts {
+    use super::*;
+
+    #[test]
+    fn skew_pier_hands_clear_the_street_but_retain_shoes_and_sagging_trusses() {
+        let mut t = Town::default();
+        t.capital
+            .wards
+            .push([0., 0., 100., 80., 15., 31., 1., 0., 0., 0., 1., 4.]);
+        t.capital
+            .wards
+            .push([600., 0., 100., 80., 15., 31., 1., 0., 0., 0., 1., 4.]);
+        let mut rows = vec![
+            [-95., 190., 0., 1., 2.],
+            [95., 190., 0., 1., 1.],
+            [318., 190., 0., 0., 0.],
+            [505., 190., 0., 2., 1.],
+            [695., 190., 0., 2., 2.],
+        ];
+        assert!(paired_lifts(&t, &rows));
+        rows[1][2] = 5.;
+        assert!(!paired_lifts(&t, &rows));
+        rows[1][2] = 0.;
+        record(&mut t, rows);
+        let top = |x, z, y| t.roof_below(x, z, 0., 0., y);
+        let open = f64::NEG_INFINITY;
+        assert_eq!(top(95., 0., 30.), open);
+        assert_eq!(top(95., 19., 30.), 203.);
+        assert_eq!(top(95., 0., 164.), 173.38);
+        assert_eq!(top(-87.74, 0., 35.), open);
+        assert_eq!(top(-87.74, 9.94, 35.), 190.);
+        assert_eq!(top(300., 0., 165.45), open);
+        assert_eq!(top(300., 0., 165.6), 177.);
+        assert_eq!(top(300., 9., 175.), open);
+        assert_eq!(top(300., 0., 180.), 191.46);
+        assert_eq!(t.roof(300., 9., 0., 0.), 191.46);
+    }
 }
 
 pub(super) fn build(
@@ -304,7 +463,9 @@ pub(super) fn build(
             continue;
         }
         if !surface.fits(wards, &outward)
-            || returning.as_ref().is_some_and(|road| !surface.fits(wards, road))
+            || returning
+                .as_ref()
+                .is_some_and(|road| !surface.fits(wards, road))
         {
             continue;
         }

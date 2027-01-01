@@ -1,7 +1,9 @@
 import {elevationFace} from './daylight/elevations'
 import { terraces, type Terrace } from '../citykit/skyline/relief'
 import {roofSurface,survey,type Study} from './daylight/roofs'
-import type {Profile} from './daylight/plan'
+import type {Profile, Catchment} from './daylight/plan'
+import type {Section} from './galleries/section'
+import type {Range,Ward} from './chart'
 import type { PortTheme } from '../berths/reserve'
 import type { Eye } from '../metropolis/intercity'
 import { Works,tile } from '../port/kit'
@@ -14,16 +16,17 @@ import { addressModel } from './models'
 // A sector only selects streets for drawing. Its boundaries have no effect
 // on roads, marked parcels, the district plan or the construction survey.
 const width=1536
+export const halfSector=width*.5+1
 const steps=18
-type Sector={x:number,z:number,low:number,high:number,streets:number[],special:number[],
-  bridges:number[],galleries:number[],nearest:number,whole:boolean}
+export type Sector={x:number,z:number,low:number,high:number,streets:number[],special:number[],
+  bridges:number[],lifts:number[],galleries:number[],nearest:number,whole:boolean}
 export function districts(){
  const squares=new Map<number,Sector>()
  function at(x:number,y:number,z:number,lo:number,hi:number){
    const col=Math.floor(x/width),row=Math.floor(z/width),key=col*65536+row
    let zone=squares.get(key)
    if(!zone){
-     zone={x:(col+.5)*width,z:(row+.5)*width,low:y-lo,high:y+hi,streets:[],special:[],bridges:[],galleries:[],nearest:0,whole:false}
+     zone={x:(col+.5)*width,z:(row+.5)*width,low:y-lo,high:y+hi,streets:[],special:[],bridges:[],lifts:[],galleries:[],nearest:0,whole:false}
      squares.set(key,zone)
    }
    zone.low=Math.min(zone.low,y-lo)
@@ -42,7 +45,7 @@ export function districts(){
      const extent=Math.sqrt(1495**2+((high-low)*.5)**2)
      if(r>=extent**2&&!streets.visible(x,h,z,extent))continue
      // Retain a metre on all sides for the float survey of the galleries.
-     const half=width*.5+1
+     const half=halfSector
      const dx=Math.max(0,Math.abs(x-eye.x)-half),dz=Math.max(0,Math.abs(z-eye.z)-half)
      zone.nearest=Math.sqrt(dx*dx+dz*dz)
      zone.whole=zone.nearest>1600&&streets.contains(x,h,z,half,(high-low)*.5+1,zone.nearest)
@@ -50,7 +53,47 @@ export function districts(){
    }
    return seen
  }
- return {at,visible}
+ const local:Sector[]=[]
+ function around(eye:Pick<Eye,'x'|'z'>,radius:number){
+   local.length=0
+   const left=Math.floor((eye.x-radius)/width),right=Math.floor((eye.x+radius)/width)
+   const top=Math.floor((eye.z-radius)/width),bottom=Math.floor((eye.z+radius)/width)
+   if(!Number.isSafeInteger(right)||!Number.isSafeInteger(bottom))return local
+   for(let x=left;x<=right;x++)for(let z=top;z<=bottom;z++){
+     const sector=squares.get(x*65536+z)
+     if(sector)local.push(sector)
+   }
+   return local
+ }
+ // Gallery frusta use the span centre. The daylight survey uses its
+ // originating ward. Expand the lookup by the actual maximum offset.
+ let padding=0
+ function gallery(i:number,ward:Ward,g:Section){
+   at(g.x,g.level,g.z,g.level-g.bottom,0).galleries.push(i)
+   padding=Math.max(padding,Math.abs(g.x-ward[0]),Math.abs(g.z-ward[1]))
+ }
+ function ordered(zones:Sector[],keys:('streets'|'galleries'|'bridges'|'lifts')[],extra:number[]=[]){
+   let count=extra.length
+   for(const z of zones)for(const key of keys)count+=z[key].length
+   const ids=new Uint32Array(count)
+   let at=0
+   for(const z of zones)for(const key of keys){ids.set(z[key],at);at+=z[key].length}
+   ids.set(extra,at)
+   return ids.sort()
+ }
+ const catchment:Catchment['local']=(field,radius)=>{
+   const zones=around(field,radius+padding)
+   // A paused chart cannot share the live camera's scratch sector list.
+   // Preserve original order even for coincident roofs in adjacent sectors.
+   return {wards:ordered(zones,['streets']),galleries:ordered(zones,['galleries'])}
+ }
+ // Preserve address order across sector boundaries, lifts and bridges.
+ // Overhead cables have no sector of their own. Test all of them.
+ const radar=(reach:number,cables:number[])=>(area:Range)=>{
+   const zones=around(area,area.radius+Math.max(reach,450+padding)+1)
+   return {wards:ordered(zones,['streets']),galleries:ordered(zones,['galleries']),walks:ordered(zones,['bridges','lifts'],cables)}
+ }
+ return {at,visible,around,gallery,catchment,radar}
 }
 
 const palette={

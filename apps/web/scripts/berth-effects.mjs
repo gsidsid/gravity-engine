@@ -1,12 +1,14 @@
 // Run in apps/web with a production --dist. The browser device stays muted.
 // Observe uploads and draws instead of patching the simulation or its clock.
 // This deliberately instrumented run measures behavior, never frame pacing.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
+import { observeFlightGPU } from './flight-observer.mjs'
 import { stands, rise, beaconSites } from '../src/sandbox/berths/operations.ts'
 import sites from '../src/sandbox/servicing/footprints.json' with { type: 'json' }
 
@@ -92,34 +94,7 @@ function observe({bay,workers,beacons,hoist}) {
     }
     return result
   }
-  const gl=WebGL2RenderingContext.prototype
-  const programs=new WeakMap(), uniforms=new WeakMap(), current=new WeakMap()
-  const watch=new Set(['room','inside','airflow','jets','settling','thrust','drift','warning',
-    'bearing','beam','airJets','airWakeFlow','airWind','creepAt'])
-  const get=gl.getUniformLocation, use=gl.useProgram
-  gl.getUniformLocation=function(program,name){
-    const location=get.call(this,program,name)
-    const key=name.replace(/\[0\]$/,'')
-    if(location&&watch.has(key)){
-      if(!programs.has(program))programs.set(program,{})
-      uniforms.set(location,{values:programs.get(program),key})
-    }
-    return location
-  }
-  gl.useProgram=function(program){
-    const result=use.call(this,program)
-    current.set(this,program)
-    return result
-  }
-  for(const name of ['uniform1f','uniform3f','uniform4f','uniform4fv']){
-    const set=gl[name]
-    gl[name]=function(loc,...args){
-      const meta=uniforms.get(loc)
-      if(meta)meta.values[meta.key]=name==='uniform4fv'?args[0]:args
-      return set.call(this,loc,...args)
-    }
-  }
-  const draw=(u)=>{
+  window.berthDraw=(u)=>{
     if(!u||!r.started)return
     if(u.bearing?.[3]>0&&u.beam){
       r.draws.bearing++
@@ -154,25 +129,13 @@ function observe({bay,workers,beacons,hoist}) {
     }
     if(u.creepAt?.[3]>0)record('groundDrift',u.creepAt[3])
   }
-  for(const method of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
-    const issue=gl[method]
-    gl[method]=function(...args){
-      const result=issue.apply(this,args)
-      draw(programs.get(current.get(this)))
-      return result
-    }
-  }
-  // Decode the surveyed instance poses that Babylon sends to WebGL,
+  // Decode the surveyed instance poses from WebGPU vertex writes,
   // independently of the room shader and HUD. Use the inner east leaf.
   const c=bay.capital, track=c?c.roof-(c.leaves-1)*8:102,
     startX=c?(c.u+8)/(2*c.leaves):16.5,travel=c?c.u+16:67.5
   const close=(x,y)=>Math.abs(x-y)<.005
-  const upload=gl.bufferSubData
-  gl.bufferSubData=function(target,offset,data,...args){
-    const result=upload.call(this,target,offset,data,...args)
-    if(!r.started||target!==this.ARRAY_BUFFER||!data?.byteLength||data.byteLength%64||
-       data.byteLength>65536||data.byteOffset%4)return result
-    const m=data instanceof Float32Array?data:new Float32Array(data.buffer??data,data.byteOffset,data.byteLength/4)
+  window.berthPoses=m=>{
+    if(!r.started)return
     for(let k=0;k<m.length;k+=16){
       if(m[k+15]!==1||m[k+3]||m[k+7]||m[k+11])continue
       const x=m[k+12],y=m[k+13],z=m[k+14]
@@ -185,7 +148,6 @@ function observe({bay,workers,beacons,hoist}) {
       const [a,b,d]=beacons[0]
       if(close(a,x)&&close(b,y)&&close(d,z))record('rotorCos',m[k]/(c?2.22:1))
     }
-    return result
   }
   const canvas=()=>document.getElementById('space')
   function sample(){
@@ -263,7 +225,7 @@ async function run(flight,round){
   page.on('pageerror',fault)
   page.on('crash',()=>fault('Browser page crashed'))
   page.on('console',m=>{
-    if(m.type()==='error'||/INVALID_|feedback loop|incomplete framebuffer|CONTEXT_LOST_WEBGL|Spatial flight effects unavailable/i.test(m.text()))fault(m.text())
+    if(m.type()==='error'||/GPUValidationError|WebGPU device lost|Invalid RenderPipeline|Spatial flight effects unavailable/i.test(m.text()))fault(m.text())
   })
   const until=async(check,arg)=>{
     const result=await Promise.race([page.waitForFunction(check,arg),failed])
@@ -290,6 +252,7 @@ async function run(flight,round){
   }
   try{
     await page.addInitScript(observe,flight)
+    await page.addInitScript(observeFlightGPU,true)
     await page.goto(url+flight.flight,{waitUntil:'domcontentloaded'})
     await until(()=>{
       const d=document.querySelector('#space')?.dataset
@@ -333,7 +296,10 @@ async function run(flight,round){
   }
 }
 try {
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio']})
+  browser=await chromium.launch({
+    channel:process.env.GRAVITY_BROWSER??'chrome', headless:!process.env.GRAVITY_HEADED,
+    args:['--mute-audio', ...webGPUArgs()],
+  })
   report.browser=browser.version()
   for(let round=1;round<=rounds;round++)for(const flight of flights)await run(flight,round)
 }finally{

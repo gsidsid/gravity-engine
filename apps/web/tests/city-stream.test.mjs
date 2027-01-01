@@ -23,6 +23,7 @@ const hooks = registerHooks({
   },
 })
 const { Streets } = await import('../src/sandbox/urban/batches.ts')
+const { trackFlight } = await import('../src/sandbox/renderer/motionDetail.ts')
 const { exchangers } = await import('../src/sandbox/urban/exchangers.ts')
 const { Workshop } = await import('../src/sandbox/urban/admiralty/workshop.ts')
 const { drawSection } = await import('../src/sandbox/urban/admiralty/drawing.ts')
@@ -266,6 +267,156 @@ test('angular reuse keeps approaching streets inside the original field-of-view 
   }
 })
 
+test('a fast approach keeps the six metre guard and invalidates on bay and camera changes', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const root = new TransformNode('capital', scene)
+  scene.activeCamera = new FreeCamera('flight', Vector3.Zero(), scene)
+  const streets = new Streets(root, { material: new StandardMaterial('port', scene) })
+  t.after(() => { scene.dispose(); engine.dispose() })
+  function begin(x, bay = false) {
+    root.position.x = -x
+    return streets.begin({ x, y: 0, z: 0 }, true, bay)
+  }
+  assert(begin(0))
+  assert(begin(32))
+  assert(begin(42), 'slowing after a fast pass')
+  assert.equal(begin(47), false)
+  assert(begin(47, true), 'entering a bay')
+  assert.equal(begin(47, true), false)
+  assert(begin(47), 'leaving a bay')
+  scene.activeCamera = new FreeCamera('free', Vector3.Zero(), scene)
+  assert(begin(47), 'different camera with identical projection')
+})
+
+test('overflight retains guarded blocks and respects a brake, a pan, a bay and restoration', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const root = new TransformNode('capital', scene)
+  const camera = scene.activeCamera = new FreeCamera('chase', Vector3.Zero(), scene)
+  const streets = new Streets(root, { material: new StandardMaterial('port', scene) })
+  t.after(() => { scene.dispose(); engine.dispose() })
+  let time = 0
+  function begin(x, dt = .03, bay = false) {
+    root.position.x = -x
+    time += dt
+    return streets.begin({ x, y: 0, z: 0 }, true, bay, time)
+  }
+  assert(begin(0))
+  assert(begin(15))
+  // A point ahead of the next eye, outside the current frustum, must
+  // already have survived both the sector test and instance rejection.
+  assert(streets.visible(59, 0, 8, 0))
+  streets.arrived = true
+  assert.equal(begin(30), false, 'coalesces the completed upload')
+  assert.equal(begin(59), false)
+  assert(begin(65), 'outside the measured displacement')
+  assert(begin(65), 'brake')
+  assert(begin(80))
+  camera.rotation.y += .1
+  assert(begin(95), 'panning through the side plane')
+  assert.equal(begin(110), false)
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  assert(begin(125), 'no stale GPU bindings on restore')
+  assert(begin(140, .03, true), 'bay occlusion')
+  assert(begin(155, .03, true), 'six metres even in flight')
+  assert(begin(170))
+  assert(begin(196, .11), 'time budget expires before distance')
+  assert(begin(211, -.03), 'rewind')
+  assert(begin(226))
+  assert(begin(241, .03, true))
+  assert(begin(256))
+  assert.equal(begin(271), false)
+})
+
+test('a fast low pass revisits the street while a clear high pass still reuses its guarded survey', t=>{
+  for(const clearance of [90,3600]){
+    const engine=new NullEngine(),scene=new Scene(engine)
+    t.after(()=>{scene.dispose();engine.dispose()})
+    const root=new TransformNode('city',scene)
+    scene.activeCamera=new FreeCamera('pilot',Vector3.Zero(),scene)
+    const streets=new Streets(root,{material:new StandardMaterial('street',scene)})
+    const begin=time=>{
+      const x=time*300
+      root.position.x=-x
+      trackFlight(scene,time,[300,0,0])
+      return streets.begin({x,y:0,z:0},true,false,time,clearance)
+    }
+    assert(begin(0))
+    assert(begin(.04))
+    assert(!begin(.10))
+    assert.equal(begin(.17),clearance===90)
+  }
+})
+
+test('visible walls outrank bounded reservations and only visible completions invalidate a held view',t=>{
+  const previous=globalThis.Worker,jobs=[]
+  const engine=new NullEngine(),scene=new Scene(engine)
+  const eye=new Vector3(0,22,24)
+  scene.activeCamera=new FreeCamera('pilot',eye,scene)
+  const root=new TransformNode('city',scene)
+  const streets=new Streets(root,{material:new StandardMaterial('street',scene)})
+  t.after(()=>{
+    scene.dispose();engine.dispose()
+    if(previous===undefined)delete globalThis.Worker
+    else globalThis.Worker=previous
+  })
+  globalThis.Worker=class{
+    postMessage(design){
+      const send=this.onmessage
+      jobs.push({design,reply:()=>{
+        const g=new Works()
+        drawStreet(g,design)
+        send({data:finish(prepareWorks(g,false,true))})
+      },fail:()=>this.onerror()})
+    }
+    terminate(){}
+  }
+  const walls=Array.from({length:9},(_,family)=>{
+    const model=streets.part('wall '+family,()=>assert.fail('speculation must never draw on the display thread'),true)
+    model.street={theme:'ice',family,level:1,variant:0,roof:roofStudy(family,0,...dimensions(family,0))}
+    return model
+  })
+  const reserve=()=>{
+    walls.forEach((model,i)=>{
+      streets.reserve(model,i)
+      streets.reserve(model,100-i)
+    })
+  }
+  const job=family=>{
+    for(let i=0;i<6&&!jobs.length;i++)streets.stream()
+    assert.equal(jobs.length,1)
+    const request=jobs.shift()
+    assert.equal(request.design.family,family)
+    return request
+  }
+  assert(streets.begin(eye))
+  reserve()
+  assert.equal(streets.request(walls[8],9000),false)
+  streets.reserve(walls[8],0)
+  streets.end()
+  job(8).reply()
+  streets.stream()
+  assert(streets.begin(eye))
+  assert(streets.request(walls[8],0))
+  streets.stand(walls[8],0,0,0,1,0)
+  reserve()
+  streets.end()
+  for(let i=0;i<6;i++){
+    job(i).reply()
+    streets.stream()
+    assert.equal(streets.begin(eye),false)
+    assert.equal(walls[i].mesh.isVisible,false)
+    assert.equal(walls[8].mesh.isVisible,true)
+  }
+  streets.stream()
+  assert.equal(jobs.length,0)
+  assert(streets.begin({x:23,y:22,z:24}))
+  reserve()
+  streets.end()
+  job(6).fail()
+  streets.stream()
+  assert.equal(walls[6].mesh,undefined)
+})
+
 test('a changing field of view uploads newly visible instances and reuses unchanged placements', t => {
   const engine = new NullEngine(), scene = new Scene(engine)
   const root = new TransformNode('capital', scene)
@@ -282,26 +433,34 @@ test('a changing field of view uploads newly visible instances and reuses unchan
   }
   frame([12])
   const { mesh } = part
-  // Babylon updates only the current draw count. Mirror that GPU prefix
-  // to catch newly exposed rows still containing an earlier camera view.
+  // Observe bytes at the engine boundary. A partial update sends an
+  // already-sliced view with no row count, while a full update passes
+  // the entire array and an explicit active length.
   const uploaded = mesh._thinInstanceDataStorage.matrixData.slice()
-  let writes = 0
-  t.mock.method(mesh._thinInstanceDataStorage.matrixBuffer, 'updateDirectly', (data, offset, rows) => {
-    writes++
-    uploaded.set(data.subarray(0, rows * 16), offset)
+  const target = mesh._thinInstanceDataStorage.matrixBuffer.getBuffer()
+  const update = engine.updateDynamicVertexBuffer.bind(engine), writes = []
+  t.mock.method(engine, 'updateDynamicVertexBuffer', (buffer, data, offset = 0, length = data.byteLength) => {
+    if (buffer === target) {
+      writes.push([offset, length])
+      new Uint8Array(uploaded.buffer).set(new Uint8Array(data.buffer, data.byteOffset, length), offset)
+    }
+    update(buffer, data, offset, length)
   })
   frame([12], [16], [24])
   assert.equal(mesh.thinInstanceCount, 3)
+  assert.deepEqual(writes, [[64, 128]])
+  assert.equal(uploaded[12], 12)
+  assert.equal(uploaded[28], 16)
   assert.equal(uploaded[44], 24)
   frame([12], [16], [24])
   frame([12])
   frame()
   assert.equal(mesh.isVisible, false)
   assert.equal(mesh.isEnabled(), false)
-  assert.equal(writes, 1)
+  assert.deepEqual(writes, [[64, 128]])
   frame([12, 3], [16], [8])
   assert(mesh.isEnabled() && mesh.isVisible)
-  assert.equal(writes, 2)
+  assert.deepEqual(writes, [[64, 128], [0, 192]])
   assert.equal(uploaded[0], 3)
   assert.equal(uploaded[44], 8)
   assert.equal(streets.begin({ x, y: 0, z: 0 }), false)
@@ -402,7 +561,10 @@ test('a near street waits for worker lighting and never exposes a partial model'
   assert.ok(near.mesh)
   assert.equal(near.mesh.isVisible, false)
   assert.equal(near.mesh.parent, root)
-  assert.deepEqual(near.mesh.getIndices(), expected.mesh.getIndices())
+  // The worker narrows small index buffers for transfer. Check precision
+  // and every submitted index against the ordinary JavaScript mesh.
+  assert.ok(near.mesh.getIndices() instanceof Uint16Array)
+  assert.deepEqual(Array.from(near.mesh.getIndices()), Array.from(expected.mesh.getIndices()))
   for (const kind of expected.mesh.getVerticesDataKinds()) {
     assert.deepEqual(near.mesh.getVerticesData(kind), expected.mesh.getVerticesData(kind))
   }

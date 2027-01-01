@@ -1,26 +1,9 @@
-// node tests/woodland-pools.test.mjs --gpu also follows a real relief ray.
+// node tests/woodland-pools.test.mjs --gpu
 import assert from 'node:assert/strict'
-import { registerHooks } from 'node:module'
 import test from 'node:test'
-import { forestGLSL } from '../src/sandbox/genesis/forest.ts'
 import { grid } from '../src/sandbox/land/field.ts'
 import { coverExtent, scattering, shadeSide } from '../src/sandbox/land/scatter.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
-
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    if (context.parentURL?.includes('/src/sandbox/')) {
-      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (name.startsWith('.') && !/\.[a-z]+$/.test(name)) name += '.ts'
-    }
-    if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
-    return next(name, context)
-  },
-})
-const land = await import('../src/sandbox/land/ground.ts')
-const { ground } = await import('../src/sandbox/light/ground.ts')
-const shader = ground(land).fragmentSource
-hooks.deregister()
 
 const cell = coverExtent / shadeSide
 // Retain a single reed at the sample and one bank tree five texels east.
@@ -51,93 +34,56 @@ test('the reed stamp is below tree support and the bank has a trunk and crown', 
   assert.ok(chart[tree + 1] / 255 > .27 && chart[tree + 3] / 255 > .024)
 })
 
-test('both material paths keep dry and near terrain and limit the roof before masking the water', () => {
-  for (const s of [land.fragmentSource, shader]) {
-    const pond = s.indexOf('if(pooled>-.45)mere=waterAt(')
-    const roof = s.indexOf('wood=forestRoof(')
-    const branch = s.indexOf('if(pooled>-.41)', roof)
-    const water = s.indexOf('float still=1.-wood.cover', branch)
-    const gate = s.indexOf('float woods=biome.w*smoothstep(320.,1150.,range)')
-    assert.ok(pond >= 0 && gate > pond && roof > gate && branch > roof && water > branch)
-    const code = s.slice(branch, water)
-    assert.match(code, /poolCanopy\(p\.xz,pooled,wood\.reach,footing\)/)
-    assert.match(code, /wood\.cover\*=live;\s*wood\.shade\*=live;/)
-    assert.ok(s.indexOf('mere.water*=still;', water) > water)
-  }
+// Use the exact flight WGSL with the real cover chart, holding the
+// procedural forest opaque. Each row is a distinct projected crown.
+if (process.argv.includes('--gpu')) test('pools stay exposed through zoom until a crown reaches over the bank', async () => {
+  const { withGPU } = await import('./gpu-fixture.mjs')
+  const rows = [
+    [0, -5, .4, .1], [0, 5, .4, .1], [5, -5, .4, .1],
+    [0, -5, .4, 1.4], [0, -5, 0, .1], [0, -5, -1, .1],
+    [0, -5, .4, .1], [0, -5, -.23, 4, 6500, 0], [0, -5, .4, 4, 6500, 1],
+  ]
+  const values = await withGPU(async ({ rows, pixels }) => {
+    const { bank } = await import('/src/sandbox/land/appearance.wgsl.ts')
+    const { device } = window.fixture
+    const code = `
+      @group(0) @binding(0) var cover: texture_2d<f32>;
+      @group(0) @binding(1) var coverSampler: sampler;
+      @group(0) @binding(2) var<storage, read_write> results: array<f32>;
+      ${bank}
+      @compute @workgroup_size(1) fn main() {
+        ${rows.map(([x, reach, depth, span, range = 540, water = 1], i) =>
+          `results[${i}] = bankCover(vec2f(${x + .5},.5)/64., vec2f(${reach},0.)/64.,
+            ${span}, ${depth}, ${water}, ${range});`).join('\n')}
+      }`
+    const pipeline = await device.createComputePipelineAsync({
+      layout: 'auto', compute: { module: device.createShaderModule({ code }), entryPoint: 'main' },
+    })
+    const cover = device.createTexture({ size: [64, 64], format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST })
+    device.queue.writeTexture({ texture: cover }, Uint8Array.from(pixels), { bytesPerRow: 256 }, [64, 64])
+    const size = rows.length * 4
+    const buffer = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC })
+    const read = device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+    try {
+      const commands = device.createCommandEncoder()
+      const pass = commands.beginComputePass()
+      pass.setPipeline(pipeline)
+      pass.setBindGroup(0, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: cover.createView() }, { binding: 1, resource: device.createSampler() },
+        { binding: 2, resource: { buffer } },
+      ] }))
+      pass.dispatchWorkgroups(1)
+      pass.end()
+      commands.copyBufferToBuffer(buffer, 0, read, 0, size)
+      device.queue.submit([commands.finish()])
+      await read.mapAsync(GPUMapMode.READ)
+      return Array.from(new Float32Array(read.getMappedRange()), v => Math.round(v * 255))
+    } finally {
+      read.destroy()
+      buffer.destroy()
+      cover.destroy()
+    }
+  }, { rows, pixels: Array.from(bank()) })
+  assert.deepEqual(values, [0, 255, 255, 0, 51, 255, 0, 255, 0])
 })
-
-if (process.argv.includes('--gpu')) test('a pool remains exposed through zoom until a real crown reaches over it', async t => {
-  const { chromium } = await import('playwright')
-  const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER || 'chrome' })
-  t.after(() => browser.close())
-  const page = await browser.newPage()
-  const source = shader.slice(shader.indexOf('float poolCanopy('), shader.indexOf('float sunshine('))
-  const end = shader.indexOf('wood.cover*=live;')
-  const check = shader.slice(shader.lastIndexOf('float roots=', end), end)
-  const actual = await page.evaluate(draw, { source, check, forestGLSL, cell, bank: Array.from(bank()) })
-  assert.ok(actual.every(row => row[1] === 255), 'the unmasked procedural crown alone is opaque')
-  assert.deepEqual(actual.map(row => row[0]), [0, 255, 255, 0, 51, 255, 0, 255, 0, 0])
-})
-
-function draw({ source, check, forestGLSL, cell, bank }) {
-  const gl = new OffscreenCanvas(1, 1).getContext('webgl2', { antialias: false })
-  gl.disable(gl.DITHER)
-  const p = gl.createProgram()
-  function add(kind, text) {
-    const stage = gl.createShader(kind)
-    gl.shaderSource(stage, '#version 300 es\n' + text)
-    gl.compileShader(stage)
-    if (!gl.getShaderParameter(stage, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(stage))
-    gl.attachShader(p, stage)
-  }
-  add(gl.VERTEX_SHADER, 'void main(){gl_Position=vec4(0.,0.,0.,1.);gl_PointSize=1.;}')
-  add(gl.FRAGMENT_SHADER, `precision highp float;
-    uniform sampler2D cover;
-    uniform vec3 extent;
-    uniform vec4 trial;
-    uniform vec2 distanceAndWater;
-    struct Pond { float water; };
-    out vec4 color;
-    float sat(float t){return clamp(t,0.,1.);}
-    ${forestGLSL}
-    ${source}
-    void main(){
-      vec2 q=extent.z/64.*vec2(.5+trial.x,.5);
-      vec3 n=vec3(0.,1.,0.),v=normalize(vec3(trial.y,1.,0.));
-      Roof wood=forestRoof(q,vec2(.1,0.),vec2(0.,.1),n,v,n,1.,vec3(.5),vec2(.55,287.),0.);
-      float pooled=trial.z,footing=trial.w,range=distanceAndWater.x;
-      Pond mere=Pond(distanceAndWater.y);
-      vec3 p=vec3(q.x,0.,q.y);
-      ${check}
-      color=vec4(live,wood.cover,0.,1.);
-    }`)
-  gl.linkProgram(p)
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p))
-  gl.useProgram(p)
-  for (const [i, name] of ['forest', 'forestKinds', 'cover'].entries()) {
-    const size = i === 2 ? 64 : 1
-    gl.activeTexture(gl.TEXTURE0 + i)
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE,
-      new Uint8Array(i === 2 ? bank : [128, 128, 128, 128]))
-    gl.generateMipmap(gl.TEXTURE_2D)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-    gl.uniform1i(gl.getUniformLocation(p, name), i)
-  }
-  gl.uniform3f(gl.getUniformLocation(p, 'extent'), 0, 0, cell * 64)
-  // Sightlines pointing away, towards a high crown, at its root, then away
-  // again. At high zoom, coarse wet soil should keep its forest if there
-  // is no visible standing water. A full pool stays clear even at 6.5 km.
-  return [[0, -2.14, .4, .1], [0, 2.14, .4, .1], [5, -2.14, .4, .1],
-    [0, -2.14, .4, 1.4], [0, -2.14, 0, .1], [0, -2.14, -1, .1], [0, -2.14, .4, .1],
-    [0, -2.14, -.23, 4, 6500, 0], [0, -2.14, .4, 4, 6500, 1], [0, -2.14, .4, .1],
-  ].map(v => {
-    gl.uniform2f(gl.getUniformLocation(p, 'distanceAndWater'), v[4] ?? 540, v[5] ?? 1)
-    gl.uniform4fv(gl.getUniformLocation(p, 'trial'), v.slice(0, 4))
-    gl.drawArrays(gl.POINTS, 0, 1)
-    const pixel = new Uint8Array(4)
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
-    if (gl.getError()) throw Error('woodland-pool readback')
-    return Array.from(pixel)
-  })
-}

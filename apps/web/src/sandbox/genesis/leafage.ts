@@ -2,7 +2,7 @@ import { add, atan2, child, clamp, cross, dot, exp, log2, size, unit, type P } f
 import { rankOf, type Axis, type Plant } from './grow.ts'
 import { draw } from './swift.ts'
 
-// Every leaf and every shoot of a grown tree in 16 bytes, for `leafview.ts`.
+// Every leaf and every shoot of a grown tree in 16 bytes, for `leafMesh.wgsl.ts`.
 //
 // They stand in an order of their own keys, so the first thousand are a fair
 // sample of the whole crown. A tree further off draws fewer of the same list,

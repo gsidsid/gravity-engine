@@ -1,6 +1,8 @@
 import { reach } from '../../view/detail'
 import { forms } from '../../view/forms'
 import { coverage, stampCoverage } from '../coverage'
+import { districtRows } from '../instances'
+import { wallStreams } from '../distant'
 // Static pier and receiver shells stay in the building catalogue. Articulated
 // equipment uses metre-scale thin instances so a long-span crane never gains
 // oversized wheels, crews or stencils. The district owns all mesh lifetimes.
@@ -88,7 +90,8 @@ export function railworks(
     halls: Drive[] = []
   const jobs: { lot: Lot; alt: number; onRail: boolean }[] = []
   const access = new Map<number, Obstacle[]>()
-  const groups: Array<() => void> = []
+  const groups: Array<(scale: number, advance: boolean) => void> = []
+  let lastTime = NaN, lastScale = 0, lastX = 0, lastY = 0, lastZ = 0
 
   let paired = false
   function series(
@@ -104,10 +107,14 @@ export function railworks(
     staticShadow = false,
   ) {
     const items: Part[] = []
-    for (const q of lots)
+    const runs: { q: Drive; start: number; end: number; visible: boolean }[] = []
+    for (const q of lots) {
+      const start = items.length
       place(q, (x, y, z, sx = 1, sy = 1, sz = 1, turn = 0) =>
         items.push({ q, x, y, z, sx, sy, sz, turn }),
       )
+      if (items.length > start) runs.push({ q, start, end: items.length, visible: false })
+    }
     if (!items.length) return
     const g = new Shell(true)
     tool(g, region, fine)
@@ -118,6 +125,7 @@ export function railworks(
       root.getScene(),
       material,
     )
+    wallStreams(mesh)
     if (fine) markReturns(mesh)
     mesh.alwaysSelectAsActiveMesh = true
     mesh.isPickable = false
@@ -133,6 +141,10 @@ export function railworks(
       const t = Math.min(1, Math.max(0, (end / Math.max(1e-5, away) - 1) * (shared ? 2 : 1)))
       return t * t * (3 - 2 * t)
     }
+    const mask = (distance2: number, scale: number) => {
+      const d = Math.sqrt(distance2) / scale
+      return coverage(min ? cut(d, min, true) : 0, cut(d, single, joined))
+    }
     if (cast && staticShadow) {
       // The distant proxy has just enough silhouette for the sun atlas.
       // Register all transforms before LOD compaction, never a moving part.
@@ -144,50 +156,59 @@ export function railworks(
     }
     mesh.thinInstanceSetBuffer('matrix', mats, 16, false)
     mesh.thinInstanceSetBuffer('stamp', stamps, 4, false)
-    mesh.thinInstanceCount = 0
-    mesh.setEnabled(false)
-    groups.push(() => {
-      const scale = scaleOfRail()
-      let n = 0,
-        changed = false
-      for (let i = 0; i < items.length; i++) {
-        const p = items[i],
-          q = p.q
-        let active = 0
-        if (q.distance < single * scale) {
+    const publish = districtRows(mesh, mats, stamps)
+    groups.push((scale, advance) => {
+      let n = 0, poseFrom = move && advance ? 0 : Infinity, stampFrom = Infinity
+      const range = single * scale
+      // An installation owns a contiguous run of parts. On leaving
+      // range, clear its masks once so later lots compact in order.
+      for (const run of runs) {
+        const { q, start, end } = run
+        if (!(q.distance < range)) {
+          if (run.visible) {
+            visible.fill(0, start, end)
+            poseFrom = Math.min(poseFrom, n)
+            stampFrom = Math.min(stampFrom, n)
+            run.visible = false
+          }
+          continue
+        }
+        // Part-specific fades still use their own position after motion.
+        const common = byPiece ? 0 : mask(q.distance * q.distance, scale)
+        const begin = n
+        for (let i = start; i < end; i++) {
+          const p = items[i]
           if (move) move(p)
-          const distance2 = byPiece
-            ? (p.x - q.across) ** 2 + (p.y - q.up) ** 2 + (p.z - q.along) ** 2
-            : q.distance * q.distance
-          const d = Math.sqrt(distance2) / scale
-          active = coverage(min ? cut(d, min, true) : 0, cut(d, single, joined))
+          const active = byPiece
+            ? mask((p.x - q.across) ** 2 + (p.y - q.up) ** 2 + (p.z - q.along) ** 2, scale)
+            : common
+          if (visible[i] !== active) {
+            // A change in coverage alone need not move a stationary
+            // fitting. Entering or leaving shifts all subsequent rows.
+            if (!visible[i] || !active) poseFrom = Math.min(poseFrom, n)
+            stampFrom = Math.min(stampFrom, n)
+            visible[i] = active
+          }
+          if (!active) continue
+          if (n >= poseFrom) arrange(mats, n * 16, p)
+          if (n >= stampFrom) {
+            stamps[4 * n] = stamps[4 * n + 1] = 0
+            stampCoverage(stamps, n, active)
+            stamps[4 * n + 2] = move
+              ? p.q.lot.tint
+              : (p.q.lot.tint + Math.abs(0.073 * p.x + 0.0421 * p.y + 0.0137 * p.z)) % 1
+            stamps[4 * n + 3] = -21
+          }
+          n++
         }
-        if (visible[i] !== active) {
-          visible[i] = active
-          changed = true
-        }
-        if (!active) continue
-        if (move || changed) arrange(mats, n * 16, p)
-        if (changed) {
-          stamps[4 * n] = stamps[4 * n + 1] = 0
-          stampCoverage(stamps, n, active)
-          stamps[4 * n + 2] = move
-            ? p.q.lot.tint
-            : (p.q.lot.tint + Math.abs(0.073 * p.x + 0.0421 * p.y + 0.0137 * p.z)) % 1
-          stamps[4 * n + 3] = -21
-        }
-        n++
+        run.visible = n > begin
       }
-      if (changed) {
-        mesh.setEnabled(n > 0)
-        mesh.thinInstanceCount = n
-        if (n) mesh.thinInstanceBufferUpdated('stamp')
-      }
-      if (n && (move || changed)) mesh.thinInstanceBufferUpdated('matrix')
+      publish(n, poseFrom, stampFrom)
     })
   }
 
   function install() {
+    lastTime = NaN
     for (const { lot, alt, onRail } of jobs) {
       const q = chart(lot, alt, region)
       const sites = obstructions(q, access.get(lot.tile) ?? [])
@@ -586,6 +607,13 @@ export function railworks(
     },
     install,
     update(time: number, eye: V) {
+      const scale = scaleOfRail(), advance = time !== lastTime
+      if (!advance && scale === lastScale && eye[0] === lastX && eye[1] === lastY && eye[2] === lastZ) return
+      lastTime = time
+      lastScale = scale
+      lastX = eye[0]
+      lastY = eye[1]
+      lastZ = eye[2]
       for (const q of yards) {
         const u = eye[0] - q.x,
           v = eye[2] - q.z
@@ -596,7 +624,7 @@ export function railworks(
         const z = Math.max(0, Math.abs(q.along) - q.depth * 0.5)
         const y = Math.max(0, Math.abs(eye[1] - q.y - q.height * 0.5) - q.height * 0.5)
         q.distance = Math.sqrt(x * x + y * y + z * z)
-        if (q.distance < far * scaleOfRail()) q.pose = cycle(q, time)
+        if (q.distance < far * scale) q.pose = cycle(q, time)
       }
       for (const q of halls) {
         const u = eye[0] - q.x,
@@ -608,9 +636,9 @@ export function railworks(
         const z = q.along - q.rail,
           y = eye[1] - q.y - q.shuttleDeck
         q.distance = Math.sqrt(x * x + y * y + z * z)
-        if (q.distance < Math.max(medium, carrierWidth * nominal) * scaleOfRail()) q.car = delivery(q, time)
+        if (q.distance < Math.max(medium, carrierWidth * nominal) * scale) q.car = delivery(q, time)
       }
-      for (const refresh of groups) refresh()
+      for (const refresh of groups) refresh(scale, advance)
     },
   }
 }

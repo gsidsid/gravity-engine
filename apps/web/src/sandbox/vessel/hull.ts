@@ -1,15 +1,14 @@
 import { flightPaint as p } from './finish'
-import { type Shell, type Coating, type V, pi, add, mul, along, X } from './geometry'
+import { Shell, type Coating, type V, pi, add, mul, along, X } from './geometry'
 import { mix, ramp, pressureBody, resolveHull, defaultHull, type HullShape } from './shape'
 import { type Skin, skin, region, outward, pressure, recess, trace } from './skin'
+import { windscreen, brow, mullion, windowCuts, jamb } from './windscreen.ts'
 import { engines } from './drives'
 import { aerofoils, type Moving } from './outfit'
 
-export const bayHalf = 0.827
+export const bayHalf = windowCuts[4]
 const aft = (a: number) => -4.874 + 1.271 * Math.sin(a) ** 2
 const fore = (a: number) => 4.387 - 1.237 * Math.sin(a) ** 2
-const windscreen = (a: number) => 9.866 - 0.027 * ramp(0, 0.62, a) - 4.482 * ramp(0.594, 1.184, a)
-const brow = (a: number) => 10.872 - 1.763 * Math.sin(a) ** 2
 const stern = () => -9.32
 
 /** A ruled bay opening in the pressure shell. Both bay and insert use
@@ -32,22 +31,22 @@ function between(body: Skin, start: Cut, end: Cut, a0: number, a1: number): Skin
 function crew(g: Shell, body: Skin, s: number) {
   // Narrow blast frames sweep from the forward eyebrow to the aft jamb.
   // The window itself is 34 mm below the surrounding nickel lip.
-  const cuts = [0, 0.03, 0.537, 0.571, bayHalf, 1.006, 1.161, 1.217]
+  const cuts = windowCuts
   for (let j = 1; j < cuts.length; j++) {
     const a = cuts[j - 1],
       b = cuts[j]
     const fn = between(body, windscreen, brow, a, b)
     const outer = outward(s, (a + b) * 0.5)
     const count = Math.max(2, Math.round((b - a) * 22))
-    if (a === 0 || a === 0.537 || a === 1.161) {
+    if (a === cuts[0] || a === cuts[2] || a === cuts[6]) {
       skin(g, p.graphite, fn, outer, 9, count)
       skin(g, p.polished, region(fn, [0, 1, 0.51, 0.76]), outer, 9, 2, { depth: 0.009 })
       continue
     }
-    const mullion = (v: number) => mix(0.338, 0.282, (a + (b - a) * v) / 1.217)
-    const ribs = [0, 0.045, -1, -2, 0.953, 1]
+    const rib = (v: number) => mullion(a + (b - a) * v)
+    const ribs = [0, jamb[0], -1, -2, jamb[2], 1]
     const edge = (key: number, v: number) =>
-      key === -1 ? mullion(v) : key === -2 ? mullion(v) + 0.041 : key
+      key === -1 ? rib(v) : key === -2 ? rib(v) + jamb[1] : key
     for (let i = 1; i < ribs.length; i++) {
       const panel: Skin = (u, v, d) => fn(mix(edge(ribs[i - 1], v), edge(ribs[i], v), u), v, d)
       const h = i === 2 || i === 4
@@ -238,6 +237,16 @@ function pressureSkin(g: Shell, s: number, shape: HullShape) {
   for (const t of [0.09, 0.21, 0.255, 0.684, 0.768, 0.922]) {
     trace(g, p.steel, (u) => tunnel(t + u * 0.015, 0.312, 0.019), 0.069, 2)
   }
+}
+
+// This order matches the flight model's hinge lines and detached parts.
+export const hullParts = ['flight chassis', 'left elevon', 'right elevon', 'left rudder', 'right rudder'] as const
+export function flightHull(shape: HullShape) {
+  const body = new Shell(true)
+  const side = () => ({ elevon: new Shell(true), rudder: new Shell(true) })
+  const left = side(), right = side()
+  chassis(body, shape, [left, right])
+  return [body, left.elevon, right.elevon, left.rudder, right.rudder]
 }
 
 /** `moving` takes the control surfaces of the left and the right side. */

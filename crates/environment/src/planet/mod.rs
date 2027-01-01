@@ -400,6 +400,8 @@ pub struct Planet {
 /// They save working out the land around a place again and never change a
 /// result, so any thread may use any of them.
 #[derive(Default)]
+// Each loan moves a pointer under the lock. Memo itself is 1,760 bytes on wasm32.
+#[expect(clippy::vec_box)]
 struct Kept(Mutex<Vec<Box<Memo>>>);
 
 /// A copy starts without any.

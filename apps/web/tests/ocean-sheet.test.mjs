@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Observable } from '@babylonjs/core/Misc/observable.js'
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
 import { oceanGrid, sheet, patchLift, visibleWater } from '../src/sandbox/ocean/sheet.ts'
 import { submitWater } from '../src/sandbox/ocean/submission.ts'
 
@@ -13,7 +12,7 @@ function view(yaw, pitch, height, fov = 0.8, x = 0, z = 0, aspect = 16 / 9, roll
   const gaze = new Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
   const matrix = Matrix.LookAtRH(eye, eye.add(gaze), Vector3.Up())
     .multiply(Matrix.RotationZ(roll))
-    .multiply(Matrix.PerspectiveFovRH(fov, aspect, 0.3, 120000))
+    .multiply(Matrix.PerspectiveFovRH(fov, aspect, 0.3, 120000, true))
   return matrix
 }
 
@@ -146,29 +145,23 @@ test('the wide ocean discards most of the sheet and rotates without stale indice
 
 test('a short sea draw leaves probes, following meshes, device restoration and disposal intact', () => {
   const calls = []
-  const engine = Object.create(ThinEngine.prototype)
-  const fields = {
-    version: 2,
+  const engine = {
     currentRenderPassId: 3,
-    getCaps: () => ({ vertexArrayObject: true }),
     onContextRestoredObservable: new Observable(),
-    createIndexBuffer: (data) => {
+    createIndexBuffer: (data, updatable) => {
+      assert.equal(data.length, indices.length)
+      assert.equal(updatable, true)
       calls.push('create')
-      return { size: data.length }
+      return { capacity: data.length }
     },
     updateDynamicIndexBuffer: (buf, data) => {
+      assert.ok(data.length <= buf.capacity)
       calls.push('update')
       buf.size = data.length
     },
-    recordVertexArrayObject: () => {
-      calls.push('record')
-      return {}
-    },
-    bindVertexArrayObject: (_, buf) => calls.push(['draw', buf.size]),
-    releaseVertexArrayObject: () => calls.push('release'),
+    bindBuffers: (_, buf, effect) => calls.push(['draw', buf.size, effect]),
     _releaseBuffer: () => calls.push('dispose'),
   }
-  for (const [key, value] of Object.entries(fields)) Object.defineProperty(engine, key, { value, writable: true })
   const camera = { renderPassId: 3 },
     scene = {
       activeCamera: camera,
@@ -196,7 +189,8 @@ test('a short sea draw leaves probes, following meshes, device restoration and d
     mesh.onBeforeDrawObservable.notifyObservers(mesh)
     if (short) {
       assert.ok(sub.indexCount > 0 && sub.indexCount < indices.length)
-      assert.deepEqual(calls.at(-1), ['draw', sub.indexCount])
+      assert.deepEqual(calls.at(-1).slice(0, 2), ['draw', sub.indexCount])
+      assert.equal(calls.at(-1)[2], sub.effect)
     } else {
       assert.equal(calls.length, prev)
       assert.equal(sub.indexCount, indices.length)
@@ -209,10 +203,10 @@ test('a short sea draw leaves probes, following meshes, device restoration and d
   draw(true)
   draw(true)
   assert.equal(calls.filter((c) => c === 'create').length, 1)
-  assert.ok(!calls.includes('update'))
+  assert.equal(calls.filter((c) => c === 'update').length, 1)
   clip = view(Math.PI / 2, 0.84, 5200)
   draw(true)
-  assert.equal(calls.filter((c) => c === 'update').length, 1)
+  assert.equal(calls.filter((c) => c === 'update').length, 2)
   scene.metadata.portCapture = true
   draw(false)
   scene.metadata.portCapture = false
@@ -227,7 +221,7 @@ test('a short sea draw leaves probes, following meshes, device restoration and d
   assert.equal(calls.filter((c) => c === 'create').length, 2)
   sub.effect = {}
   draw(true)
-  assert.equal(calls.filter((c) => c === 'record').length, 3)
+  assert.equal(calls.filter((c) => c === 'update').length, 3)
   renderer.dispose()
   draw(false)
   assert.equal(calls.at(-1), 'dispose')

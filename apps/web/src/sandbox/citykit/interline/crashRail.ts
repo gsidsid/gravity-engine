@@ -45,6 +45,9 @@ export function crashRail(d:Drawing,wall:number,height:number,narrow:boolean,eve
     [z+.145,h,rim],[z+.184,h-.039,steel],[z+.184,h-.133,face],[z-.173,h-.133,boot])
 
   for(let i=0;i<n;i++){
+    // The first and last stanchions bound every intermediate one, even
+    // on a grade. Keep both ends and every continuous rail and return.
+    if(d.outline&&i!==0&&i!==n-1)continue
     const x=(i+.5)*k-32
     if(gap&&!outside(gap,x,.332))continue
     const v=(z+(dry||narrow?.136:.041))*s

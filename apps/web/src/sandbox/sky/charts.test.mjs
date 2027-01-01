@@ -38,7 +38,7 @@ test('only omit the local weather when the entire screen remains below the deck'
     const c = Math.cos(roll), s = Math.sin(roll), up = Math.cos(pitch), down = Math.sin(pitch)
     return [
       c, s * up, -s * down, 0, -s / 2, c * up / 2, -c * down / 2, 0,
-      0, down - up * shift, up + down * shift, -1, 0, 0, 0, 0,
+      0, 0, 0, -1, 0, -down + up * shift, -up - down * shift, 1,
     ]
   }
   assert.ok(belowHorizon(rays(1.46), 0.586, 1000)) // F1
@@ -53,7 +53,7 @@ test('only omit the local weather when the entire screen remains below the deck'
       const m = rays(pitch, roll, shift)
       if (!belowHorizon(m, 2, 1000)) continue
       for (const u of [-1, -0.63, 0, 0.48, 1]) for (const v of [-1, -0.6, 0, 0.4, 1]) {
-        const d = [0, 1, 2].map(i => u * m[i] + v * m[4 + i] - m[i + 8])
+        const d = [0, 1, 2].map(i => u * m[i] + v * m[4 + i] + m[i + 12])
         const e = d[1] / Math.hypot(...d)
         assert.ok(e < 0 && e * e * 1000 > 2 * 2)
         assert.ok(e * 240 + (1 - e * e) * 240 ** 2 / 2000 < 0)

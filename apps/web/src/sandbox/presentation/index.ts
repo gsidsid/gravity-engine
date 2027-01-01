@@ -1,15 +1,3 @@
-/** Required to draw the four surface attachments and reconstruct HDR light.
- * A URL, saved preference or camera change never selects a lighting path. */
-export function supportsLighting(version: number, caps: {
-  depthTextureExtension: boolean
-  textureHalfFloatRender: boolean
-  textureHalfFloatLinearFiltering: boolean
-  drawBuffersExtension: boolean
-}) {
-  return version >= 2 && caps.depthTextureExtension && caps.textureHalfFloatRender &&
-    caps.textureHalfFloatLinearFiltering && caps.drawBuffersExtension
-}
-
 export function chartPresentation(host: HTMLElement, chart: HTMLCanvasElement) {
   let visible = false
   let focused = false

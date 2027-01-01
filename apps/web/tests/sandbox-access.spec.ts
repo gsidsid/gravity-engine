@@ -2,7 +2,9 @@
 // contrast, a forced palette, reduced motion and no sound.
 import { readFileSync } from 'node:fs'
 import { expect as base, test, type Page } from 'playwright/test'
+import { bodyOf } from '../src/sandbox/simulation/body.ts'
 import { faint, largeText, moving, unreachable } from './reader'
+import { observeYardCamera } from './yard-camera.mjs'
 
 const url = (process.env.GRAVITY_WEB_URL ?? 'http://127.0.0.1:5195') + '/sandbox.html'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -85,6 +87,24 @@ for (const [width, height] of [
             ? '.world-panel :is(header button, form button, form select, form input, .world-legend button)'
             : '.hud :is(button, input, [role=slider]):not(#bearing *, #node *, #maneuver-path *, .loft-plot *)'
         expect(await unreachable(page, scope), screen).toEqual([])
+        if (screen === 'flight') {
+          const fuel = (await page.locator('.flight-readout').boundingBox())!
+          const systems = (await page.locator('.flight-actions').boundingBox())!
+          expect(systems.x + systems.width, 'flight systems cover the fuel gauge').toBeLessThanOrEqual(fuel.x)
+        }
+        if (screen === 'cockpit') {
+          // A compact HUD can stack switches. The painted overhead panel
+          // always has six faces, and each one must still operate its own key.
+          const controls = page.locator('main[data-overhead] .flight-bank>div')
+          await expect(controls).toBeVisible()
+          const faces = await controls.evaluate(el => {
+            const r = el.getBoundingClientRect()
+            return Array.from({ length: 6 }, (_, i) =>
+              document.elementFromPoint(r.x + r.width * (i + .5) / 6, r.y + r.height / 2)
+                ?.closest('button')?.dataset.contact)
+          })
+          expect(faces).toEqual(['level','hold','rcs','brake','down','lights'])
+        }
         const cut = await page
           .locator('.hud :is(span, b, time, em, label, small, h3, .rows div)')
           .evaluateAll((nodes) =>
@@ -127,6 +147,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   })
 
 test('reduced motion stops transitions, gliding and coasting', async ({ page }) => {
+  await page.addInitScript(observeYardCamera)
   await open(page)
   // Every position of the camera between two views.
   const travel = async (key: string, end: string) => {
@@ -150,25 +171,35 @@ test('reduced motion stops transitions, gliding and coasting', async ({ page }) 
   expect(await moving(page)).toEqual([])
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 
-  // In the shipyard nothing else moves, so two pictures after a drag tell whether the camera coasts.
+  // Even a stationary shipyard has changing film grain. Check both the
+  // visible result of the drag and the exact camera used to draw each frame.
   await page.keyboard.press('3')
   await expect(page.locator('.yard')).toBeVisible()
   await page.waitForTimeout(1500)
   const clip = { x: 100, y: 100, width: 600, height: 500 }
+  type Camera = { pose: number[] | null; release: number; submitted: number; samples: number[][]; error?: string }
+  const camera = () => page.evaluate(() => (window as unknown as { yardCamera: Camera }).yardCamera)
   const drag = async () => {
+    const image = await page.screenshot({ clip })
+    const start = await camera()
+    expect(start.pose).not.toBeNull()
     await page.mouse.move(300, 300)
     await page.mouse.down()
     await page.mouse.move(420, 330, { steps: 6 })
     await page.mouse.up()
-    // Long enough to draw the end of the drag, and too short for a coasting camera to stop.
-    await page.waitForTimeout(150)
-    const first = await page.screenshot({ clip })
-    await page.waitForTimeout(600)
-    return first.equals(await page.screenshot({ clip }))
+    // Allow 150 ms for the last pointer event, then observe 600 ms of
+    // submitted frames. An idle or stalled renderer cannot count as still.
+    await expect.poll(async () => {
+      const { release, submitted, samples } = await camera()
+      return release > start.release && submitted >= release + 750 ? samples.length : 0
+    }).toBeGreaterThan(1)
+    const { error, samples } = await camera()
+    expect(error).toBeUndefined()
+    expect(samples[0]).not.toEqual(start.pose)
+    expect(image.equals(await page.screenshot({ clip }))).toBe(false)
+    return samples.every(pose => pose.every((value, i) => value === samples[0][i]))
   }
-  const still = await page.screenshot({ clip })
   expect(await drag()).toBe(true)
-  expect(still.equals(await page.screenshot({ clip }))).toBe(false)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   expect(await drag()).toBe(false)
 })
@@ -222,10 +253,24 @@ test('a burn that comes too soon warns before automatic execution', async ({ pag
   await delay.fill('8')
   await delay.press('Enter')
   await expect(button(page, 'Execute burn')).toBeEnabled()
+  // This view is paused. A switch change alone must invalidate the
+  // forecast and display the updated turn estimate without advancing time.
+  const map = page.getByRole('region', { name: 'Orbital burn' })
+  await page.keyboard.press('n')
+  await expect(page.locator('main')).toHaveAttribute('data-jets', 'false')
+  await expect(map.getByRole('status')).toHaveText('Switch on RCS (N) to turn')
+  await expect(button(page, 'Execute burn')).toBeDisabled()
+  await expect(button(page, 'Load on navball')).toBeEnabled()
+  await page.keyboard.press('n')
+  await expect(page.locator('main')).toHaveAttribute('data-jets', 'true')
+  await expect(button(page, 'Execute burn')).toBeEnabled()
+  await expect(page.locator('main')).toHaveAttribute('data-fuel', fuel!)
 })
 
 type Saved = {
   complete: boolean
+  mission: string
+  globe?: true
   craft: { position_m: number[]; velocity_m_s: number[] }
   station: { position_m: number[]; velocity_m_s: number[] }
 }
@@ -256,10 +301,12 @@ test('reaching the goal shows as well as sounds', async ({ page }) => {
 
 test('entering the atmosphere shows as well as sounds', async ({ page }) => {
   await open(page, 'entry')
-  await resume(page, ({ craft }) => {
+  await resume(page, (save) => {
+    const { craft } = save
     const r = Math.hypot(...craft.position_m)
-    // Falling at 700 m/s, two seconds above the edge.
-    craft.position_m = craft.position_m.map((v) => (v * (6371000 + 122000)) / r)
+    // Keep the entry velocity and start 2 km above this planet's atmosphere.
+    const start = bodyOf(save).radius_m + 122_000
+    craft.position_m = craft.position_m.map((v) => (v * start) / r)
   })
   await button(page, 'Resume flight').click()
   await noticed(page).toEqual(['Atmosphere'])
@@ -267,6 +314,12 @@ test('entering the atmosphere shows as well as sounds', async ({ page }) => {
 
 test('an impact shows as well as sounds', async ({ page }) => {
   await open(page, 'landing')
+  // The Kestrel normally arrests the descent with its ventral jets.
+  const main = page.locator('main')
+  await expect(main).toHaveAttribute('data-flight', 'active')
+  await expect(main).toHaveAttribute('data-hold', 'true')
+  await page.keyboard.press('j')
+  await expect(main).toHaveAttribute('data-flight', 'off')
   await button(page, 'Resume flight').click()
   await expect(page.getByRole('status', { name: 'Impact' })).toBeVisible({ timeout: 60000 })
 })

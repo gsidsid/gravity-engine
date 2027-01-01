@@ -59,11 +59,11 @@ export function avenues(streets: Streets, theme: PortTheme, city: Capital) {
   // inlay later resolves the individual warm door and tyre paths.
   const close = new Map<number, [front: number, flank: number, liftStart: number, liftEnd: number, outer: number]>()
   const limits = new Float32Array(city.wards.length * 2)
-  return function draw(i: number, mask: number, distance: number) {
+  return function draw(i: number, mask: number, quarter: boolean, distance: number) {
     const w = city.wards[i]
     const [x, z, u, v, y, , c, s, , , code] = w
     const use = code === 12 ? 4 : code - 4
-    if (use === 4 || distance > 2940) {
+    if (use === 4 || quarter) {
       streets.stand(horizon[use], x, y, z, c, s, u / 168, 1, v / 102)
       return
     }

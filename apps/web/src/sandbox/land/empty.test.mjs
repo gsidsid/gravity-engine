@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { crownProjection } from './crownLight.ts'
+import { crownProjection } from '../../../tests/crown-reference.ts'
 import { litterTexels, strew } from './gravel.ts'
 import { row } from './rubble.ts'
 

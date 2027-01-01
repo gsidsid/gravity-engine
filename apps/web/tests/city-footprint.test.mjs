@@ -45,26 +45,30 @@ test('a corrupt or incomplete city must never produce a plausible survey',()=>{
   assert.throws(()=>footprint(empty,new Float64Array(),0,1,1),/survey/)
 })
 
-test('orbital coverage reads the current worker header and the original city layout', () => {
-  // CI can skip the expensive production bakes. Keep this fixture tied to
-  // the writer even when a local city cache or Wasm build is unavailable.
-  const writer = new URL('../../worker/src/planet/settlement/boroughs/package.rs', import.meta.url)
-  const version = Number(readFileSync(writer, 'utf8').match(/const FORMAT:\s*u8\s*=\s*(\d+);/)?.[1])
-  assert.ok(Number.isSafeInteger(version))
-  const town = { capital: { wards: [[0,0,60,28,50,0,1,0,0,1]], houses: [[0,0,12,12,90,2,0,0]] } }
-  const roads = gzipSync(Buffer.alloc(0))
-  const read = (format, place = town) => {
-    const header = Buffer.from(JSON.stringify([format, {}, [], [], place]))
-    const archive = Buffer.alloc(4 + header.length + 56)
-    archive.writeUInt32LE(4 + header.length)
-    header.copy(archive, 4)
-    return districtPixels(gzipSync(archive), roads)
+test('the orbital survey reads every published city header and rejects unknown ones',()=>{
+  // The small CI build skips the three production bakes. Exercise their
+  // wire contract here too, without generating a whole city in this test.
+  const writer=readFileSync(new URL('../../worker/src/planet/settlement/boroughs/package.rs',import.meta.url),'utf8')
+  const version=Number(writer.match(/const FORMAT:\s*u8\s*=\s*(\d+);/)?.[1])
+  const town={capital:{wards:[[0,0,60,28,50,0,1,0,0,1]],houses:[[0,0,12,12,90,2,0,0]]}}
+  const read=(format,place=town)=>{
+    const json=Buffer.from(JSON.stringify([format,{theme:'ice'},[],[],place]))
+    const start=4+json.length
+    const archive=Buffer.alloc(start+(format<3 ? 56 : 4+1+56))
+    archive.writeUInt32LE(start)
+    if(format>=3){
+      archive.writeUInt32LE(1,start) // One literal contact, tag 0.
+      archive.writeDoubleLE(1,start+5+24+16) // cos(rotation) = 1.
+    }
+    json.copy(archive,4)
+    return districtPixels(gzipSync(archive),gzipSync(new Uint8Array()))
   }
-  const current = read(version)
-  assert.ok(current.some((v, i) => i % 2 && v > 0))
-  assert.deepEqual(read(1), current)
-  assert.throws(() => read(version + 1), /Unsupported city survey/)
-  assert.throws(() => read(version, empty), /Unsupported city survey/)
+  // A cached surface survey must produce the same district pixels after an upgrade.
+  const current=read(version)
+  assert.ok(current.some((v,i)=>i%2&&v>0))
+  for(const legacy of [1,2,3])assert.deepEqual(read(legacy),current)
+  for(const bad of [0,'2',version+1])assert.throws(()=>read(bad),/Unsupported city survey/)
+  assert.throws(()=>read(version,empty),/Unsupported city survey/)
 })
 
 test('overview uses the same coverage and roof height as the corresponding detailed mip',()=>{

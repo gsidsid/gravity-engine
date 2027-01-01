@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import { launchMaterial } from './launch-material.mjs'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
@@ -39,10 +39,7 @@ function rig(t) {
     const m = new Mesh(name, scene)
     m.parent = root
     m.setEnabled(false)
-    m.material = new ShaderMaterial(name, scene, {
-      vertexSource: 'precision highp float;void main(){gl_Position=vec4(0.);}',
-      fragmentSource: 'precision highp float;void main(){gl_FragColor=vec4(1.);}',
-    }, { attributes: ['position'], defines: ['#define ' + name] })
+    m.material = launchMaterial(name, scene, { defines: ['#define ' + name] })
     return m
   }
   const heads = { source: mesh('stock'), triangle: seedHeadTriangle }

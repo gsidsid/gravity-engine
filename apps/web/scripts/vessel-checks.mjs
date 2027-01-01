@@ -9,7 +9,6 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { resolveHull, defaultHull, pressureBody, profile } from '../src/sandbox/vessel/shape.ts'
-import { skyProbe } from '../src/sandbox/vessel/irradiance.ts'
 import { bakeVisibility } from '../src/sandbox/vessel/occlusion.ts'
 
 // Resolve Vite extensionless imports for just this group of modules.
@@ -183,23 +182,16 @@ test('an overhang occludes the receiver, bends its normal away and reflects its 
   assert.ok(affected.transfer[0] > 0.05 && affected.transfer[0] > affected.transfer[1] * 10)
 })
 
-test('sky irradiance changes on the night side and is reproducible after a horizon change', () => {
-  const center = new Vector3(0, -1.054, 0)
-  const sample = (sun, studio = false) => skyProbe(new Array(27), center, sun, studio)
-  const day = sample(Vector3.Up()),
-    night = sample(Vector3.Down())
-  // Evaluate the same nine basis functions as the receiver at the nadir.
-  const nadir = (data) =>
-    dot(
-      [
-        data[0] - data[3] - data[18] - data[24],
-        data[1] - data[4] - data[19] - data[25],
-        data[2] - data[5] - data[20] - data[26],
-      ],
-      [0.2126, 0.7152, 0.0722],
-    )
-  assert.ok(day.every(Number.isFinite) && night.every(Number.isFinite))
-  assert.ok(nadir(day) > nadir(night) && nadir(night) > 0)
-  assert.notDeepEqual(day, sample(Vector3.Up(), true))
-  assert.deepEqual(day, sample(Vector3.Up()))
+test('the hull retains exact cavity lighting when transfer data is omitted', () => {
+  const pos = [0, 0, 0, 0, 1, -7, 7, 1, -7, 7, 1, 7, 0, 1, 7]
+  const normals = [0, 1, 0, ...Array(4).fill([0, -1, 0]).flat()]
+  const tint = [1, 1, 1, 1, ...Array(4).fill([1, 0.05, 0.01, 1]).flat()]
+  const faces = [1, 2, 3, 1, 3, 4, 3, 2, 1, 4, 3, 1]
+  for (const [span, encoding] of [[30, 'srgb'], [216, 'linear']]) {
+    const old = tint.slice(), next = tint.slice()
+    bakeVisibility(pos, faces, normals, old, span, encoding)
+    assert.equal(bakeVisibility(pos, faces, normals, next, span), undefined)
+    assert(old[3] < 1)
+    assert.deepEqual(next, old)
+  }
 })

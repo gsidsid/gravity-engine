@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import { launchMaterial } from './launch-material.mjs'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { prepareIgnition } from '../src/sandbox/particles/ignition.ts'
@@ -11,10 +11,7 @@ function flight(t) {
   t.after(() => { scene.dispose(); engine.dispose() })
   function jet() {
     const mesh = new Mesh('jet', scene)
-    const material = new ShaderMaterial('gas', scene, {
-      vertexSource: 'attribute vec3 position; void main(){gl_Position=vec4(position,1.);}',
-      fragmentSource: 'void main(){gl_FragColor=vec4(1.);}',
-    }, { attributes: ['position'], uniforms: [], needAlphaBlending: true })
+    const material = launchMaterial('gas', scene, { needAlphaBlending: true })
     mesh.setVerticesData('position', [-1, -1, 0, 1, -1, 0, 0, 1, 0])
     mesh.setIndices([0, 1, 2])
     mesh.material = material

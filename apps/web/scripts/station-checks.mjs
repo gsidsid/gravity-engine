@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { add, initialPose, mag, scale, sub, surfaceVelocity } from '../src/sandbox/simulation/frames.ts'
 import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
-import { attitudeOn, between, directionOn, nearestStation, offsetOn, plots, shares, vectorOn } from '../src/sandbox/simulation/stations.ts'
+import { attitudeOn, between, directionOn, nearestStation, offsetOn, plots, shares, shipLocation, vectorOn } from '../src/sandbox/simulation/stations.ts'
+import { placeShip } from '../src/sandbox/simulation/destinations.ts'
 import { worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { older, solve } from './landing.mjs'
 
@@ -76,13 +77,74 @@ for (const [mission, place] of [
 
 test('a ship leaves its port and finds it again', async () => {
   const setup = preset('spaceport')
-  await launch(setup, [18500, 0], 20000, [-900, 0, 0])
+  // The city extends well beyond the original 18.5 km field. Fly in
+  // from outside the 126 km handoff and cross back inside 117 km.
+  await launch(setup, [127000, 0], 20000, [-900, 0, 0])
   let next = await fly(0.1)
   assert.notDeepEqual(next.setup.place, setup.place, 'still on the chart of the port')
   assert.ok(validSave(saveFrame(next)))
   for (let i = 0; i < 40 && !worldFor(next.setup).port; i++) next = await fly(0.5)
   assert.deepEqual(next.setup.place, setup.place)
   assert.equal(worldFor(next.setup).port, true)
+})
+
+test('a checkpoint outside the recorded chart uses the ship location before the first surface query', async () => {
+  const setup = placeShip({ place: [-10588300, -99859700], start: 'air', height: 500 })
+  const save = saveFrame(await send({ kind: 'reset', setup }))
+  const at = [30_000, 0], up = directionOn(setup.place, ...at)
+  const position_m = scale(up, RADIUS + 1200)
+  const stationary = { ...save.craft, position_m, velocity_m_s: [0, 0, 0] }
+  const craft = { ...stationary, velocity_m_s: add(scale(surfaceVelocity(stationary), -1), scale(up, 2)) }
+  const felled = [{ at, way: [0.6, 0.8], height_m: 20, speed_m_s: 9, time_s: 0 }]
+  // The contact lattice is square. A long diagonal still has valid
+  // support, including the margin just outside the last drawn tile.
+  const corner = scale(directionOn(setup.place, 20_500, 20_500), RADIUS + 1200)
+  const overlap = await send({ kind: 'restore', save: { ...save, craft: { ...craft, position_m: corner } } })
+  assert.deepEqual(overlap.setup.place, setup.place)
+  const stale = { ...save, air: { ...save.air, state: craft, ground_m: 1195 }, craft, felled }
+  assert.ok(validSave(stale))
+  const restored = await send({ kind: 'restore', save: stale })
+  const { place } = restored.setup
+  assert.deepEqual(place, nearestStation(up))
+  assert.deepEqual(restored.craft.state, craft)
+  assert.deepEqual(restored.station.state, stale.station)
+  assert.deepEqual(restored.felled[0].at, offsetOn(place, { position_m: up, time_s: 0 }))
+  const actual = solve(worldFor(restored.setup), craft)
+  assert.ok(Math.abs(restored.air.ground_m - actual.ground_m) < 1e-6)
+  assert.ok(validSave(saveFrame(restored)))
+  assert.ok(!(await fly(.05)).air.crashed)
+
+  // A stale observation cannot lift a descending ship away from impact.
+  const sink = { ...craft, position_m: scale(up, RADIUS + actual.ground_m + 15), velocity_m_s: add(craft.velocity_m_s, scale(up, -42)) }
+  const fall = await send({ kind: 'restore', save: { ...stale, craft: sink } })
+  assert.deepEqual(fall.craft.state, sink)
+  assert.ok((await fly(.8)).air.crashed)
+  const buried = { ...sink, position_m: scale(up, RADIUS + actual.ground_m - 5) }
+  await assert.rejects(send({ kind: 'restore', save: { ...stale, craft: buried } }), /below the ground/)
+})
+
+test('a live Kestrel crosses both poles and the date line in both directions', async () => {
+  for (const [place, offset, velocity, centre] of [
+    [[89_537_000, 110_000_000], [0, -7900], [0, 0, -360], [90_000_000, 0]],
+    [[-89_537_000, 74_000_000], [0, 7900], [0, 0, 360], [-90_000_000, 0]],
+    [[0, -179_537_000], [-7900, 0], [-360, 0, 0], [0, 180_000_000]],
+    [[0, 179_537_000], [7900, 0], [360, 0, 0], [0, 180_000_000]],
+  ]) {
+    const setup = placeShip({ place, start: 'air', height: 4000, weather: 10 })
+    const start = await launch(setup, offset, 4000, velocity)
+    const end = await fly(1.35)
+    const state = end.craft.state
+    assert.ok(!end.air.crashed && !end.air.failed && !end.hardware.failed)
+    assert.ok(Math.abs(state.time_s - 1.35) < 1e-8)
+    assert.deepEqual(end.setup.place, centre)
+    assert.notEqual(Math.sign(shipLocation(start.craft.state)[1]), Math.sign(shipLocation(state)[1]))
+    const [x, z] = offsetOn(centre, state), [e, s] = end.air.environment.offset_m
+    assert.ok(Math.hypot(x - e, z - s) < 1e-5)
+    assert.ok(Math.abs(solve(worldFor(start.setup), state).ground_m - end.air.ground_m) < 1)
+    const save = saveFrame(end)
+    assert.ok(validSave(save))
+    assert.deepEqual((await send({ kind: 'restore', save })).craft.state, state)
+  }
 })
 
 test('a ship close to the ground keeps the ground under it', async () => {

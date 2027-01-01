@@ -1,60 +1,60 @@
+import { pipelines } from './pipelineRegistry.ts'
+export { pipelineOf } from './pipelineRegistry.ts'
+import type { PortTheme } from '../berths/reserve.ts'
 import { frameBudget } from '../optics/budget'
-import { facadeInputs } from '../citykit/roadlights/streetscape'
-import { Evening, eveningNames } from '../citykit/roadlights/afterDark'
-import { cityWeatherUniforms } from '../citykit/glazing/rainShadow'
-import { activeColumn } from '../citykit/glazing/air'
 import { RADIUS } from '../simulation/body'
 import { snowClearance } from '../renderer/snowReach'
 import { GroundRain } from '../renderer/rainGround'
 import { TerrainAir } from '../renderer/terrainAir'
-import { bankReach } from './rings'
+import { bankReach, bedClearance } from './rings'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import '@babylonjs/core/Engines/Extensions/engine.multiRender'
-import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
-import type { WebGLRenderTargetWrapper } from '@babylonjs/core/Engines/WebGL/webGLRenderTargetWrapper'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import { gpu } from '../../gpu/device.ts'
+import { cameraReady, finishCamera } from '../../gpu/warmup.ts'
+import { geometryPass, submission } from '../../gpu/commands.ts'
+import { Geometry } from '../../gpu/draw.ts'
+import { Fields } from '../../gpu/fields.ts'
+import { crownKernel } from '../land/crownField'
+import { lightWellKernel } from '../urban/daylight/wells'
+import { contactPipelines } from '../land/contactGPU'
+import { canopyReady } from '../genesis/canopyGPU'
+import { horizonKernel } from '../view/horizonField'
+import { prepareDistricts } from '../port/districts'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Material } from '@babylonjs/core/Materials/material'
-import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import { drawOrder } from '../renderer/order'
-import { RenderingGroup } from '@babylonjs/core/Rendering/renderingGroup'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { surfaceMark } from './glsl'
+import { prepareSurfaces, surfaceOrder, surfaceTarget, transparencyPending } from '../../gpu/surfaces.ts'
 import { pathGrid } from './pathGrid'
-import { portOpening } from './portOpening'
-import {
-  cloudsOverShader,
-  colourShader,
-  filmShader,
-  gatherShader,
-  glareSizes,
-  smoothShader,
-  growShader,
-  meterShader,
-  preparedResolveShader,
-  resolveShader,
-  shadeShader,
-  streetReturnShader,
-  shrinkShader,
-  traceShader,
-} from './passes'
-import { deepest, fittedCoat, mantle, uncovered } from './climate'
-import { calmWeather, copyWeather, rainPoints, roofShader, soakShader, weatherTile, weatherVertex, type Weather } from './rain'
-import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
+import { Paths } from './paths.ts'
+import { Visibility } from './visibility.ts'
+import { sceneRays } from './rays.ts'
+import { ViewImages } from './images'
+import { RaySynapse } from '../../raysynapse/index.ts'
+import { cloudsOverShader } from '../sky/overlay.wgsl.ts'
+import { shadeStage } from './shade.wgsl.ts'
+import { bindStreet, streetCoat } from '../citykit/roadlights/streetscape.ts'
+import { coatingDepth, fittedCoat, mantle, uncovered } from './climate'
+import { calmWeather, copyWeather, rainPoints, weatherSurfaces, type Weather } from './rain'
+import { frostShader, grainShader } from './crystals.wgsl.ts'
+import { settleShader } from './settle.wgsl.ts'
+import { SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
-import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
-import { bankEye, Drifts } from './drifts'
+import { cell_m, cells, driftFade, grainSize, grainTile, lay, stillGround, stirs, wrap, type Creeping } from './creep'
+import { Drifts } from './drifts'
 import { Flakes, stillSky, type Airborne } from './flakes'
 import { cloudCoverOf } from '../sky/cloudscape'
 import { period, places } from './swarm'
@@ -62,15 +62,24 @@ import { lifts, Wash } from './wash'
 import { canopyOf } from './canopy'
 import { airflowOf } from '../particles/airflow'
 import { Motion } from './motion'
-import { minglesShader, shapeOf, shroudShader, stillAir, type Flow } from './shroud'
-import { sunMapShader, sunMapSize, sunMapTiles, sunPlane, type SunPlane } from './sunmap'
+import { shapeOf, stillAir, type Flow } from './shroud'
+import { minglesShader, shroudShader } from './shroud.wgsl.ts'
+import { Survey, SurveyBudget } from './survey.ts'
+import { SurveyMaps, sunSpread } from './sunmap.ts'
 import { clearAir, dustDepth, withoutDust, type DustyAir } from './dust'
-import { COARSE, Haze, mistShader, type Air } from './haze'
+import { Haze, type Air } from './haze'
+import { COARSE, mistShader } from './haze.wgsl.ts'
 import { openWeb, type Web } from './web'
 
 /** A volume drawn over the shaded frame, such as valley haze. */
-export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
+export type Veil = {
+  wrapper: EffectWrapper
+  apply(effect: Effect, guide?: InternalTexture): void
+  active(): boolean
+  columns: { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
+}
 export type LightFrame = {
+  snowField?: PortTheme
   site?: TransformNode
   /** A visible port retained on a neighbouring terrain chart. */
   raySite?: TransformNode
@@ -80,8 +89,6 @@ export type LightFrame = {
   incoming?: TransformNode
   /** Height of the preview datum while the full terminal is disabled. */
   apronLevel?: number
-  /** Which graded footprint can carry displaced banks at the apron datum. */
-  snowField?: import('../berths/reserve').PortTheme
   /** Fixed to the world where there is no site, so that land and sea keep their
    * place in the past pictures while the ship flies over them. */
   ground?: TransformNode
@@ -107,6 +114,7 @@ export type LightFrame = {
   ice: number
   /** Haze over open ground: amount, wetness, sight in km, height of the ground. */
   haze: [number, number, number, number]
+  overview: number
   /** Fine dust in the same air. */
   dust: DustyAir
   creep: Creeping
@@ -122,12 +130,11 @@ const plan = [-1600, -1500, 3300, 3000] as const
 // Include the slanted-face offset of rained() and the roof filter. This
 // bound also works while the port is seen from a different, rotated chart.
 const roofReach = Math.hypot(Math.max(-plan[0], plan[0] + plan[2]), Math.max(-plan[1], plan[1] + plan[3])) + 32
-const HALF = Constants.TEXTURETYPE_HALF_FLOAT,
-  BYTE = Constants.TEXTURETYPE_UNSIGNED_BYTE
-const pipelines = new WeakMap<Scene, Pipeline>()
-export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
 export class Pipeline {
+  readonly fields: Fields
+  readonly geometry: Geometry
+  private readonly viewProjection = new Float32Array(16)
   readonly web: Web
   /** Complement of the unresolved skyline, only during port reveal. */
   portShare = 1
@@ -137,11 +144,10 @@ export class Pipeline {
   view = 0
   exposure = 1
   private readonly fogTint = new Color3()
-  /** How far the eye may open for a dark view, 0 to 1. */
-  private open = 0
   private readonly budget = frameBudget()
   private projected = 0
   private departureAt = 1
+  private warmStreet = true
   /** Count completed lighting passes, never elapsed time under the panel. */
   /** Advances only after the last full-screen draw has been submitted. */
   get filmSubmissions() { return this.projected }
@@ -156,26 +162,30 @@ export class Pipeline {
   readonly frame: LightFrame
   /** Flames and flares that light the surfaces around them. */
   readonly lamps = new Set<Lamp>()
-  private readonly evening = new Evening()
   /** Vehicles and other bodies that move by themselves. */
   readonly motion = new Motion()
   private bodiesBefore = new Float32Array(0)
   private readonly scene: Scene
-  private readonly engine: Engine
+  private readonly engine: ReturnType<typeof gpu>
   private readonly quad: EffectRenderer
+  private readonly paths?: Paths
+  private readonly visibility?: Visibility
+  private readonly ray: RaySynapse
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'returnLight' | 'shade' | 'colour' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'soak' | 'grain' | 'fern' | 'settle' | 'shade' | 'street',
     EffectWrapper
   >
-  private targets?: ReturnType<Pipeline['allocate']>
+  private readonly images: ViewImages
+  private get targets() { return this.images.current }
   private count = 0
-  /** Roof heights of the current site, renewed when its solids change. */
+  private readonly surveyBudget = new SurveyBudget()
+  private readonly survey: Survey
+  private readonly maps: SurveyMaps
+  // Only published maps for the active site reach the material bindings.
   private roof?: RenderTargetWrapper
-  private roofed = -1
-  /** Sunlight on the fixed solids, filled piece by piece. */
-  private sunMap?: RenderTargetWrapper
-  private sunPlane?: SunPlane
-  private sunTile = 0
+  private sunlight: SurveyMaps['sun']
+  private snowPending = false
+  private snowMargin = -Infinity
   private soaked = false
   private readonly groundRain = new GroundRain()
   private readonly terrainAir = new TerrainAir()
@@ -187,12 +197,13 @@ export class Pipeline {
   bindGroundRain(effect: Effect, terrain: boolean) {
     this.groundRain.bind(effect, !!this.opaquePixels && !this.scene.metadata?.portCapture, terrain)
   }
-  private tiledTarget?: WebGLFramebuffer
-  private tiledDisabled = false
   private buried = uncovered
   /** Only this draw's weather can retire the terrain underneath it. */
-  get mantle() {
-    return this.drawing ? this.buried : uncovered
+  bindGroundSnow(effect: Effect) {
+    effect.setFloat4('mantle', ...(this.drawing ? this.buried : uncovered))
+    const { weather } = this.frame
+    const [depth, from, full] = weather.pack
+    effect.setFloat3('snowLine', coatingDepth(weather) ? 0 : depth, from, full)
   }
   private snow?: SnowSheets
   private drifts?: Drifts
@@ -206,17 +217,14 @@ export class Pipeline {
   private readonly toShip = Matrix.Identity()
   private reset = true
   private freshPaths = true
-  private historyAge = 0
   private solidRevision = -1
   private hadSky = false
   private drawing = false
-  private wide = false
   private lit = false
   private readonly jitter = [0, 0]
-  private grid = pathGrid(0)
+  private readonly grid = { x: 0, y: 0, dx: 0, dy: 0 }
   private readonly drawn = Matrix.Identity()
   private readonly lens = [1, 1, 0, 0]
-  private readonly toWard = Matrix.Identity()
   private readonly toSite = Matrix.Identity()
   /** World to solid coordinates. Shared by ray queries and their moving actors. */
   readonly toSolids = Matrix.Identity()
@@ -229,15 +237,33 @@ export class Pipeline {
     ship: Matrix.Identity(),
   }
   private moving = true
-  private readonly writers = new WeakMap<Effect, boolean>()
-  private readonly turns = new WeakMap<Effect, number>()
-  private readonly backdrops = new WeakSet<AbstractMesh>()
   private readonly release: (() => void)[] = []
 
   constructor(scene: Scene, ship: TransformNode) {
     this.scene = scene
-    this.engine = scene.getEngine() as Engine
-    this.web = openWeb(scene)
+    this.engine = gpu(scene.getEngine())
+    // The material phase clears its own targets. Only RaySynapse
+    // presents to the canvas. Avoid clearing the swapchain a second time.
+    const { autoClear, autoClearDepthAndStencil } = scene
+    scene.autoClear = scene.autoClearDepthAndStencil = false
+    this.release.push(() => { Object.assign(scene, { autoClear, autoClearDepthAndStencil }) })
+    this.survey = new Survey(this.engine)
+    this.maps = new SurveyMaps(this.engine, this.survey)
+    this.geometry = new Geometry(this.engine._device)
+    prepareDistricts(this.geometry)
+    contactPipelines(this.engine)
+    this.fields = new Fields(this.engine, [horizonKernel, crownKernel, lightWellKernel])
+    // The laboratory can request full stochastic paths. Flight uses
+    // visibility, cached surveys and the current sky probe.
+    const traced = (import.meta.env.DEV || import.meta.env.MODE === 'test') &&
+      new URLSearchParams(globalThis.location?.search).get('light') === 'paths'
+    if (traced) this.paths = new Paths(this.engine)
+    else this.visibility = new Visibility(this.engine)
+    this.ray = new RaySynapse(this.engine, scene)
+    this.images = new ViewImages(this.engine, traced ? 'paths' : 'probe', COARSE, 'raysynapse')
+    const canvas = this.engine.getRenderingCanvas()
+    if (canvas) canvas.dataset.lightFilter = traced ? 'compute' : 'probe'
+    this.web = openWeb(scene, traced ? 'paths' : 'survey')
     this.haze = new Haze(scene, this.engine, this.web)
     this.quad = new EffectRenderer(this.engine)
     this.frame = {
@@ -250,6 +276,7 @@ export class Pipeline {
       weather: calmWeather(),
       airborne: stillSky(),
       haze: [0, 0, 80, 0],
+      overview: 0,
       dust: clearAir(),
       creep: stillGround(),
       air: { sight_m: 80000, cloud: 0, precipitation: 0, sunHeight: 0.5, sunshine: 1, forward: 0.6 },
@@ -260,108 +287,60 @@ export class Pipeline {
       char: 0,
       ice: 0,
     }
-    const stage = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[], vertexShader?: string) =>
+    const screen = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
       new EffectWrapper({
         engine: this.engine,
         name: 'Light • ' + name,
-        ...(vertexShader && { vertexShader, attributeNames: [] }),
-        // The declared outputs replace the default one.
-        fragmentShader: fragmentShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+        shaderLanguage: ShaderLanguage.WGSL,
+        fragmentShader,
         uniformNames,
         samplerNames,
       })
-    const eye = ['lens', 'clip', 'observer'],
-      main = ['depthMap', 'emission', 'surfaceNormal', 'surfaceBase', 'surfaceMeta']
-    const above = ['toSite', 'plan', 'fall', 'pile'],
-      sunny = ['sunAcross', 'sunUp', 'sunToward', 'sunBox']
+    const eye = ['lens', 'clip', 'observer']
     this.stages = {
-      shroud: stage(
+      shroud: screen(
         'hot air',
         shroudShader,
         [...eye, 'low', 'extent', 'ahead', 'sunLight', 'skyLight', 'toShip', 'air', 'heat', 'frame'],
         ['depthMap', 'hull'],
       ),
-      mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
-      cloudsOver: stage('clouds over the ground', cloudsOverShader,
-        [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'aboveCity', 'airMass'],
+      mist: screen('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
+      cloudsOver: screen('clouds over the ground', cloudsOverShader,
+        [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'airMass', 'overview'],
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
-      mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
-      sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
-      roof: stage('roofs', roofShader, ['roots', 'plan'], ['web']),
-      soak: stage(
-        'rain on surfaces',
-        soakShader,
-        [...eye, 'full', ...above, ...cityWeatherUniforms, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind', 'snowShare', 'detailGrain', 'weatherTiles'],
-        ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
-        weatherVertex,
-      ),
-      grain: stage('snow grain', grainShader, [], []),
-      fern: stage('frost feathers', frostShader, [], []),
-      skyline: stage('heights for snow', skylineShader, ['roots', 'piece', 'texel'], ['web']),
-      outline: stage('heights of one solid', outlineShader, ['roots', 'piece', 'texel'], ['web']),
-      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'roots', 'WIND'], ['heights', 'web']),
-      trace: stage(
-        'paths',
-        traceShader,
-        [...eye, 'full', 'frame', 'pathGrid', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'lunar', 'urbanNight', 'streetLens', ...facadeInputs, 'siteBefore', 'shipBefore', ...sunny],
-        [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
-      ),
-      gather: stage(
-        'history',
-        gatherShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'pathGrid', 'reset', 'moving'],
-        ['bounceNow', 'mirrorNow', 'guideNow', 'bouncePast', 'mirrorPast', 'guidePast', 'surfaceBase'],
-      ),
-      smooth: stage(
-        'wavelet',
-        smoothShader,
-        [...eye, 'full', 'stride', 'level', 'pathCorner', 'streetLens'],
-        ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase', 'surfaceMeta'],
-      ),
-      returnLight: stage(
-        'Street bounce',
-        streetReturnShader,
-        [...eye, 'full', 'kindled'],
-        [...main, 'pools', 'poolWays'],
-      ),
-      shade: stage(
-        'shading',
-        shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', 'streetLens', ...facadeInputs, ...eveningNames, 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'lampPair', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'nearLight', 'cloudMap', 'creepMap', 'creepGrain'],
-      ),
-      resolve: stage(
-        'supersampling',
-        preparedResolveShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
-        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway', 'emission'],
-      ),
-      colour: stage('temporal colour', colourShader, [], ['lit']),
-      shrink: stage('glare down', shrinkShader, ['pitch', 'first', 'streetScatter'], ['source', 'lamps']),
-      grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
-      meter: stage('exposure', meterShader, ['open', 'glareScale'], ['glare']),
-      film: stage(
-        'film',
-        filmShader,
-        ['pitch', 'glareScale', 'bloom', 'frame', 'exposure', 'raw'],
-        ['source', 'glow', 'meter'],
-      ),
+      mingle: screen('hot air over the frame', minglesShader, [], ['lit', 'air']),
+      soak: weatherSurfaces(this.engine),
+      grain: screen('snow grain', grainShader, [], []),
+      fern: screen('frost feathers', frostShader, [], []),
+      settle: screen('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'WIND'], ['heights']),
+      shade: new EffectWrapper({
+        engine: this.engine,
+        name: 'Light • shading',
+        shaderLanguage: ShaderLanguage.WGSL,
+        ...shadeStage(traced),
+      }),
+      street: new EffectWrapper({
+        engine: this.engine,
+        name: 'Light • street finish',
+        shaderLanguage: ShaderLanguage.WGSL,
+        ...shadeStage(traced, true),
+      }),
     }
     this.hook()
     pipelines.set(scene, this)
   }
 
-  /** Let a blended material fade where it meets a surface (see softEdge). */
+  /** Let a blended material fade where it meets a surface (see surfaceDepth). */
   soften(material: Material) {
     const bound = material.onBindObservable.add(() => {
       const { guide } = this
-      if (guide) material.getEffect()?._bindTexture('surfaceGuide', guide)
+      material.getEffect()?._bindTexture('surfaceGuide', guide ?? this.engine.emptyTexture)
     })
     return () => material.onBindObservable.remove(bound)
   }
   /** Surfaces of this frame at half the size: z is the depth along the view axis. */
   get guide() {
-    return this.targets?.paths.textures![2]
+    return this.targets?.guide
   }
 
   /** Learn the shape of the ship again after its parts changed. */
@@ -375,8 +354,13 @@ export class Pipeline {
     effect.setFloat4('stream', ahead[0], ahead[1], ahead[2], this.frame.char)
   }
 
+  private cuts = 0
+  /** Models can drop their level hysteresis at the same cut as the camera. */
+  get cutSerial() { return this.cuts }
+
   /** Forget the past after a jump in place, time or scene. */
   cut() {
+    this.cuts++
     this.reset = true
   }
 
@@ -393,47 +377,6 @@ export class Pipeline {
     this.frame.dust = clearAir()
   }
 
-  /** Place of a solid in the frame. The graphics chip skips what a finished
-   * solid hides, but not behind a surface that may still discard a pixel. The
-   * ground has the dearest pixels of all, so plants, stones and buildings hide
-   * what they can of it first. Each change between old and new materials also
-   * costs a store of all targets. */
-  private turn(part: SubMesh) {
-    const material = part.getMaterial(),
-      effect = part.effect
-    if (!material || !effect) return 2
-    if (material.disableDepthWrite) {
-      const mesh = part.getMesh() as Mesh
-      if (!this.backdrops.has(mesh)) {
-        this.backdrops.add(mesh)
-        // The sky is a small sphere around the lens. Push it behind everything.
-        const gl = this.engine._gl as WebGL2RenderingContext
-        const before = mesh.onBeforeRenderObservable.add(() => {
-          if (this.drawing) gl.depthRange(1, 1)
-        })
-        const after = mesh.onAfterRenderObservable.add(() => gl.depthRange(0, 1))
-        this.release.push(() => {
-          before?.remove()
-          after?.remove()
-        })
-      }
-      return 3
-    }
-    let turn = this.turns.get(effect)
-    if (turn === undefined) {
-      const source = effect.fragmentSourceCode
-      // Water spans the entire chart, even under hundreds of metres of dry
-      // terrain. Let the actual opaque shoreline and docks reject hidden
-      // fragments before evaluating ice, swell, spray and caustics.
-      turn = !source.includes(surfaceMark) ? 2
-        : material.name === 'Swell and whitecaps' ? 1.75
-        : material.name.endsWith(' ecology') ? 1.5
-        : /\bdiscard\b/.test(source) ? 1 : 0
-      if (effect.isReady()) this.turns.set(effect, turn)
-    }
-    return turn
-  }
-
   /** Metres from the eye to the near side of a part. */
   private near(part: SubMesh) {
     // Visibility can shorten a whole-mesh draw to an index prefix. During
@@ -447,77 +390,61 @@ export class Pipeline {
 
   private hook() {
     const { scene, engine } = this
-    const gl = engine._gl as WebGL2RenderingContext
-    const all = [0, 1, 2, 3].map((i) => gl.COLOR_ATTACHMENT0 + i),
-      one = [gl.COLOR_ATTACHMENT0, gl.NONE, gl.NONE, gl.NONE]
-    // WebGL refuses a draw whose shader leaves an enabled target unwritten.
-    const enable = engine.enableEffect
-    engine.enableEffect = (effect) => {
-      enable.call(engine, effect)
-      if (!this.drawing) return
-      const current = (engine as unknown as { _currentEffect: Effect | null })._currentEffect
-      if (!current) return
-      let writes = this.writers.get(current)
-      if (writes === undefined) {
-        writes = current.fragmentSourceCode.includes(surfaceMark)
-        if (current.isReady()) this.writers.set(current, writes)
-      }
-      if (writes !== this.wide) {
-        this.wide = writes
-        gl.drawBuffers(writes ? all : one)
-      }
-    }
-    this.release.push(() => (engine.enableEffect = enable))
-    const order = drawOrder<SubMesh>(p => this.turn(p), RenderingGroup.PainterSortCompare, p => this.near(p))
-    // Pieces of one material, such as the tiles of the ground, start with the
-    // nearest. Hills behind hills then cost next to nothing.
+    const order = drawOrder(surfaceOrder, p => this.near(p))
+    // Consecutive terminal prototypes share a pipeline. Within each
+    // surface and among terrain grids retain front-to-back rejection.
     scene.setRenderingOrder(0, order.compare)
     this.release.push(() => scene.setRenderingOrder(0, null))
     const camera = () => scene.activeCamera!
-    const open = portOpening(scene, engine)
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
+      this.geometry.submitted(submission(engine))
       order.begin()
-      if (!this.ready()) return
       const status = engine.getRenderingCanvas()?.dataset
       const launching = status?.launch === 'preparing'
+      const { ship, weather, site } = this.frame
+      const snow = coatingDepth(weather)
+      // The mountain pack may start kilometres above a dry port. Only
+      // nearby receivers need arbitrary snow rays. Include the 260 m
+      // parked-vehicle search and leave the hull to its own thermometer.
+      this.snowMargin = site && snow > 0
+        ? snowClearance(weather, this.frame.ice, camera().getWorldMatrix().m, this.toSolids.m,
+            RADIUS, Math.max(bankReach('near'), bankReach('wide'), 260))
+        : -Infinity
+      const local = !!site && weather.snowDepth > 0 && this.snowMargin <= 128 &&
+        bedClearance(Vector3.TransformCoordinates(camera().globalPosition, this.toSolids), weather.yard) <= 388
+      this.web.requestCoats(ship, fittedCoat(weather.shipSnow, snow), local)
       this.web.update(launching ? 26 : 6, launching, launching && status.scenery === 'loading')
       if (launching && this.web.complete && this.web.hasStatic && this.solidRevision !== this.web.revision) {
-        // The first full tree resets temporal history. Give it the eight
-        // frames of the sun survey even at night. Snow needs two initial
-        // height surveys before its eight-step blend can finish.
-        this.departureAt = this.projected + (deepest(this.frame.weather) > 0 ? 10 : 8)
+        // The first full tree resets temporal history. Maps report actual
+        // readiness separately, including night departures without sun.
+        this.departureAt = this.projected + (snow > 0 ? 10 : 8)
       }
       this.prepare(camera())
       this.haze.prepare(this.frame.site, camera().globalPosition)
       const t = this.targets!
-      engine.bindFramebuffer(t.main)
-      gl.drawBuffers(all)
-      // Before clearing the frame, with the same targets as in flight.
-      // Transparent signs normally draw on the lit image, before bloom.
-      if (launching) open((blended, draw) => {
-        if (!blended) return draw()
+      const { all, colour, materials } = surfaceTarget(engine, t.main)
+      // Glass uses the lit target and the shared depth attachment. Finish
+      // its hidden draws before clearing either target for the real view.
+      if (launching && transparencyPending(scene)) {
         this.depthTest(true)
-        try {
-          draw()
-        } finally {
-          this.depthTest(false)
-          engine.bindFramebuffer(t.main)
-          gl.drawBuffers(all)
-        }
-      })
+        try { prepareSurfaces(scene, engine, true) } finally { this.depthTest(false) }
+      }
+      engine.bindFramebuffer(t.main)
+      engine.bindAttachments(all)
+      if (launching) prepareSurfaces(scene, engine)
       engine.setColorWrite(true)
-      engine.applyStates()
-      gl.colorMask(true, true, true, true)
-      gl.depthMask(true)
+      engine.setDepthWrite(true)
       const c = scene.clearColor
-      gl.clearBufferfv(gl.COLOR, 0, [c.r, c.g, c.b, 1])
-      for (let i = 1; i < 4; i++) gl.clearBufferfv(gl.COLOR, i, [0, 0, 0, 0])
-      gl.clearBufferfv(gl.DEPTH, 0, [1])
-      gl.drawBuffers(one)
+      engine.clearAttachments({ r: 0, g: 0, b: 0, a: 0 }, materials, true, false)
+      engine.clearAttachments({ r: c.r, g: c.g, b: c.b, a: 1 }, colour, true, true)
       engine.wipeCaches(true)
-      this.wide = false
+      engine.asynchronousPipelineCreation = launching
       this.drawing = true
       this.lit = false
+      if (this.geometry.visible) {
+        this.viewProjection.set(scene.getTransformMatrix().m)
+        this.geometry.draw(geometryPass(engine), this.viewProjection, t.w, t.h, submission(engine))
+      }
       const group = scene.renderingManager.getRenderingGroup(0)
       if (group && !group.onBeforeTransparentRendering)
         group.onBeforeTransparentRendering = () => this.light()
@@ -526,7 +453,18 @@ export class Pipeline {
       if (!this.drawing && !this.lit) return
       if (!this.lit) this.light()
       this.lit = false
-      this.finish()
+      if (finishCamera(engine)) this.finish()
+      else {
+        // This draw established resident layouts. Its incomplete surface,
+        // path and film histories must never be used in a visible frame.
+        this.depthTest(false)
+        engine.restoreDefaultFramebuffer()
+        engine.depthCullingState.depthTest = true
+        engine.setDepthWrite(true)
+        scene.resetCachedMaterial()
+        this.cut()
+        this.departureAt = Math.max(this.departureAt, this.projected + 2)
+      }
       scene.updateTransformMatrix()
     })
     const before = scene.onBeforeRenderObservable.add(() => {
@@ -538,16 +476,14 @@ export class Pipeline {
       if (!lens) return
       // Its first beds come from the frame before.
       const tall = this.targets?.h ?? engine.getRenderHeight(true)
-      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare, this.frame.snowField ?? (weather.yard > .5 ? 'ice' : 'alpine'))
+      this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture() ?? this.engine.emptyTexture, this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare, this.frame.snowField)
     })
     const restored = engine.onContextRestoredObservable.add(() => {
-      this.tiledTarget = undefined
-      this.tiledDisabled = false
       this.projected = 0
       this.departureAt = 1
       this.reset = true
-      this.roofed = -1
-      this.sunPlane = undefined
+      this.maps.clear()
+      this.roof = this.sunlight = undefined
       this.budget.reset()
     })
     this.release.push(() => {
@@ -568,117 +504,80 @@ export class Pipeline {
     return root
   }
 
-  ready() {
-    return Object.values(this.stages).every((s) => s.effect.isReady())
+  // Optional instance selection can begin when the first stand arrives
+  // kilometres into a flight. Wait for that stand during departure only.
+  // An admitted frame must always bind its surface attachments.
+  ready(launching = false) {
+    return (this.visibility ?? this.paths)!.ready() && this.survey.ready() && this.fields.ready() && this.geometry.ready() && contactPipelines(this.engine).ready() &&
+      (!launching || canopyReady(this.engine)) && this.ray.ready() && this.haze.ready &&
+      Object.values(this.stages).every(s => s.effect.isReady())
   }
 
-  private allocate(width: number, height: number, output?: {
-    meter: RenderTargetWrapper, image: RenderTargetWrapper[], glow: RenderTargetWrapper[], wide: RenderTargetWrapper[],
-  }) {
-    const { engine } = this
-    const w = Math.max(2, Math.round(this.budget.size.width / 2) * 2)
-    const h = Math.max(2, Math.round(this.budget.size.height / 2) * 2)
-    const many = (label: string, size: { width: number; height: number }, types: number[], depth = false, linear = false) =>
-      engine.createMultipleRenderTarget(
-        size,
-        {
-          label,
-          textureCount: types.length,
-          types,
-          samplingModes: types.map(() => (linear ? 2 : 1)),
-          formats: types.map(() => Constants.TEXTUREFORMAT_RGBA),
-          generateDepthBuffer: depth,
-          generateDepthTexture: depth,
-          depthTextureFormat: Constants.TEXTUREFORMAT_DEPTH32_FLOAT,
-          generateMipMaps: false,
-        },
-        false,
-      )
-    const single = (label: string, size: { width: number; height: number }) =>
-      engine.createRenderTargetTexture(size, {
-        label,
-        type: HALF,
-        format: Constants.TEXTUREFORMAT_RGBA,
-        samplingMode: 2,
-        generateDepthBuffer: false,
-        generateMipMaps: false,
-      })
-    const size = { width: w, height: h },
-      half = { width: w / 2, height: h / 2 }
-    const main = many('surfaces', size, [HALF, BYTE, BYTE, BYTE], true)
-    // The depth attachment is appended after the colour targets.
-    const depth = main.textures![4]
-    // Resolution feedback only resizes the surface and light buffers.
-    // Resolve history, the exposure meter and both glare chains use
-    // physical output pixels, independent of this frame's inner size.
-    const glow: RenderTargetWrapper[] = output?.glow ?? [],
-      wide: RenderTargetWrapper[] = output?.wide ?? []
-    if (!output) glareSizes(width, height).forEach((extent, i, chain) => {
-      glow.push(single('glare', extent))
-      if (i + 1 < chain.length) wide.push(single('glare spread', extent))
-    })
-    return {
-      width,
-      height,
-      w,
-      h,
-      main,
-      depth,
-      soak: undefined as RenderTargetWrapper | undefined,
-      air: undefined as RenderTargetWrapper | undefined,
-      meter: output?.meter ?? single('exposure', { width: 1, height: 1 }),
-      lit: single('lit', size),
-      hazy: single('hazy', size),
-      halo: single('halos', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
-      core: single('lamps', size),
-      pool: many('lamp light', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }, [HALF, HALF]),
-      paths: many('paths', half, [HALF, HALF, HALF]),
-      past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
-      wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
-      image: output?.image ?? [0, 1].map(() => single('supersampled', { width, height })),
-      glow,
-      wide,
-      glareX: width / (4 * glow[0].width),
-      glareY: height / (4 * glow[0].height),
-    }
-  }
-  private free(width = 0, height = 0) {
-    const t = this.targets
-    if (!t) return
-    t.soak?.dispose()
-    t.air?.dispose()
-    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.past, ...t.wave])
-      x.dispose()
-    this.targets = undefined
-    this.freshPaths = true
-    const {meter, image, glow, wide} = t
-    if (width === t.width && height === t.height) return {meter, image, glow, wide}
-    for (const x of [meter, ...image, ...glow, ...wide]) x.dispose()
-    this.reset = true
-  }
-
-  private prepare(camera: Camera) {
-    const { engine, scene, frame, last } = this
-    this.buried = frame.site ? uncovered : mantle(frame.weather, camera.minZ)
-    const width = engine.getRenderWidth(true),
-      height = engine.getRenderHeight(true)
+  /** Native render owns the view. A material warmup can issue geometry
+   * without publishing a picture or advancing the departure fence. */
+  render(updateCameras = true) {
+    const { engine, scene, frame } = this
+    const width = engine.getRenderWidth(true), height = engine.getRenderHeight(true)
     const canvas = engine.getRenderingCanvas()
-    // Shader compilation, asset preparation and hidden tabs are not evidence
-    // that the GPU should draw fewer pixels. Measure sustained flight instead.
+    if (!width || !height || !this.ready()) return
     const stable = canvas?.dataset.state === 'ready' && canvas.dataset.scenery !== 'loading'
-    const changed = this.budget.update(width, height, engine.getDeltaTime(), true, stable)
-    if (changed || this.targets?.width !== width || this.targets.height !== height) {
-      const output = this.free(width, height)
-      this.targets = this.allocate(width, height, output)
+    this.budget.update(width, height, engine.getDeltaTime(), true, stable)
+    const camera = scene.activeCamera!
+    if (updateCameras) camera.update()
+    const drawn = this.ray.render(camera, frame, width, height, this.budget,
+      this.reset, this.view, () => {
+        // The native constants are now available, including camera
+        // rounding. Never carry this frame's dimensions into a capture.
+        const cover = cloudCoverOf(scene)
+        if (cover) cover.raster = this.ray.lens
+        try { scene.render(false) }
+        finally { if (cover) cover.raster = undefined }
+      })
+    if (!drawn) return
+    // Rain and the cockpit instruments stay at display resolution and
+    // never accumulate in the native camera's history.
+    if (!this.view) this.falling()
+    engine.depthCullingState.depthTest = true
+    engine.setDepthWrite(true)
+    scene.resetCachedMaterial()
+    this.reset = false
+    this.freshPaths = false
+    this.projected++
+  }
+
+  private resize() {
+    const { engine } = this
+    const width = engine.getRenderWidth(true), height = engine.getRenderHeight(true)
+    const canvas = engine.getRenderingCanvas()
+    const previous = this.targets
+    const t = this.images.resize(width, height, this.ray.lens)
+    const { w, h } = t
+    if (t !== previous) {
+      this.freshPaths = true
+      if (width !== previous?.width || height !== previous.height) this.reset = true
       if (canvas) {
-        canvas.dataset.renderSize = this.targets.w + 'x' + this.targets.h
+        canvas.dataset.renderSize = w + 'x' + h
         canvas.dataset.optics = 'temporal'
       }
     }
-    const { w, h } = this.targets
-    this.grid = pathGrid(++this.count)
-    this.jitter[0] = this.grid.jx
-    this.jitter[1] = this.grid.jy
+    return t
+  }
+
+  private prepare(camera: Camera) {
+    const { scene, frame, last } = this
+    this.buried = frame.site ? uncovered : mantle(frame.weather, camera.minZ)
+    const t = this.resize()
+    const { w, h } = t
+    this.count++
+    // The half-size light field follows the previous native camera
+    // sample, including an interrupted sequence after a cut or resize.
+    this.grid.dx = .5 * (.5 + this.jitter[0] - this.grid.x)
+    this.grid.dy = .5 * (.5 + this.jitter[1] - this.grid.y)
+    const { x, y } = pathGrid(this.count)
+    this.grid.x = x
+    this.grid.y = y
+    this.jitter[0] = this.ray.lens.jx * w
+    this.jitter[1] = this.ray.lens.jy * h
     const view = camera.getViewMatrix(),
       straight = camera.getProjectionMatrix()
     // Motion since the last frame, for the ground and for the ship.
@@ -702,7 +601,7 @@ export class Pipeline {
     }
     const still = !frame.running && same(screen, last.screen) && same(site as Matrix, last.site) && same(ship, last.ship)
     if (still !== !this.moving) this.moving = !still
-    this.bodiesBefore = this.motion.advance(last.screen)
+    this.bodiesBefore = this.motion.advance(last.screen, frame.site ? site as Matrix : undefined)
     last.screen.copyFrom(screen)
     last.site.copyFrom(site as Matrix)
     last.ship.copyFrom(ship)
@@ -724,55 +623,43 @@ export class Pipeline {
     this.terrainAir.prepare(camera, this.drawn, this.lens, w, h, frame, this.view, RADIUS)
   }
 
-  /** Blended meshes test against the depth that the shading pass reads. A
-   * texture cannot be both at once, so it is attached only in between. */
+  /** End the sampling pass before borrowing the opaque depth attachment.
+   * The lit wrapper owns the extra reference only during transparent draws. */
   private depthTest(on: boolean) {
-    const gl = this.engine._gl as WebGL2RenderingContext
+    const { engine } = this
     const { lit, depth } = this.targets!
-    this.engine.bindFramebuffer(lit)
-    gl.framebufferTexture2D(
-      gl.FRAMEBUFFER,
-      gl.DEPTH_ATTACHMENT,
-      gl.TEXTURE_2D,
-      on ? (depth._hardwareTexture!.underlyingResource as WebGLTexture) : null,
-      0,
-    )
+    if (engine._currentRenderTarget === lit) engine.unBindFramebuffer(lit)
+    if (on) depth.incrementReferences()
+    lit.setDepthStencilTexture(on ? depth : null)
+    if (on) engine.bindFramebuffer(lit)
   }
-  private drawn_ = { name: '', target: null as RenderTargetWrapper | null, effect: null as Effect | null }
+  private drawn_ = { name: '', target: null as RenderTargetWrapper | null }
   private submit(points: number) {
-    if (points) this.engine.drawArraysType(Constants.MATERIAL_PointListDrawMode, 0, points)
+    if (points) this.engine.drawElementsType(Constants.MATERIAL_TriangleFillMode, 0, 6, points)
     else this.quad.draw()
   }
   private draw(points = 0) {
     this.submit(points)
     const { stage, times } = this.extra
-    if (stage !== this.drawn_.name || !this.drawn_.target || !this.drawn_.effect) return
+    if (stage !== this.drawn_.name || !this.drawn_.target) return
     // Tiled hardware skips a draw that the next one covers, so each copy
     // gets a render pass of its own.
-    const gl = this.engine._gl as WebGL2RenderingContext
-    // Neither clear a live glare input nor repeat into the target just cleared.
-    const other = stage === 'meter' ? this.targets!.glow[0] : this.targets!.meter
     for (let i = 0; i < times; i++) {
-      this.engine.bindFramebuffer(other)
-      gl.clear(gl.COLOR_BUFFER_BIT)
       this.engine.bindFramebuffer(this.drawn_.target)
       this.quad.setViewport()
-      this.quad.bindBuffers(this.drawn_.effect)
+      this.quad.bindBuffers(this.stages[stage as keyof Pipeline['stages']].effect)
       this.submit(points)
     }
   }
   private bind(name: keyof Pipeline['stages'], target: RenderTargetWrapper | null) {
-    const { engine, quad } = this,
-      wrapper = this.stages[name]
-    // Measure both grids together, retaining the actual program for repeated draws.
-    this.drawn_.effect = wrapper.effect
-    if (name === 'colour') name = 'resolve'
     this.drawn_.name = name
     this.drawn_.target = target
+    return this.applyWrapper(this.stages[name], target)
+  }
+  private applyWrapper(wrapper: EffectWrapper, target: RenderTargetWrapper | null) {
+    const { engine, quad } = this
     if (target) engine.bindFramebuffer(target)
     else engine.restoreDefaultFramebuffer()
-    const gl = engine._gl as WebGL2RenderingContext
-    if (target?.isMulti) gl.drawBuffers(target.textures!.map((_, i) => gl.COLOR_ATTACHMENT0 + i))
     quad.setViewport()
     engine.setAlphaMode(Constants.ALPHA_DISABLE)
     quad.applyEffectWrapper(wrapper)
@@ -800,29 +687,13 @@ export class Pipeline {
    * and kind (3), after the weather. The weather may leave the last one out. */
   private skin(i: 1 | 2 | 3) {
     const t = this.targets!
-    return (this.soaked && t.soak!.textures![i - 1]) || t.main.textures![i]
+    return (this.soaked && t.weather().textures![i - 1]) || t.main.textures![i]
   }
-  /** The city chart has its own centre and a pre-curvature elevation.
-   * Do not use the port origin or yesterday's roof map across a flight. */
-  private bindShelter(effect: Effect) {
-    const ward = activeColumn(this.scene)
-    const region = ward?.canopy
-    if (!ward || !region || !(region.roofs + region.streets)) {
-      effect.setFloat4('localCeiling', 0, 0, 0, 0)
-      return
-    }
-    ward.root.computeWorldMatrix().invertToRef(this.toWard)
-    effect.setMatrix('localMap', this.toWard)
-    effect.setFloat4('localCeiling', region.roofs, region.streets, .5 / RADIUS, ward.amount)
-    effect.setFloatArray4('localSection', region.rows)
-  }
-
   private weather(effect: Effect) {
-    this.bindShelter(effect)
     const { wet, rain, snowDepth, pack, time, tide } = this.frame.weather
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
-    const most = deepest(this.frame.weather),
+    const most = coatingDepth(this.frame.weather),
       [high, from, full] = pack
     effect.setFloat4('fall', wet, rain, most, time % 3600)
     effect.setFloat4('pile', most ? snowDepth / most : 0, most ? Math.min(1, high / most) : 0, from, full)
@@ -830,77 +701,31 @@ export class Pipeline {
     effect._bindTexture('roof', (this.frame.site && this.roof?.texture) ?? this.engine.emptyTexture)
   }
   /** The raw and weathered targets are distinct, single-sampled RGBA8 groups.
-   * The viewport is in target pixels, unrelated to the canvas' CSS extent.
-   * A clipped blit can leave an MRT attachment unwritten on ANGLE. */
+   * Copy and draw in the same command encoder to preserve this frame's order. */
   private wetSquares(effect: Effect, points: number) {
-    const { engine } = this, gl = engine._gl as WebGL2RenderingContext
-    const { main, soak, w, h } = this.targets!
-    const source = (main as WebGLRenderTargetWrapper)._framebuffer
-    const target = (soak as WebGLRenderTargetWrapper)._framebuffer
+    const { engine } = this
+    const { main, w, h, weather } = this.targets!
+    const soak = weather()
+    if (main.samples !== 1 || soak.samples !== 1) return false
+    // Native copies ignore rasterizer clipping. Preserve untouched pixels
+    // with the normal fragment path during a partial pass. Babylon exposes
+    // the cached viewport but has no public getter for the scissor switch.
     const v = engine.currentViewport
-    if (!source || !target || source === target || main.samples !== 1 || soak!.samples !== 1 ||
-        !v || v.x !== 0 || v.y !== 0 || v.width !== 1 || v.height !== 1 ||
-        gl.isContextLost() || gl.isEnabled(gl.SCISSOR_TEST)) return false
-    const first = target !== this.tiledTarget
-    if (first) {
-      const range = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) as Float32Array | null
-      if (!range || range[0] > weatherTile || range[1] < weatherTile) {
-        this.tiledDisabled = true
-        return false
-      }
-    }
-    copyWeather(gl, source, target, w, h)
+    if (!v || v.x !== 0 || v.y !== 0 || v.width !== 1 || v.height !== 1 || engine['_scissorEnabled']) return false
+    copyWeather(engine, main, soak, w, h)
     effect.setFloat('weatherTiles', 1)
     this.draw(points)
-    // Probe the actual attachment combination once, including after a resize
-    // or context restoration. On failure redraw this very frame conventionally.
-    if (first && gl.getError() !== gl.NO_ERROR) {
-      this.tiledDisabled = true
-      return false
-    }
-    this.tiledTarget = target
     return true
   }
   private rain() {
     const { engine, web } = this
     const { wet, tide } = this.frame.weather,
-      snowDepth = deepest(this.frame.weather)
-    this.soaked = false
+      snowDepth = coatingDepth(this.frame.weather)
+    this.soaked = this.snowPending = false
     this.canopy()
     const { ice } = this.frame
     const survey = this.frame.site ?? this.frame.incoming
-    if (!survey || !web.hasStatic) {
-      // A moving ship in the wilderness needs weather and its own frost,
-      // but no site-sized shelter or solar cache from a previous port.
-      this.roof?.dispose()
-      this.roof = undefined
-      this.sunMap?.dispose()
-      this.sunMap = this.sunPlane = undefined
-    }
-    // Open country can show rain and the seasonal snow line on the first
-    // frame. Roof maps and fitted coats need the actual traced scene.
-    const traced = web.usable
-    if (traced && survey && web.hasStatic && (!this.roof || this.roofed !== web.staticRevision)) {
-      this.roof ??= engine.createRenderTargetTexture(
-        { width: 2048, height: 2048 },
-        {
-          label: 'roofs',
-          type: HALF,
-          format: Constants.TEXTUREFORMAT_R,
-          samplingMode: 1,
-          generateDepthBuffer: false,
-          generateMipMaps: false,
-        },
-      )
-      this.roofed = web.staticRevision
-      this.sunPlane = undefined
-      const effect = this.bind('roof', this.roof)
-      // Movers do not shelter anything for long.
-      effect.setFloat4('roots', web.root, 0, 0, 1)
-      effect.setFloat4('plan', ...plan)
-      effect._bindTexture('web', web.texture!.getInternalTexture())
-      this.draw()
-    }
+    const traced = web.usable && !!web.texture
     const { weather } = this.frame
     const { hoar, shipSnow, shipWet, deposit, liquid, yard } = weather
     const t = this.targets!
@@ -909,37 +734,26 @@ export class Pipeline {
     // On a dry departure the first patch of cold air can be seconds
     // away. Exercise the actual driver variant under the launch cover
     // without replacing even one pixel of the dry g-buffer.
-    const preparing = !t.soak && this.frame.haze[0] > 0 &&
+    const preparing = !t.hasWeather() && this.frame.haze[0] > 0 &&
       engine.getRenderingCanvas()?.dataset.launch === 'preparing'
     if (!weathered && !preparing) return
-    t.soak ??= engine.createMultipleRenderTarget(
-      { width: t.w, height: t.h },
-      {
-        label: 'weathered surfaces',
-        textureCount: 3,
-        types: [BYTE, BYTE, BYTE],
-        samplingModes: [1, 1, 1],
-        formats: [Constants.TEXTUREFORMAT_RGBA, Constants.TEXTUREFORMAT_RGBA, Constants.TEXTUREFORMAT_RGBA],
-        generateDepthBuffer: false,
-        generateMipMaps: false,
-      },
-      false,
-    )
-    const snow = (this.snow ??= new SnowSheets(engine))
-    const lens = this.scene.activeCamera!.globalPosition
-    const eye = bankEye(lens, this.toSite)
+    const snow = (this.snow ??= new SnowSheets(engine, this.survey, this.surveyBudget))
+    const eye = Vector3.TransformCoordinates(this.scene.activeCamera!.globalPosition, this.toSite)
     const parked = traced && this.frame.site && snowDepth > 0 ? this.parked(eye) : undefined
     if (!coating && (preparing || ice > 0)) {
       snow.textures((name, target) => this.bind(name, target), () => this.draw())
     }
     if (coating) {
       this.scour(snow)
-      snow.advance(
+      this.snowPending = snow.advance(
         (name, target) => this.bind(name, target),
         () => this.draw(),
-        traced
-          ? { root: web.root, texture: web.texture!.getInternalTexture()!, revision: web.staticRevision }
-          : { root: -1, texture: engine.emptyTexture },
+        {
+          root: traced && web.hasStatic ? web.root : -1,
+          texture: traced ? web.texture!.getInternalTexture()! : engine.emptyTexture,
+          revision: web.staticRevision,
+          shelter: web.usable && web.hasStatic && this.frame.site ? this.maps.shelter : undefined,
+        },
         eye,
         Math.max(snowDepth, shipSnow),
         yard,
@@ -947,13 +761,10 @@ export class Pipeline {
         traced && fittedCoat(shipSnow, snowDepth) ? this.shipCoat() : undefined,
         parked,
         weather.blow,
-        traced && !preparing
-          ? snowClearance(weather, ice, this.scene.activeCamera!.getWorldMatrix().m, this.toSite.m,
-              RADIUS, Math.max(bankReach('near'), bankReach('wide')))
-          : -Infinity,
+        this.snowMargin,
       )
     }
-    const effect = this.bind('soak', t.soak)
+    const effect = this.bind('soak', t.weather())
     effect._bindTexture('depthMap', t.depth)
     effect._bindTexture('surfaceNormal', t.main.textures![1])
     effect._bindTexture('surfaceBase', t.main.textures![2])
@@ -971,7 +782,7 @@ export class Pipeline {
     effect.setFloat('ice', ice)
     effect.setFloat('yard', yard)
     effect.setFloat('portShare', this.portShare)
-    const points = weathered && !survey && !this.frame.raySite && !this.tiledDisabled
+    const points = weathered && !survey && !this.frame.raySite
       ? rainPoints(weather, !!this.frame.overWater, t.w, t.h) : 0
     if (points && this.wetSquares(effect, points)) {
       this.soaked = true
@@ -990,11 +801,10 @@ export class Pipeline {
   /** Snow and sand that run low over the ground (see creep.ts). */
   private creeping(effect: Effect) {
     const { creep: c } = this.frame,
-      eye = this.scene.activeCamera!.globalPosition,
       { creep: map, at, lift, run, wind } = c,
-      on = stirs(c) && eye.y - lift - map.base < highest_m
+      fade = driftFade(c.clearance)
     effect.setFloat4('creepAt', 0, 0, 0, 0)
-    if (!on) {
+    if (fade >= 1 || !stirs(c)) {
       effect._bindTexture('creepGrain', this.engine.emptyTexture)
       effect._bindTexture('creepMap', this.engine.emptyTexture)
       return
@@ -1012,7 +822,7 @@ export class Pipeline {
     }
     const speed = Math.hypot(...wind)
     effect.setFloat4('creepAt', map.corner[0] * cell_m - at[0], map.corner[1] * cell_m - at[1], lift + map.base, c.dry)
-    effect.setFloat4('creepWind', wind[0] / speed, wind[1] / speed, speed, 0)
+    effect.setFloat4('creepWind', wind[0] / speed, wind[1] / speed, speed, fade)
     effect.setFloat2('creepRun', wrap(at[0] - run[0]), wrap(at[1] - run[1]))
     const threads = lay(c)
     effect.setArray4('creepWay', threads.way)
@@ -1092,242 +902,134 @@ export class Pipeline {
     return { id: found.id, coat: found.coat }
   }
 
-  /** Continue the map of sunlight, or start again when the sun has moved. */
+  /** Share the frame's allowance across all site and snow producers. */
   private charts() {
-    const {site, incoming} = this.frame
-    if (!this.web.usable || !(site || incoming) || !this.web.hasStatic) return
-    // Fill the same static visibility map as the pilot descends. Retain
-    // its site-space direction test at handoff and on every subsequent
-    // frame. A turn, a new root or a sun change still invalidates it.
-    const basis = site ? this.toSite : Matrix.Invert(incoming!.computeWorldMatrix(true))
-    const sun = Vector3.TransformNormal(this.frame.sunward, basis).normalize()
-    const [x, y, z] = this.sunPlane?.toward ?? [0, 0, 0]
-    if (sun.y < 0.05) this.sunPlane = undefined
-    else if (sun.x * x + sun.y * y + sun.z * z < 0.999999) {
-      this.sunPlane = sunPlane(sun, plan)
-      this.sunTile = 0
+    const { web, frame, maps, surveyBudget } = this
+    const { site, incoming, weather } = frame
+    const launching = this.engine.getRenderingCanvas()?.dataset.launch === 'preparing'
+    surveyBudget.begin(launching)
+    const previous = this.roof
+    this.roof = this.sunlight = undefined
+    if (!(site || incoming) || !web.hasStatic) {
+      maps.clear()
+      return false
     }
-    const [across, down] = sunMapTiles
-    if (!this.sunPlane || this.sunTile >= across * down) return
-    const [width, height] = sunMapSize
-    this.sunMap ??= this.engine.createRenderTargetTexture(
-      { width, height },
-      {
-        label: 'sun map',
-        type: HALF,
-        format: Constants.TEXTUREFORMAT_R,
-        samplingMode: 1,
-        generateDepthBuffer: false,
-        generateMipMaps: false,
-      },
-    )
-    const effect = this.bind('sunMap', this.sunMap)
-    effect.setFloat4('roots', this.web.root, 0, 0, 1)
-    effect._bindTexture('web', this.web.texture!.getInternalTexture())
-    this.towardSun(effect)
-    const w = width / across,
-      h = height / down
-    // With the launch panel closed, service adjacent tiles together.
-    // The viewport and UVs stay fixed. Never cross a map row or increase
-    // the single-tile work budget for a live frame.
-    const column = this.sunTile % across
-    const tiles = this.engine.getRenderingCanvas()?.dataset.launch === 'preparing'
-      ? Math.min(4, across - column) : 1
-    this.engine.enableScissor(column * w, Math.floor(this.sunTile / across) * h, tiles * w, h)
-    this.draw()
-    this.engine.disableScissor()
-    this.sunTile += tiles
+    if (!web.usable) return true
+    const basis = site ? this.toSite : Matrix.Invert(incoming!.computeWorldMatrix(true))
+    const sun = Vector3.TransformNormal(frame.sunward, basis).normalize()
+    const snow = coatingDepth(weather) > 0 && this.snowMargin <= 128 || weather.shipSnow > 0
+    maps.update(web.surveySource(), sun, plan, surveyBudget, surveyBudget.limit * (snow ? .625 : 1))
+    if (!site) return false
+    this.roof = maps.roof
+    this.sunlight = maps.sun
+    if (this.roof !== previous) this.reset = true
+    return maps.pending && !maps.refreshing
   }
-  get mapped() {
-    return !!this.frame.site && !!this.sunPlane && this.sunTile >= sunMapTiles[0] * sunMapTiles[1]
-  }
-  private bindFacades(effect: Effect, settlement: ReturnType<typeof activeColumn>) {
-    const railCount = this.portShare > .01 ? settlement?.rails.count ?? 0 : 0
-    effect.setFloat('railCount', railCount)
-    if (settlement && (settlement.faces.count || railCount) && this.portShare > .01) {
-      const field = settlement.faces
-      if (railCount) effect.setFloatArray4('railRow', settlement.rails.rows)
-      effect.setMatrix('blockFrame', this.toWard)
-      effect.setFloatArray4('blockRow', field.rows)
-      const oxide = settlement.theme === 'badlands' ? .94 : settlement.theme === 'ice' ? .08 : .39
-      effect.setFloat3('blockField', field.count, .5 / RADIUS, oxide)
-    } else effect.setFloat3('blockField', 0, 0, 0)
-  }
-
-  private towardSun(effect: Effect) {
-    const p = this.sunPlane
-    if (!p) return
-    effect.setFloat3('sunAcross', ...p.across)
-    effect.setFloat3('sunUp', ...p.up)
-    effect.setFloat3('sunToward', ...p.toward)
-    effect.setFloat4('sunBox', ...p.box)
-  }
-
+  get mapped() { return !!this.sunlight }
   /** Runs between the opaque and the blended meshes. */
   private light() {
     if (this.lit || !this.drawing) return
     this.drawing = false
     this.lit = true
     const { engine, frame } = this
+    if (!cameraReady(engine)) {
+      // Keep transparent variants compiling on the actual lit target,
+      // without tracing or filtering a surface that cannot be presented.
+      this.depthTest(true)
+      engine.depthCullingState.depthTest = true
+      return
+    }
     const t = this.targets!
     const flag = (v: boolean) => (v ? 1 : 0)
     const sky = frame.sky?.isReady() ? frame.sky : undefined
     const skyMips = sky ? Math.log2(Math.max(2, sky.getSize().width)) : 0
     const now = this.count & 1
-    const enabled = this.web.usable
     if (this.solidRevision !== this.web.revision || this.hadSky !== !!sky) {
       this.solidRevision = this.web.revision
       this.hadSky = !!sky
       this.reset = true
     }
+    const mapping = this.charts()
     this.rain()
-    this.charts()
     const canvas = engine.getRenderingCanvas()
     if (canvas) {
-      const status = !enabled || frame.site && this.sunPlane && !this.mapped ? 'loading' : 'ready'
+      const status = !this.web.ready || mapping || (this.snowPending && canvas.dataset.launch === 'preparing') ? 'loading' : 'ready'
       if (canvas.dataset.shadows !== status) canvas.dataset.shadows = status
     }
-    const settlement = !this.view ? activeColumn(this.scene) : undefined
-    this.evening.measure(this.scene,frame.sunward,frame.air,this.portShare,settlement)
-    let effect = this.bind('trace', t.paths)
-    this.evening.bind(effect,true)
-    // Trace and final shading use the same building and rail survey.
-    // Capture its local frame once, before either pass.
-    if (settlement && this.portShare > .01 && (settlement.faces.count || settlement.rails.count))
-      settlement.root.computeWorldMatrix().invertToRef(this.toWard)
-    this.bindFacades(effect, settlement)
-    const streetLens = (settlement?.amount ?? 0) * this.portShare
-    effect.setFloat2('streetLens', streetLens, frame.weather.wet)
-    this.towardSun(effect)
-    effect.setFloat('portShare', this.portShare)
-    effect.setFloat('sunMapped', flag(this.mapped))
-    effect._bindTexture('sunMap', this.sunMap?.texture ?? engine.emptyTexture)
-    effect.setFloat4('plan', ...plan)
-    effect._bindTexture('roof', (frame.site && this.roof?.texture) ?? engine.emptyTexture)
-    this.surfaces(effect)
-    this.see(effect)
-    effect.setFloat('frame', this.count)
     const { x, y, dx, dy } = this.grid
-    effect.setFloat4('pathGrid', x, y, dx, dy)
-    effect.setFloat('shown', frame.shown)
-    // A ship over open terrain still has a packed static root, but both
-    // of its children are empty leaves. Only moving solids can be hit.
-    effect.setFloat4('roots', this.web.hasStatic ? this.web.root : -1, 0, this.web.moving, flag(enabled))
-    const rise = this.web.streetRise
-    effect.setFloat('streetRise', rise)
-    effect.setFloat('chartBend', 0.5 / RADIUS)
-    if (rise) {
-      const b = this.web.terminalBounds
-      effect.setFloat3('terminalLow', b[0], b[1], b[2])
-      effect.setFloat3('terminalHigh', b[3], b[4], b[5])
+    const camera = this.scene.activeCamera!
+    const reset = this.reset || this.freshPaths
+    const view = {
+      observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
+      lens: this.lens, clip: [camera.minZ, camera.maxZ], full: [t.w, t.h], pathGrid: [x, y, dx, dy],
+      frame: this.count, moving: flag(this.moving), sparing: flag(!reset), reset: flag(reset),
+      sunward: frame.sunward.asArray(), sunLight: frame.sun.asArray(), sunSpread,
+      kindled: frame.kindled, skyMips, shown: frame.shown, grounded: 1,
+      rays: sceneRays(this.web, this.toSolids, plan, this.portShare, this.sunlight?.plane),
     }
-    effect._bindTexture('web', this.web.texture?.getInternalTexture() ?? engine.emptyTexture)
-    effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
-    effect.setFloat('skyMips', skyMips)
-    effect.setMatrix('toSite', this.toSolids)
-    effect.setVector3('sunward', frame.sunward)
-    effect.setColor3('sunLight', frame.sun)
-    effect.setFloat('sunSpread', 0.0068)
-    effect.setFloat('sparing', flag(!this.reset && !this.freshPaths))
-    effect.setFloat('kindled', frame.kindled)
-    effect.setFloat('grounded', 1)
-    effect.setMatrix('siteBefore', this.siteBefore)
-    effect.setMatrix('shipBefore', this.shipBefore)
-    effect._bindTexture('bouncePast', t.past[1 - now].textures![0])
-    effect._bindTexture('guidePast', t.past[1 - now].textures![2])
-    this.draw()
-
-    effect = this.bind('gather', t.past[now])
-    this.see(effect)
-    const bindAll = (names: string[], from: RenderTargetWrapper) =>
-      names.forEach((n, i) => effect._bindTexture(n, from.textures![i]))
-    bindAll(['bounceNow', 'mirrorNow', 'guideNow'], t.paths)
-    bindAll(['bouncePast', 'mirrorPast', 'guidePast'], t.past[1 - now])
-    effect._bindTexture('surfaceBase', this.skin(2))
-    effect.setMatrix('siteBefore', this.siteBefore)
-    effect.setMatrix('shipBefore', this.shipBefore)
-    effect.setFloat2('full', t.w, t.h)
-    effect.setFloat4('pathGrid', x, y, dx, dy)
-    effect.setFloat('reset', flag(this.reset || this.freshPaths))
-    effect.setFloat('moving', flag(this.moving))
-    this.draw()
-
-    let from = t.past[now]
-    for (let level = 0; level < 4; level++) {
-      const to = t.wave[level & 1]
-      effect = this.bind('smooth', to)
-      this.see(effect)
-      bindAll(['bounceMap', 'mirrorMap'], from)
-      effect._bindTexture('guideMap', t.past[now].textures![2])
-      effect._bindTexture('countMap', t.past[now].textures![0])
-      effect._bindTexture('surfaceBase', this.skin(2))
-      effect.setFloat2('full', t.w, t.h)
-      effect.setFloat2('pathCorner', x, y)
-      effect.setFloat('stride', 1 << level)
-      effect.setFloat('level', level)
-      effect._bindTexture('surfaceMeta', this.skin(3))
-      effect.setFloat2('streetLens', streetLens, frame.weather.wet)
-      this.draw()
-      from = to
+    const inputs = {
+      depth: t.depth, emission: t.main.textures![0], normal: this.skin(1), meta: this.skin(3),
+      roof: (frame.site && this.roof?.texture) ?? engine.emptyTexture,
+      sun: this.sunlight?.image.texture ?? engine.emptyTexture,
     }
+    let effect: Effect, from: RenderTargetWrapper | undefined
+    if (this.visibility) {
+      const repeats = this.extra.stage === 'paths' ? 1 + this.extra.times : 1
+      for (let i = 0; i < repeats; i++) this.visibility.run(view, inputs, t.guide)
+    } else if (this.paths) {
+      from = this.paths.run(view, {
+        ...inputs, base: this.skin(2), web: this.web.texture?.getInternalTexture() ?? engine.emptyTexture,
+        sky: sky?.getInternalTexture() ?? engine.emptyCubeTexture,
+        previous: t.past[1 - now], history: t.past[now], paths: t.paths, wave: t.wave,
+      }, this.extra)
+    }
+    const bindAll = (names: string[], source: RenderTargetWrapper) =>
+      names.forEach((n, i) => effect._bindTexture(n, source.textures![i]))
 
     // Light of every lamp on what stands around it, before the surfaces are shaded.
     const pooled = this.haze.active && this.haze.pools && !this.view
     if (pooled) {
       const times = this.extra.stage === 'pool' ? 1 + this.extra.times : 1
       for (let i = 0; i < times; i++) {
-        engine.bindFramebuffer(t.pool)
+        engine.bindFramebuffer(t.pools())
         this.quad.setViewport()
         this.haze.draw('pool', frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e), this.portShare)
       }
     }
 
-    // Reuse the quarter-size lamp target. Airlight clears it between
-    // the opaque pass and the halo draw. The history buffers never refer
-    // to this transient return and it costs no extra full-frame target.
-    const exchange = pooled && this.evening.scattering[0] > 0
-    if (exchange) {
-      effect = this.bind('returnLight', t.halo)
-      this.surfaces(effect)
-      this.see(effect)
-      effect.setFloat('kindled', frame.kindled)
-      effect._bindTexture('pools', t.pool.textures![0])
-      effect._bindTexture('poolWays', t.pool.textures![1])
-      this.draw()
+    const coats = this.scene.metadata?.portCapture ? undefined : streetCoat(this.scene, this.portShare)
+    // Link the alternate attachment layout under the launch cover. The
+    // next complete draw always uses the live survey before presentation.
+    const alternate = this.warmStreet && canvas?.dataset.launch === 'preparing'
+    if (alternate) {
+      this.warmStreet = false
+      this.departureAt = Math.max(this.departureAt, this.projected + 2)
     }
-    effect = this.bind('shade', t.lit)
-    effect._bindTexture('nearLight', exchange ? t.halo.texture! : engine.emptyTexture)
-    this.evening.bind(effect)
-    this.bindFacades(effect, settlement)
-    effect.setFloat2('streetLens', streetLens, frame.weather.wet)
+    const street = alternate ? !coats : !!coats
+    effect = this.bind(street ? 'street' : 'shade', t.lit)
+    if (street) {
+      if (coats) bindStreet(effect, coats, this.portShare)
+      else effect.setFloat4('blockField', 0, 0, 0, 123).setFloat('blockShare', 0)
+    }
     this.surfaces(effect)
     this.see(effect)
-    bindAll(['bounceMap', 'mirrorMap'], from)
-    effect._bindTexture('guideMap', t.past[now].textures![2])
+    if (from) bindAll(['bounceMap', 'mirrorMap'], from)
+    effect._bindTexture('guideMap', from ? t.past[now].textures![2] : t.guide)
     effect.setVector3('sunward', frame.sunward)
     effect.setColor3('sunLight', frame.sun)
     effect.setColor3('fogTint', withoutDust(this.scene.fogColor, this.fogTint))
     effect.setFloat('skyMips', skyMips)
     effect.setFloat('shown', frame.shown)
     effect.setFloat('pooled', flag(pooled))
-    for (const [i, name] of ['pools', 'poolWays'].entries()) effect._bindTexture(name, pooled ? t.pool.textures![i] : engine.emptyTexture)
+    for (const [i, name] of ['pools', 'poolWays'].entries()) effect._bindTexture(name, pooled ? t.pools().textures![i] : engine.emptyTexture)
     effect.setFloat('kindled', frame.kindled)
     effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
-    // Keep the street layer low. Rain, dust storms and the flight
-    // instruments still use the physical weather at this position.
-    const column = frame.haze[0] ? settlement : undefined
-    const city = column?.amount ?? 0
-    const clear = city * (1 - .75 * Math.min(1, frame.haze[1]))
-    const alpine = column?.theme === 'alpine' ? clear : 0
-    const ice = column?.theme === 'ice' ? city : 0
-    effect.setFloat4('cityLayer', alpine, ice, column?.base ?? 0, frame.weather.time % 65536)
-    effect.setFloat4('airMass', frame.haze[0] * (1 - .087 * clear), frame.haze[1], frame.haze[2], frame.haze[3])
-    effect.setMatrix('toSite', this.toSite)
+    effect.setFloat4('airMass', ...frame.haze).setFloat('overview', frame.overview)
     this.creeping(effect)
-    effect.setFloat4('dust', frame.dust.loss_per_km * (1 - .11 * clear), (1 + .21 * clear) / dustDepth, frame.dust.run[0], frame.dust.run[1])
+    effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
     effect.setFloat4('dustTone', ...frame.dust.tone, frame.dust.foot)
-    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km * (1 - .156 * clear), (1 + .34 * clear) / frame.dust.fog_m)
+    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km, 1 / frame.dust.fog_m)
     effect.setArray4('whirls', frame.dust.whirls)
     effect.setArray4('whirlTurn', frame.dust.turns)
     effect.setFloat('view', this.view)
@@ -1341,6 +1043,7 @@ export class Pipeline {
     } else effect.setFloat4('cloudBody', 0, 1, 0, 0)
     this.aboard(effect)
     effect.setFloat4('skinK', ...frame.skin)
+    effect.setFloat3('entryFilm', ...frame.flow.film)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)
     this.draw()
     const land = cover?.land?.camera === this.scene.activeCamera ? cover.land : undefined
@@ -1348,19 +1051,24 @@ export class Pipeline {
     if ((land || clouds) && !this.view) {
       effect = this.bind('cloudsOver', t.lit)
       this.see(effect)
-      effect.setFloat4('airMass', ...frame.haze)
+      effect.setFloat4('airMass', ...frame.haze).setFloat('overview', frame.overview)
       effect._bindTexture('depthMap', t.depth)
       effect._bindTexture('surfaceMeta', this.skin(3))
-      effect.setTexture('landLight', land?.light ?? null)
+      if (land) effect.setTexture('landLight', land.light)
+      else effect._bindTexture('landLight', engine.emptyTexture)
       if (land) {
         effect.setMatrix('landView', land.toScreen)
         effect.setFloat3('landReach', land.reach[0], land.reach[1], land.amount)
       } else effect.setFloat3('landReach', 0, 1, 0)
       effect.setFloat('cloudy', clouds ? 1 : 0)
-      effect.setTexture('cloudLight', clouds?.light ?? null)
-      effect.setTexture('cloudAway', clouds?.away ?? null)
-      if (clouds) effect.setMatrix('cloudView', clouds.toScreen)
-      effect.setFloat2('aboveCity', clear, ice)
+      if (clouds) {
+        effect.setTexture('cloudLight', clouds.light)
+        effect.setTexture('cloudAway', clouds.away)
+        effect.setMatrix('cloudView', clouds.toScreen)
+      } else {
+        effect._bindTexture('cloudLight', engine.emptyTexture)
+        effect._bindTexture('cloudAway', engine.emptyTexture)
+      }
       effect.setVector3('sunward', frame.sunward)
       effect.setFloat('aloft', cover!.lens.y).setFloat('planetKm', RADIUS / 1000)
       engine.setAlphaMode(Constants.ALPHA_COMBINE)
@@ -1383,13 +1091,9 @@ export class Pipeline {
     this.depthTest(false)
     const { flow } = frame
     if (this.hull && (flow.shock > 0.002 || flow.vapour > 0.002) && frame.ship.isEnabled() && !this.view) {
-      t.air ??= this.engine.createRenderTargetTexture(
-        { width: t.w, height: t.h },
-        { type: HALF, samplingMode: 1, generateDepthBuffer: false, generateMipMaps: false, label: 'hot air' },
-      )
-      effect = this.bind('shroud', t.air)
-      const gl = engine._gl as WebGL2RenderingContext
-      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1])
+      const air = t.shroud()
+      effect = this.bind('shroud', air)
+      engine.clear({ r: 0, g: 0, b: 0, a: 1 }, true, false, false)
       this.see(effect)
       effect._bindTexture('depthMap', t.depth)
       effect.setTexture('hull', this.hull.texture)
@@ -1403,122 +1107,46 @@ export class Pipeline {
       effect.setFloat('heat', flow.heat)
       effect.setFloat('frame', this.count)
       this.draw()
-      effect = this.bind('mingle', t.hazy)
+      const mixed = t.after(lit)
+      effect = this.bind('mingle', mixed)
       effect._bindTexture('lit', lit.texture!)
-      effect._bindTexture('air', t.air.texture!)
+      effect._bindTexture('air', air.texture!)
       this.draw()
-      // The mixed frame takes the place of the lit one for this frame.
-      ;[t.lit, t.hazy] = [t.hazy, t.lit]
-      lit = t.lit
+      lit = mixed
     }
     if (this.veil?.active() && this.veil.wrapper.effect.isReady() && !this.view) {
-      engine.bindFramebuffer(t.hazy)
-      this.quad.setViewport()
-      engine.setAlphaMode(Constants.ALPHA_DISABLE)
-      this.quad.applyEffectWrapper(this.veil.wrapper)
-      engine.setDepthWrite(false)
-      effect = this.veil.wrapper.effect
-      effect._bindTexture('textureSampler', t.lit.texture!)
+      const { columns } = this.veil
+      let guide: InternalTexture | undefined
+      if (columns.active() && columns.wrapper.effect.isReady()) {
+        const field = t.columns()
+        effect = this.applyWrapper(columns.wrapper, field)
+        effect._bindTexture('sceneDepth', t.depth)
+        columns.apply(effect)
+        this.quad.draw()
+        guide = field.texture!
+      }
+      const veiled = t.after(lit)
+      effect = this.applyWrapper(this.veil.wrapper, veiled)
+      effect._bindTexture('plate', lit.texture!)
       effect._bindTexture('sceneDepth', t.depth)
-      this.veil.apply(effect)
-      this.draw()
-      lit = t.hazy
+      this.veil.apply(effect, guide)
+      this.quad.draw()
+      lit = veiled
     }
     if (this.haze.active && !this.view) lit = this.airlight(lit)
-    const now = this.count & 1
-    // The last air pass may have written either buffer. Its opposite is
-    // free, at exactly the inner resolution, with no depth attached. A
-    // spatial reconstruction that reads raw colour has no temporal taps.
-    let colour = lit
-    if (preparedResolveShader !== resolveShader) {
-      colour = lit === t.lit ? t.hazy : t.lit
-      effect = this.bind('colour', colour)
-      effect._bindTexture('lit', lit.texture!)
-      this.draw()
-    }
-    effect = this.bind('resolve', t.image[now])
-    this.see(effect)
-    effect._bindTexture('lit', colour.texture!)
-    effect._bindTexture('past', t.image[1 - now].texture!)
-    effect._bindTexture('emission', t.main.textures![0])
-    effect._bindTexture('surfaceMeta', t.main.textures![3])
-    effect._bindTexture('depthMap', t.depth)
-    effect.setMatrix('siteBefore', this.siteBefore)
-    effect.setMatrix('shipBefore', this.shipBefore)
-    effect.setFloat2('full', t.w, t.h)
-    effect.setFloat2('target', t.width, t.height)
-    effect.setFloat2('jitter', this.jitter[0], this.jitter[1])
-    if (this.reset) this.historyAge = 0
-    effect.setFloat('age', this.historyAge)
-    this.historyAge = Math.min(this.historyAge + 1, 24)
-    effect.setFloat('moving', this.moving ? 1 : 0)
-    effect.setFloat('shipDepth', frame.cabin)
-    effect.setFloat('gale', Math.hypot(...frame.weather.wind))
-    effect.setFloat('bodies', this.motion.used)
-    if (this.motion.used) effect.setMatrices('bodyBefore', this.bodiesBefore)
-    const aloft = this.view ? undefined : cloudCoverOf(this.scene),
-      clouds = aloft?.view?.camera === this.scene.activeCamera ? aloft?.view : undefined
-    if (aloft?.planet) effect.setVector4('planet', aloft.planet)
-    else effect.setFloat4('planet', 0, 0, 0, 0)
-    effect.setFloat('cloudy', clouds ? 1 : 0)
-    effect.setTexture('cloudLight', clouds?.light ?? null)
-    effect.setTexture('cloudAway', clouds?.away ?? null)
-    if (clouds) effect.setMatrix('cloudView', clouds.toScreen)
-    this.draw()
-
-    let source = t.image[now]
-    t.glow.forEach((target, i) => {
-      effect = this.bind('shrink', target)
-      effect._bindTexture('source', source.texture!)
-      effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
-      const lamps = !i && this.haze.active && !this.view
-      effect.setFloat('first', i ? 0 : lamps ? 2 : 1)
-      // Only the first glare reduction sees the actual lights. Keep
-      // exposure, raw views and all non-urban lighting independent.
-      effect.setFloat('streetScatter', i || this.view || frame.cabin ? 0 :
-        this.evening.scattering[0] * (.67 + .33 * frame.weather.wet))
-      effect._bindTexture('lamps', lamps ? t.core.texture! : engine.emptyTexture)
-      this.draw()
-      source = target
+    const camera = this.scene.activeCamera!
+    const aloft = this.view ? undefined : cloudCoverOf(this.scene)
+    const clouds = aloft?.view?.camera === camera ? aloft.view : undefined
+    this.ray.publish({
+      lit, depth: t.depth, meta: t.main.textures![3], emission: t.main.textures![0],
+      observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
+      screen: this.last.screen, axes: aloft?.axes,
+      clouds, planet: aloft?.planet, lens: this.lens, near: camera.minZ, far: camera.maxZ,
+      jitter: this.jitter, reset: this.reset, cabin: frame.cabin, gale: Math.hypot(...frame.weather.wind),
+      gain: this.exposure, debug: !!this.view,
+      bodies: this.motion.used, transforms: this.bodiesBefore,
+      stationary: !this.moving,
     })
-    for (let i = t.wide.length - 1; i >= 0; i--) {
-      effect = this.bind('grow', t.wide[i])
-      effect._bindTexture('source', t.glow[i].texture!)
-      effect._bindTexture('below', source.texture!)
-      effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
-      // The quarter-size band replaces the two finest levels. The
-      // original fraction of light from all coarser bands was 0.62².
-      effect.setFloat('spread', i === 0 ? 0.62 * 0.62 : 0.62)
-      this.draw()
-      source = t.wide[i]
-    }
-    effect = this.bind('meter', t.meter)
-    // The hour is already in the light, and a cabin is dark beside its windows.
-    // So only daylight outside is judged by the view itself.
-    const day = frame.haze[0] && !frame.cabin ? Math.min(1, Math.max(0, frame.sunward.y * 8 - 0.2)) : 0
-    this.open = this.reset ? day : this.open + (day - this.open) * 0.06
-    effect._bindTexture('glare', t.glow[t.glow.length - 1].texture!)
-    effect.setFloat2('glareScale', t.glareX, t.glareY)
-    effect.setFloat('open', this.open)
-    this.draw()
-    effect = this.bind('film', null)
-    effect._bindTexture('source', t.image[now].texture!)
-    effect._bindTexture('glow', source.texture!)
-    effect._bindTexture('meter', t.meter.texture!)
-    effect.setFloat2('glareScale', t.glareX, t.glareY)
-    effect.setFloat2('pitch', 1 / t.width, 1 / t.height)
-    effect.setFloat('bloom', frame.bloom)
-    effect.setFloat('frame', this.count)
-    effect.setFloat('exposure', this.exposure)
-    effect.setFloat('raw', this.view ? 1 : 0)
-    this.draw()
-    if (!this.view) this.falling()
-    engine.depthCullingState.depthTest = true
-    engine.setDepthWrite(true)
-    this.scene.resetCachedMaterial()
-    this.reset = false
-    this.freshPaths = false
-    this.projected++
   }
 
   /** Whatever falls or blows, over the finished frame and its own depth. */
@@ -1545,7 +1173,6 @@ export class Pipeline {
       effect.setFloat('shutter', 1 / 110)
       effect.setFloat('exposure', this.exposure)
       effect.setFloat('cabin', frame.cabin)
-      this.bindShelter(effect)
       effect.setFloat('mapped', this.roof && frame.site ? 1 : 0)
       effect.setFloat4('plan', ...plan)
       effect.setVector3('sunward', frame.sunward)
@@ -1555,7 +1182,6 @@ export class Pipeline {
       airflowOf(scene).bind(effect)
       effect._bindTexture('roof', (frame.site && this.roof?.texture) ?? engine.emptyTexture)
       effect._bindTexture('depthMap', this.targets!.depth)
-      effect._bindTexture('meter', this.targets!.meter.texture!)
     })
   }
 
@@ -1563,23 +1189,20 @@ export class Pipeline {
   private airlight(lit: RenderTargetWrapper) {
     const { engine, frame, haze } = this
     const t = this.targets!
-    for (const [kind, target] of [['halo', t.halo], ['core', t.core]] as const) {
+    for (const [kind, target] of [['halo', t.halos()], ['core', t.core]] as const) {
       const times = this.extra.stage === kind ? 1 + this.extra.times : 1
       for (let i = 0; i < times; i++) {
         engine.bindFramebuffer(target)
         this.quad.setViewport()
-        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => {
-          this.see(e)
-          if (kind === 'halo') this.bindShelter(e)
-        }, this.portShare)
+        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e), this.portShare)
       }
     }
-    const to = lit === t.hazy ? t.lit : t.hazy
+    const to = t.after(lit)
     const effect = this.bind('mist', to)
     this.see(effect)
     effect.setFloat2('full', t.w, t.h)
     effect._bindTexture('lit', lit.texture!)
-    effect._bindTexture('halo', t.halo.texture!)
+    effect._bindTexture('halo', t.halos().texture!)
     effect._bindTexture('core', t.core.texture!)
     effect._bindTexture('depthMap', t.depth)
     this.draw()
@@ -1590,14 +1213,19 @@ export class Pipeline {
     this.creepGrain?.dispose()
     this.creepMap?.dispose()
     this.haze.dispose()
+    this.visibility?.dispose()
+    this.paths?.dispose()
+    this.ray.dispose()
     for (const undo of this.release) undo()
-    this.free()
+    this.fields.dispose()
+    this.geometry.dispose()
+    this.images.dispose()
     for (const s of Object.values(this.stages)) s.dispose()
-    this.roof?.dispose()
+    this.maps.dispose()
+    this.survey.dispose()
     this.snow?.dispose()
     this.drifts?.dispose()
     this.flakes?.dispose()
-    this.sunMap?.dispose()
     this.hull?.texture.dispose()
     this.quad.dispose()
     pipelines.delete(this.scene)

@@ -7,6 +7,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { trimPorts } from '../src/sandbox/simulation/installation.ts'
 import { vehicles } from '../src/sandbox/avionics/vehicle.ts'
 import { airColumn, Airflow, airflowOf, jetLimit } from '../src/sandbox/particles/airflow.ts'
 import { streams } from '../src/sandbox/particles/streams.ts'
@@ -90,7 +91,14 @@ test('the CPU keeps all active nozzles while wind shaders retain four bounded so
   const flow = streams(s, Matrix.Identity().m)
   const air = new Airflow()
   air.update({ ...s, ...flow, movers: [] })
-  assert.equal(flow.outlets.length, 3 + 4 + 8 + 1)
+  assert.equal(flow.outlets.length, 3 + 4 + 8 + 4)
+  const pods=flow.outlets.slice(-4)
+  close(pods.reduce((sum,pod)=>sum+pod.thrust_n,0),engines.trimN*.4)
+  pods.forEach((pod,i)=>{
+    assert.deepEqual(pod.at,trimPorts[i].at_m)
+    close(pod.along[1],-1)
+    close(pod.thrust_n,engines.trimN*.4/4)
+  })
   assert.equal(air.burning.length, flow.outlets.length)
   assert.equal(flow.jets.length, jetLimit)
   assert.equal(air.jets.length, jetLimit * 12)
@@ -114,6 +122,43 @@ test('the CPU keeps all active nozzles while wind shaders retain four bounded so
   const tail = streams(s, Matrix.RotationZ(Math.PI / 2).m)
   assert.ok(tail.outlets.slice(0, 3).every((j) => j.along[1] < -0.99))
   assert.equal(tail.main.speed_m_s, engines.mainExhaust)
+})
+
+test('the two lift streams preserve four exit forces and first moments under asymmetric thrust', () => {
+  const total = jets => jets.reduce((n, j) => n + j.thrust_n, 0)
+  const moment = (jets, i) => jets.reduce((n, j) => n + j.thrust_n * j.at[i], 0)
+  for (const balance of [[.3,-.2], [-.7,.3], [1,0], [0,-1], [.5,.5], [0,0]]) {
+    const s = hover(.5, [.13, -.08])
+    const [x,z] = balance
+    s.delivery.balance = balance
+    const loaded = streams(s, Matrix.Identity().m)
+    // Predicted independently from each exit's signs, including a
+    // missing pair at full pitch trim and a missing side at full roll.
+    const factors = [x+z, x-z, -x+z, -x-z].map(v => 1 + v).filter(k => k > 0)
+    assert.equal(loaded.outlets.length, factors.length)
+    loaded.outlets.forEach((j, i) => {
+      close(j.thrust_n, factors[i] * s.lift.thrust_n / 4)
+      close(j.power, .5 * factors[i])
+    })
+    assert.equal(loaded.jets.length, Math.abs(x) === 1 ? 1 : 2)
+    for (const m of [Matrix.Identity(), Matrix.RotationYawPitchRoll(.4, .23, -.2)]) {
+      const { jets, outlets } = streams(s, m.m)
+      close(total(jets), s.lift.thrust_n)
+      close(total(outlets), s.lift.thrust_n)
+      for (let i = 0; i < 3; i++) {
+        close(moment(jets, i), moment(outlets, i))
+        for (const jet of jets) close(jet.along[i], outlets[0].along[i])
+      }
+    }
+    // A particle-only update can carry the same command without an
+    // optical record of the differential.
+    delete s.delivery.balance
+    s.lift.balance = balance
+    assert.deepEqual(streams(s, Matrix.Identity().m), loaded)
+    s.near = false
+    const placement = ({ at, along, power, thrust_n }) => ({ at, along, power, thrust_n })
+    assert.deepEqual(streams(s, Matrix.Identity().m).jets.map(placement), loaded.jets.map(placement))
+  }
 })
 
 test('the gust field retains the solver RMS speed horizontally and a lower vertical variance', () => {
@@ -273,4 +318,24 @@ test('main exhaust changes its shader cell and width with pressure and is disabl
   exhaust.update(2, 0, airColumn(0))
   assert.equal(exhaust.mesh.isEnabled(), false)
   exhaust.dispose()
+})
+
+test('asymmetric surviving outlets conserve total exhaust and all horizontal moments', async () => {
+  const { delivered } = await import('../src/sandbox/optics/nozzles.ts')
+  for (const lift of [[.77,0,0,.25],[0,.26,0,.1],[0,.2,.83,0],[.9,0,0,0]]) {
+    const source = hover()
+    const exits = { main:[0,.7,0], lift, jets:[] }
+    const state = delivered({ craft:{ state:{fuel_kg:80} }, pose:{rcs_kg:0}, actuators:{ outlets:exits } })
+    source.delivery = state
+    source.throttle = state.main
+    source.thrust_n = state.main*engines.mainN
+    source.lift.thrust_n = state.lift*engines.liftN
+    const flow = streams(source,Matrix.Identity().m)
+    assert.equal(flow.outlets.length,1+lift.filter(Boolean).length)
+    assert.equal(flow.main.at[2],-4.55)
+    for (const i of [-1,0,2]) {
+      const moment = jets=>jets.reduce((sum,j)=>sum+j.thrust_n*(i<0 ? 1 : j.at[i]),0)
+      close(moment(flow.jets),moment(flow.outlets))
+    }
+  }
 })

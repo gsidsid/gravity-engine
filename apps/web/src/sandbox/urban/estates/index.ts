@@ -115,6 +115,11 @@ function lobby(site: Drawing, branch?: BankingHouse) {
     deck,
     Y,
   )
+  // Keep room for the street windows and shops before issuing the two
+  // flanks. The full lease survey costs about 350 triangles per metre
+  // of perimeter here. Decide once for the mesh, never during a frame.
+  const perimeter = 4 * (site.u + site.v)
+  const flankLevel = near && t.idx.length / 3 + 350 * perimeter <= 87_000 ? 2 : 1
   for (const s of [-1, 1]) {
     if (!lod) {
       const x = u * s
@@ -130,7 +135,7 @@ function lobby(site: Drawing, branch?: BankingHouse) {
       )
       continue
     }
-    flank(g, site.theme, lod, lease.name, s, u, rear, v, 6)
+    flank(g, site.theme, flankLevel, lease.name, s, u, rear, v, 6)
     estatePier(site, s * (u - 2.1), v + 0.6, s)
   }
   if (lease.use === 0) housing(g, site.theme, site.index, lod)
@@ -145,9 +150,15 @@ function lobby(site: Drawing, branch?: BankingHouse) {
 
 export function estate(g: Works, theme: PortTheme, index: number, lod: number, branch?: BankingHouse) {
   const site = drawing(g, theme, index, lod)
+  // Large leases contain several separately equipped wings. Retain the
+  // approach shell above the shops on these sites, keeping detailed
+  // entrances and shop interiors on the street. Both shells use exactly
+  // the same wing outlines, windows, roof heights and occupied terraces.
+  const shell = site.near && (site.u >= 36 || site.height >= 48)
+    ? { ...site, lod: 1, near: false } : site
   // Establish identical room IDs before the variable roof and street glazing.
-  for (const wing of site.wings) volume(site, wing)
-  for (const wing of site.wings) roof(site, wing)
+  for (const wing of site.wings) volume(shell, wing)
+  for (const wing of site.wings) roof(shell, wing, lod)
   lobby(site, branch)
   if(lod)roofSigns(site)
 }

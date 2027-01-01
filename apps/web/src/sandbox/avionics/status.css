@@ -1,6 +1,6 @@
-/* Shared across the canopy and the maneuver instrument. Keep the
-   alert independent of the physical LCD refresh and camera zoom. */
-.flight-readout,.flight-alerts {
+/* Fuel stays visible in all views. Only the seated pilot has a master
+   caution switch, mounted on the same overhead plane as the other keys. */
+.flight-readout {
   position:absolute;z-index:4;display:flex;align-items:center;
   background:var(--hud-glass,#06171fcc);box-shadow:0 4px 16px #0002;
   color:#bdd5d9;font:400 .715rem/1.35 var(--mono);white-space:nowrap;
@@ -17,22 +17,47 @@
 .flight-readout .fuel-main i {display:block;width:34px;height:4px;background:#96dddd32}
 .flight-readout .fuel-main i span {display:block;height:100%;background:currentColor}
 .flight-readout [data-reserve=true],.flight-readout [data-reserve=true] b {color:var(--warm)}
-.flight-alerts {
-  top:calc(var(--cap) + 89px);left:50%;translate:-50% 0;color:var(--warm);
-  background:#271c11ed;border:1px solid #e2ad6377;max-width:96%;
-  text-transform:uppercase;letter-spacing:.075em
+.master-caution{position:absolute;inset:0;pointer-events:none;z-index:5}
+.flight-alerts{
+  position:absolute;left:50%;translate:-50%;top:calc(var(--cap) + 148px);
+  width:min(96vw,25.75rem);min-height:45px;display:grid;align-items:stretch;
+  grid-template-columns:minmax(min-content,18%) 1fr minmax(min-content,19%);gap:3px;padding:4px;
+  background:linear-gradient(#30414f,#08121c 20%,#10202b 93%,#314150);color:#ffce86;
+  text-align:center;line-height:1.14;text-transform:uppercase;font:600 .72rem/1.2 var(--mono);
+  border:1px solid #7b8b96;border-radius:5px;box-shadow:0 4px 15px #0007
 }
-.local .flight-alerts {top:calc(var(--cap) + 111px)}
-.flight-alerts[data-urgent=true] {color:var(--hud-danger,#ffc1b1);background:#411910f5;border-color:#ff896e}
-.flight-alerts[data-muted=true] {color:#eebf8b;background:#231b17ce;border-color:#d59d713b}
-.flight-alerts>div,.flight-alerts button {display:flex;align-items:center;gap:9px}
-.flight-alerts>div {padding:4px 12px;flex-wrap:wrap}
-.flight-alerts>div span+span {border-left:1px solid #ffffff42;padding-left:9px}
-.flight-alerts button {
-  min-height:30px;padding:5px 10px;border-left:1px solid #ffffff38;
-  color:#f3e8da;letter-spacing:0;align-self:stretch;
+.flight-alerts>div{align-self:center;background:#060e12;padding:3px;overflow:hidden}
+.flight-alerts>div span{display:block}
+.flight-alerts>div span+span{font-size:.66rem}
+.flight-alerts button,.flight-alerts>b{
+  display:grid;place-content:center;
+  background:linear-gradient(#404f60,#182632);border:1px solid #596b78;box-shadow:0 2px 0 #030a11,inset 0 1px 1px #adbbcd44;
+  font:600 .65rem/1.25 'Inter Variable',sans-serif;border-radius:3px;text-transform:uppercase;color:#e0eeef
 }
-.flight-alerts button:hover {background:#ffffff22}
+.flight-alerts>b{color:#ffe8ce;background:#865517}
+.flight-alerts[data-urgent=true]{color:#ffac93}
+.flight-alerts[data-urgent=true]>b{background:#972b1a}
+.flight-alerts:is([data-muted=true],[data-clear=true])>b{background:#182632;color:#b0bcc5}
+.flight-alerts button{pointer-events:auto}
+.flight-alerts button[aria-pressed=true]{box-shadow:inset 0 3px 4px #0008;color:#8df1e1}
+.flight-alerts button:hover{filter:brightness(1.3)}
+.flight-alerts button:active{transform:translateY(1px);box-shadow:inset 0 4px 7px #0008}
+.flight-alerts button:focus-visible{outline:2px solid var(--ice)}
+.local .flight-alerts{top:calc(var(--cap) + 111px)}
+/* WebGPU draws the readable surface at the design eyepoint. Keep actual
+   text and the actual button here for keyboard and assistive technology. */
+[data-overhead]:not(.local) .master-caution{transform:var(--bank-transform)}
+[data-overhead]:not(.local) .flight-alerts{
+  top:var(--caution-top);left:calc((100% - var(--bank-width))/2);width:var(--bank-width);height:var(--caution-height);
+  min-height:0;translate:none;grid-template-columns:var(--caution-key) 1fr var(--caution-key);
+  border:0;gap:0;padding:0;background:none;box-shadow:none
+}
+[data-overhead]:not(.local) .flight-alerts>:not(button),[data-overhead]:not(.local) .flight-alerts button span{opacity:0}
+[data-overhead]:not(.local) .flight-alerts>*{min-height:0;overflow:hidden;white-space:nowrap}
+[data-overhead]:not(.local) .flight-alerts button{min-width:0;background:none;border:0;box-shadow:none}
+[data-overhead]:not(.local) .flight-alerts button span{display:none}
+[data-overhead]:not(.local) .flight-alerts button:hover{background:#edfaff12;box-shadow:inset 0 0 0 1px #c5ecfb77}
+[data-overhead]:not(.local) .flight-alerts button:active{background:#97fcf828;box-shadow:inset 0 3px 7px #000a}
 @media(max-width:70em) {
   :is(.map,.local) .flight-readout {left:auto;right:calc(var(--edge) + 135px);translate:none}
   .flight-readout {gap:6px}
@@ -42,7 +67,6 @@
   .flight-readout {font-size:.65rem}
   .flight-readout .fuel-main i {display:none}
   .flight-alerts {font-size:.66rem}
-  .flight-alerts button span {display:none}
   .flight:not(.local) .flight-alerts {top:calc(var(--cap) + 140px)}
   :is(.map,.local) .flight-readout {right:var(--edge);top:calc(var(--cap) + 39px);height:23px}
   .sandbox.local {--chart-top:calc(var(--cap) + 69px)}
@@ -50,7 +74,6 @@
 @media(max-width:48em) {
   .flight:not(.local) .flight-readout {top:calc(var(--cap) + 124px)}
   .flight:not(.local) .flight-alerts {top:calc(var(--cap) + 161px)}
-  .flight-alerts>div {gap:6px;padding:4px 8px}
 }
 @media(max-width:36em) {
   .flight:not(.local) .flight-readout {top:calc(var(--cap) + 108px);left:50%;translate:-50%;right:auto}
@@ -62,7 +85,6 @@
 }
 @media(max-width:26em) {
   :is(.map,.local) .flight-readout>span:last-child {display:none}
-  .flight-alerts>div span:nth-of-type(n+3) {display:none}
 }
 @media(prefers-contrast:more) {
   .flight-readout,.flight-alerts {background:#04121b;color:white}

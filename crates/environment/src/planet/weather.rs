@@ -79,7 +79,12 @@ pub struct Weather {
     pub steady_m_s: [f64; 3],
     /// The same ten metres above the ground, wherever it is asked, east and south.
     pub ground_wind_m_s: [f64; 2],
+    /// Apparent cover of the entire column.
     pub cloud: f64,
+    /// Effective cover, base and top in metres for liquid water at
+    /// the observation height. Used by local weather adjustments.
+    #[serde(skip)]
+    pub local_cloud: (f64, f64, f64),
     /// Strength of rain and snow together, 0 to 1, for display.
     pub precipitation: f64,
     pub visibility_m: f64,
@@ -175,6 +180,7 @@ impl Planet {
                     steady_m_s: [0.; 3],
                     ground_wind_m_s: [0.; 2],
                     cloud: 0.,
+                    local_cloud: (0., 0., 0.),
                     precipitation: 0.,
                     visibility_m: 1e7,
                     temperature_k: a.temperature_k,
@@ -273,8 +279,6 @@ impl Planet {
             rain_mm_h *= liquid;
             precipitation *= freezing + (1. - freezing) * liquid;
         }
-        let mut visible =
-            1. / (1. / 74000. + thin * (precipitation / 3800. + dust / 5400. + cloud / 62000.));
         // Limit weather to the mixing layer. The time-varying gusts remain
         // deterministic during rejected solver trials and a resumed approach.
         let (drift, eddy) = (epoch * 0.0055).sin_cos();
@@ -291,7 +295,6 @@ impl Planet {
             thin * 0.14 * g * gust_u,
             -thin * polar * (zone.wind_m_s[1] + g * gust_n),
         ];
-        let mut chill = 4. * precipitation;
         let mut humidity = if dry {
             0.
         } else {
@@ -299,9 +302,11 @@ impl Planet {
             (zone.moist + own * front).clamp(0., 1.) * condenses
         };
         let (mut dust_kg_m3, mut turbulence_m_s, mut severity) = (0., 0., 0.);
+        let ambient_humidity = humidity;
+        let mut bank = None;
         let (mut tower, mut shroud) = (0., 0.);
         let (mut storm, mut storm_top) = (None, 0.);
-        let (mut fog, mut fog_top_m) = (0., 0.);
+        let (mut fog, mut fog_top_m, mut mist) = (0., 0., 0.);
         a.until_us = t.saturating_add(250000);
         let mut steady = wind;
         let mut ground_wind_m_s = [wind[0], wind[2]];
@@ -336,9 +341,9 @@ impl Planet {
             let chart = Chart::new(body, d.radius_m)?;
             let mut m = self.storm_mix(chart, above, height, along, t);
             if dry {
-                (m.showers_mm_h, m.snow_mm_h, m.cloud) = (0., 0., 0.);
+                (m.showers_mm_h, m.snow_mm_h, m.local.cover) = (0., 0., 0.);
             }
-            for v in [&mut m.showers_mm_h, &mut m.snow_mm_h, &mut m.cloud] {
+            for v in [&mut m.showers_mm_h, &mut m.snow_mm_h, &mut m.local.cover] {
                 *v *= condenses;
             }
             turbulence_m_s = m.turbulence.hypot(0.35 * g) * thin;
@@ -380,25 +385,31 @@ impl Planet {
             }
             dust_kg_m3 = (m.dust_kg_m3 + hangs) * fade(a.density_kg_m3 / medium.dust_air_kg_m3);
             precipitation = 1. - (-rain_mm_h / 12. - snow_mm_h / 2.).exp();
-            chill = 8. * precipitation;
             humidity = 1. - (1. - humidity) * (1. - 0.9 * precipitation);
-            cloud = cloud.max(m.cloud);
+            if d.globe.is_some() && !dry {
+                // The storm's footprint, ambient humidity and column of
+                // water above the land are independent of aircraft height.
+                // Evaporative cooling and moisture below are local samples.
+                bank = Some((
+                    cloud.max(m.column.cover * condenses),
+                    m.column.strength,
+                    m.column.top_m(),
+                ));
+            }
+            cloud = cloud.max(m.local.cover);
             severity = m.severity;
             tower = m.tower;
             storm = m.kind.filter(|_| severity > 0.01);
-            (shroud, storm_top) = (m.shroud, d.globe.map_or(m.cloud_top_m, |_| m.shroud_top_m));
-            // Extinction per metre over 3.912 gives the inverse of visibility.
-            // What falls slowly stays in the air for longer and hides more.
-            let blur = 0.365e-3 * rain_mm_h.powf(0.63) * (6. / medium.rain_m_s)
-                + 4e-3 * snow_mm_h.powf(0.9) / medium.snow_m_s
-                + 600. * dust_kg_m3;
+            (shroud, storm_top) = (
+                m.local.strength,
+                d.globe.map_or(m.cloud_top_m, |_| m.local.top_m()),
+            );
             // Fog fills the lowest air and thins out upward.
             if let Some(r) = regime.filter(|_| !dry) {
                 fog = r.fog * condenses * (1. - severity).powi(2) * (1. - fade(rain_mm_h / 2.));
                 fog_top_m = 35. + 110. * fog;
             }
-            let mist = 0.028 * fog * fog * (-2. * above / fog_top_m.max(1.)).exp();
-            visible = 1. / (1. / 74000. + thin * cloud / 62000. + (blur + mist) / 3.912);
+            mist = 0.028 * fog * fog * (-2. * above / fog_top_m.max(1.)).exp();
             a.until_us = t.saturating_add(50000);
         }
         let towers = regime.map_or_else(
@@ -432,7 +443,13 @@ impl Planet {
         layers.middle.base_m += land_m;
         layers.middle.top_m += land_m;
         let cloud_base_m = land_m + body.base_m;
-        let cloud_kind = if cloud < 0.05 {
+        let (cover, column) = match bank {
+            Some((cover, strength, top)) => {
+                (cover, regime.body(ambient_humidity, cover, strength, top))
+            }
+            None => (cloud, body),
+        };
+        let cloud_kind = if cover < 0.05 {
             Cloud::Clear
         } else if storm.is_some_and(|k| d.weather.as_ref().is_some_and(|w| w.flashes(k))) {
             Cloud::Storm
@@ -445,6 +462,38 @@ impl Planet {
             land_m + body.top_m
         } else {
             storm_top.max(cloud_base_m + 400. + 2600. * cloud)
+        };
+        let top = if d.globe.is_some() {
+            land_m + column.top_m
+        } else {
+            cloud_top_m
+        };
+        // Overlapping cells may contribute different shares of moisture
+        // at altitude. Even then their water must end inside the column.
+        let cloud_top_m = cloud_top_m.min(top);
+        // Cloud cover describes the column, while the flux striking a hull
+        // belongs at the observer. The mixing layer can extend kilometres
+        // above the last rain-bearing cloud. Taper the flux inside its crest.
+        let crest = ((cloud_top_m - cloud_base_m) * 0.4).clamp(1., 600.);
+        let falling = fade((cloud_top_m - height) / crest);
+        rain_mm_h *= falling;
+        snow_mm_h *= falling;
+        let (visible, chill) = if d.weather.is_some() {
+            if falling < 1. {
+                precipitation = 1. - (-rain_mm_h / 12. - snow_mm_h / 2.).exp();
+            }
+            // Extinction per metre over 3.912 gives the inverse of visibility.
+            // What falls slowly stays in the air for longer and hides more.
+            let blur = 0.365e-3 * rain_mm_h.powf(0.63) * (6. / medium.rain_m_s)
+                + 4e-3 * snow_mm_h.powf(0.9) / medium.snow_m_s
+                + 600. * dust_kg_m3;
+            let inverse = 1. / 74000. + thin * cloud / 62000. + (blur + mist) / 3.912;
+            (1. / inverse, 8. * precipitation)
+        } else {
+            precipitation *= falling;
+            let inverse =
+                1. / 74000. + thin * (precipitation / 3800. + dust / 5400. + cloud / 62000.);
+            (1. / inverse, 4. * precipitation)
         };
         // Drops in rain (Marshall and Palmer) and in cloud, and falling snow.
         let inside = fade((height - cloud_base_m) / 200.) * fade((cloud_top_m - height) / 200.);
@@ -466,7 +515,8 @@ impl Planet {
                 wind_m_s: wind,
                 steady_m_s: steady,
                 ground_wind_m_s,
-                cloud,
+                cloud: cover,
+                local_cloud: (cloud, cloud_base_m, cloud_top_m),
                 precipitation,
                 visibility_m: visible,
                 temperature_k: a.temperature_k,
@@ -481,10 +531,10 @@ impl Planet {
                 storm,
                 humidity,
                 cloud_kind,
-                cloud_base_m,
-                cloud_top_m,
-                cloud_kg_m3: body.water_kg_m3 * heavy,
-                cloud_cell_m: body.cell_m,
+                cloud_base_m: land_m + column.base_m,
+                cloud_top_m: top,
+                cloud_kg_m3: column.water_kg_m3 * heavy,
+                cloud_cell_m: column.cell_m,
                 convection: towers,
                 // Clouds ride the current aloft, over the wind near the ground.
                 cloud_shear_m_s: [

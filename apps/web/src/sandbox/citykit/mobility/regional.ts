@@ -1,4 +1,6 @@
 import { altered, incident, reach as wearRange, routeKey } from './abrasion/places'
+import { grain } from '../../view/detail'
+import { distantDecks } from '../../urban/motorways/section'
 import type { Eye } from '../../metropolis/intercity'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
@@ -48,6 +50,7 @@ export function supplies(streets:Streets) {
 
 export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
   const stock=supplies(streets)
+  const distant=distantDecks(1830+224)
   const matrix=new Float32Array(16)
   const shoulder=stock('shoulder closure',(g,l)=>maintenance(g,theme,l))
   const motorway=airport(city)
@@ -55,6 +58,7 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
   const services=[...lines(city),...motorway.roads].map(line=>{
     const {dx,dz,length,mode,profile,level}=line
     const key=routeKey(line.x,line.z)
+    const outline=mode===4?undefined:stock('distant chord '+mode,g=>interline(g,theme,'outline',mode))(Infinity)
     const path=approachPlan(line).course.map(p=>{
       // Dedicated reader plates, tolls, speed bars and work zones remain
       // on their surveyed seats. Retire the old four repeating skid cuts.
@@ -64,7 +68,8 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
       const wear=mode===3||available?0:p.wearing
       const part=gap?' entry '+p.index:''
       const deck=stock('chord '+mode+'/'+wear+part,(g,l)=>interline(g,theme,l,mode,wear,undefined,gap))
-      return {...p,deck,worn}
+      // Include the grade in the span length and both decks in its depth.
+      return {...p,deck,worn,outline:available?outline:undefined,radius:.5*Math.hypot(p.length,p.rise)+25}
     })
     const terminals=line.from<0?[]:[0,1].map(end=>{
       const [x,y,z]=pointOn(line,end*length)
@@ -92,6 +97,7 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
   })
   return (eye:Eye)=>{
     install(eye)
+    const pixel=grain()
     for(const {line,dx,dz,path,terminals,supports,lights} of services){
       const {x,z,length}=line
       const relative=(eye.x-x)*dx+(eye.z-z)*dz
@@ -127,7 +133,8 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
         const event=p.worn
         const model=event&&d<wearRange?altered(streets,'Interurban steel '+line.mode+'/'+event.seed,d,286,
           (g,lod)=>interline(g,theme,lod,line.mode,0,event)):undefined
-        streets.add(model??p.deck(d),matrix)
+        const far=p.outline&&distant(p,d-p.radius,pixel)?p.outline:undefined
+        streets.add(model??far??p.deck(d),matrix)
         if(p.works){
           // The work truck and barriers are not stretched to fit a span.
           place(matrix,0,p.x,p.y,p.z,dx*p.works,-dz*p.works)

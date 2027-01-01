@@ -1,5 +1,6 @@
 // Exercise the visible flight controls and normal WASM worker in Chrome.
 // node scripts/ports.mjs ../.../proof snowport:F1 spaceport:R3-C dustport:C2
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import {createServer} from 'vite'
 import {mkdirSync} from 'node:fs'
@@ -17,7 +18,7 @@ const server=await createServer({
 let browser
 try{
   await server.listen()
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chrome',args:['--mute-audio']})
+  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chrome',args:['--mute-audio', ...webGPUArgs()]})
   for(const spec of cases){
     const [flight,stand]=spec.split(':')
     const page=await browser.newPage({viewport:{width:1440,height:900}})

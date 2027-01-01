@@ -6,7 +6,8 @@ import { Works } from '../port/kit'
 import { worksMesh } from '../port/upload'
 import { place, type Streets, type Prototype } from './batches'
 import type { Capital } from './chart'
-import { fall, footing, spring } from './motorways/section'
+import { distantChords, distantDecks, fall, footing, routeRegions, spring } from './motorways/section'
+import { grain } from '../view/detail'
 import { route, departures, registration, type Route } from './motorways/timetable'
 import { cap, fork, intake, pier, tower } from './motorways/bearings'
 import { workSide } from '../citykit/mobility/ordinary'
@@ -109,10 +110,21 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
   const strut = stock('diagonal web', web)
   const open = stock('transfer arch', (g, t, lod) => haunch(g, t, false, lod))
   const closed = stock('crew crossing', (g, t, lod) => haunch(g, t, true, lod))
+  const chords = distantChords()
+  const distantGirder = streets.part('Expressway distant girder', g => deck(g, theme, 'outline'))
+  const decks = distantDecks()
 
-  function draw(eye: Eye) {
+  const regions = routeRegions(paths, orbital.joins)
+  function retain(eye: Eye) {
+    drawRoutes(eye, regions.distant(eye.x, eye.z))
+  }
+  function draw(eye: Eye, retained = false) {
     orbital.draw(eye)
-    for (const p of paths) {
+    drawRoutes(eye, retained ? regions.near : paths)
+  }
+  function drawRoutes(eye: Eye, visible: Route[]) {
+    const pixel = grain()
+    for (const p of visible) {
       const { road, c, s, x: cx, y, z: cz, half, width } = p
       const dx = eye.x - cx,
         dz = eye.z - cz,
@@ -226,10 +238,14 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
         const panel = p.panels[i]
         const cut = orbital.joins.get(road)?.get(i)
         const mouth = cut && orbital.openings.has(cut) ? cut : undefined
-        // Keep guard shoes, stripe pitch and lift ferrules fixed as the
-        // camera crosses a distance band. Only the detail model changes.
-        const cuts = mouth && paving(mouth,len,false)
-        const n = cuts?.length ?? Math.max(1, Math.round(len / 36))
+        const distant = !panel.drop && d > len * 0.5 + 1070
+        const cuts = mouth && paving(mouth,len,distant)
+        // Measure from the nearest steel, even high above a sagging span.
+        // The orbital mouth has custom openings and keeps its exact cuts.
+        const nearest = d - len * .5 - 40
+        const remote = panel.drop && !cuts ? chords(panel, nearest > 1070 ? nearest * pixel : 0) : 0
+        const simple = !mouth && decks(panel, nearest, pixel)
+        const n = cuts?.length ?? (distant ? 1 : remote || Math.max(1, Math.round(len / 36)))
         const bow = !mouth&&n===1?profilesByRoad.get(p)![i]:0
         for (let k = 0; k < n; k++) {
           // The terminal owns its first 12.8 metres, with a genuine
@@ -256,7 +272,8 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
               districts[owner||road[i-1][3]||road[0][3]],0):undefined
           const chord=worn&&altered(streets,'Expressway steel '+bow+'/'+worn.seed,
             range,162,(g,lod)=>deck(g,theme,lod,0,0,bow,worn))
-          streets.add(chord??(bow ? curve(bow,range) : module(range)),matrix)
+          const model = simple && !repair ? distantGirder : chord ?? (bow ? curve(bow,range) : module(range))
+          streets.add(model, matrix)
           if (!panel.drop) continue
           // Only the wearing deck is cut. The two deep chords run
           // inside the wells, continuously between crossheads.
@@ -273,7 +290,7 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
           matrix[1] = (start - end) / 36
           matrix[13] = y - 12.55 - depth
           streets.add(tension(range), matrix)
-          if (depth < 1.32) continue
+          if (remote || depth < 1.32) continue
           matrix[1] = 0
           matrix[5] = depth / 16
           matrix[13] = y - 12.55
@@ -282,7 +299,7 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
       }
     }
   }
-  return {draw,chunks:orbital.chunks}
+  return {draw,retain,chunks:orbital.chunks}
 }
 
 /** Six reversible freight-lift shutters at each end share one moving
@@ -295,13 +312,13 @@ export function* motorways(
   streets: Streets,
 ) {
   if (!city.motorways?.length)
-    return { draw: (_eye: Eye) => {}, update: (_time: number, _eye: Eye) => [], dispose: () => {} }
+    return { draw: (_eye: Eye) => {}, retain: (_eye: Eye) => {}, update: (_time: number, _eye: Eye) => [], dispose: () => {} }
   const paths: Route[] = []
   for (const road of city.motorways) {
     paths.push(route(city, road))
     if ((paths.length & 31) === 0) yield
   }
-  const {draw,chunks} = structures(paths, city, theme, streets)
+  const {draw,retain,chunks} = structures(paths, city, theme, streets)
   const links = interchange(paths,chunks,registration)
   const turns = ramps(city,chunks,links)
   const g = new Works()
@@ -341,6 +358,7 @@ export function* motorways(
   }, links)
   return {
     draw,
+    retain,
     update(time: number, eye: Eye) {
       count = platforms = 0
       const cars = moving(time, eye)

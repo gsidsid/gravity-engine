@@ -15,23 +15,22 @@ const hooks = registerHooks({
 })
 const { Pipeline } = await import('../src/sandbox/light/pipeline.ts').finally(() => hooks.deregister())
 
-// Capture the actual uniforms at the first draw, before temporal filtering.
+// Capture the actual uniforms at the first dispatch, before temporal filtering.
 function trace(p, web = { root: 64, usable: true, moving: 1, hasStatic: false }) {
-  const uniforms = {}, done = new Error('draw'), noop = () => {}
-  const effect = {
-    setMatrix(name, m) { uniforms[name] = m },
-    setFloat4(name, ...v) { uniforms[name] = v },
-    setFloat: noop, setVector3: noop, setColor3: noop, _bindTexture: noop,
-  }
+  const done = new Error('dispatch'), noop = () => {}
+  const light = { asArray: () => [0, 0, 0] }
+  let uniforms
+  Object.assign(p.frame, { sun: light, sunward: light })
   Object.assign(p, {
-    drawing: true, lit: false, count: 0, grid: pathGrid(0), engine: { getRenderingCanvas: noop },
-    web,
-    targets: { past: [{}, { textures: [] }] },
-    rain: noop, charts: noop, see: noop, surfaces: noop, towardSun: noop,
-    bind(name) { assert.equal(name, 'trace'); return effect },
-    draw() { throw done },
+    drawing: true, lit: false, count: 0, engine: { getRenderingCanvas: noop },
+    web, grid: pathGrid(0), scene: { activeCamera: { getWorldMatrix: Matrix.Identity } },
+    images: { current: { main: { textures: [] }, past: [{}, {}] } },
+    rain: noop, charts: noop,
+    paths: { run(camera) { uniforms = { ...camera, ...camera.rays }; throw done } },
   })
   assert.throws(() => p.light(), error => error === done)
+  const { x, y, dx, dy } = pathGrid(0)
+  assert.deepEqual(uniforms.pathGrid, [x, y, dx, dy])
   return uniforms
 }
 

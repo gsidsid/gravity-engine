@@ -1,6 +1,7 @@
 import { equipment } from '../avionics/vehicle.ts'
 import {align, body, clamp, mag, local, scale, add, mu, spin, surfaceVelocity, dot} from '../simulation/frames.ts'
-import {dryOf,type Tick,type Request} from '../simulation/schema.ts'
+import {massWithoutFuel,type Tick,type Request} from '../simulation/schema.ts'
+import {liftReserve} from '../simulation/installation.ts'
 import {clearUpper,selectedStand} from './operations.ts'
 
 // Manual takeover is handled in the input event, including between RAFs.
@@ -13,10 +14,10 @@ export function finalApproach(t:Tick,dt:number):Extract<Request,{kind:'pilot'}>|
     a.crashed||a.failed||a.landed||t.hardware?.failed||t.craft.impact)return
   if(stand.type==='upper'&&!clearUpper(stand,a))return
   const {state,altitude_m}=t.craft
-  const mass=state.fuel_kg+dryOf(t.setup,t.hardware)+a.thermal.coating_kg
+  const mass=state.fuel_kg+massWithoutFuel(t.setup,t.hardware,a)
   const level=!!equipment(t.setup.vehicle).airControl&&!!t.systems
   const {liftN,mainN}=equipment(t.setup.vehicle).engines
-  const available=(level?liftN:mainN)*(t.hardware?.thrust_fraction??1)/mass
+  const available=(level?liftN*liftReserve(t.hardware):mainN*(t.hardware?.thrust_fraction??1))/mass
   const [x,z]=a.environment.offset_m
   const dx=stand.x-x,dz=stand.z-z
   const h=altitude_m-a.ground_m-(a.support_m??0)
@@ -32,7 +33,7 @@ export function finalApproach(t:Tick,dt:number):Extract<Request,{kind:'pilot'}>|
 
   if(level&&t.systems)return {
     kind:'pilot',dt:clamp(dt,.00001,.2),axes:[0,0,0],assist:true,throttle:0,samples:false,
-    instruments:{settings:{...t.systems.switches,down:true,rcs:true},final:[stand.x,stand.z]}
+    instruments:{settings:{...t.systems.switches,down:true},final:[stand.x,stand.z]}
   }
   // Keep the vertical brake envelope inside the available acceleration,
   // reserving propulsive authority for drag and small attitude corrections.

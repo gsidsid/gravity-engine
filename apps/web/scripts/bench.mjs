@@ -1,3 +1,4 @@
+import { webGPUArgs } from './gpu-observer.mjs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
@@ -41,7 +42,7 @@ try {
     cacheDir: join(tmp, 'vite-cache'),
   })
   await server.listen()
-  browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome' })
+  browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', args: webGPUArgs() })
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))

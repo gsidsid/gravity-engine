@@ -1,7 +1,8 @@
+import { triangle } from '../land/field.ts'
 import { below, insetColumn, insetStride, slots } from '../land/footing.ts'
 import { finest, quads, spacing, type TileKey } from '../land/tile.ts'
 
-export type PoolTile = TileKey & { shape?: Uint8Array }
+export type PoolTile = TileKey & { shape?: Uint8Array; climate?: Uint8Array }
 type Write = (values: Float32Array, x: number, z: number, width: number, height: number) => void
 
 // The inset tables occupy the first 13 rows. Use a spare part of the
@@ -22,7 +23,7 @@ export function contactWater(write: Write) {
   const next: (PoolTile | undefined)[] = new Array(count)
   let shown: readonly PoolTile[] = []
   let west = NaN, north = NaN
-  let dirty = true
+  let dirty = true, wetCells = 0
 
   function draw() {
     if (!Number.isFinite(west)) return
@@ -37,17 +38,28 @@ export function contactWater(write: Write) {
     }
     for (let i = 0; i < count; i++) {
       const tile = next[i], shape = tile?.shape
-      if (loaded[i] === shape) continue
+      if (loaded[i] === shape) {
+        // Two levels may share a constant field but have different spacing.
+        if (tile && pages[i] && pages[i] !== spacing(tile.level)) {
+          pages[i] = spacing(tile.level)
+          dirty = true
+        }
+        continue
+      }
       loaded[i] = shape
       let step = 0
+      wetCells &= ~(1 << i)
       if (tile && shape) {
-        let wet = false
+        let highest = 0
         for (let k = 0; k < depths.length; k++) {
           const byte = shape[4 * k + 3]
-          if (byte) wet = true
+          if (byte > highest) highest = byte
           depths[k] = byte * (2 / 255) - .5
         }
-        if (wet) {
+        // A damp bank still shades, but only depths over four
+        // centimetres can start a spray calculation.
+        if (highest > 68) wetCells |= 1 << i
+        if (highest) {
           step = spacing(tile.level)
           write(depths, insetColumn + i * side, header + 1, side, side)
         }
@@ -59,11 +71,30 @@ export function contactWater(write: Write) {
   }
 
   return {
+    // Spray and scour can straddle the bank even when the centre of
+    // the craft is over land. Read the same tile, cell diagonal and
+    // temperature as the visible receiver, without a GPU readback.
+    hasPool() { return wetCells !== 0 },
+    liquidAt(x:number, z:number) {
+      if (!wetCells) return 0
+      const i = Math.floor(x / width) - west, j = Math.floor(z / width) - north
+      if (!(i>=0 && i<span && j>=0 && j<span)) return 0
+      const slot = i + j*span
+      const t = next[slot], step = pages[slot]
+      if (!t?.shape || !step) return 0
+      const u = x/step - t.x*quads, v = z/step - t.z*quads
+      const a = Math.min(quads-1,Math.floor(u)), b = Math.min(quads-1,Math.floor(v))
+      const k = a + b*side
+      const depth = triangle(t.shape,side,k,u-a,v-b,3)*(2/255)-.5
+      if (depth<=.04 || !t.climate || triangle(t.climate,side,k,u-a,v-b,2)<=146) return 0
+      return depth
+    },
     place(x?: number, z?: number) {
       if (x === undefined || z === undefined) {
         west = north = NaN
         loaded.fill(undefined)
         pages.fill(0)
+        wetCells = 0
         dirty = true
         return
       }
@@ -85,22 +116,3 @@ export function contactWater(write: Write) {
     },
   }
 }
-
-export const contactWaterGLSL = `
-uniform highp sampler2D terrain;
-uniform vec4 contactBounds;
-float contactDepth(vec2 p){
-  vec2 at=clamp(p,contactBounds.xy,contactBounds.zw-vec2(.03125));
-  ivec2 q=ivec2(floor(at/${width}.)-floor(contactBounds.xy/${width}.));
-  int slot=clamp(q.x+q.y*${span},0,${count-1});
-  float step_=texelFetch(terrain,ivec2(${insetColumn}+slot,${header}),0).r;
-  if(step_<=0.)return -.5;
-  vec2 g=p/step_-floor(at/(step_*${quads}.))*${quads}.;
-  ivec2 cell=clamp(ivec2(floor(g)),ivec2(0),ivec2(${quads-1}));
-  vec2 f=clamp(g-vec2(cell),vec2(0.),vec2(1.));
-  ivec2 a=ivec2(${insetColumn}+slot*${side},${header+1})+cell;
-  float e=texelFetch(terrain,a+ivec2(1,0),0).r,s=texelFetch(terrain,a+ivec2(0,1),0).r;
-  return f.x+f.y<=1.?texelFetch(terrain,a,0).r*(1.-f.x-f.y)+e*f.x+s*f.y
-    :texelFetch(terrain,a+ivec2(1,1),0).r*(f.x+f.y-1.)+e*(1.-f.y)+s*(1.-f.x);
-}
-`

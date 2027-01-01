@@ -2,14 +2,48 @@ import type { Road } from '../../simulation/sites'
 import type { V } from '../../vessel/geometry'
 import type { Hall } from '../chart'
 
+function approach(hall: Hall) {
+  const [x, z, , , c, s, , , , curb] = hall
+  return { x: x + s * curb, z: z + c * curb }
+}
+
+function margin(road: Road) {
+  return Math.max(road.half, road.endHalf) + 17
+}
+
+// Only the arcade driveways need road sections in the footway worker.
+// Keep every section that can reach a surveyed shoulder. Visit roads in
+// plan order so overlapping decks keep the same tie-break in both builds.
+export function arcadeRoads(halls: readonly Hall[], roads: readonly Road[] = []) {
+  const selected: Road[] = []
+  if (!halls.length) return selected
+  const approaches = halls.map(approach).sort((a, b) => a.x - b.x)
+  for (const road of roads) {
+    const { a, b } = road, reach = margin(road)
+    const west = Math.min(a[0], b[0]) - reach, east = Math.max(a[0], b[0]) + reach
+    let first = 0, end = approaches.length
+    while (first < end) {
+      const i = (first + end) >>> 1
+      if (approaches[i].x < west) first = i + 1
+      else end = i
+    }
+    const low = Math.min(a[1], b[1]) - reach, high = Math.max(a[1], b[1]) + reach
+    for (let i = first; i < approaches.length && approaches[i].x <= east; i++) {
+      if (approaches[i].z < low || approaches[i].z > high) continue
+      selected.push(road)
+      break
+    }
+  }
+  return selected
+}
+
 // As an offset curve follows the hillside, the shoulders on either side
 // of an address can fall on different pieces of road. Clip the final
 // paving to the envelope of the actual surveyed ribbons. All returned
 // points are in the frame of the hall.
 export function shoulder(hall: Hall, roads: readonly Road[]) {
-  const [x, z, y, , c, s, , street, grade, curb] = hall
-  const cx = x + s * curb,
-    cz = z + c * curb
+  const [, , y, , c, s, , street, grade, curb] = hall
+  const { x: cx, z: cz } = approach(hall)
   const spans: {
     x: number
     z: number
@@ -22,12 +56,12 @@ export function shoulder(hall: Hall, roads: readonly Road[]) {
   }[] = []
   for (const road of roads) {
     const { a, b, half, endHalf, deck } = road
-    const margin = Math.max(half, endHalf) + 17
+    const reach = margin(road)
     if (
-      cx < Math.min(a[0], b[0]) - margin ||
-      cx > Math.max(a[0], b[0]) + margin ||
-      cz < Math.min(a[1], b[1]) - margin ||
-      cz > Math.max(a[1], b[1]) + margin
+      cx < Math.min(a[0], b[0]) - reach ||
+      cx > Math.max(a[0], b[0]) + reach ||
+      cz < Math.min(a[1], b[1]) - reach ||
+      cz > Math.max(a[1], b[1]) + reach
     )
       continue
     const dx = b[0] - a[0],

@@ -1,15 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { seas } from '../src/sandbox/ocean/liquids.ts'
-import { cells, emitters, foamLife, particles, span, Wash } from '../src/sandbox/ocean/wash.ts'
-import {
-  bands,
-  ripples,
-  packBands,
-  packWaves,
-  rippleCurrent,
-  tileMetres,
-} from '../src/sandbox/ocean/waves.ts'
+import { frequency, seas } from '../src/sandbox/ocean/liquids.ts'
+import { cells, emitters, inlandEmitters, foamLife, particles, span, Wash, waterStrike } from '../src/sandbox/ocean/wash.ts'
+import { packWaves, rippleCurrent } from '../src/sandbox/ocean/waves.ts'
+import { packPatches, patches } from '../src/sandbox/ocean/cascades.ts'
 
 const still = [0, 0, 0]
 const frame = (time, offset = [0, 0], wind = still) => ({ time, offset, wind })
@@ -44,7 +38,7 @@ test('Throttle cut releases pressure first. Old drops, bubbles and world positio
   const wake = run()
   const pressure = measure(wake).mass,
     bubbles = measure(wake, 1).mass
-  const first = wake.launch.slice(0, 16)
+  const first = wake.launch.slice(0, 4)
   wake.update(frame(1.5), [], [])
   assert.equal(wake.emitted, false)
   assert.equal(wake.mist, true)
@@ -52,7 +46,7 @@ test('Throttle cut releases pressure first. Old drops, bubbles and world positio
   close(measure(wake, 1).mass / bubbles, Math.exp(-0.5 / foamLife), 0.004)
   wake.update(frame(1.6, [16, -4]), [drive], [])
   assert.equal(wake.emitted, true)
-  assert.deepEqual(wake.launch.slice(0, 16), first)
+  assert.deepEqual(wake.launch.slice(0, 4), first)
   assert.ok(measure(wake).x > 0 && measure(wake).x < 16)
   for (let i = 2; i <= 6; i++) wake.update(frame(i), [], [])
   assert.equal(wake.mist, false)
@@ -62,7 +56,23 @@ test('Throttle cut releases pressure first. Old drops, bubbles and world positio
   assert.equal(measure(wake, 1).mass, 0)
   wake.update(frame(100.1), [drive], [])
   assert.ok(wake.mist)
-  assert.equal(wake.impulse[200 * 16 + 1], 0, 'spent particles remain disabled')
+  assert.equal(wake.impulse[200 * 4 + 1], 0, 'spent particles remain disabled')
+})
+
+test('the last exhaust waves stay on the bank after departure and do not skate to a new ignition', () => {
+  const w = run([{ ...drive, east:4, south:-2 }])
+  const strength = w.stir[3]
+  w.update(frame(1.1,[12,3]), [], [])
+  close(12+w.stir[0],4)
+  close(3+w.stir[1],-2)
+  close(w.stir[3],strength*Math.exp(-.1/.6))
+  w.update(frame(1.2,[24,6]), [], [])
+  close(24+w.stir[0],4)
+  close(6+w.stir[1],-2)
+  w.update(frame(1.3,[36,9]), [drive], [])
+  close(w.stir[0],0)
+  close(w.stir[1],0)
+  assert.ok(w.stir[3]>0 && w.stir[3]<.2)
 })
 
 test('Gust reversals carry airborne drops farther than bubbles. Recentring copies only whole water cells.', () => {
@@ -108,7 +118,10 @@ test('Emission, drift, pressure and bubble decay stay stable across frame rates.
   assert.deepEqual(low.launch, high.launch)
   const w = run([{ ...drive, force: 1 }])
   for (let i = 2; i <= 16; i++) w.update(frame(i), [{ ...drive, force: 1 }], [])
-  assert.equal(w.launch.length, 16 * particles)
+  assert.equal(w.launch.length, 4 * particles)
+  assert.equal(w.impulse.length, 4 * particles)
+  assert.equal(w.carried.length, 2 * particles)
+  assert.equal(w.count, particles)
   assert.ok(w.launch.every((x, i) => i % 4 !== 3 || x >= 12))
 })
 
@@ -152,7 +165,8 @@ test('A main engine parallel to the sea cannot create a fake ring. Hover and tri
   tick.actuators.ventral = 0
   tick.actuators.trim = [0, 0.8, 0]
   const trim = emitters(state)
-  assert.equal(trim[0].kind, 'jet')
+  assert.equal(trim.length,4)
+  assert.ok(trim.every(p=>p.kind==='jet' && Math.abs(p.east)>8 && Math.abs(p.south)>2))
   assert.ok(measure(run(hover)).mass > measure(run(trim)).mass)
   assert.ok(measure(run(trim)).mass > 0)
   tick.actuators.trim = still
@@ -175,7 +189,12 @@ test('The sea follows deep-water dispersion at long wavelengths without stretchi
     packWaves(packed, { time: 12.75, offset: [12.75 * c, 0], waves })
     close(packed[4 * i + 3], angle)
   }
-  assert.ok([...bands, ...ripples].every(([scale]) => scale >= 1))
+  // Each patch has its own physical frequency band and may not slow
+  // down the short-wave clock by stretching a lower frequency across it.
+  for (const { from, to } of patches) {
+    assert.ok(frequency(seas.ocean, from) >= Math.sqrt(9.81 * from))
+    assert.ok(frequency(seas.ocean, to) > frequency(seas.ocean, from))
+  }
 })
 
 test('A late gust cannot translate the texture by the whole flight age. Ripples follow chart displacement once.', () => {
@@ -189,37 +208,37 @@ test('A late gust cannot translate the texture by the whole flight age. Ripples 
   assert.deepEqual(flow(state), [200, 0, -6])
   const a = [],
     b = []
-  packBands(a, state)
-  packBands(b, { ...state, wind: [40, 0, 10], offset: [0.125, 0] })
-  for (let i = 0; i < bands.length; i++) {
+  packPatches(a, state.offset)
+  packPatches(b, [0.125, 0])
+  for (let i = 0; i < patches.length; i++) {
     const delta = b[4 * i] + b[4 * i + 2] - a[4 * i] - a[4 * i + 2]
-    close(delta, (0.125 * bands[i][0]) / tileMetres)
+    close(delta, 0.125 / patches[i].metres)
   }
 })
 
 test('Fine ripples preserve chart phase at remote sites and through periodic wraparound.', () => {
-  const travel = [2_018_123, 0, -582991.46]
   const world = [-81197.28, 44081.12]
   const anchored = (offset) => {
     const out = []
-    packBands(out, frame(250, offset), travel)
-    assert.equal(out.length, bands.length * 4 + 4)
-    return ripples.flatMap(([scale, current], i) =>
-      [0, 1].map((axis) => {
-        const origin = out[bands.length * 4 + 2 * i + axis]
-        const at = origin + ((world[axis] - offset[axis]) * scale) / tileMetres
-        const exact = ((world[axis] - travel[axis * 2] * current) * scale) / tileMetres
-        close(at - exact, Math.round(at - exact), 1e-9)
+    packPatches(out, offset)
+    assert.equal(out.length, patches.length * 4)
+    return patches.flatMap(({ metres }, i) => {
+      const u = (world[0] - offset[0]) / metres, v = (world[1] - offset[1]) / metres
+      const x = world[0] / metres, y = world[1] / metres
+      return [u - v / Math.sqrt(3), v * 2 / Math.sqrt(3)].map((axis, j) => {
+        const at = out[4 * i + j] + out[4 * i + 2 + j] + axis
+        const exact = j ? y * 2 / Math.sqrt(3) : x - y / Math.sqrt(3)
+        close(at - exact, Math.round((at - exact) / 4093) * 4093, 1e-9)
         return Math.cos(at * 2 * Math.PI)
-      }),
-    )
+      })
+    })
   }
   const a = anchored([0, 0]),
     b = anchored([world[0] - 10, world[1] + 44])
   for (let i = 0; i < a.length; i++) close(a[i], b[i], 1e-8)
 })
 
-test('both water materials consume the spray history after lift cuts, including observed frames', async () => {
+test('liquid surfaces and spray consume the spray history after lift cuts, including observed frames', async t => {
   const { registerHooks } = await import('node:module')
   const { readFileSync } = await import('node:fs')
   const { NullEngine } = await import('@babylonjs/core/Engines/nullEngine.js')
@@ -227,12 +246,12 @@ test('both water materials consume the spray history after lift cuts, including 
   const { Vector3 } = await import('@babylonjs/core/Maths/math.vector.js')
   const { observeAirframe } = await import('../src/sandbox/transmission/observation.ts')
   // A null engine has no deferred render target. Supply just its weather
-  // frame so we can exercise the actual choice and binding of both materials.
+  // frame to exercise the production liquid and spray bindings.
   const hooks = registerHooks({
     resolve(name, context, next) {
       if (context.parentURL?.includes('/src/sandbox/')) {
         if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-        if (/^\.\.?\//.test(name) && !/[.](ts|json)$/.test(name)) name += '.ts'
+        if (/^\.\.?\//.test(name) && !/[.](ts|js|json)$/.test(name)) name += '.ts'
       }
       return next(name, context)
     },
@@ -249,24 +268,25 @@ test('both water materials consume the spray history after lift cuts, including 
     },
   })
   const { createOcean } = await import('../src/sandbox/ocean/index.ts').finally(() => hooks.deregister())
-  for (const traced of [true, false]) {
+  const { WaveMaps } = await import('../src/sandbox/ocean/mipmaps.ts')
+  // The wash map has its own upload, independent of the spectral mips.
+  t.mock.method(WaveMaps.prototype, 'upload', () => {})
+  for (const sea of [seas.ocean, seas.estuary]) {
     const engine = new NullEngine()
     const scene = new Scene(engine)
-    if (traced) scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
-    const ocean = createOcean(scene)
+    scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
+    const ocean = createOcean(scene, sea)
     try {
       const water = scene.getMaterialByName('Swell and whitecaps')
       const spray = scene.getMeshByName('Entrained water')
       const [map] = spray.material.getActiveTextures()
       assert.ok(water.getActiveTextures().includes(map))
       assert.ok(water.options.samplers.includes('washMap'))
-      if(traced){
-        assert.ok(water.options.uniforms.includes('detailGrain'))
-        assert.match(water.shaderPath.fragmentSource,/stays\(\.8\/2\.3,dist\)/)
-      }
-      // Each surface has its own way to draw the marks, from the same map.
-      assert.match(water.shaderPath.vertexSource, traced ? /marks\(plane\)/ : /washHeight\(plane,r\)/)
-      assert.match(water.shaderPath.fragmentSource, traced ? /marks\(p\)/ : /washAt\(p\)/)
+      assert.ok(water.options.uniforms.includes('detailGrain'))
+      assert.match(water.shaderPath.fragmentSource, /stays\(\.8\/2\.3,dist\)/)
+      assert.match(water.shaderPath.vertexSource, /marks\(plane\)/)
+      assert.match(water.shaderPath.fragmentSource, /marks\(p\)/)
+      assert.match(spray.material.shaderPath.fragmentSource, /textureSampleLevel\(washMap,washMapSampler,/)
       let pixels
       const upload = map.update.bind(map)
       map.update = (bytes) => {
@@ -290,13 +310,16 @@ test('both water materials consume the spray history after lift cuts, including 
       advance(0.25, 0.8)
       assert.ok(spray.isEnabled())
       const before = { pixels, east: 0, south: 0 }
-      const drops = spray.getVerticesData('launch').slice()
+      assert.equal(spray.getTotalVertices(),4)
+      assert.ok(spray.forcedInstanceCount > 0 && spray.forcedInstanceCount < particles)
+      assert.ok(spray.getVertexBuffer('launch').getIsInstanced())
+      const drops = spray.getVertexBuffer('launch').getData().slice()
       advance(0.75, 0)
       assert.ok(spray.isEnabled())
-      assert.deepEqual(spray.getVerticesData('launch'), drops)
+      assert.deepEqual(spray.getVertexBuffer('launch').getData(), drops)
       const after = { pixels, east: 0, south: 0 }
       close(measure(after).mass / measure(before).mass, Math.exp(-0.5 / 0.49), 0.008)
-      close(measure(after, 1).mass / measure(before, 1).mass, Math.exp(-0.5 / (3 * seas.ocean.foams)), 0.008)
+      close(measure(after, 1).mass / measure(before, 1).mass, Math.exp(-0.5 / (3 * sea.foams)), 0.008)
     } finally {
       ocean.dispose()
       scene.dispose()
@@ -323,4 +346,161 @@ test('Foam from exhaust stays graded, outlives the thrust and lies where the shi
   const left = measure(w, 1)
   assert.ok(left.mass > 0.5 * fresh.mass && Math.abs(left.x) < 1.5)
   assert.ok(w.stir[3] < 0.01)
+})
+
+
+function planing() {
+  // At +X on the equator, the nose points east and starboard is south.
+  const h = Math.SQRT1_2
+  const tick = {
+    setup: { vehicle:'kestrel' },
+    craft: { state: { position_m:[6371000,0,0], fuel_kg:4100 } },
+    air: {
+      environment:{ water:true, speed_m_s:36 },
+      ditching: { speed_m_s:36, side_m_s:0, pitch_rad:.1, bank_rad:0,
+        load:1, draft_m:.6, impact_m_s:0, settled:false, capsized:false },
+    },
+    actuators: { main:0, ventral:0, trim:still, vanes:[0,0] },
+    pose: { attitude_xyzw:[h,h,0,0], jets:still, rcs_kg:0 },
+    systems: { gear:0, switches:{rcs:false} },
+  }
+  return { tick, clearance:2.2, power:0 }
+}
+
+test('the unpowered planing hull pushes spray out from both sides, biased by bank and sideslip', () => {
+  const s = planing(), d = s.tick.air.ditching
+  const [port,right] = emitters(s)
+  assert.equal(port.kind,'hull')
+  assert.equal(right.kind,'hull')
+  assert.ok(port.east<0 && port.south<0 && right.south>0)
+  assert.ok(port.u>0 && port.w<0 && right.u>0 && right.w>0)
+  close(port.force,right.force)
+  d.bank_rad = .12
+  const lowered = emitters(s)
+  assert.ok(lowered[0].force>port.force && lowered[1].force<right.force)
+  close(lowered[0].force+lowered[1].force,port.force+right.force)
+  d.bank_rad = 0
+  d.side_m_s = 1
+  assert.ok(emitters(s)[1].force>right.force)
+  d.side_m_s = 0
+  d.speed_m_s = 3
+  assert.ok(emitters(s)[1].force<.12*right.force)
+  d.speed_m_s = 0
+  assert.deepEqual(emitters(s),[])
+  d.speed_m_s = 36
+  d.draft_m = d.load = 0
+  assert.deepEqual(emitters(s),[])
+  d.draft_m = .6
+  s.tick.air.environment.water = false
+  assert.deepEqual(emitters(s),[])
+})
+
+test('the gear-up wake stays in water coordinates across frame rates and fades after flotation', () => {
+  const s = planing(), hits = emitters(s)
+  function crossing(hz) {
+    const w = new Wash()
+    for (let i=0; i<=hz; i++) w.update(frame(i/hz,[36*i/hz,0]),hits,[])
+    return w
+  }
+  const a = crossing(30), b = crossing(120)
+  assert.ok(a.count>100 && a.count<=particles && a.count===b.count)
+  assert.ok(a.mist && a.active && a.stir[3]===0)
+  for (let i=0; i<a.count*4; i+=4) {
+    assert.ok(a.launch[i+2]*a.impulse[i+2]>0)
+    assert.ok(a.launch[i] < 36*a.launch[i+3])
+  }
+  const before = measure(a,1), fast = measure(b,1)
+  assert.ok(before.mass>10 && before.x>10 && before.x<20)
+  close(before.mass/fast.mass,1,.02)
+  close(before.x,fast.x,.3)
+  close(before.z,0,.001)
+  const air = s.tick.air
+  air.landed = air.ditching.settled = true
+  assert.equal(waterStrike(air,1),undefined)
+  assert.deepEqual(emitters(s),[])
+  const held = a.pixels.slice()
+  a.update(frame(1,[36,0]),[],[])
+  assert.deepEqual(a.pixels,held)
+  for (let time=2; time<=6; time++) a.update(frame(time,[36,0]),emitters(s),[])
+  assert.ok(!a.mist && !a.emitted && measure(a,1).mass>0)
+  close(measure(a,1).mass/before.mass,Math.exp(-5/foamLife),.004)
+  air.landed = air.ditching.settled = false
+  air.crashed = air.ditching.capsized = true
+  air.ditching.impact_m_s = 19
+  assert.deepEqual(waterStrike(air,3),{time:3,speed:19})
+  assert.deepEqual(emitters(s),[])
+  delete air.ditching
+  assert.deepEqual(waterStrike(air,4),{time:4,speed:36})
+  air.environment.water = false
+  assert.equal(waterStrike(air,5),undefined)
+})
+
+test('sparse wake updates clear vacated texels without touching the spray noise channels', () => {
+  const w = new Wash()
+  const pixels = w.pixels
+  for (let k=0; k<pixels.length; k+=4) {
+    pixels[k+2] = k%251
+    pixels[k+3] = k%197
+  }
+  const noise = pixels.slice()
+  const hits = emitters(planing())
+  w.update(frame(0),[],[])
+  w.update(frame(.25),hits,[])
+  const first = measure(w,1)
+  assert.ok(first.mass>1)
+  for (const [time,east,south] of [[.27,47,-56],[.29,-31,28],[.31,0,0]]) {
+    w.update(frame(time,[east,south]),[],[])
+    const left = measure(w,1)
+    close(left.x,first.x,.02)
+    close(left.z,first.z,.02)
+    close(left.mass/first.mass,Math.exp(-(time-.25)/foamLife),.003)
+  }
+  // The old spot leaves the texture without triggering the seek reset.
+  w.update(frame(.33,[300,0]),[],[])
+  assert.equal(measure(w,1).mass+measure(w,0).mass,0)
+  w.update(frame(.35,[302,0]),hits,[])
+  assert.ok(measure(w,1).x>290)
+  for (let k=0; k<pixels.length; k+=4) {
+    if (pixels[k+2]!==noise[k+2] || pixels[k+3]!==noise[k+3]) assert.fail('noise at '+k)
+  }
+})
+
+test('a gliding hull disturbs only the upper water body, with no marks projected onto a lower sea', () => {
+  const s = {...planing(),...frame(0,[76,-28])}
+  const ocean = emitters(s)
+  s.tick.air.environment.pool_m = .84
+  assert.deepEqual(emitters(s),[])
+  assert.deepEqual(inlandEmitters(s,()=>.84),ocean)
+  const marsh = inlandEmitters(s,(_x,z)=>z<-28?.12:0)
+  assert.equal(marsh.length,1)
+  close(marsh[0].force,ocean[0].force*.5)
+  s.tick.air.ditching.settled = true
+  assert.deepEqual(inlandEmitters(s,()=>.84),[])
+})
+
+test('a bank between lift jets takes spray only on the liquid side, at the actual surface height', () => {
+  const s = {...planing(),...frame(0,[119,411]),clearance:7}
+  delete s.tick.air.ditching
+  s.tick.air.environment.water = false
+  s.tick.actuators.ventral = .7
+  const pool = (x,z)=>x>119 && z<411 ? .61:0
+  const hits = inlandEmitters(s,pool)
+  assert.equal(hits.length,1)
+  assert.equal(hits[0].kind,'lift')
+  const w = new Wash(4)
+  const level=(x,z)=>pool(x,z)>0?147+.008*(x-119):undefined
+  for(let i=0;i<=60;i++)w.update({...s,time:i/60},hits,[],[],level)
+  assert.ok(w.mist && w.active && w.count>15)
+  for(let i=0;i<w.count*4;i+=4){
+    const x=w.launch[i]+w.originX, z=w.launch[i+2]+w.originZ
+    assert.ok(pool(x,z)>0)
+    close(w.launch[i+1],level(x,z),.0001)
+  }
+  const foam = measure(w,1)
+  assert.ok(foam.x>119 && foam.z<411)
+  w.restart()
+  w.update(s,[],[],[],level)
+  assert.equal(w.count,0)
+  assert.equal(w.active,false)
+  assert.equal(measure(w,1).mass,0)
 })

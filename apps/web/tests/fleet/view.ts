@@ -1,7 +1,7 @@
 // Plays what a pilot was told about a real fight between ships, frame by frame.
 //   cargo run --release -p gravity-universe --features physical --example skirmish -- DIRECTORY
 //   node scripts/fleet.mjs DIRECTORY
-import { Engine } from '@babylonjs/core/Engines/engine'
+import { startGPU } from '../../src/gpu/device.ts'
 import { Scene } from '@babylonjs/core/scene'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -10,9 +10,7 @@ import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight'
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline'
 import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
-import { Effect } from '@babylonjs/core/Materials/effect'
+import { fleetSky } from './sky.ts'
 import { sizeDelimitedDecodeStream } from '../../../host/node_modules/@bufbuild/protobuf/dist/esm/wire/index.js'
 import { FrameSchema, type Frame } from '../../../host/sdk/generated/session_pb.js'
 import { project } from '../../../host/sdk/flight.js'
@@ -22,7 +20,11 @@ import type { Triple } from '../../src/fleet/design'
 import type { Body } from '../../src/fleet/bodies'
 
 const canvas = document.querySelector('canvas')!
-const engine = new Engine(canvas, true, { preserveDrawingBuffer: true })
+const engine = await startGPU(canvas, { flight: true })
+engine._device.addEventListener('uncapturederror', event => console.error(event.error.message))
+void engine._device.lost.then(info => {
+  if (info.reason !== 'destroyed') console.error('Fleet WebGPU device lost', info.message)
+})
 const scene = new Scene(engine)
 scene.useRightHandedSystem = true
 scene.clearColor = new Color4(0, 0, 0, 1)
@@ -37,42 +39,7 @@ shine.intensity = 0.55
 shine.diffuse = new Color3(0.5, 0.62, 0.85)
 shine.groundColor = new Color3(0.05, 0.05, 0.07)
 
-Effect.ShadersStore.skyVertexShader = `precision highp float;attribute vec3 position;
-uniform mat4 viewProjection;uniform vec3 eye;varying vec3 way;
-void main(){way=position;gl_Position=viewProjection*vec4(position+eye,1.);gl_Position.z=gl_Position.w*.99999;}`
-Effect.ShadersStore.skyFragmentShader = `precision highp float;varying vec3 way;
-float h(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
-float n(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
- return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
- mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1)),f.x),f.y),f.z);}
-void main(){vec3 d=normalize(way);vec3 c=vec3(0.);
- vec3 g=d*170.;vec3 i=floor(g);float s=h(i);
- if(s>.985){float r=length(fract(g)-.5);c+=vec3(.75,.85,1.)*smoothstep(.22,.0,r)*pow(h(i+9.),3.)*1.6;}
- float band=exp(-pow(dot(d,normalize(vec3(.3,.8,.5))),2.)*9.);
- c+=vec3(.012,.014,.022)*band*(.3+n(d*5.)*1.2);
- // The planet below.
- vec3 down=normalize(vec3(-.15,-1.,-.35));float a=acos(clamp(dot(d,down),-1.,1.)),R=.98;
- vec3 light=normalize(vec3(.55,.62,.56));
- if(a<R){float k=sin(a)/sin(R);vec3 side=normalize(d-down*dot(d,down));
-  vec3 m=normalize(side*k-down*sqrt(max(0.,1.-k*k)));
-  float t=n(m*7.)*.45+n(m*17.)*.27+n(m*45.)*.16+n(m*120.)*.12;
-  float cloud=smoothstep(.48,.7,n(m*5.+t*2.)*.5+n(m*23.+t*4.)*.28+n(m*70.)*.14+n(m*190.)*.08);
-  vec3 land=mix(vec3(.02,.05,.1),mix(vec3(.12,.1,.06),vec3(.2,.17,.12),t),smoothstep(.46,.54,t));
-  vec3 q=mix(land,vec3(.62),cloud*.8);float lit=max(0.,dot(m,light));
-  c=q*lit*.7+vec3(.1,.25,.55)*pow(k,6.)*(.04+lit)*.55;}
- else c+=vec3(.12,.3,.7)*exp(-(a-R)*42.)*.35;
- gl_FragColor=vec4(pow(c,vec3(1.)),1.);}`
-const sky = CreateSphere('sky', { diameter: 100, segments: 24 }, scene)
-sky.alwaysSelectAsActiveMesh = true
-const heaven = new ShaderMaterial('sky', scene, 'sky', {
-  attributes: ['position'],
-  uniforms: ['viewProjection', 'eye'],
-})
-heaven.backFaceCulling = false
-heaven.disableDepthWrite = true
-heaven.onBindObservable.add(() => heaven.getEffect().setVector3('eye', camera.globalPosition))
-sky.material = heaven
-sky.renderingGroupId = 0
+fleetSky(scene)
 
 const film = new DefaultRenderingPipeline('film', true, scene, [camera])
 film.samples = 4
@@ -124,6 +91,23 @@ function seek(seconds: number) {
   }
   return atUs
 }
+/** Submit complete frames and wait for a browser paint before taking a
+ * screenshot or releasing the posed fleet. No retained canvas is assumed. */
+async function present() {
+  const repaint = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  await scene.whenReadyAsync()
+  for (let i = 0; i < 3; i++) {
+    await repaint()
+    engine.beginFrame()
+    try {
+      scene.render()
+    } finally {
+      engine.endFrame()
+    }
+  }
+  await engine._device.queue.onSubmittedWorkDone()
+  await repaint()
+}
 /** Looks at a moment. `at` is a place in the scene, or the number of a design to follow. */
 async function show(seconds: number, from: Triple, at: Triple, fov = 0.7) {
   const atUs = seek(seconds)
@@ -131,8 +115,7 @@ async function show(seconds: number, from: Triple, at: Triple, fov = 0.7) {
   camera.position.set(...from)
   camera.fov = fov
   camera.setTarget(new Vector3(...at))
-  await scene.whenReadyAsync()
-  for (let i = 0; i < 3; i++) scene.render()
+  await present()
 }
 /** The same ship in a row, worn from 0 to 1. Not from the record: it shows what each level looks like. */
 async function grades(design: number, char: boolean, from: Triple, at: Triple, gap: number) {
@@ -158,8 +141,7 @@ async function grades(design: number, char: boolean, from: Triple, at: Triple, g
   camera.position.set(...from)
   camera.fov = 0.6
   camera.setTarget(new Vector3(...at))
-  await scene.whenReadyAsync()
-  for (let i = 0; i < 3; i++) scene.render()
+  await present()
   fleet.forget()
 }
 function places(seconds: number) {

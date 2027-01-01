@@ -3,20 +3,37 @@
 import type {Tick,Triple} from '../simulation/schema'
 import {add,body,clamp,dot,local,mag,scale,sub,surfaceVelocity,unit} from '../simulation/frames'
 import {clear,legible} from './reader'
+import {diameter,horizon} from './horizon.ts'
 
 const tau=2*Math.PI, rad=Math.PI/180
 type Icon='velocity'|'retro'|'target'|'node'
+
+// Keep the engraved grid in local up, north and east coordinates. Only
+// the projection changes during a roll. Each curve includes both ends.
+function curve(n:number,latitude:(i:number)=>number,longitude:(i:number)=>number){
+ const points=new Float64Array((n+1)*3)
+ for(let i=0;i<=n;i++){
+   const lat=latitude(i),theta=longitude(i)
+   points[3*i]=Math.sin(lat)
+   points[3*i+1]=Math.cos(lat)*Math.cos(theta)
+   points[3*i+2]=Math.cos(lat)*Math.sin(theta)
+ }
+ return points
+}
+
 export function instrument(canvas:HTMLCanvasElement,glass=false){
  const ctx=canvas.getContext('2d')!
  const globe=document.createElement('canvas')
- globe.width=globe.height=272
+ globe.width=globe.height=diameter
  const face=globe.getContext('2d')!
- const pixels=face.createImageData(272,272)
- const depths=new Float32Array(272*272)
- for(let i=0;i<depths.length;i++){
-   const x=(i%272-135.5)/136,y=(135.5-Math.floor(i/272))/136
-   depths[i]=Math.sqrt(Math.max(0,1-x*x-y*y))
- }
+ const pixels=face.createImageData(diameter,diameter)
+ const shade=horizon(pixels.data,glass)
+ const meridians=new Map<number,Float64Array>(),parallels=new Map<number,Float64Array>()
+ const steps=glass?56:48
+ for(let lon=0;lon<360;lon+=glass?45:15)
+   meridians.set(lon,curve(steps,i=>-Math.PI/2+i*Math.PI/steps,()=>lon*rad))
+ for(let lat=glass?-75:-80;lat<90;lat+=glass?15:10)
+   parallels.set(lat,curve(120,()=>lat*rad,i=>i*tau/120))
  canvas.width=600;canvas.height=456
  ctx.scale(2,2);ctx.translate(150,116)
  const c=ctx,R=77,plain=clear()
@@ -38,27 +55,7 @@ export function instrument(canvas:HTMLCanvasElement,glass=false){
   c.clearRect(-150,-116,300,228)
   if(!glass){c.beginPath();c.arc(0,0,90,0,tau);c.fillStyle='#03090ff2';c.fill()}
   const [ux,uy,uz]=project(up)
-  for(let i=0;i<depths.length;i++){
-   const z=depths[i]
-   if(!z)continue
-   const x=(i%272-135.5)/136,y=(Math.floor(i/272)-135.5)/136
-   const alt=ux*x+uy*y+uz*z
-   const lum=.42+.56*z-.16*y-.055*x
-   const o=i*4,d=pixels.data
-   if(glass){
-     // At cockpit size, a change of material is easier to read than a second
-     // palette. The hatched side is always below the local horizon.
-     const hatch=alt<0&&((i%272)+Math.floor(i/272))%24<3
-     d[o]=hatch?53:alt<0?16:7
-     d[o+1]=hatch?87:alt<0?31:16
-     d[o+2]=hatch?91:alt<0?34:21
-   }else if(alt>=0){
-    d[o]=lum*(23+18*alt);d[o+1]=lum*(94+6*alt);d[o+2]=lum*(134+14*alt)
-   }else{
-    d[o]=lum*(131+33*alt);d[o+1]=lum*(68+17*alt);d[o+2]=lum*39
-   }
-   d[o+3]=255
-  }
+  shade(ux,uy,uz)
   face.putImageData(pixels,0,0)
   c.save()
   c.beginPath();c.arc(0,0,R,0,tau);c.clip()
@@ -66,12 +63,15 @@ export function instrument(canvas:HTMLCanvasElement,glass=false){
   function latLon(lat:number,theta:number){
     return add(scale(up,Math.sin(lat)),add(scale(north,Math.cos(lat)*Math.cos(theta)),scale(east,Math.cos(lat)*Math.sin(theta))))
   }
-  function grid(count:number,at:(i:number)=>Triple,color:string,w:number) {
+  function grid(points:Float64Array,color:string,w:number) {
    c.beginPath()
    let open=false
-   for(let i=0;i<=count;i++){
-     const [x,y,z]=project(at(i))
-     if(z<-.001){open=false;continue}
+   const p:Triple=[0,0,0]
+   for(let i=0;i<points.length;i+=3){
+     const u=points[i],n=points[i+1],e=points[i+2]
+     for(let j=0;j<3;j++)p[j]=up[j]*u+(north[j]*n+east[j]*e)
+     if(dot(nose,p)<-.001){open=false;continue}
+     const x=dot(right,p),y=-dot(roof,p)
      if(open)c.lineTo(x*R,y*R);else c.moveTo(x*R,y*R)
      open=true
    }
@@ -80,13 +80,13 @@ export function instrument(canvas:HTMLCanvasElement,glass=false){
   if(glass){
     // A wire gyro. Broken parallels denote negative pitch. Keep heading
     // inscriptions and linework clear of the velocity and target marks.
-    for(let lon=0;lon<360;lon+=45){
-      grid(56,i=>latLon(-Math.PI/2+i*Math.PI/56,lon*rad),lon%90?'#60939570':'#78aaac96',lon%90?1.15:1.55)
+    for(const [lon,points] of meridians){
+      grid(points,lon%90?'#60939570':'#78aaac96',lon%90?1.15:1.55)
     }
-    for(let lat=-75;lat<=75;lat+=15){
+    for(const [lat,points] of parallels){
       const horizon=lat===0
       if(lat<0)c.setLineDash([5.6,4.2])
-      grid(120,i=>latLon(lat*rad,i*tau/120),horizon?'#bbdedb':lat%30?'#699b9b8a':'#8dbab8c0',horizon?2.18:lat%30?1.15:1.55)
+      grid(points,horizon?'#bbdedb':lat%30?'#699b9b8a':'#8dbab8c0',horizon?2.18:lat%30?1.15:1.55)
       c.setLineDash([])
     }
     for(let lon=0;lon<360;lon+=30){
@@ -100,11 +100,11 @@ export function instrument(canvas:HTMLCanvasElement,glass=false){
       c.restore()
     }
   }else{
-  for(let lon=0;lon<360;lon+=15){
-   grid(48,i=>latLon(-Math.PI/2+i*Math.PI/48,lon*rad),lon%90?'#e6f6ff38':'#e7f8ff8a',lon%90?.46:.85)
+  for(const [lon,points] of meridians){
+   grid(points,lon%90?'#e6f6ff38':'#e7f8ff8a',lon%90?.46:.85)
   }
-  for(let lat=-80;lat<=80;lat+=10){
-   grid(120,i=>latLon(lat*rad,i*tau/120),lat===0?'#fff9e8':lat%30?'#e4f7ff4c':'#eaf7ff99',lat===0?1.8:lat%30?.58:1)
+  for(const [lat,points] of parallels){
+   grid(points,lat===0?'#fff9e8':lat%30?'#e4f7ff4c':'#eaf7ff99',lat===0?1.8:lat%30?.58:1)
   }
   for(let lon=0;lon<360;lon+=30){
    for(let lat=-60;lat<=60;lat+=30){

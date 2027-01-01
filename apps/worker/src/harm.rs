@@ -37,6 +37,19 @@ const NOSE: usize = 0;
 const POD: usize = 2;
 const DRIVE: usize = 3;
 
+/// What an attached part does. Any number of parallel engine banks can
+/// contribute to propulsion. A fairing can be lost without losing the
+/// pressure vessel inside it. Untagged designs retain geometric stations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum System {
+    Hull,
+    Cockpit,
+    Tank,
+    Engine,
+    Fairing,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Level {
@@ -70,6 +83,10 @@ pub(crate) struct Mark {
     /// Points into the hull.
     pub way: Vec3,
     pub size_m: f64,
+    /// Local closing speed at the instant the scar was made. Older
+    /// checkpoints retain their shape without replaying the impact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_m_s: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -78,6 +95,9 @@ struct Piece {
     /// Normal and area of each outer face.
     faces: Vec<(Vec3, f64)>,
     node: usize,
+    system: Option<System>,
+    release: Option<f64>,
+    thrust: f64,
     /// Of the mass of the craft.
     share: f64,
     /// Part of the body. Wings and fins can break without taking the node along.
@@ -94,6 +114,10 @@ pub(crate) struct Shape {
     pub foil: bool,
     /// The part that it hangs on. Without it, parts are joined where they touch.
     pub on: Option<usize>,
+    pub system: Option<System>,
+    pub mass_share: Option<f64>,
+    pub release_j_kg: Option<f64>,
+    pub thrust_share: Option<f64>,
 }
 
 /// What the parts of a craft are and how they hang together.
@@ -101,6 +125,22 @@ pub(crate) struct Shape {
 pub(crate) struct Frame {
     pieces: Vec<Piece>,
     joints: Vec<[usize; 2]>,
+    engines: f64,
+}
+
+impl Piece {
+    /// Vital system whose failure this part can cause, independent of the
+    /// longitudinal zone from which it receives heat and pressure loads.
+    fn service(&self) -> Option<usize> {
+        match self.system {
+            Some(System::Hull) => Some(NOSE),
+            Some(System::Cockpit) => Some(1),
+            Some(System::Tank) => Some(POD),
+            Some(System::Engine) => Some(DRIVE),
+            Some(System::Fairing) => None,
+            None => self.body.then_some(self.node),
+        }
+    }
 }
 
 /// The load on each part during one step.
@@ -129,10 +169,13 @@ pub(crate) struct Blow {
     pub support_m: f64,
 }
 
-/// A tree or a rock that one part ran into.
+/// A physical strike in the axes of the struck craft.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Hit {
+    /// Time within the step. Older callers report end-of-step blows.
+    #[serde(default)]
+    pub fraction: Option<f64>,
     pub part: usize,
     pub at_m: Vec3,
     /// Points into the craft.
@@ -150,6 +193,7 @@ impl Hit {
     pub fn check(&self, frame: &Frame) -> Result<(), String> {
         let numbers = [self.speed_m_s, self.energy_j, self.width_m];
         if self.part < frame.pieces.len()
+            && self.fraction.is_none_or(|f| (0.0..=1.).contains(&f))
             && self.at_m.iter().all(|v| v.is_finite())
             && (self.normal.norm() - 1.).abs() < 1e-3
             && numbers.iter().all(|v| v.is_finite() && *v >= 0.)
@@ -177,6 +221,7 @@ impl Default for Frame {
                 .map(piece)
                 .collect(),
             joints: vec![[0, 1], [1, 2], [2, 3]],
+            engines: 0.,
         }
     }
 }
@@ -188,25 +233,45 @@ impl Frame {
         let along = (front - rear).normalize();
         let mut pieces: Vec<Piece> = parts
             .into_iter()
-            .map(|Shape { points_m, foil, on }| {
-                let middle = points_m.iter().sum::<Vec3>() / points_m.len() as f64;
-                let at = (middle - rear).dot(&along) / hull.length_m();
-                Piece {
-                    node: DRIVE - CUTS.iter().filter(|c| at > **c).count(),
-                    points_m,
-                    body: !foil,
-                    stem: on,
-                    ..Piece::default()
-                }
-            })
+            .map(
+                |Shape {
+                     points_m,
+                     foil,
+                     on,
+                     system,
+                     mass_share,
+                     release_j_kg,
+                     thrust_share,
+                 }| {
+                    let middle = points_m.iter().sum::<Vec3>() / points_m.len() as f64;
+                    let at = (middle - rear).dot(&along) / hull.length_m();
+                    Piece {
+                        node: DRIVE - CUTS.iter().filter(|c| at > **c).count(),
+                        points_m,
+                        system,
+                        release: release_j_kg.map(|energy| energy / BREAKS_J_KG),
+                        thrust: thrust_share.unwrap_or(1.),
+                        share: mass_share.unwrap_or_default(),
+                        body: !foil,
+                        stem: on,
+                        ..Piece::default()
+                    }
+                },
+            )
             .collect();
         for p in hull.patches().iter().filter(|p| p.covers.is_empty()) {
             pieces[p.part].faces.push((p.normal, p.area_m2));
         }
-        let area = |p: &Piece| p.faces.iter().map(|f| f.1).sum::<f64>().max(0.01);
-        let total: f64 = pieces.iter().map(area).sum();
+        let mass = |p: &Piece| {
+            if p.share > 0. {
+                p.share
+            } else {
+                p.faces.iter().map(|f| f.1).sum::<f64>().max(0.01)
+            }
+        };
+        let total: f64 = pieces.iter().map(mass).sum();
         for p in &mut pieces {
-            p.share = area(p) / total;
+            p.share = mass(p) / total;
         }
         for p in pieces.iter_mut().filter(|p| !p.body) {
             let widest = p.faces.iter().max_by(|a, b| a.1.total_cmp(&b.1));
@@ -226,11 +291,60 @@ impl Frame {
                 pieces[i].stem = way[..at].iter().find(on).copied();
             }
         }
-        Self { pieces, joints }
+        let engines = pieces
+            .iter()
+            .filter(|p| p.system == Some(System::Engine))
+            .map(|p| p.thrust)
+            .sum();
+        Self {
+            pieces,
+            joints,
+            engines,
+        }
+    }
+
+    pub fn powered(&self) -> bool {
+        self.engines > 0.
     }
 
     pub fn count(&self) -> usize {
         self.pieces.len()
+    }
+
+    pub(crate) fn mass_share(&self, i: usize) -> f64 {
+        self.pieces[i].share
+    }
+
+    pub(crate) fn points(&self, i: usize) -> &[Vec3] {
+        &self.pieces[i].points_m
+    }
+
+    /// Energy absorbed before a foil lets go of its mount. A previously
+    /// bent foil can first straighten under a blow from the other side.
+    /// Keep the physical impulse and the damage decision on the same
+    /// threshold, including the case where material fails before the joint.
+    pub(crate) fn break_j(
+        &self,
+        part: usize,
+        level: Level,
+        normal: Vec3,
+        dry_kg: f64,
+    ) -> Option<f64> {
+        let p = self.pieces.get(part)?;
+        if level.away != 0 {
+            return None;
+        }
+        let strength = p.release.unwrap_or(1.);
+        if p.body {
+            return p
+                .release
+                .map(|_| (strength - level.damage).max(0.) * p.share * dry_kg * BREAKS_J_KG);
+        }
+        let projection = level.bend.dot(&yields(p, normal));
+        let remaining = SNAPS * SNAPS - level.bend.norm_squared();
+        let angle = (projection * projection + remaining).max(0.).sqrt() - projection;
+        let reserve = (angle / FOLDS).min(strength - level.damage).max(0.);
+        Some(reserve * p.share * dry_kg * BREAKS_J_KG)
     }
 
     /// Without the shape of the hull there is nothing that could come off.
@@ -354,7 +468,7 @@ impl Harm {
         reserve: [f64; NODES],
     ) -> Result<Self, String> {
         let old = |p: &Piece| Level {
-            damage: if p.body { 1. - reserve[p.node] } else { 0. },
+            damage: p.service().map_or(0., |system| 1. - reserve[system]),
             ..Level::default()
         };
         let parts = match parts {
@@ -378,6 +492,7 @@ impl Harm {
                     && near(&m.at_m, 200.)
                     && near(&m.way, 1.001)
                     && (0. ..=3.).contains(&m.size_m)
+                    && m.speed_m_s.is_none_or(|v| v.is_finite() && v >= 0.)
             })
         {
             return Err("invalid part damage or marks".into());
@@ -395,15 +510,44 @@ impl Harm {
     /// Strength left in each node.
     pub fn reserve(&self, frame: &Frame) -> [f64; NODES] {
         let mut left = [1.; NODES];
-        for (p, level) in frame.pieces.iter().zip(&self.parts).filter(|x| x.0.body) {
+        let mut thrust = 0.;
+        for (p, level) in frame.pieces.iter().zip(&self.parts) {
+            let Some(system) = p.service() else {
+                continue;
+            };
             let own = if level.away > 0 {
                 0.
             } else {
                 1. - level.damage
             };
-            left[p.node] = f64::min(left[p.node], own);
+            if p.system == Some(System::Engine) {
+                thrust += own * p.thrust;
+            } else if system != DRIVE || !frame.powered() {
+                left[system] = f64::min(left[system], own);
+            }
+        }
+        if frame.powered() {
+            left[DRIVE] = (thrust / frame.engines).clamp(0., 1.);
         }
         left
+    }
+
+    /// A breach may detach other critical systems at the same instant.
+    /// Name the destroyed system before an intact one left on the far side
+    /// of the fracture. This remains recoverable after a checkpoint load.
+    pub fn breach(&self, frame: &Frame) -> Option<System> {
+        frame.pieces.iter().zip(&self.parts).find_map(|(p, l)| {
+            if l.damage >= 1.
+                && matches!(
+                    p.system,
+                    Some(System::Cockpit | System::Tank | System::Hull)
+                )
+            {
+                p.system
+            } else {
+                None
+            }
+        })
     }
 
     /// Share of the mass of the craft that is gone.
@@ -417,24 +561,36 @@ impl Harm {
     fn part(&mut self, frame: &Frame) {
         let list = &self.parts;
         let held = |i: usize| list[i].away == 0 && list[i].damage < 1.;
-        let broken = |i: usize| list[i].away == 0 && (list[i].damage >= 1. || list[i].snapped());
+        let severed = |i: usize| {
+            list[i].snapped() || frame.pieces[i].release.is_some_and(|w| list[i].damage >= w)
+        };
+        let broken = |i: usize| list[i].away == 0 && (list[i].damage >= 1. || severed(i));
         if frame.is_plain() || !(0..list.len()).any(broken) {
             return;
         }
         let mass = |g: &[usize]| g.iter().map(|&i| frame.pieces[i].share).sum::<f64>();
         // A snapped foil keeps what hangs on it.
-        let lets = |i: usize, j: usize| list[i].snapped() && frame.pieces[j].stem != Some(i);
+        let lets = |i: usize, j: usize| severed(i) && frame.pieces[j].stem != Some(i);
         let joints = frame.joints.iter().copied();
         let joints: Vec<_> = joints
             .filter(|&[a, b]| !lets(a, b) && !lets(b, a))
             .collect();
         let mut pieces = groups(list.len(), &joints, held);
-        let kept = match heaviest(pieces.iter().map(|g| mass(g))) {
+        // Keep following the crew compartment, even when the fuel or
+        // cargo module that sheared off outweighs it.
+        let crew = pieces.iter().position(|g| {
+            g.iter()
+                .any(|&i| frame.pieces[i].system == Some(System::Cockpit))
+        });
+        let kept = match crew.or_else(|| heaviest(pieces.iter().map(|g| mass(g)))) {
             Some(i) => pieces.remove(i),
             // Nothing is sound. One part still stands for the craft.
             None => {
                 let rest: Vec<usize> = (0..list.len()).filter(|&i| list[i].away == 0).collect();
-                let most = heaviest(rest.iter().map(|&i| mass(&[i])));
+                let most = rest
+                    .iter()
+                    .position(|&i| frame.pieces[i].system == Some(System::Cockpit))
+                    .or_else(|| heaviest(rest.iter().map(|&i| mass(&[i]))));
                 most.map(|i| vec![rest[i]]).unwrap_or_default()
             }
         };
@@ -507,6 +663,7 @@ impl Harm {
                         at_m,
                         way: up,
                         size_m,
+                        speed_m_s: Some(blow.speed_m_s),
                     });
                 }
             }
@@ -540,8 +697,17 @@ impl Harm {
             return;
         }
         let before = self.parts[hit.part].damage;
-        let severity = hit.energy_j / (dry_kg * BREAKS_J_KG);
+        // Once a joint lets go, the rest of the impulse goes with the
+        // departing part. It cannot tear through unrelated sound panels.
+        let capacity = frame.break_j(hit.part, self.parts[hit.part], hit.normal, dry_kg);
+        let work = hit.energy_j.min(capacity.unwrap_or(f64::INFINITY));
+        let severity = work / (dry_kg * BREAKS_J_KG);
         self.take(frame, hit.part, severity, hit.normal);
+        if capacity.is_some_and(|limit| hit.energy_j >= limit) && !self.parts[hit.part].snapped() {
+            // Material rather than bending was the limiting factor. Round
+            // the exact edge back to one after converting joules to shares.
+            self.parts[hit.part].damage = frame.pieces[hit.part].release.unwrap_or(1.).max(before);
+        }
         // A touch that harms nothing leaves the older marks alone.
         if self.parts[hit.part].damage - before > 0.02 {
             if self.marks.len() == MARKS {
@@ -552,6 +718,7 @@ impl Harm {
                 at_m: hit.at_m,
                 way: hit.normal,
                 size_m: (0.4 + hit.width_m).min(2.4),
+                speed_m_s: Some(hit.speed_m_s),
             });
         }
         self.part(frame);

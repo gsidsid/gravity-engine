@@ -1,14 +1,24 @@
+import type { Node } from '@babylonjs/core/node'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 
 // The pilot lens clears the bow before the exterior enters the frustum.
 // Keep all opaque pieces intact, including at the tip of the nose. The
 // exhaust, lamps and wash still use the fractional level for intensity.
-export const coverageGLSL = String.raw`
-uniform float hullReveal;
-void testHullCoverage(){
-  if(hullReveal<=0.)discard;
-}`
+export const coverage = /* wgsl */ `
+uniform hullReveal: f32;
+fn testHullCoverage() {
+  if (uniforms.hullReveal<=0.) { discard; }
+}
+`
+
+// Detached parts keep their own temporal owner even while the pilot
+// hides the intact hull, and no longer draw from its electrical bus.
+export const looseFrames = new WeakMap<Node, number>()
+/** Actual flow at the three drive exits in thrusters/layout order. */
+export const driveLevels = new WeakMap<Node, readonly number[]>()
+/** Separate flaps can overlap their parent foils in body coordinates. */
+export const hinges = new WeakMap<Node, number>()
 
 type State = { level: number; materials: Set<ShaderMaterial> }
 const state = new WeakMap<TransformNode, State>()

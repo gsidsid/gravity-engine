@@ -6,14 +6,24 @@
   color:var(--muted);font:.76rem/1.4 var(--mono);letter-spacing:0;padding:.45rem 0;
 }
 .camera-report summary::-webkit-details-marker {display:none}
+.camera-report summary span {padding-left:.55rem;margin-left:.2rem;border-left:1px solid var(--line)}
 .camera-report summary:is(:focus-visible,:hover),.camera-report[open] summary {color:var(--blue)}
 .camera-report summary:focus-visible {outline:2px solid currentColor;outline-offset:3px}
 .camera-report section {
-  position:absolute;right:0;top:calc(100% + .65rem);width:min(25rem,100%);max-height:72vh;overflow:auto;
+  position:absolute;right:0;top:calc(100% + .65rem);width:min(25rem,100%);max-height:80vh;overflow:auto;
   background:#091625;color:#f4f8fc;border:1px solid #34526c;box-shadow:0 18px 65px #0009;
   border-radius:.8rem;padding:1.2rem;user-select:text;overscroll-behavior:contain;outline:none;
 }
 .camera-report h2 {font-size:1.05rem;letter-spacing:-.02em;margin:0}
+.world-panel .camera-report .flight-rate {
+  width:100%;min-height:2.75rem;justify-content:space-between;margin:.75rem 0 0;
+  background:#122336;border:1px solid var(--line);border-radius:.45rem;padding:.55rem .75rem;
+  color:#f1f6fc;font:500 .88rem/1.4 system-ui,sans-serif;text-align:left
+}
+.flight-rate span {flex:none;display:flex;width:2.1rem;padding:.18rem;border:1px solid #8193a6;border-radius:2rem}
+.flight-rate span::after {content:"";border-radius:50%;background:#b9c6d3;width:.82rem;height:.82rem}
+.flight-rate[aria-checked=true] span {justify-content:flex-end;border-color:var(--blue);background:var(--blue)}
+.flight-rate[aria-checked=true] span::after {background:#092437}
 .camera-report p,.camera-report small {display:block;color:var(--muted);font-size:.8rem;line-height:1.5;margin:.45rem 0 0;overflow-wrap:anywhere}
 .camera-report dl {
   margin:.85rem 0;display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:.42rem .8rem;

@@ -1,5 +1,7 @@
+import { contactAttributes, contactStride } from '../renderer/contactStreams.ts'
 import { field, type PortTheme } from './reserve.ts'
 import { backing, formation } from './formation.ts'
+import { contactRows } from './contactRows.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 
 // Clip the render triangles, not the height survey. A z-bias flips under
@@ -82,9 +84,12 @@ function neighbourhood(all:Cut[]){
     return local
   }
 }
-export function excavate({vertices,indices}:Grid,all:Cut[]){
+export function excavate(grid:Grid,all:Cut[]){
+  return clip(grid,all)
+}
+function clip({vertices,indices}:Grid,all:Cut[],rows?:ReturnType<typeof contactRows>){
   if(!all.length||!indices.length)return
-  const nearby=all.length>24&&indices.length>3072 ? neighbourhood(all) : undefined
+  const nearby=!rows&&all.length>24&&indices.length>3072 ? neighbourhood(all) : undefined
   const points=vertices.position.data
   const N=points.length/3
   const xz:number[]=[]
@@ -111,6 +116,17 @@ export function excavate({vertices,indices}:Grid,all:Cut[]){
       let part=poly
       for(const [a,b,d] of cut.planes){
         if(part.length<3)return
+        if(rows){
+          // A residual polygon often passes many planes of a round pad
+          // unchanged. Only a crossing needs two new arrays of vertices.
+          const outside=a*x(part[0])+b*z(part[0])-d>0
+          let p=1
+          while(p<part.length&&(a*x(part[p])+b*z(part[p])-d>0)===outside)p++
+          if(p===part.length){
+            if(outside){keep(cuts,part,c+1,w,e,n,s);return}
+            continue
+          }
+        }
         const out:number[]=[],inside:number[]=[]
         let i=part[part.length-1],r=a*x(i)+b*z(i)-d
         for(const j of part){
@@ -135,8 +151,9 @@ export function excavate({vertices,indices}:Grid,all:Cut[]){
       if(Math.abs(area)>1e-7)draw.push(i,j,p)
     }
   }
-  let changed=false
-  for(let k=0;k<indices.length;k+=3){
+  const ordered=rows?.(all,draw,keep)
+  let changed=!!ordered
+  if(!ordered)for(let k=0;k<indices.length;k+=3){
     const i=indices[k],j=indices[k+1],l=indices[k+2]
     const w=Math.min(x(i),x(j),x(l)), e=Math.max(x(i),x(j),x(l))
     const n=Math.min(z(i),z(j),z(l)), s=Math.max(z(i),z(j),z(l))
@@ -166,77 +183,36 @@ export function excavate({vertices,indices}:Grid,all:Cut[]){
     }
     columns[key]=dest
   }
-  return {indices:Uint32Array.from(draw),columns}
+  return {indices:ordered??Uint32Array.from(draw),columns,cutsAt}
 }
 
-// The legacy survey and close contact patch are authored as float grids.
-// Cut these before upload, never by walking the scene. Streamed grids already
-// cut their own holes before packing attributes and may have no CPU positions.
-type Authored = Record<'position'|'normal'|'climate'|'grass'|'mineral'|'earth'|'state'|'burnt'|'uv',Float32Array>
-// A whole window often has no lava and no arid cover. Only the last
-// upload tells us what is in the buffer, since refine refills its CPU copy
-// in place. Check the bits so even a -0 or the smallest weight is retained.
-const emptyCover=new WeakSet<object>()
-function empty(data:Float32Array){
-  const words=new Uint32Array(data.buffer,data.byteOffset,data.length)
-  for(let i=0;i<words.length;i+=4)
-    if(words[i]|words[i+1]|words[i+2]|words[i+3])return false
-  return true
+/** Excavate only the positional survey. Its ordered splits also describe
+ * the material intersections, including a cut through a previous cut. */
+export function contactCut(position: Float32Array, indices: Uint32Array, cuts?: Cut[]) {
+  const end = position.length - 3
+  if (cuts?.some(c => meets(c,position[0],position[end],position[2],position[end+2])))
+    return clip({ vertices: { position: { data: position, width: 3 } }, indices }, cuts, contactRows(position,indices))
 }
-export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cuts?:Cut[],moving=false,unchanged?:Readonly<Record<string,boolean>>){
-  const four=(data:Float32Array)=>({data,width:4})
-  const vertices={
-    position:{data:source.position,width:3},
-    normal:{data:source.normal,width:3},
-    climate:four(source.climate),pasture:four(source.grass),arid:four(source.mineral),
-    earth:four(source.earth),state:four(source.state),burnt:four(source.burnt),
-    uv:{data:source.uv,width:2},
+
+/** A static chart has already been authored by the worker. Clip its
+ * positions and material bands once, using the same layout as local land. */
+type Authored = Record<'position'|'normal'|'climate'|'grass'|'mineral'|'earth'|'state'|'burnt'|'uv',Float32Array>
+export function bindSurface(mesh: Mesh, source: Authored & { indices: Uint32Array }, cuts?: Cut[]) {
+  const fields = ['normal','uv','climate','grass','mineral','earth','state','burnt'] as const
+  const vertices: Surface = { position: { data: source.position, width: 3 } }
+  for (const kind of fields) vertices[kind] = {
+    data: source[kind], width: kind === 'normal' ? 3 : kind === 'uv' ? 2 : 4,
   }
-  // A moving contact grid has increasing east and south axes. Most passes
-  // over a port miss every pit: reject the whole grid before its triangles.
-  const p=source.position, end=p.length-3
-  const near=cuts?.length&&(!moving||cuts.some(c=>meets(c,p[0],p[end],p[2],p[end+2])))
-  const cut=near?excavate({vertices,indices:source.indices},cuts):undefined
-  // Only an unchanged grid shares topology. Keep buffers and VAOs across
-  // samples, update spatial bounds and retain CPU copies for context restore.
-  const dynamic=moving&&!cut
-  const geometry=mesh.geometry
-  if(dynamic&&geometry&&!geometry.onGeometryUpdated&&mesh.getIndices()===source.indices&&mesh.isVertexBufferUpdatable('position')){
-    // Mesh.updateVerticesData invalidates the layout of every attribute.
-    // Here all layouts are identical; just replace the underlying samples.
-    for(const [kind,{data}] of Object.entries(vertices)){
-      const buffer=mesh.getVertexBuffer(kind)!
-      // A proof belongs to this exact CPU array. A replacement or a
-      // buffer missing its context-restore data needs the ordinary write.
-      if(unchanged?.[kind]&&buffer.getData()===data)continue
-      if(kind==='burnt'||kind==='arid'||kind==='pasture'){
-        if(empty(data)){
-          if(emptyCover.has(buffer)&&buffer.getData()===data)continue
-          emptyCover.add(buffer)
-        }else emptyCover.delete(buffer)
-      }
-      buffer.update(data)
-    }
-    geometry._resetPointsArrayCache()
-    if(!geometry.boundingBias&&!mesh.getBoundingInfo().isLocked){
-      // The two horizontal axes increase. The raw or feathered Y values
-      // may have their extremes anywhere, including at the outside rim.
-      let low=p[1],high=p[1]
-      for(let k=4;k<p.length;k+=3){
-        low=Math.min(low,p[k]);high=Math.max(high,p[k])
-      }
-      geometry.extend.minimum.set(p[0],low,p[2])
-      geometry.extend.maximum.set(p[end],high,p[end+2])
-      mesh._refreshBoundingInfoDirect(geometry.extend)
-    }else{
-      mesh.refreshBoundingInfo()
-      const box=mesh.getBoundingInfo().boundingBox
-      geometry.extend.minimum.copyFrom(box.minimum)
-      geometry.extend.maximum.copyFrom(box.maximum)
-    }
-    return
+  const cut = cuts && excavate({ vertices, indices: source.indices }, cuts)
+  const position = cut?.columns.position ?? source.position
+  const count = position.length / 3, values = new Float32Array(count * contactStride)
+  for (let band = 0; band < fields.length; band++) {
+    const kind = fields[band], data = cut?.columns[kind] ?? source[kind]
+    const width = vertices[kind].width
+    for (let i = 0; i < count; i++)
+      for (let c = 0; c < width; c++) values[i*contactStride + 4*band+c] = data[i*width+c]
   }
-  for(const [kind,{data,width}] of Object.entries(vertices))
-    mesh.setVerticesData(kind,cut?.columns[kind]??data,dynamic,width)
-  mesh.setIndices(cut?.indices??source.indices)
+  mesh.setVerticesData('position',position,false,3)
+  contactAttributes(mesh,values,count)
+  mesh.setIndices(cut?.indices ?? source.indices)
 }

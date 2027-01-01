@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { withGPU } from '../../../tests/gpu-fixture.mjs'
 
 // Remove the slowly varying weather, then compare the detail at every
 // fourth pixel. A rotated tile would pass an axes-only check.
@@ -43,131 +43,71 @@ function contrast(pixels, width, height) {
 // node apps/web/src/sandbox/sky/repetition.test.mjs --gpu
 if (process.argv.includes('--gpu'))
   test('rain over Forest has distinct sunlit heads in the low and middle banks', async () => {
-    const { build } = await import('vite')
-    const { chromium } = await import('playwright')
-    const entry = fileURLToPath(new URL('./repetition-probe.ts', import.meta.url))
-    const [bundle] = await build({
-      configFile: false,
-      logLevel: 'error',
-      plugins: [
-        {
-          name: 'rain-deck',
-          resolveId: (id) => (id === entry ? id : null),
-          load: (id) =>
-            id === entry
-              ? `
-          export { Engine } from '@babylonjs/core/Engines/engine'
-          export { Scene } from '@babylonjs/core/scene'
-          export { clouds, createCloudscape } from './cloudscape.ts'
-        `
-              : null,
-        },
-      ],
-      build: { lib: { entry, name: 'deck', formats: ['iife'] }, write: false },
-    })
-    const browser = await chromium.launch()
-    try {
-      const page = await browser.newPage()
-      await page.addScriptTag({ content: bundle.output[0].code })
-      const { middle, low, w, h } = await page.evaluate(async () => {
-        const canvas = document.createElement('canvas')
-        const engine = new deck.Engine(canvas, false)
-        const weather = deck.createCloudscape(new deck.Scene(engine))
-        for (let i = 0; !weather.ready && i < 1000; i++)
-          await new Promise((resolve) => setTimeout(resolve, 10))
-        if (!weather.ready) throw Error('Cloud generation did not finish')
-        const w = 384,
-          h = 256
-        engine.setSize(w, h)
-        const gl = engine._gl
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-        gl.bindVertexArray(gl.createVertexArray())
-        gl.viewport(0, 0, w, h)
-        for (const mode of [gl.DITHER, gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE]) gl.disable(mode)
-        const program = gl.createProgram()
-        function add(type, source) {
-          const s = gl.createShader(type)
-          gl.shaderSource(s, '#version 300 es\n' + source)
-          gl.compileShader(s)
-          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s))
-          gl.attachShader(program, s)
-        }
-        add(
-          gl.VERTEX_SHADER,
-          'void main(){gl_Position=vec4(2.*vec2((gl_VertexID<<1)&2,gl_VertexID&2)-1.,0.,1.);}',
-        )
-        // Orthographic rays keep the 2 km middle and 7.3 km low periods
-        // at 80 pixels without the flight camera's perspective and jitter.
-        add(
-          gl.FRAGMENT_SHADER,
-          'precision highp float;precision highp int;out vec4 pixel;\n' +
-            deck.clouds +
-            `
-          uniform bool under;
-          void main(){
-            float distance_;
-            if(under){
-              vec3 p=vec3(-242.26,22.56,-1186.84);
-              p.xz+=(gl_FragCoord.xy-vec2(192.,128.))/(80.*.137);
-              vec4 cloud=cloudLight(p,vec3(0.,-1.,0.),95.,.5,vec3(1.),vec3(.7),
-                vec3(.2),normalize(vec3(-.179,.89,.419)),0.,24.,distance_);
-              pixel=vec4(cloud.rgb,1.);
-              return;
+    const { middle, low, w, h } = await withGPU(async () => {
+      const { scene, fragment } = window.fixture
+      const { clouds } = await import('/src/sandbox/sky/clouds.wgsl.ts')
+      const { createCloudscape, cloudUniforms, cloudSamplers } = await import('/src/sandbox/sky/cloudscape.ts')
+      const weather = createCloudscape(scene)
+      for (let i = 0; !weather.ready && i < 3000; i++) await new Promise(r => setTimeout(r, 10))
+      if (!weather.ready) throw Error('Cloud generation did not finish')
+      const w = 384, h = 256
+      // Orthographic rays keep the 2 km middle and 7.3 km low periods
+      // at 80 pixels without the flight camera's perspective and jitter.
+      const fx = await fragment({
+        width: w, height: h, samplers: cloudSamplers, uniforms: [...cloudUniforms, 'under'],
+        shaderLanguage: window.fixture.ShaderLanguage.WGSL,
+        source: clouds + `
+          uniform under: i32;
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let offset = fragmentInputs.position.xy-vec2f(192.,128.);
+            let d = vec3f(0.,-1.,0.);
+            if (uniforms.under!=0) {
+              let p = vec3f(-242.26,22.56,-1186.84)+vec3f(offset/(80.*.137),0.).xzy;
+              let sun = normalize(vec3f(-.179,.89,.419));
+              let air = SkyLight(vec3f(1.),vec3f(.7),vec3f(.2),sun,0.,24.,false);
+              let bank = cloudLight(p,d,95.,.5,air);
+              fragmentOutputs.color=vec4f(bank.light.rgb,1.);
+            } else {
+              let eye = vec3f(-242.26,9.66,-1186.84)+vec3f(offset*.025,0.).xzy;
+              let sun = normalize(vec3f(.793,.603,.088));
+              let air = SkyLight(vec3f(1.),vec3f(.7),vec3f(.2),sun,0.,24.,true);
+              let bank = allClouds(eye,eye,d,95.,.5,air,uniforms.cloudMiddle);
+              fragmentOutputs.color=vec4f(bank.light.rgb*.4,1.);
             }
-            vec3 eye=vec3(-242.26,9.66,-1186.84);
-            eye.xz+=(gl_FragCoord.xy-vec2(192.,128.))*.025;
-            int used=0;
-            vec4 cloud=middleLight(eye,vec3(0.,-1.,0.),eye.yy-cloudMiddle.yx,used,.5,
-              cloudMiddle.x,cloudMiddle.y,smoothstep(.12,.6,cloudMiddle.w),vec3(1.),vec3(.7),
-              vec3(.2),normalize(vec3(.793,.603,.088)),0.,distance_);
-            pixel=vec4(cloud.rgb*.4,1.);
           }
         `,
-        )
-        gl.linkProgram(program)
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
-        gl.useProgram(program)
-        const at = (name) => gl.getUniformLocation(program, name)
-        gl.uniform4f(at('cloudMiddle'), 3.67, 4.62, 0.98, 0.28)
-        gl.uniform1f(at('cloudCell'), 3.81)
-        gl.uniform4f(at('cloudLook'), 0.61, 0, 1.9, 0.35)
-        gl.uniform1f(at('cloudBend'), 0.0005)
-        gl.uniform4f(at('cloudBody'), 0.98, 7.98, 1, 0.6)
-        gl.uniform4f(at('cloudStyle'), 1.1, 1.325, 0.5, 43.81)
-        gl.uniform4f(at('cloudKind'), 0.103, 0, 0, 0)
-        gl.uniform2f(at('cloudLean'), 7.59, 3.61)
-        gl.uniform1f(at('cloudSteps'), 72)
-        for (const [unit, key] of ['base', 'fine', 'map'].entries()) {
-          const texture = weather[key].getInternalTexture()
-          const target = texture.is3D ? gl.TEXTURE_3D : gl.TEXTURE_2D
-          gl.activeTexture(gl.TEXTURE0 + unit)
-          gl.bindTexture(target, texture._hardwareTexture.underlyingResource)
-          for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R])
-            gl.texParameteri(target, axis, gl.REPEAT)
-          gl.uniform1i(at(['cloudBase', 'cloudFine', 'cloudMap'][unit]), unit)
-        }
-        const rgba = new Uint8Array(w * h * 4)
-        function read(under) {
-          gl.uniform1i(at('under'), under)
-          gl.drawArrays(gl.TRIANGLES, 0, 3)
-          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
-          if (gl.getError() !== gl.NO_ERROR) throw Error('Cloud readback failed')
-          return Array.from(rgba.filter((_, i) => i % 4 === 0))
-        }
-        const middle = read(0)
-        const low = read(1)
-        engine.dispose()
-        return { middle, low, w, h }
       })
-      for (const [bank, pixels, relief, limit] of [
-        ['middle', middle, 2, 0.3],
-        ['low', low, 6, 0.2],
-      ]) {
-        const { peak, rms } = contrast(pixels, w, h)
-        assert.ok(rms > relief, `lost the ${bank} bank relief: ${rms}`)
-        assert.ok(peak < limit, `coherent translated ${bank} cloud detail: ${peak}`)
+      async function read(under) {
+        fx.draw(e => {
+          e.setInt('under', under)
+          e.setTexture('cloudBase', weather.base)
+          e.setTexture('cloudFine', weather.fine)
+          e.setTexture('cloudMap', weather.map)
+          e.setFloat4('cloudMiddle', 3.67, 4.62, 0.98, 0.28)
+          e.setFloat('cloudCell', 3.81)
+          e.setFloat4('cloudLook', 0.61, 0, 1.9, 0.35)
+          e.setFloat('cloudBend', 0.0005)
+          e.setFloat4('cloudBody', 0.98, 7.98, under, 0.6)
+          e.setFloat4('cloudStyle', 1.1, 1.325, 0.5, 43.81)
+          e.setFloat4('cloudKind', 0.103, 0, 0, 0)
+          e.setFloat2('cloudLean', 7.59, 3.61)
+          e.setFloat('cloudSteps', 72)
+        })
+        const rgba = await fx.read()
+        return Array.from(rgba.filter((_, i) => i % 4 === 0))
       }
-    } finally {
-      await browser.close()
+      const middle = await read(0)
+      const low = await read(1)
+      fx.dispose()
+      return { middle, low, w, h }
+    })
+    for (const [bank, pixels, relief, limit] of [
+      ['middle', middle, 2, 0.3],
+      ['low', low, 6, 0.2],
+    ]) {
+      const { peak, rms } = contrast(pixels, w, h)
+      assert.ok(rms > relief, `lost the ${bank} bank relief: ${rms}`)
+      assert.ok(peak < limit, `coherent translated ${bank} cloud detail: ${peak}`)
     }
   })

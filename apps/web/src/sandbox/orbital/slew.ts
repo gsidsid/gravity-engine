@@ -11,7 +11,7 @@ type Turn=(pose:Pose,q:Pilot,dt:number,authority:number)=>Pose
 // guidance remains authoritative even after a successful trial.
 export function slewTime(t:Tick, heading:Triple, turn:Turn):number|null {
  let pose=t.pose
- const authority=t.hardware?.rcs_fraction??1
+ const authority=t.systems?.switches.rcs===false?0:t.hardware?.rcs_fraction??1
  // The live loop may run at half the forecast frequency. Allow 150ms
  // in a tighter band for a healthy craft and additional settling time
  // proportional to the loss in angular speed authority after damage.

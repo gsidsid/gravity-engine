@@ -48,6 +48,7 @@ export function groundOf(world: WorldKey, d: Region, at?: Spot, town?: LandData[
     wind: world.globe ? d.wind : undefined,
     globe: world.globe,
     summer: summerOver(world),
+    northSummer: world.globe ? summerOver({ ...world, place: [90e6, 0] }) : undefined,
     sea: d.waves.length ? d.sea : undefined,
     districts: d.site?.districts,
     roads: d.site?.roads,

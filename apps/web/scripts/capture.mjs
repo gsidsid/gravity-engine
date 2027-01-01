@@ -57,14 +57,11 @@ await runBrowser(
     checked((await page.locator('body').evaluate((el) => el.scrollWidth)) === width, 'viewport width')
     const ship = JSON.parse(state.ship)
     checked(ship.visible && ship.x > 0 && ship.y > 0, 'projected model')
-    const backend = await canvas.evaluate((c) => {
-      const gl = c.getContext('webgl2')
-      return {
-        width: gl.drawingBufferWidth,
-        height: gl.drawingBufferHeight,
-        device: gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL),
-      }
-    })
+    const backend = await canvas.evaluate((c) => ({
+      width: c.width,
+      height: c.height,
+      device: window.gpuProbe.info(),
+    }))
     const capture = await page.screenshot({ path: 'artifacts/orbit.png' })
     const by = (name) => page.getByRole('button', { name, exact: true })
     const download = page.waitForEvent('download')

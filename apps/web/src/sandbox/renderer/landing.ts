@@ -1,10 +1,12 @@
+import { contactAttributes, contactStride } from './contactStreams.ts'
+import { cameraDrawsComplete } from '../../gpu/warmup.ts'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 
-// ANGLE can defer compiling native pipelines until the first draw against
-// each attachment layout. A ready WebGL program alone does not cover the
+// WebGPU needs a native pipeline for the first draw against
+// each attachment layout. A translated shader module alone does not cover the
 // four surface outputs and a single reflected face. A high launch may not
 // have *any* landing geometry until several minutes into play.
 type Trial = { mesh: Mesh; main: boolean; reflected: boolean }
@@ -12,8 +14,16 @@ const trials = new WeakMap<TransformNode, Trial>()
 const seedHeads = new WeakMap<TransformNode, { mesh?: Mesh; finished: boolean }>()
 const rockFaces = new WeakSet<TransformNode>()
 
+// The trial's submeshes may be the last owners of this effect. Acquire the
+// same variant on the material before retiring them. A custom plant stream
+// sets forcedInstanceCount, which selects INSTANCES even without a matrix.
+function retire(mesh: Mesh) {
+  if (mesh.subMeshes[0]?.effect) mesh.material?.isReady(mesh, mesh.hasThinInstances)
+  mesh.dispose()
+}
+
 export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
-  const scene = root.getScene(), canvas = scene.getEngine().getRenderingCanvas()
+  const scene = root.getScene(), engine = scene.getEngine(), canvas = engine.getRenderingCanvas()
   if (canvas?.dataset.launch !== 'preparing' || trials.has(root)) return
 
   // Draw one zero-area triangle using the actual program and exact contact
@@ -30,26 +40,25 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
   mesh.metadata = { skipRadiance: true }
   material.setVector4('contactBounds', new Vector4(-1, -1, 1, 1))
   material.setFloat('contactShare', 0)
-  const zeros = new Float32Array(12)
-  for (const name of ['position','normal','climate','pasture','arid','earth','state','burnt','uv']) {
-    const width = name === 'uv' ? 2 : name === 'position' || name === 'normal' ? 3 : 4
-    const array = zeros.slice(0, width*3)
-    if (name === 'normal') array[1] = array[4] = array[7] = 1
-    mesh.setVerticesData(name, array, true, width)
-  }
+  mesh.setVerticesData('position', new Float32Array(9), true, 3)
+  const values = new Float32Array(3 * contactStride)
+  for (let i = 0; i < 3; i++) values[i * contactStride + 1] = 1
+  contactAttributes(mesh, values, 3)
   mesh.setIndices(new Uint32Array([0,1,2]))
   let litViewSubmitted = false
+  let primary = -1
   const trial = { mesh, main: false, reflected: false }
   trials.set(root, trial)
   mesh.onBeforeDrawObservable.add(() => {
     if (scene.metadata?.portCapture) trial.reflected = true
-    else if (scene.getEngine().currentRenderPassId === scene.activeCamera?.renderPassId) trial.main = true
+    else if (engine.currentRenderPassId === scene.activeCamera?.renderPassId) primary = engine.frameId
   })
   const end = scene.onAfterRenderObservable.add(() => {
-    if (canvas.dataset.launch !== 'preparing' || (trial.main && trial.reflected)) {
-      mesh.dispose()
-      return
-    }
+    // Only one-shot captures are guaranteed to draw synchronously. Never
+    // start the reflected layout until the camera triangle was encoded.
+    if (primary === engine.frameId && cameraDrawsComplete(engine)) trial.main = true
+    if (trial.main && trial.reflected) return retire(mesh)
+    if (canvas.dataset.launch !== 'preparing') return mesh.dispose()
     // The first ready sun map can trigger new pipelines (especially
     // settling snow) on the *next* view. Let that view clear the launch
     // fence before asking Metal for the four-output contact pipeline.
@@ -89,7 +98,7 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
   if (canvas?.dataset.launch !== 'preparing' || seedHeads.has(root) || !source.material) return
   const state: { mesh?: Mesh; finished: boolean } = { finished: false }
   seedHeads.set(root, state)
-  let drawn = false, natural = false, stage = 0
+  let primary = -1, natural = -1, stage = 0
   const steps = approach?.length ?? 0
   const main = () => !scene.metadata?.portCapture && engine.currentRenderPassId === scene.activeCamera?.renderPassId
   function finish() {
@@ -100,21 +109,24 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
     end.remove(true)
     const mesh = state.mesh
     state.mesh = undefined
-    if (mesh && !mesh.isDisposed()) mesh.dispose()
+    if (mesh && !mesh.isDisposed()) {
+      if (primary === engine.frameId && cameraDrawsComplete(engine)) retire(mesh)
+      else mesh.dispose()
+    }
   }
-  const real = source.onBeforeDrawObservable.add(() => { if (main()) natural = true })
+  const real = source.onBeforeDrawObservable.add(() => { if (main()) natural = engine.frameId })
   const disposed = source.onDisposeObservable.addOnce(finish)
   const end = scene.onAfterRenderObservable.add(() => {
     if (canvas.dataset.launch !== 'preparing' || !source.material) return finish()
-    if (drawn) {
+    if (primary === engine.frameId && cameraDrawsComplete(engine)) {
       if (stage === steps) return finish()
       const previous = state.mesh
       state.mesh = undefined
-      previous?.dispose()
+      if (previous) retire(previous)
       stage++
-      drawn = false
+      primary = -1
     }
-    if (stage === steps && natural) return finish()
+    if (stage === steps && natural === engine.frameId && cameraDrawsComplete(engine)) return finish()
     if (state.mesh || !root.isEnabled() || canvas.dataset.scenery !== 'whole' || canvas.dataset.shadows !== 'ready') return
     const landing = trials.get(root)
     if (landing && (!landing.main || (!landing.reflected && scene.metadata?.gravityRadianceTarget === 'vessel'))) return
@@ -127,19 +139,9 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
     mesh.metadata = { skipRadiance: true }
     const build = plant?.triangle ?? triangle
     build(mesh)
-    mesh.onBeforeDrawObservable.add(() => {
-      if (drawn || !main()) return
-      drawn = true
-      // On a shoreline the trial may be the only submesh using this
-      // effect for several seconds. Keep its exact cache entry alive
-      // until the real material retires, without retaining buffers.
-      const effect = approach && mesh.subMeshes[0].effect
-      if (!effect || effect.isDisposed) return
-      const ref = engine.createEffect(effect.name, effect.getAttributesNames(),
-        effect.getUniformNames(), effect.getSamplers(), effect.defines)
-      if (ref !== effect) ref.dispose()
-      else mesh.material!.onDisposeObservable.addOnce(() => { if (!ref.isDisposed) ref.dispose() })
-    })
+    // An async draw callback can precede a suppressed WebGPU draw.
+    // Advance only on a complete primary submission, never on a cube.
+    mesh.onBeforeDrawObservable.add(() => { if (main()) primary = engine.frameId })
     mesh.onDisposeObservable.addOnce(() => {
       if (state.mesh !== mesh) return
       state.mesh = undefined
@@ -148,8 +150,8 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
   })
 }
 
-/** A rock face has its own framebuffer pipeline. Give the last geometry
- * trial an entire launch submission before issuing these raw GL draws. */
+/** A rock face uses its own atlas pipeline. Give the last geometry
+ * trial an entire launch submission before checking pipeline readiness. */
 export function prepareRockFace(root: TransformNode, bake: () => boolean) {
   const scene = root.getScene(), flags = scene.getEngine().getRenderingCanvas()?.dataset
   if (flags?.launch !== 'preparing' || rockFaces.has(root)) return

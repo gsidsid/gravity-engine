@@ -1,7 +1,19 @@
 // node --test src/sandbox/light/creep.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cells, cell_m, Creep, gusty, lay, liftsSand, liftsSnow, repeat_m, stillGround, stirs } from './creep.ts'
+import { cells, cell_m, Creep, driftFade, gusty, highest_m, lay, liftsSand, liftsSnow, repeat_m, stillGround, stirs } from './creep.ts'
+
+test('windblown grains fade before the height field switches off, through both climbs and descents', () => {
+  assert.equal(driftFade(-2), 0)
+  assert.equal(driftFade(220), 0)
+  assert.equal(driftFade(highest_m), 1)
+  assert.equal(driftFade(highest_m + 120), 1)
+  assert.ok(driftFade(highest_m - 1) > .999)
+  for (let h = 0; h < highest_m; h++) {
+    const step = driftFade(h + 1) - driftFade(h)
+    assert.ok(step >= 0 && step < .01)
+  }
+})
 
 test('wet snow needs far more wind than cold dry snow', () => {
   assert.ok(liftsSnow(260) > 5 && liftsSnow(260) < 8)

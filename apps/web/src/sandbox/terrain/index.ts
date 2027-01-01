@@ -8,10 +8,6 @@ import { effects } from './effects'
 /** Scene-local landing landmark. The caller rebases this root to the pad.
  * East, up, south in metres. The simulation owns contact and altitude, and
  * finds the same hills when its input names the pad.
- *
- * update(seconds, height, throttle, craft) centres the dust under the craft.
- * `craft` is a position in the scene. Leave it out if the craft stays at the
- * scene origin. The root may be moved and turned freely.
  */
 export function createTerrain(scene: Scene) {
   const root = new TransformNode('Caldera • vertical flight test V3', scene)
@@ -19,7 +15,7 @@ export function createTerrain(scene: Scene) {
   const ground = range(scene, root, structures.flux)
   const deck = pad(scene, root, structures.flux)
   const cues = effects(scene, root, structures.signals)
-  cues.update(0, 0, 0)
+  cues.update(0, 0)
   return {
     root,
     update(...args: Parameters<typeof cues.update>) {
@@ -28,8 +24,8 @@ export function createTerrain(scene: Scene) {
     },
     dispose() {
       root.dispose()
-      ground.dispose(false, true)
-      deck.dispose(false, true)
+      ground.dispose()
+      deck.dispose()
       structures.dispose()
       cues.material.dispose()
     },

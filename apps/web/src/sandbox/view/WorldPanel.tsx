@@ -4,10 +4,20 @@ import { ArrowRight, ArrowUpFromLine, ChevronDown, Crosshair, Globe2, LocateFixe
 import { atPlace, coordinates, destinations, firstStand, island, placeShip, samePlace, standLabel, startingCity, type Destination } from '../simulation/destinations'
 import {chartSun,localMinutes,noonLongitude,parseClock,timeText,usualMinutes} from '../simulation/sun'
 import { heightRange, type Setup, type Start } from '../simulation/schema'
-import { mostDays, type Place } from '../simulation/worlds'
+import { mostDays, portOf, type Place } from '../simulation/worlds'
+import { runwayEnd, thresholdStart, thresholdFinal } from '../flightdeck/runway'
 import { latitude, loadChart, longitude, paintChart, projection } from './globeChart'
 import './world-panel.css'
 import { CameraReport } from './CameraReport'
+
+function runwayOptions(site:Destination,final:boolean){
+  const port=site.stands&&portOf(site.mission)
+  if(!port)return []
+  return [true,false].map(south=>{
+    const number=runwayEnd(port.layout,south)
+    return {id:'RWY'+number,number,...(final?thresholdFinal:thresholdStart)(port.layout,site.place,south)}
+  })
+}
 
 type Props={
   setup:Setup
@@ -92,10 +102,14 @@ function Chart({site,choose,current,noon,day}:{site:Destination,choose:(site:Des
 
 export function WorldPanel({setup,jump,current,close,problem,waiting}:Props){
   const dialog=useRef<HTMLDialogElement>(null)
-  const initial=setup.globe&&setup.place?atPlace(setup.startPlace??setup.place):current?atPlace(current):startingCity
+  const airfield=setup.place&&atPlace(setup.place)
+  const end=airfield&&airfield.stands&&setup.startPlace&&(setup.start==='landed'||setup.start==='final')?
+    runwayOptions(airfield,setup.start==='final').find(r=>r.heading===setup.heading&&samePlace(r.place,setup.startPlace!)):undefined
+  const initial=end?airfield!:setup.globe&&setup.place?atPlace(setup.startPlace??setup.place):current?atPlace(current):startingCity
   const [site,select]=useState(initial)
-  const [start,mode]=useState<Start>(setup.start??(setup.globe&&setup.place?'air':close?'orbit':'air'))
-  const [stand,assign]=useState(setup.stand??firstStand(initial))
+  const [start,mode]=useState<Exclude<Start,'final'|'ditch'>>(setup.start==='final'||setup.start==='ditch'?'air':setup.start??(setup.globe&&setup.place?'air':close?'orbit':'air'))
+  const [approach,waterApproach]=useState(setup.start==='ditch')
+  const [stand,assign]=useState(end?.id??setup.stand??firstStand(initial))
   const [air,alt]=useState(String(setup.start==='air'?setup.height:initial===island?133:450))
   const [orbit,radius]=useState(String(setup.start==='orbit'?setup.height!/1000:200))
   const [heading,turn]=useState(String(setup.heading??(initial===island?278:90)))
@@ -139,12 +153,16 @@ export function WorldPanel({setup,jump,current,close,problem,waiting}:Props){
     if(d.kind==='Ocean'&&start==='landed')mode('air')
   }
   const valid=coordinates(lat,lon)
-  const levels=heightRange[start],units=space?1000:1
-  const height=space?Number(orbit)*1000:start==='air'?Number(air):0
-  const target=valid&&minutes!==undefined&&(space||heading!=='')&&day!==''?placeShip({place:valid,start,height,day:Number(day),minutes,weather,
-    stand:space?undefined:stand,heading:space?undefined:Number(heading)},setup):undefined
+  const runways=space?[]:runwayOptions(site,start==='air')
+  const runway=runways.find(r=>r.id===stand)
+  const ditch=approach&&sea&&start==='air'
+  const launch=ditch?'ditch':runway?.start??start
+  const levels=heightRange[launch],units=space?1000:1
+  const height=ditch?heightRange.ditch[0]:runway?.height??(space?Number(orbit)*1000:start==='air'?Number(air):0)
+  const target=valid&&minutes!==undefined&&(space||runway||heading!=='')&&day!==''?placeShip({place:runway?.place??valid,start:launch,height,day:Number(day),minutes,weather,
+    stand:space||runway?undefined:stand,heading:space?undefined:runway?.heading??Number(heading)},setup):undefined
   const issue=minutes===undefined?'Choose a local time.':!valid?'Latitude must be between −90 and 90 and longitude between −180 and 180.':
-    !space&&(!(Number(heading)>=0&&Number(heading)<360)||!heading)?'Enter a heading from 0° to less than 360°.':
+    !space&&!runway&&(!(Number(heading)>=0&&Number(heading)<360)||!heading)?'Enter a heading from 0° to less than 360°.':
     !day||!Number.isInteger(+day)||+day<0||+day>mostDays?'Enter a whole day from 0 to '+mostDays+'.':
     height<levels[0]||height>levels[1]?'Enter a height from '+levels[0]/units+' to '+levels[1]/units+(space?' km.':' m.'):
     !target?'Choose a valid stand and start.':message
@@ -171,22 +189,32 @@ export function WorldPanel({setup,jump,current,close,problem,waiting}:Props){
         <fieldset><legend>Start</legend>
           <div className="world-start">{modes.map(([value,name,Icon])=>
             <button key={value} type="button" disabled={value==='landed'&&sea} aria-pressed={start===value}
-              onClick={()=>{mode(value);warn(undefined);if(value==='air'&&site.stands&&(!heading||+heading<0||+heading>=360))expand(true)}}><Icon/>{name}</button>)}</div>
+              onClick={()=>{mode(value);if(value==='orbit')assign(firstStand(site));warn(undefined);if(value==='air'&&site.stands&&(!heading||+heading<0||+heading>=360))expand(true)}}><Icon/>{name}</button>)}</div>
         </fieldset>
         <div className="world-row">
           {site.stands&&!space&&<label>Stand
             <div className="world-select"><select aria-label="Stand" value={stand} onChange={e=>assign(e.target.value)}>
+              {!!runways.length&&<optgroup label="Runways">{runways.map(r=>
+                <option value={r.id} key={r.id}>Runway {r.number} · {r.heading===0?'North':'South'}{start==='air'?' · Final':''}</option>)}</optgroup>}
               {site.stands.map(s=><option value={s.id} key={s.id}>{standLabel(s)}</option>)}
             </select><ChevronDown/></div>
           </label>}
-          {start!=='landed'&&<label>{space?'Orbit altitude':'Height'}
+          {sea&&start==='air'&&<label>Approach
+            <div className="world-select"><select aria-label="Approach" value={ditch?'ditch':'air'} onChange={e=>waterApproach(e.target.value==='ditch')}>
+              <option value="air">Hover</option><option value="ditch">Ditching</option>
+            </select><ChevronDown/></div>
+          </label>}
+          {!ditch&&!runway&&start!=='landed'&&<label>{space?'Orbit altitude':'Height'}
             <div className="world-number"><input aria-label={space?'Orbit altitude':'Height'} required type="number" min={levels[0]/units} max={levels[1]/units}
               step="any" value={space?orbit:air} onChange={e=>(space?radius:alt)(e.target.value)}/><span>{space?'km':'m'}</span></div>
           </label>}
-          {!space&&(!site.stands||start==='landed')&&<Heading value={heading} change={turn}/>}
+          {!space&&!runway&&(!site.stands||start==='landed')&&<Heading value={heading} change={turn}/>}
         </div>
         <p>{space?'Circular orbit above this location, heading east. Starts paused.':start==='landed'?
+          runway?'Takeoff roll releases the brake and applies full power. Steer with A / D. Pull back with S.':
           site.stands?'Gear down. Use Lift off to depart.':'Gear down on nearby level ground. Wet or unsafe sites are rejected.':
+          runway?'Short final at 92 m/s. Hold K to descend. Press B when the wheels touch down.':
+          ditch?'36 m/s, gear up, nose 6° high. Resume at idle. Keep the wings level and watch the waves.':
           site===island?'Height above the waves. Heading 278° faces the island.':'Height to ship centre above the ground or deck. Starts paused.'}</p>
         <div className="world-conditions">
           <div className="world-time">
@@ -213,7 +241,7 @@ export function WorldPanel({setup,jump,current,close,problem,waiting}:Props){
               onChange={e=>i?locate(lat,e.target.value):locate(e.target.value,lon)}/><span>°</span></div></label>)}</div>
           <div className="world-row">
             <label>Day of season<div className="world-number"><input aria-label="Day" type="number" value={day} min="0" max={mostDays} step="1" onChange={e=>date(e.target.value)}/></div></label>
-            {!!site.stands&&start==='air'&&<Heading value={heading} change={turn}/>}
+            {!!site.stands&&start==='air'&&!runway&&<Heading value={heading} change={turn}/>}
           </div>
           <p>Day 0 is northern midsummer. One year lasts about 156 days.</p>
         </div>}

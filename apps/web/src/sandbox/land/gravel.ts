@@ -6,7 +6,7 @@ import { row } from './rubble.ts'
 
 /** Texels and metres along one side of the picture before it repeats. */
 export const bedTexels = 512
-const bedMetres = 3.4
+export const bedMetres = 3.4
 /** The same for the map of litter around the camera. */
 export const litterTexels = 512
 export const litterMetres = 96
@@ -127,81 +127,6 @@ export function gravelBed(seed: number, size = bedTexels) {
  * the ground under stones that are too small for triangles. */
 export const mapTexels = 192
 export const mapMetres = 3
-
-/** For the ground. Stones that shrink out of the triangles go on here, so the
- * picture gets wider with the distance, in steps of two that fade over, until a
- * pixel holds many stones. */
-export const gravelShader = `
-uniform sampler2D gravel,strewn,pebbled;
-uniform vec4 strewnFrame,pebbledFrame;
-uniform float smallest;
-struct Gravel{float cover,tone,shade;vec2 lean;};
-vec4 bedAt(vec2 at,vec2 dx,vec2 dy,float step,float share,vec2 toSun,out float shade){
-  float k=${(1 / bedMetres).toFixed(6)}*exp2(-step);
-  // Each step lies turned, so that no pattern repeats in the next.
-  float a=2.4*step;
-  mat2 turn=mat2(cos(a),sin(a),-sin(a),cos(a));
-  vec2 q=turn*at*k+.37*step,x=turn*dx*k,y=turn*dy*k;
-  vec4 s=textureGrad(gravel,q,x,y);
-  float blur=clamp(log2(max(.001,sqrt(length(x)*length(y))*${bedTexels.toFixed(1)}))*.5-.75,0.,1.);
-  float least=1.-share;
-  float gap=1.-smoothstep(.004,.035,s.b);
-  float dent=gap*(1.-smoothstep(.1,.43,s.a))*smoothstep(0.,.25,share);
-  float shown=smoothstep(least-.12,least+.02,s.b)*(1.-gap);
-  // toSun already follows the physical size of this octave. Multiplying
-  // again here used to detach shadows from the wide pieces seen in flight.
-  float upstream=textureGrad(gravel,q+turn*toSun*k,x,y).b;
-  shade=max(.33*dent,smoothstep(.004,.035,upstream)*smoothstep(least-.12,least+.02,upstream)*(1.-shown));
-  // From afar each pixel holds many stones and shows their share.
-  shown=mix(shown,.7*share,blur);
-  shade*=1.-blur;
-  return vec4(((s.xy*2.-1.)*turn)*(1.-blur)*(shown+dent),mix(s.a,.5,blur),shown);
-}
-/** share: how much of the ground is under gravel. sun: where its light comes from. */
-Gravel gravelAt(vec2 at,vec2 dx,vec2 dy,float share,float range,vec3 sun){
-  // It stops at pieces of 40 cm: wider ones are rare, and a slope
-  // full of them would look like slabs from the air.
-  float pixel=sqrt(length(dx)*length(dy));
-  float o=clamp(log2(max(1.,max(smallest*range/.12,pixel*${(bedTexels / (3 * bedMetres)).toFixed(5)}))),0.,1.8);
-  float i=floor(o),f=o-i;
-  float thick=min(share*1.9,.97);
-  vec2 way=sun.xz/max(sun.y,.25)*.008;
-  float near=0.,wide=0.;
-  vec4 a=bedAt(at,dx,dy,i,thick*(1.-f),way*exp2(i),near),b=vec4(0.);
-  if(f>.02)b=bedAt(at,dx,dy,i+1.,thick*f,way*exp2(i+1.),wide);
-  // Close to the camera grit of a few millimetres fills the gaps.
-  float close=(1.-smoothstep(.007,.019,pixel))*(1.-smoothstep(28.,36.,range));
-  if(close>0.){
-    float low=0.;
-    vec4 c=bedAt(at,dx,dy,-2.,min(.9,.12+1.25*share)*close,way*.25,low);
-    c.xy*=.7;
-    near=max(near,.6*low);
-    if(max(a.w,b.w)<.5&&c.w>b.w)b=c;
-  }
-  Gravel g;
-  g.cover=max(a.w,b.w);
-  // Blend overlapping edges instead of flipping the normal at a tie.
-  float pick=smoothstep(-.18,.18,b.w-a.w);
-  vec3 top=mix(a.xyz,b.xyz,pick);
-  g.lean=top.xy+(1.-g.cover)*mix(b.xy,a.xy,pick);
-  g.tone=top.z;
-  g.shade=max(near,wide)*(1.-g.cover);
-  return g;
-}
-/** Chips, and the dark joint at the foot, around the large stones here. */
-vec2 strewnAt(vec2 at){
-  vec2 q=(at-strewnFrame.xy)/strewnFrame.z;
-  float edge=1.-smoothstep(.4,.5,max(abs(q.x),abs(q.y)));
-  return texture2D(strewn,q+.5).rg*edge*strewnFrame.w;
-}
-/** Colour of the small stones here and their share of the ground. */
-vec4 pebbledAt(vec2 at){
-  vec2 q=(at-pebbledFrame.xy)/pebbledFrame.z;
-  vec4 s=texture2D(pebbled,q+.5);
-  s.a*=(1.-smoothstep(.42,.5,max(abs(q.x),abs(q.y))))*pebbledFrame.w;
-  return s;
-}
-`
 
 type Tile = { origin: [number, number, number]; stones: Float32Array; ranges?: Uint32Array }
 /** Draw loose chips. A false result guarantees that the whole map is blank. */

@@ -1,6 +1,7 @@
 import { body, dot, local, mag, surfaceVelocity, unit, zero } from '../simulation/frames.ts'
 import { airAt, type Tick, type Triple } from '../simulation/schema.ts'
-import { hydrometeors } from '../simulation/weather.ts'
+import { falloutAt, hydrometeors } from '../simulation/weather.ts'
+import { stopped } from '../simulation/burn.ts'
 import { worldFor } from '../simulation/worlds.ts'
 
 /** Nearest assigned berth. Fractions are positions, including a stopped lift. */
@@ -30,6 +31,19 @@ const launch = { x: -819, z: 399, altitude: 238, pitch: 1.04 }
 const driver = { x: -1150, z: -145, altitude: 262, pitch: 0.78 }
 const smelter = { x: 374, z: -85, altitude: 243, pitch: 1.21 }
 
+// The last integrated interval can include the short pulse that emptied
+// a tank. Keep that duty for flight telemetry, close the sound at cutoff.
+export function audibleJets(t: Tick): Triple {
+  if (stopped(t) || t.pose.rcs_kg <= 0 || t.systems?.switches.rcs === false ||
+      t.hardware?.rcs_fraction === 0) return zero
+  const levels = t.actuators?.outlets?.jets
+  return levels && !levels.some(v => v > 0) ? zero : t.pose.jets
+}
+
+export function audibleThrust(t: Tick) {
+  return stopped(t) || t.craft.state.fuel_kg <= 0 ? 0 : t.craft.thrust_n
+}
+
 // A chart vector and an inertial vector must never meet in a dot product.
 // The weather report gives *wind* in east / up / south, but the spacecraft's
 // velocity through that air is inertial. Positive pan is the pilot's right.
@@ -41,7 +55,7 @@ export function listen(t: Tick, cockpit: boolean, bay?: BayAudio) {
   const time = limit(craft.state.time_s, 0, 1e12)
   const altitude = limit(craft.altitude_m, 0, 1e14)
   const height = Math.max(0, altitude - (air?.ground_m ?? 0))
-  const thrust = limit(craft.thrust_n / 200000)
+  const thrust = limit(audibleThrust(t) / 200000)
   const { right, nose } = body(pose)
   const { project } = local(craft.state.position_m)
   const lateral = project(right)
@@ -64,9 +78,11 @@ export function listen(t: Tick, cockpit: boolean, bay?: BayAudio) {
   const inside = !!(air && bay?.inside)
   const open = limit(bay?.open ?? 0)
   const exposure = mixingLayer * (inside ? 0.04 + 0.23 * open : 1)
-  const rain = limit(weather.rain * exposure)
-  const snow = limit(weather.snow * exposure)
-  const grit = limit(weather.drift * exposure)
+  const { falling, blown, suspended } = falloutAt(altitude, height, env?.cloud_base_m, env?.cloud_top_m)
+  const lifted = Math.max(0, weather.snow + weather.rain - (env?.precipitation ?? 0))
+  const rain = limit(weather.rain * exposure * falling)
+  const snow = limit(((weather.snow - lifted) * falling + lifted * blown) * exposure)
+  const grit = limit(weather.drift * exposure * (world?.globe ? suspended : blown))
 
   // Heating peaks before maximum dynamic pressure. Plasma noise fades as
   // heating falls, while the pressure load and thermal contraction persist.
@@ -82,7 +98,7 @@ export function listen(t: Tick, cockpit: boolean, bay?: BayAudio) {
   const hot = limit(((air?.thermal.skin_k ?? 295) - 400) / 540)
   const incidence = Math.sqrt(1 - face * face)
   const buffeting = limit(pressure * (0.74 + 0.46 * incidence) + 0.81 * transonic)
-  const jets = limit(mag(pose.jets))
+  const jets = limit(mag(audibleJets(t)))
   const torque = limit(mag(pose.omega_rad_s) * flow * 0.8 + jets * 0.082)
   const damage = hardware ? 1 - limit(Math.min(hardware.cabin.integrity, hardware.drive.integrity)) : 0
   const strain = limit(0.54 * thrust + 0.88 * buffeting + torque + damage * (thrust + flow) * 0.4)

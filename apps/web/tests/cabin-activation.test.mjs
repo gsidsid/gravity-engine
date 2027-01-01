@@ -113,3 +113,74 @@ test('failed mixer construction closes its output and permits a fresh gesture', 
   assert.equal(contexts.length, 2)
   assert.equal(contexts[1].state, 'running')
 })
+
+function idleTurns(t) {
+  const turns = new Set()
+  const schedule = fn => { turns.add(fn); return fn }
+  for (const [key, value] of Object.entries({
+    requestIdleCallback: schedule,
+    cancelIdleCallback: fn => turns.delete(fn),
+  })) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { value, configurable: true })
+    t.after(() => {
+      if (before) Object.defineProperty(globalThis, key, before)
+      else delete globalThis[key]
+    })
+  }
+  return {
+    turns,
+    run() {
+      for (const job of turns) job()
+      turns.clear()
+    },
+  }
+}
+
+test('a direct launch uses one suspended output during idle time and plays only on input', t => {
+  const { audio, contexts, loads } = cockpit(t), idle = idleTurns(t)
+  const lifetime = new AbortController()
+  audio.prepare(lifetime.signal, () => true)
+  assert.equal(contexts.length, 0)
+  idle.run()
+  const [ctx] = contexts
+  assert.equal(ctx.state, 'suspended')
+  assert.equal(ctx.master.value, 0)
+  assert.equal(loads.length, 5)
+  audio.prepare(lifetime.signal, () => true)
+  assert.equal(idle.turns.size, 0)
+  assert.ok(audio.enable())
+  assert.equal(contexts.length, 1)
+  assert.equal(ctx.state, 'running')
+  assert.ok(ctx.master.value > 0)
+})
+
+test('a closed cover, an abandoned flight or an earlier gesture retires direct preparation', t => {
+  const { audio, contexts } = cockpit(t), idle = idleTurns(t)
+  const lifetime = new AbortController()
+  audio.prepare(lifetime.signal, () => false)
+  idle.run()
+  assert.equal(contexts.length, 0)
+  audio.prepare(lifetime.signal, () => true)
+  lifetime.abort()
+  assert.equal(idle.turns.size, 0)
+  audio.prepare(new AbortController().signal, () => true)
+  assert.ok(audio.enable())
+  idle.run()
+  assert.equal(contexts.length, 1)
+  assert.equal(contexts[0].state, 'running')
+})
+
+test('a denied silent suspension is closed and retried by the pilot', async t => {
+  const { audio, contexts, Output } = cockpit(t), idle = idleTurns(t)
+  globalThis.AudioContext = class extends Output {
+    async suspend() { throw Error('gesture required') }
+  }
+  audio.prepare(new AbortController().signal, () => true)
+  idle.run()
+  await Promise.resolve()
+  assert.equal(contexts[0].closes, 1)
+  assert.ok(audio.enable())
+  assert.equal(contexts.length, 2)
+  assert.equal(contexts[1].state, 'running')
+})

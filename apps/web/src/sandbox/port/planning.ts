@@ -17,6 +17,7 @@ import { hangar } from './halls'
 import { offices, tower } from './terminal'
 import { fuel, depot } from './freight'
 import { motor, type MotorRole } from '../motorpool/index'
+import { motorDetail } from './apronModel'
 import { beacons } from './guidance'
 import { blocks, halls, control, vehicles, signs } from './layout'
 
@@ -73,7 +74,7 @@ export function* planningPort() {
     const name = 'Apron • ' + role + ' ' + c
     const setup = { paint, variant: c, heightLimit: 3.57 }
     yard.order(name, (g) => motor(g, role, { ...setup, detail: 'road' }), [x, 0, z, s === 1 ? 0 : 2])
-    yard.detail(name, (g) => motor(g, role, setup), 55)
+    yard.detail(name, motorDetail(role, setup), 55)
   }
   yield
   terrainBlocks(yard)

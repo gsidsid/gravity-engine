@@ -21,6 +21,9 @@ pub(super) struct Input {
     #[serde(default)]
     vanes: [f64; 2],
     trim_n: [f64; 3],
+    /// Net force from the remaining members of unbalanced attitude couples.
+    #[serde(default)]
+    jet_force_n: Vec3,
 }
 
 #[derive(Clone, Copy)]
@@ -57,6 +60,7 @@ impl Kit {
             || (!p.belly && (p.ventral != 0. || p.extension != 0. || slope > 0.))
             || (q * Vec3::x() - nose).norm() > 1e-5
             || trim_n.norm() > TRANSLATION_N + 1e-6
+            || p.jet_force_n.norm() > 500_000.
         {
             return Err("invalid landing configuration or lift jet command".into());
         }
@@ -67,7 +71,7 @@ impl Kit {
             pose: Some(q),
             feet: p.belly.then(|| linkage(p.extension)),
             lift_n: VENTRAL_N * p.ventral,
-            trim_n,
+            trim_n: trim_n + p.jet_force_n,
         })
     }
     pub fn bound(&self) -> f64 {

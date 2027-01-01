@@ -27,6 +27,7 @@ const hooks = registerHooks({
   },
 })
 const { motor, roles, fleet } = await import('../src/sandbox/motorpool/index.ts')
+const { apronCells, responseCells } = await import('../src/sandbox/citykit/mobility/motor/apronGlass.ts')
 const { dutyOf, relativeTime } = await import('../src/sandbox/dispatch/duties.ts')
 const { frames, steerLock } = await import('../src/sandbox/motorpool/chassis.ts')
 const { phases, writeDrive, unpackBrake } = await import('../src/sandbox/motorpool/traction.ts')
@@ -44,12 +45,74 @@ function build(role, options) {
   motor(works, role, options)
   return works
 }
+
+// A cab can straddle the centre line even when its seat is off centre.
+// Check the windscreen and both side panes against the aperture schedule.
+function inspectGlazing(role, variant, { pos, norm, uv, idx }) {
+  const { pilot, relief, high, plow } = responseCells
+  const cells = {
+    tanker: [[apronCells.tanker, -0.462]],
+    tug: [[apronCells.tug, 0.453]],
+    crane: [[apronCells.crane, -0.786]],
+    plow: [[plow, 0]],
+    service: [
+      [[pilot, -0.698], [relief, 0.698]],
+      [[pilot, 0.698], [high, -0.698]],
+      [[pilot, -0.698]],
+    ][variant % 3],
+    cargo: [],
+    carrier: [],
+  }[role]
+  const panes = new Map()
+  for (const i of idx) {
+    const u = uv[2 * i], v = uv[2 * i + 1]
+    const glass = v <= -10 + 1e-8 && v >= -11 - 1e-8
+    if (!cells.length && pos[3 * i + 1] > 1.8)
+      assert.ok(!glass && !(v <= -20 && v >= -21), role + ' must be remotely operated')
+    // Low scanner lenses share the laminate V band. Cab U reserves
+    // four slots per cell, for front, left, right and a spare.
+    if (!glass || u < 0.75) continue
+    const slot = Math.floor((u - 0.75) * 128)
+    if (!panes.has(slot)) panes.set(slot, [])
+    panes.get(slot).push(i)
+  }
+  assert.equal(panes.size, 3 * cells.length, role + ' crew glazing')
+  const shift = role === 'plow' ? [0, -0.134, 0.138, 0][variant % 4] : 0
+  const lift = role === 'plow' ? [0.038, 0.171, 0.09, -0.074][variant % 4] : 0
+  for (const [c, center] of cells) {
+    for (const [pane, side] of [0, -1, 1].entries()) {
+      const slot = 4 * c.id + pane
+      const indices = panes.get(slot)
+      assert.equal(indices?.length, 6, role + ' pane ' + slot)
+      const corners = new Set()
+      for (const i of indices) {
+        const [x, y, z] = pos.slice(3 * i, 3 * i + 3)
+        const top = y > c.sill + lift + c.rise / 2
+        const front = top ? c.visor : c.front
+        const end = side ? z > shift + (c.back + front) / 2 : x > center
+        corners.add(Number(top) * 2 + Number(end))
+        close(x, center + (side || (end ? 1 : -1)) * c.half)
+        close(y, lift + (top ? c.head : c.sill))
+        close(z, shift + (side && !end ? c.back : front))
+        close(norm[3 * i], side)
+        close(norm[3 * i + 1], side ? 0 : Math.SQRT1_2)
+        close(norm[3 * i + 2], side ? 0 : Math.SQRT1_2)
+        const u = side ? (z - shift - c.back) / c.span : Number(end)
+        close(uv[2 * i], 0.75 + (slot + 0.125 + 0.75 * u) / 128)
+        close(uv[2 * i + 1], -10 - Number(top))
+      }
+      assert.equal(corners.size, 4, role + ' pane corners')
+    }
+  }
+}
+
 function inspect(role, detail, variant, site = 'range', paint) {
   const w = build(role, { detail, variant, site, paint })
   const { pos: p, norm: n, idx: i } = w.g,
     triangles = i.length / 3
   assert.ok(Number.isInteger(triangles) && triangles > 0)
   assert.ok(triangles <= (detail === 'near' ? 65000 : 5000), role + ' triangle budget ' + triangles)
+  inspectGlazing(role, variant, w.g)
   assert.equal(w.lamps.length, 5)
   assert.equal(w.lamps.filter((l) => l.mode === 1).length, 1)
   assert.ok(w.lamps.every((l) => l.at.every(Number.isFinite) && l.size > 0))
@@ -91,18 +154,20 @@ function inspect(role, detail, variant, site = 'range', paint) {
   return { extent, triangles, lamps: w.lamps }
 }
 
+function inspectSwap(role, variant, site, paint) {
+  const road = inspect(role, 'road', variant, site, paint)
+  const near = inspect(role, 'near', variant, site, paint)
+  for (let j = 0; j < 3; j++) close(road.extent[j], near.extent[j], 0.09)
+  assert.deepEqual(road.lamps, near.lamps)
+  return [road.triangles, near.triangles]
+}
+
 for (const role of roles) {
   test(role + ' preserves wheel contact, facing, dimensions and optics through a detail swap', (t) => {
     const counts = []
     const variants =
       role === 'plow' ? [0, 1, 2, 3] : ['service', 'carrier', 'cargo'].includes(role) ? [0, 1, 2] : [0]
-    for (const variant of variants) {
-      const road = inspect(role, 'road', variant)
-      const near = inspect(role, 'near', variant)
-      for (let j = 0; j < 3; j++) close(road.extent[j], near.extent[j], 0.09)
-      assert.deepEqual(road.lamps, near.lamps)
-      counts.push([road.triangles, near.triangles])
-    }
+    for (const variant of variants) counts.push(inspectSwap(role, variant))
     t.diagnostic('Road and close triangles ' + JSON.stringify(counts))
   })
 }
@@ -118,16 +183,26 @@ for (const [site, count] of [
       nearPeak = 0
     for (let i = 0; i < count; i++) {
       const { role, variant, paint } = fleet(site, i)
-      const road = inspect(role, 'road', variant, site, paint)
-      const near = inspect(role, 'near', variant, site, paint)
-      for (let j = 0; j < 3; j++) close(road.extent[j], near.extent[j], 0.09)
-      assert.deepEqual(road.lamps, near.lamps)
-      roadPeak = Math.max(roadPeak, road.triangles)
-      nearPeak = Math.max(nearPeak, near.triangles)
+      const [road, near] = inspectSwap(role, variant, site, paint)
+      roadPeak = Math.max(roadPeak, road)
+      nearPeak = Math.max(nearPeak, near)
     }
     t.diagnostic(count + ' stock pairs, peak road/close triangles ' + roadPeak + '/' + nearPeak)
   })
 }
+
+// The first convoy samples only four plows. Sweep the four bridge and
+// three projector issues together, plus every tanker load.
+test('Frost road and close budgets hold across the full plow and tanker issue cycles', (t) => {
+  for (const [role, count] of [['plow', 12], ['tanker', 3]]) {
+    const counts = []
+    for (let i = 0; i < count; i++) {
+      const { variant, paint } = fleet('frost', i, role)
+      counts.push(inspectSwap(role, variant, 'frost', paint)[0])
+    }
+    t.diagnostic(role + ' road triangles ' + counts.join(', '))
+  }
+})
 
 test('reversed bay placements rotate geometry and tracked lamps together without touching neighbors', () => {
   const base = build('service', { detail: 'road', variant: 3 })
@@ -363,40 +438,25 @@ test('the Babylon fleet changes detail in place, reuses close meshes and tracks 
 test('distinct split/offset/uncrewed roofs and drive layouts survive distance reduction', () => {
   const roofs = new Set(),
     drives = new Set()
-  const sides = {}
   for (const role of roles) {
     const { tail, nose } = frames[role]
-    const {
-      g: { pos, uv },
-    } = build(role, { paint: 0x898989, detail: 'road', variant: 1 })
+    const { g } = build(role, { paint: 0x898989, detail: 'road', variant: 1 })
+    inspectGlazing(role, 1, g)
+    const { pos } = g
     const roof = Array(20).fill(0)
-    let l = 0,
-      r = 0
     const wheels = new Set()
     for (let i = 0; i < pos.length; i += 3) {
-      const [x, y, z] = pos.slice(i, i + 3)
+      const [, y, z] = pos.slice(i, i + 3)
       const j = Math.max(0, Math.min(19, Math.floor((20 * (z - tail)) / (nose - tail))))
       roof[j] = Math.max(roof[j], Math.round(y / 0.15))
       if (y < 0.005) wheels.add(j)
-      // Exclude small scanner apertures and unmarked material UVs.
-      const v = uv[(i / 3) * 2 + 1]
-      if (y > 1.8 && ((v <= -10 && v >= -11) || (v <= -20 && v >= -21))) {
-        if (x < 0) l++
-        else r++
-      }
     }
     const profile = roof.join(' ')
     assert.ok(!roofs.has(profile), role + ' has a duplicate silhouette')
     roofs.add(profile)
     drives.add([...wheels].sort((a, b) => a - b).join())
-    sides[role] = [l, r]
   }
   assert.ok(drives.size >= 4)
-  for (const role of ['cargo', 'carrier'])
-    assert.deepEqual(sides[role], [0, 0], role + ' must be remotely operated')
-  for (const role of ['plow', 'service']) assert.ok(Math.min(...sides[role]) > 12)
-  for (const role of ['tug', 'crane', 'tanker'])
-    assert.ok(Math.max(...sides[role]) > 1.3 * Math.min(...sides[role]))
 })
 
 // Read actual glass and light-emitting surfaces from the road model. A

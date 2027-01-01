@@ -115,9 +115,27 @@ export const parts = {
 export type Part=keyof typeof parts
 type Fit=(part:Part,x:number,y:number,offset:number,w:number,h:number,depth:number)=>void
 
-export function fittings(face:Opening,distance:number,fit:Fit){
+export const fittingReach=155
+const fastenerReach=61
+
+function reveal(distance:number,end:number,band:number) {
+  const t=Math.min(1,Math.max(0,(end-distance)/band))
+  return t*t*(3-2*t)
+}
+
+export function fittings(face:Opening,distance:number,place:Fit){
   const {width:w,height:h,id}=face, x=w/2,y=h/2
-  const fine=distance<61
+  const fine=distance<fastenerReach
+  // Keep each run on its surveyed line. Its cross-section emerges from
+  // the textured wall before it projects beyond the silhouette. Bolts and
+  // locks have their own shorter range, anchored to the finished frame.
+  const outer=reveal(distance,fittingReach,46), inner=reveal(distance,fastenerReach,19)
+  const fit:Fit=(kind,u,v,z,width,height,depth)=>{
+    const small=kind==='anchor'||kind==='lock'||kind==='actuator'||kind==='rib'&&glassWall(id)
+    const amount=small?inner:outer
+    if(amount<.0001)return
+    place(kind,u,v,z*outer,width>2*height?width:width*amount,height>2*width?height:height*amount,depth*amount)
+  }
   if(glassWall(id)){
     const [n,floors]=bays(w,h,id), pitch=h/floors
     const depth=Math.min(.84,pitch*.205)

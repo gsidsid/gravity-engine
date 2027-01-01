@@ -1,4 +1,4 @@
-import { Vector3 as V } from '@babylonjs/core/Maths/math.vector'
+import { Vector3 as V, type Quaternion } from '@babylonjs/core/Maths/math.vector'
 import { add, body, clamp, local, mag, scale, sub, unit } from '../simulation/frames'
 import type { Forecast, Tick, Triple } from '../simulation/schema'
 import { relativeFrame } from '../simulation/neighborhood'
@@ -36,6 +36,7 @@ export function trajectory(canvas: HTMLCanvasElement) {
     world: (v: Triple) => Point,
     lens: Lens,
     flight: boolean,
+    turn?: Quaternion,
   ) {
     const wide = smooth(780, 4100, lens.range) * (1 - lens.orbit)
     const seat = lens.seat * (1 - smooth(0, 0.49, lens.panel))
@@ -44,13 +45,18 @@ export function trajectory(canvas: HTMLCanvasElement) {
     // Without a projected route or distant ship marker, the sight and
     // pitch ladder use only the flight attitude and the lens.
     if (!visible || cue || wide) held.reset()
-    else if (held.same(t, seat, lens.fov, canvas.clientWidth, canvas.clientHeight, devicePixelRatio, legible(1))) return
+    else if (held.same(t, seat, lens.fov, turn?.x, turn?.y, canvas.clientWidth, canvas.clientHeight, devicePixelRatio, legible(1))) return
     const { c, w, h } = fitCanvas(canvas)
     drawn = visible
     canvas.dataset.indication = cue ? (cue.local ? 'maneuver' : 'burn') : 'none'
     if (!visible || !w || !h) return
-    const mx = w / 2,
-      my = h / 2
+    // A glance moves the collimated aircraft sight across the lens.
+    // Its centre still denotes the ship's forward direction.
+    const inverse = turn?.conjugate()
+    const centre = inverse && new V(0,0,-1).applyRotationQuaternion(inverse)
+    const focal = h / (2 * Math.tan(lens.fov / 2))
+    const mx = w / 2 - (centre ? focal * centre.x / centre.z : 0)
+    const my = h / 2 + (centre ? focal * centre.y / centre.z : 0)
     const here = project(V.Zero())
     const sky = local(t.craft.state.position_m)
     const normal = (v: Triple) => new V(...sky.project(v))
@@ -165,11 +171,12 @@ export function trajectory(canvas: HTMLCanvasElement) {
     // eye coordinates and uses the same virtual 16:9 width as the cockpit.
     c.save()
     if (cue.local && seat > 0.5) {
-      const focal = h / (2 * Math.tan(lens.fov / 2))
       const edge = (side: number, y: number) => {
         const z = 0.995 - 0.831 * y
         const x = 0.39 + 0.132 * (y + 0.319)
-        c.lineTo(mx + (((side * x * focal * w) / h) * (9 / 16)) / z, my - (y * focal) / z)
+        const pane = new V(side*x*w/h*(9/16),y,-z)
+        if (inverse) pane.applyRotationQuaternionInPlace(inverse)
+        c.lineTo(w/2 - focal*pane.x/pane.z,h/2 + focal*pane.y/pane.z)
       }
       c.beginPath()
       edge(-1, 0.307)

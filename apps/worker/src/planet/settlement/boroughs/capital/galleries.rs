@@ -133,7 +133,7 @@ pub(super) fn infill(town: &mut Town, first: usize, plots: &Grid, roads: &Grid) 
                 continue;
             }
             town.capital.galleries.push([low, high]);
-            town.add(q, g.level);
+            town.span(q, g.bottom, g.level);
             reserved.add(q, 1.);
             remaining -= 1;
             if remaining == 0 {

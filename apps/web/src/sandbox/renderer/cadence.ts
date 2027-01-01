@@ -66,8 +66,12 @@ export function cadence() {
     times.sort((a,b) => a-b)
     loops.sort((a,b) => a-b)
     const n = times.length
+    // Use the same slowest one percent as the release flight comparison.
+    const tail = Math.ceil(n * .01)
+    let total = 0
+    for (let i = n - tail; i < n; i++) total += times[i]
     return {
-      span, intervals: n, rate: 1000 * n / span, slow, timelyMs, readyMs,
+      span, intervals: n, rate: 1000 * n / span, low1Fps: 1000 * tail / total, slow, timelyMs, readyMs,
       median: times[Math.ceil(n * .5) - 1], p95: times[Math.ceil(n * .95) - 1],
       worst: times[n - 1], loop: loops[Math.ceil(n * .5) - 1],
       sampled, missing, coarse, pending, renderer, output, internal: internal.replace('x','×') || output,

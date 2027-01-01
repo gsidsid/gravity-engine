@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { EffectWrapper } from '@babylonjs/core/Materials/effectRenderer.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
@@ -12,7 +13,7 @@ const loader = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/light/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (name.startsWith('.') && !name.endsWith('.ts')) name += '.ts'
+      if (name.startsWith('.') && !/\.(ts|js)$/.test(name)) name += '.ts'
     }
     return next(name, context)
   },
@@ -26,11 +27,11 @@ function rig(t) {
   const scene = new Scene(engine)
   // Exercise the same survey, grouping, source selection and texture uploads
   // as a moving flight. Only the final GPU draw is absent.
-  engine._gl = { createVertexArray: () => ({}), deleteVertexArray() {} }
-  const make = engine.createEffect
-  engine.createEffect = () => ({ isReady: () => true, dispose() {} })
+  const compile = t.mock.method(EffectWrapper.prototype, 'updateEffect', function () {
+    this.effect = { getEngine: () => engine, isReady: () => true, dispose() {} }
+  })
   const haze = new Haze(scene, engine, { ready: true, usable: true, staticRevision: 1, root: 1, *glowing() {} })
-  engine.createEffect = make
+  compile.mock.restore()
   const material = new StandardMaterial('Apron • approach optics', scene)
   t.after(() => {
     haze.dispose()
@@ -103,19 +104,84 @@ test('changing ports stops the previous survey immediately and preserves approac
   assert.deepEqual(markers(haze.still.core), [[10, 2, 7]])
 })
 
+test('moving beacons retain power through position updates and refresh changed colours, sizes and phases', t => {
+  const { haze, site, lamp, frame, finish } = rig(t)
+  const port = site()
+  lamp(port, 1)
+  const first = lamp(port, 4, true), next = lamp(port, 12, true)
+  finish(port)
+  const data = haze.live.data
+  const profile = haze.moving[0].profile
+  assert.equal(haze.live.count, 2)
+  assert.equal(data[3], 160)
+  const p = first.getVerticesData('position')
+  p[0] = 3
+  first.updateVerticesData('position', p)
+  const rgb = first.getVerticesData('color'), uv = first.getVerticesData('uv')
+  uv[3] = 1.25
+  frame(port)
+  assert.equal(haze.moving[0].profile, profile)
+  assert.deepEqual(markers(haze.live), [[7, 2, 7], [12, 2, 7]])
+  assert.equal(data[11], 1.25)
+  rgb[1] = rgb[2] = 0
+  uv[2] = 9
+  frame(port)
+  assert.deepEqual([...data.slice(3, 7)], [8000, Math.fround(1 / .2126), 0, 0])
+  assert.equal(data[EMBER + 3], 160)
+  first.setEnabled(false)
+  frame(port)
+  assert.equal(haze.live.count, 1)
+  assert.equal(data[3], 160)
+  next.setEnabled(false)
+  first.setEnabled(true)
+  frame(port)
+  assert.equal(haze.live.count, 1)
+  assert.equal(data[3], 8000)
+})
 
-test('light selection keeps the finest fitting groups, order and energy across fast turns', () => {
-  const list = []
-  for (let i = 0; i < 1247; ++i)
-    list.push(i % 19 * 12, i % 43 * 4, i % 79 * 6, i + 1, .8, .5, .4, 1, 1, 0, 0, i % 4)
-  const survey = Hearth.from(list)
+test('a full lamp table keeps source order and reopens slots when a fleet leaves', t => {
+  const { haze, site, lamp, frame, finish } = rig(t)
+  const port = site()
+  lamp(port, 1)
+  const fleet = lamp(port, 17, true)
+  const count = haze.live.limit + 2
+  fleet.setVerticesData('position', new Float32Array(12 * count), true, 3)
+  fleet.setVerticesData('color', new Float32Array(12 * count).fill(1), false, 3)
+  fleet.setVerticesData('uv', new Float32Array(16 * count).fill(1), false, 4)
+  lamp(port, 95, true)
+  finish(port)
+  assert.equal(haze.live.count, haze.live.limit)
+  assert.equal(Math.round(haze.live.data[(haze.live.count - 1) * EMBER]), 17)
+  assert.equal(haze.moving[1].profile, undefined)
+  fleet.setEnabled(false)
+  frame(port)
+  assert.deepEqual(markers(haze.live), [[95, 2, 7]])
+})
+
+function complete(generator) {
   let next
-  do { next = survey.next() } while (!next.done)
-  const hearth = next.value
+  do { next = generator.next() } while (!next.done)
+  return next.value
+}
+
+for (const mixed of [false, true]) test('light selection preserves order and energy across fast turns' +
+    (mixed ? ' with rigid and curved sources' : ''), () => {
+  const list = []
+  const rigid = [], curved = []
+  for (let i = 0; i < 1247; ++i) {
+    const onChart = mixed && i % 3 === 1
+    const power = mixed && i % 13 === 0 ? 0 : i + 1
+    list.push(i % 19 * 12, i % 43 * 4, i % 79 * 6, power, .8, .5, .4, onChart ? -1 : 1, 1, 0, 0, i % 4)
+    if (power) (onChart ? curved : rigid).push(i)
+  }
+  // Traverse the original tree independently of the packed table.
+  const split = mixed ? rigid.length : 0
+  const root = complete(Hearth.grow(Float32Array.from(list), rigid.concat(curved), split))
+  const hearth = complete(Hearth.from(list))
   const out = new Float32Array(1247 * EMBER)
   const reference = (eye, fine, limit) => {
     for (let angle = fine; ; angle *= 1.6) {
-      const stack = [hearth.root], selected = []
+      const stack = split && limit >= 2 ? [...root.kids] : [root], selected = []
       while (stack.length) {
         const { kids, ember:e, reach } = stack.pop()
         const distance = Math.hypot(e[0]-eye[0],e[1]-eye[1],e[2]-eye[2])
@@ -126,10 +192,20 @@ test('light selection keeps the finest fitting groups, order and energy across f
     }
   }
   for (const fine of [.0015, .03])
-    for (const limit of [409, 17, 1, 1247, 33])
+    for (const limit of [409, 17, 1, 2, 1247, 33])
       for (const eye of [[0,0,0],[100,150,10],[46000,2000,-2000],[230,27,6],[0,0,0]]) {
         const count = hearth.pick(eye, fine, out, limit)
         assert.deepEqual(out.slice(0,count*EMBER),reference(eye,fine,limit))
       }
   assert.equal(hearth.pick([0,0,0], .03, out, 0), 0)
+})
+
+test('empty and dark surveys return no groups, and a lone emitter survives unchanged', () => {
+  const out = new Float32Array(EMBER)
+  const row = [0, 1, 2, 0, 1, .5, .25, -1, 0, 0, 1, 1]
+  for (const list of [[], row])
+    assert.equal(complete(Hearth.from(list)).pick([0, 0, 0], .03, out, 1), 0)
+  row[3] = 12
+  assert.equal(complete(Hearth.from(row)).pick([0, 0, 0], .03, out, 1), 1)
+  assert.deepEqual(out, Float32Array.from(row))
 })

@@ -1,5 +1,6 @@
 // Run after npm run build. Exercise the shipped World panel and game
 // camera, without renderer hooks. Optional argv[2] saves the open report.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
@@ -7,7 +8,7 @@ import assert from 'node:assert/strict'
 const app = await preview({logLevel:'error',preview:{host:'127.0.0.1',port:0,strictPort:true}})
 let browser
 try {
-  browser = await chromium.launch({channel:process.env.GRAVITY_BROWSER})
+  browser = await chromium.launch({channel:process.env.GRAVITY_BROWSER, args: webGPUArgs()})
   const page = await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:2})
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
@@ -42,6 +43,7 @@ try {
     internal:c.dataset.renderSize?.replace('x','×'),output:c.width+'×'+c.height,
   }))
   assert.ok(parseFloat(values['Draw rate']) > 0)
+  assert.ok(parseFloat(values['1% low']) > 0 && parseFloat(values['1% low']) <= parseFloat(values['Draw rate']))
   assert.ok(parseFloat(values['Longest interval']) >= parseFloat(values['95th percentile']))
   assert.equal(values['Internal resolution'], internal)
   assert.equal(values['Output resolution'], output)
@@ -55,11 +57,41 @@ try {
       return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && el.scrollWidth <= el.clientWidth
     }), 'Report does not fit at width '+width)
   }
-  await page.keyboard.press('Escape')
-  await details.waitFor({state:'hidden'})
-  assert.ok(await panel.isVisible())
-  await page.keyboard.press('Escape')
-  await panel.waitFor({state:'hidden'})
+  await page.setViewportSize({width:1440, height:900})
+  const preferRate = details.getByRole('switch', {name:'Prefer frame rate'})
+  assert.equal(await preferRate.getAttribute('aria-checked'), 'false')
+  await preferRate.click()
+  assert.equal(await preferRate.getAttribute('aria-checked'), 'true')
+  const resume = async () => {
+    await page.keyboard.press('Escape')
+    await details.waitFor({state:'hidden'})
+    assert.ok(await panel.isVisible())
+    await page.keyboard.press('Escape')
+    await panel.waitFor({state:'hidden'})
+  }
+  // The World display can resize while the game is stopped. Only the
+  // first new flight picture should change the output dimensions.
+  const resolution = () => view.evaluate(c => c.width+'×'+c.height)
+  assert.equal(await resolution(),output)
+  await resume()
+  await page.waitForFunction(() => {
+    const c = document.querySelector('#space')
+    return c.width * c.height <= 1450000 && c.width * c.height >= 1440000
+  })
+  const reduced = await resolution()
+  await page.keyboard.press('F2')
+  await summary.click()
+  assert.equal(await preferRate.getAttribute('aria-checked'), 'true')
+  await preferRate.focus()
+  await page.keyboard.press('Space')
+  assert.equal(await preferRate.getAttribute('aria-checked'), 'false')
+  assert.equal(await resolution(),reduced)
+  await resume()
+  await page.waitForFunction(expected => {
+    const c = document.querySelector('#space')
+    return c.width+'×'+c.height === expected
+  }, output)
+  console.log('Switched output', output, reduced, await resolution())
   assert.deepEqual(errors, [])
 } finally {
   await browser?.close()

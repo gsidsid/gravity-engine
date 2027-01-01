@@ -26,6 +26,7 @@ export function arcades(
     const pose = (u = 0, v = 0): Pose => [x + c * u + s * v, y, z - s * u + c * v, turn]
     const key = prefix + 'hall ' + role
     yard.order(key, (g) => bazaar(g, theme, role, false), pose())
+    yard.skyline.add(key)
     yard.detail(
       key,
       (g) => {

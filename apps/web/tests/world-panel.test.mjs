@@ -13,7 +13,9 @@ const href='https://example.test/sandbox.html?flight=ocean&camera=cockpit&globe=
 const ship={...preset('station'),vehicle:'kestrel'}
 test('all bookmarks are coordinates on one planet, independent of flight, camera and starting state',()=>{
   goTo(ship)
-  assert.equal(destinations.length,12)
+  assert.equal(destinations.length,13)
+  assert.deepEqual(atPlace([38_182_437,134_500_705]).id,'mountain-meadow')
+  assert.equal(atPlace([-10_588_300,-99_859_700]).id,'meadow')
   const seen=new Set()
   for(const site of destinations){
     const {place}=site

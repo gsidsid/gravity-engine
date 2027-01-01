@@ -1,4 +1,4 @@
-import { cell, finest, quads, spacing, surveyLevel } from './tile.ts'
+import { cell, finest, quads, surveyLevel } from './tile.ts'
 
 // The heights of every loaded ground tile, and which tile is drawn at each
 // place, in one texture. Whatever grows or lies on the ground reads its height
@@ -47,20 +47,6 @@ export function surveyAxis(east: Float64Array, south = east) {
   values[extent] = (n - .5) / n
   return { values, extent, x: east[0], z: south[0] }
 }
-
-export const surveyAddress = `
-uniform vec3 surveyGrid;
-float surveyValue(int i){
-  return texelFetch(terrain,ivec2(${axisColumn}+(i&${axisWidth-1}),${below}+i/${axisWidth}),0).r;
-}
-float surveyCoordinate(float d){
-  float a=clamp(d/${cell}.0,0.,surveyGrid.z);
-  int i=int(a);
-  float u=surveyValue(i);
-  if(a==float(i))return u;
-  return mix(u,surveyValue(i+1),fract(a));
-}
-`
 
 export type Shown = { level: number; x: number; z: number; slot: number }
 
@@ -146,35 +132,3 @@ export const corner = (slot: number): [number, number] => [
   (slot % across) * side,
   Math.floor(slot / across) * side,
 ]
-
-export const footing = `
-uniform highp sampler2D terrain;
-float onTriangle(highp sampler2D heights,ivec2 a,vec2 f){
-  float east=texelFetch(heights,a+ivec2(1,0),0).r,south=texelFetch(heights,a+ivec2(0,1),0).r;
-  return f.x+f.y<=1.?texelFetch(heights,a,0).r*(1.-f.x-f.y)+east*f.x+south*f.y
-    :texelFetch(heights,a+ivec2(1,1),0).r*(f.x+f.y-1.)+east*(1.-f.y)+south*(1.-f.x);
-}
-// Height of the ground tile drawn at a place, or the given one without tiles.
-float drawnGround(vec2 at,float given){
-  int span=textureSize(terrain,0).y-${below};
-  if(span<=0)return given;
-  ivec2 place=ivec2(floor(at/${(cell * quads).toFixed(1)}));
-  ivec2 spot=place+span/2;
-  if(min(spot.x,spot.y)<0||max(spot.x,spot.y)>=span)return given;
-  int label=int(texelFetch(terrain,ivec2(spot.x,${below}+spot.y),0).r);
-  float cell=${cell.toFixed(1)};
-  if(label<0){
-    int page=-1-label;
-    place=ivec2(floor(at/${(spacing(finest) * quads).toFixed(1)}));
-    int i=16*(page%${insetStride})+(place.x&3)+4*(place.y&3);
-    label=int(texelFetch(terrain,ivec2(${insetColumn}+i,${below}+page/${insetStride}),0).r);
-    cell=${spacing(finest).toFixed(1)};
-  }
-  if(label==0)return given;
-  int code=label-1;
-  int level=code>>10,slot=code&1023;
-  vec2 q=at/(cell*float(1<<level))-vec2((place>>level)*${quads});
-  ivec2 a=clamp(ivec2(floor(q)),ivec2(0),ivec2(${quads - 1}));
-  return onTriangle(terrain,ivec2(slot%${across},slot/${across})*${side}+a,q-vec2(a));
-}
-`

@@ -1,11 +1,13 @@
 // From apps/web, build with GRAVITY_PACKAGE_ROADS=1 before running this
-// production test. Never infer frame times from a software WebGL run.
+// production test. Never infer frame times from a software WebGPU run.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
+import { observeFlightGPU } from './flight-observer.mjs'
 
 const option = { type: 'string' }
 const { values, positionals } = parseArgs({
@@ -35,10 +37,6 @@ console.log('Initial JavaScript bytes', initial.reduce((sum, url) => sum + statS
 // Count issued draws from linked port programs, including instanced city
 // batches. Checking for a downloaded module alone would miss a failed reveal.
 function observe() {
-  const gl = WebGL2RenderingContext.prototype
-  const shaders = new WeakMap()
-  const programs = new WeakMap()
-  const active = new WeakMap()
   const draws = (window.portDraws = { ports: 0, daylight: 0, linked: 0, issued: 0, frames: 0, jobs: {} })
   const next = () => {
     draws.frames++
@@ -51,33 +49,7 @@ function observe() {
     if (typeof kind === 'string') draws.jobs[kind] = (draws.jobs[kind] ?? 0) + 1
     return post.apply(this, args)
   }
-  function hook(name, f) {
-    const original = gl[name]
-    gl[name] = function (...args) {
-      const result = original.apply(this, args)
-      f(this, ...args)
-      return result
-    }
-  }
-  hook('shaderSource', (_, shader, code) => {
-    if (/^\s*#define\s+PORT_FACE\b/m.test(code))
-      shaders.set(shader, /^#define CITY_COVER\b/m.test(code) ? 'daylight' : 'ports')
-  })
-  hook('attachShader', (_, program, shader) => {
-    if (shaders.has(shader)) {
-      programs.set(program, shaders.get(shader))
-      draws.linked++
-    }
-  })
-  hook('useProgram', (ctx, p) => active.set(ctx, programs.get(p)))
-  for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced'])
-    hook(name, (ctx) => {
-      const kind = active.get(ctx)
-      if (ctx.canvas.id === 'space') {
-        draws.issued++
-        if (kind) draws[kind]++
-      }
-    })
+
 }
 
 const server = await preview({
@@ -89,7 +61,10 @@ const server = await preview({
 const url = 'http://127.0.0.1:' + server.httpServer.address().port + '/sandbox.html?flight='
 let browser
 try {
-  browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', args: ['--mute-audio'] })
+  browser = await chromium.launch({
+    channel: process.env.GRAVITY_BROWSER ?? 'chrome', headless: !process.env.GRAVITY_HEADED,
+    args: ['--mute-audio', ...webGPUArgs()],
+  })
   const cases = positionals.length ? positionals : ['station', 'snowport']
   for (const name of cases) {
     assert(Object.hasOwn(flights, name))
@@ -110,7 +85,7 @@ try {
     page.on('pageerror', fault)
     page.on('crash', () => fault('page crash'))
     page.on('console', (m) => {
-      if (m.type() === 'error' || /INVALID_|feedback loop|CONTEXT_LOST_WEBGL/i.test(m.text())) fault(m.text())
+      if (m.type() === 'error' || /GPUValidationError|WebGPU device lost|Invalid RenderPipeline/i.test(m.text())) fault(m.text())
     })
     page.on('response', (r) => {
       const path = new URL(r.url()).pathname
@@ -135,6 +110,7 @@ try {
     }
     try {
       await page.addInitScript(observe)
+      await page.addInitScript(observeFlightGPU, false)
       await page.goto(url + flight, { waitUntil: 'domcontentloaded' })
       await page.waitForSelector('#space[data-state=ready], .fault')
       await capture('ready')

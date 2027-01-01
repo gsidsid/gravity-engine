@@ -66,6 +66,49 @@ test('a descending orbit predicts the port without advancing the ship or setting
   assert.equal(work.take(seat(frost),seat(frost)), undefined)
 })
 
+test('an orbital navigation chart only warms its port on an actual descent toward air', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async url => new Response(responses.get(url)))
+  const work = arrivalRoads(Promise.resolve())
+  const up = descent(frost, 1400), down = descent(frost)
+  up.setup = down.setup = { ...seat(frost), start: 'orbit' }
+  await work.watch(up)
+  assert.equal(fetch.mock.callCount(), 0)
+  down.craft.state.time_s++
+  await work.watch(down)
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.deepEqual([...(await work.take(down.setup)).city], [1, 2, 3, 4])
+  assert.equal(fetch.mock.callCount(), 2, 'reuse the exact port packet when air is reached')
+})
+
+test('a speculative road can use the time before arrival without extending a required wait', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let send, aborted = 0
+  t.mock.method(globalThis, 'fetch', (url,{signal}) => {
+    if (url.endsWith('/city')) return Promise.resolve(new Response(responses.get(url)))
+    return new Promise((resolve,reject) => {
+      signal.addEventListener('abort', () => { aborted++; reject(signal.reason) }, {once:true})
+      send = () => resolve(new Response(responses.get(url)))
+    })
+  })
+  const work = arrivalRoads(Promise.resolve())
+  const first = work.watch(descent(frost))
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(500)
+  assert.equal(aborted, 0, 'a live approach should not give up after 180 ms')
+  send()
+  await first
+  assert.equal((await work.take(seat(frost))).roads[2], 50)
+  work.reset()
+  work.watch(descent(copper))
+  const arrival = work.take(seat(copper))
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(181)
+  assert.equal(aborted, 1)
+  const packet = await arrival
+  assert.equal(packet.roads, undefined)
+  assert.deepEqual([...packet.city], [2, 2, 3, 4])
+})
+
 test('standalone forecasts without a reset take one release pair per approaching or seated port', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async url => new Response(responses.get(url)))
   const work = arrivalRoads(Promise.resolve())

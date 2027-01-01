@@ -34,16 +34,18 @@ export function wanderersAt(seconds:number,sun:Triple,north:Triple):Wanderer[]{
 
 const count=sky.planets.length
 export const wandererUniforms=['wanderers','wandererLight']
-export const wandererView=`
-uniform vec4 wanderers[${count}];
-uniform vec3 wandererLight[${count}];
-vec3 wandererGlow(vec3 d,float pixel){
-  vec3 c=vec3(0.);
-  for(int i=0;i<${count};i++){
-    vec3 off=d-wanderers[i].xyz;
-    float r=wanderers[i].w,p=pixel*pixel,wide=.45*r*r+.7*p,k=dot(off,off)/wide;
-    // As a point it glares, as a disc it shows its colour.
-    if(k<90.)c+=wandererLight[i]*(1.+3.*p/(p+r*r))*(exp(-k)+.05*exp(-.09*k));
+export const wandererView = /* wgsl */ `
+uniform wanderers: array<vec4f,${count}>;
+uniform wandererLight: array<vec3f,${count}>;
+fn wandererGlow(d: vec3f, pixel: f32) -> vec3f {
+  var c = vec3f(0.);
+  let p = pixel*pixel;
+  for (var i=0; i<${count}; i++) {
+    let body = uniforms.wanderers[i];
+    let off = d-body.xyz;
+    let size = body.w*body.w;
+    let k = dot(off,off)/(.45*size+.7*p);
+    if (k<90.) { c+=uniforms.wandererLight[i]*(1.+3.*p/(p+size))*(exp(-k)+.05*exp(-.09*k)); }
   }
   return c;
 }

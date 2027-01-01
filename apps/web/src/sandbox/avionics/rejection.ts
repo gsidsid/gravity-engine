@@ -33,7 +33,7 @@ export function rejectionText({cause, measured}: Rejection) {
     case 'early': return 'Early touchdown'
     case 'off-site': return 'Missed landing'
     case 'ground': return 'Terrain contact'
-    case 'jets': return 'Jets depleted'
+    case 'jets': return 'RCS depleted'
     case 'station': return 'Station clearance'
     case 'arc': return 'Off circle · ' + measured!.toFixed(1) + ' m'
   }

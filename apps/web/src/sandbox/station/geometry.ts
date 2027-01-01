@@ -181,7 +181,7 @@ export class Batch {
 
   solid() {
     // Keep doubles through the bake. Only the final vertex buffers are rounded.
-    const light = bakeVisibility(this.points, this.indices, this.normals, this.colors, 216, 'linear')!
+    bakeVisibility(this.points, this.indices, this.normals, this.colors, 216)
     return {
       positions: new Float32Array(this.points),
       indices: this.points.length / 3 > 65535 ? new Uint32Array(this.indices) : new Uint16Array(this.indices),
@@ -189,7 +189,6 @@ export class Batch {
       colors: new Float32Array(this.colors),
       uvs2: new Float32Array(this.finish),
       uvs: new Float32Array(this.uvs),
-      ...light,
     }
   }
 }

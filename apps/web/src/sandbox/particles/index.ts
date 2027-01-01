@@ -8,7 +8,7 @@ import { createGrit } from './grit'
 import { water, type Ground } from './ground'
 import type { EnginePack } from '../avionics/vehicle'
 import type { Delivery } from '../optics/nozzles'
-import { streams } from './streams'
+import { streams, type LiftFlow } from './streams'
 import { expand, mainEngine } from './nozzle'
 import { Loose } from './loose'
 import { createLayer } from './layer'
@@ -43,8 +43,8 @@ export type Surroundings = {
   throttle: number
   thrust_n: number
   /** The engines under the hull: their whole thrust, the speed of their gas,
-   * and how far their vanes turn it aft and to the left. */
-  lift?: { thrust_n: number; speed_m_s: number; vanes?: readonly [number, number] }
+   * their common vanes and the fore/right differential. */
+  lift?: LiftFlow
   weight_n: number
   /** The hull is breaking up in the air stream. */
   failed: boolean

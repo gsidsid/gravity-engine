@@ -109,16 +109,22 @@ export function placeEmbers(from: Float32Array, m: ArrayLike<number>, o: number,
   }
 }
 
-type Node = { ember: Float32Array; reach: number; kids?: Node[]; split?: boolean }
+type Node = { ember: Float32Array; reach: number; kids?: Node[]; nodes?: number }
 
 /** Sources grouped by place. From afar a group is drawn as one source with
  * the same total light, so a whole district costs a handful of halos. */
 export class Hearth {
-  private readonly root?: Node
+  private readonly rows: Float32Array
+  private readonly reach: Float64Array
+  private readonly next: Uint32Array
+  private readonly separate: boolean
   readonly size: number
-  private constructor(size: number, root?: Node) {
+  private constructor(size: number, count: number, separate: boolean) {
     this.size = size
-    this.root = root
+    this.separate = separate
+    this.rows = new Float32Array(count * EMBER)
+    this.reach = new Float64Array(count)
+    this.next = new Uint32Array(count)
   }
   /** Group all sources in `list`, in many short pieces. */
   static *from(list: ArrayLike<number>): Slices<Hearth> {
@@ -135,7 +141,22 @@ export class Hearth {
     yield
     const split = chart.length ? rigid.length : 0
     const ids = split ? rigid.concat(chart) : chart.length ? chart : rigid
-    return new Hearth(size, ids.length ? yield* Hearth.grow(all, ids, split) : undefined)
+    const count = ids.length ? 2 * ids.length - 1 : 0
+    const hearth = new Hearth(size, count, !!split)
+    if (!count) return hearth
+    // Pack once in draw order, right child first. Each accepted group
+    // jumps over its entire subtree. The temporary survey can be released
+    // before a moving eye starts revisiting thousands of emitters.
+    const stack = [yield* Hearth.grow(all, ids, split)]
+    for (let i = 0; i < count; i++) {
+      const node = stack.pop()!
+      hearth.rows.set(node.ember, i * EMBER)
+      hearth.reach[i] = node.reach
+      hearth.next[i] = i + (node.nodes ?? 1)
+      if (node.kids) stack.push(node.kids[0], node.kids[1])
+      if ((i & 2047) === 2047) yield
+    }
+    return hearth
   }
   private static *grow(all: Float32Array, ids: number[], split = 0): Slices<Node> {
     if (ids.length === 1) return { ember: all.subarray(ids[0] * EMBER, ids[0] * EMBER + EMBER), reach: 0 }
@@ -163,44 +184,36 @@ export class Hearth {
     if (kids[0].ember[7] < 0 && kids[1].ember[7] < 0) e[7] = -e[7]
     // Lamps that blink out of step are steady as a group.
     e[11] = kids[0].ember[11] === kids[1].ember[11] ? kids[0].ember[11] : 0
-    const node: Node = { ember: e, reach: Math.hypot(...span) * 0.5, kids }
-    if (split) node.split = true
-    return node
+    return { ember: e, reach: Math.hypot(...span) * 0.5, kids, nodes: 2 * ids.length - 1 }
   }
 
   // The halo and lamp tables have different capacities. A changing eye
   // usually needs the same grouping level as the preceding update.
   private readonly levels = new WeakMap<Float32Array, number>()
-  private readonly stack: Node[] = []
 
   /** Write the sources to draw from `eye` to `out`, at most `limit`. `fine` is
    * the angle in radians below which a group counts as one source. */
   pick(eye: readonly [number, number, number], fine: number, out: Float32Array, limit: number): number {
-    const root = this.root
-    if (!root || limit < 1) return 0
-    const stack = this.stack
-    // Every split adds exactly one source to the minimum possible count.
-    // Count first when searching so failed levels never rewrite the table.
+    const { rows, reach, next } = this
+    if (!next.length || limit < 1) return 0
+    // Every split adds one source. Keep the curved and rigid roots
+    // separate if both fit, exactly as in the original survey.
+    const first = this.separate && limit >= 2 ? 1 : 0
     const select = (angle: number, write: boolean) => {
-      let pending = 1, n = 0
-      stack[0] = root
-      if (root.split && root.kids && limit >= 2) {
-        stack[0] = root.kids[0]
-        stack[pending++] = root.kids[1]
-      }
-      while (pending) {
-        const node = stack[--pending], e = node.ember
-        if (node.kids && node.reach > angle) {
-          const x = e[0] - eye[0], y = e[1] - eye[1], z = e[2] - eye[2]
-          if (node.reach > angle * Math.max(1, Math.sqrt(x*x + y*y + z*z) - node.reach)) {
-            if (n + pending + 2 > limit) return -1
-            stack[pending++] = node.kids[0]
-            stack[pending++] = node.kids[1]
+      let needed = 1 + first, n = 0
+      for (let i = first; i < next.length;) {
+        const r = reach[i], offset = i * EMBER
+        if (r > angle && next[i] !== i + 1) {
+          const x = rows[offset] - eye[0], y = rows[offset + 1] - eye[1], z = rows[offset + 2] - eye[2]
+          if (r > angle * Math.max(1, Math.sqrt(x*x + y*y + z*z) - r)) {
+            if (++needed > limit) return -1
+            i++
             continue
           }
         }
-        if (write) out.set(e, n * EMBER)
-        ++n
+        if (write) for (let j = 0; j < EMBER; j++) out[n * EMBER + j] = rows[offset + j]
+        n++
+        i = next[i]
       }
       return n
     }

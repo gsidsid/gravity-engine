@@ -1,5 +1,6 @@
 // Browser capture. The rain and icing cases use real worker checkpoints in
 // the requested directory. No rendering parameters are overridden.
+import { webGPUArgs } from './gpu-observer.mjs'
 import {resolve} from 'node:path'
 import {mkdir} from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -57,7 +58,7 @@ const server=await createServer({root:resolve(import.meta.dirname,'..'),cacheDir
 let browser,page
 try{
  await server.listen()
- browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio']})
+ browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio', ...webGPUArgs()]})
  const errors=[]
  for(const scenario of cases){
    const [mission,scenarioType]=scenario.split('-')

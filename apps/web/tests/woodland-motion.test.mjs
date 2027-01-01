@@ -77,7 +77,7 @@ test('old replies cannot refill the grower ahead of a new angle or idle it beyon
       return next(name, context)
     },
   })
-  const { woods } = await import('../src/sandbox/genesis/woods.ts')
+  const { woods } = await import('./canopy-fixture.mjs')
   hooks.deregister()
   const engine = new NullEngine(), scene = new Scene(engine)
   scene.activeCamera = new FreeCamera('Lens', Vector3.Zero(), scene)
@@ -104,7 +104,6 @@ test('old replies cannot refill the grower ahead of a new angle or idle it beyon
   const tree = pack({ species: 1, x: 0, z: 70, height: 17, seed: .3 }, 4101)
   function selection(start) {
     order.onmessage({ data: { ids: Uint32Array.from({ length: 96 }, (_, i) => start + i), branches: 0 } })
-    order.onmessage({ data: new Float32Array() })
   }
   function complete() {
     for (const trees of grow.queue.splice(0)) {

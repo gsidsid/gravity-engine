@@ -1,9 +1,8 @@
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { orderParts } from './islands.ts'
+import { fittingCount, type orderParts } from './islands.ts'
 import { cameraStream } from './stream.ts'
 import { stableFrustum } from './frustum.ts'
 import { RADIUS } from '../simulation/body.ts'
@@ -29,8 +28,6 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
   const matrices = placement.matrixData
   const sphere = mesh.rawBoundingInfo?.boundingSphere
   if (
-    !(engine instanceof ThinEngine) ||
-    !engine.getCaps().vertexArrayObject ||
     !sphere ||
     !matrices ||
     !sub ||
@@ -49,25 +46,28 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
   const kinds = Object.keys(extras?.data ?? {})
   if (kinds.some((k) => extras.strides[k] !== 4 || extras.data[k].length * 4 !== matrices.length))
     return
-  const attributes = ['world0', 'world1', 'world2', 'world3', ...kinds]
+  const attributes = ['world0', 'world1', 'world2', 'world3']
   if (
     mesh
       .getVerticesDataKinds()
-      .some((k) => mesh.getVertexBuffer(k)?.getIsInstanced() && !attributes.includes(k))
+      .some((k) => mesh.getVertexBuffer(k)?.getIsInstanced() && !attributes.includes(k) && !kinds.includes(k))
   )
     return
 
   const capacity = matrices.length / 16
-  const stream = cameraStream(mesh, engine, attributes)
+  const stream = cameraStream(mesh, engine, attributes, kinds)
   const source = placement.matrixBuffer
   const fixed = source?.isUpdatable() === false
+  // Static blocks have authored prefixes. Their local origin need not
+  // coincide with the batch centre. Use the nearest edge of the complete
+  // sphere, in the live lens, and leave every other pass untrimmed.
+  const bands: number[] | undefined = fixed && capacity === 1 && !parts ? mesh.metadata?.fittingBands : undefined
   const bound = mesh.getBoundingInfo().boundingSphere
   const reach = bound.center.length() + bound.radius + 8
   const cache = fixed && !parts && capacity >= 64 ? stableFrustum(reach) : undefined
   // Only the camera pass of these port materials bends the world vertex.
   // Independent shadow/reflection frusta are supplied explicitly and keep
   // the original, flat chart. Material bindings can change during loading.
-  let material: Mesh['material'] | undefined, port = false
   let lastBend = 0, lastRoot: Matrix | undefined
   let previousCount = 0,
     previousVisible = 0
@@ -77,7 +77,6 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
   const planes = Frustum.GetPlanes(clip)
   const { x, y, z } = sphere.center
   const indices = sub.indexCount
-  const stride = attributes.length * 4
   let original = 0,
     cached = -1
 
@@ -106,14 +105,9 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
         mesh.material.needAlphaBlendingForMesh(mesh)
       )
         return
-      if (material !== mesh.material) {
-        material = mesh.material
-        const plugins = material.pluginManager
-        port = !!(plugins?.getPlugin('PortMetal') || plugins?.getPlugin('PortStreet') || plugins?.getPlugin('PortDeck'))
-      }
       const root = mesh.getWorldMatrix(), w = root.m
-      // Same live coefficient as land/curve.ts and PortFinish.
-      const bend = port && !independent ? 0.5 / RADIUS : 0
+      // Use the lens-pass coefficient from land/curve.ts on native surfaces.
+      const bend = !independent && 'terminalSurface' in mesh.material ? 0.5 / RADIUS : 0
       root.multiplyToRef(independent ?? scene.getTransformMatrix(), clip)
       Frustum.GetPlanesToRef(clip, planes, engine.isNDCHalfZRange)
       const stable = cache?.unchanged(planes)
@@ -155,7 +149,7 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
           Math.abs(w[0]*w[2] + w[4]*w[6] + w[8]*w[10]))
       }
       const verticalDepth = ux * m[2] + uy * m[6] + uz * m[10]
-      const worldScale = parts
+      const worldScale = parts || bands
         ? Math.sqrt(
             Math.max(
               m[0] ** 2 + m[1] ** 2 + m[2] ** 2,
@@ -195,6 +189,14 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
           if (margin) extra += margin * up * drop / reach
         }
         if (outside(planes, a - ux*drop, b - uy*drop, c - uz*drop, radius + extra + margin)) continue
+        if (bands && focus > 0 && worldScale * scale > 0) {
+          const depth = Math.abs(a * m[2] + b * m[6] + c * m[10] + m[14] - verticalDepth * drop)
+          const closest = depth / (scale * worldScale) - sphere.radius
+          // Give long lines at the edge of a broad lens extra room.
+          // At most 0.35 square pixels head-on, with a physical cap.
+          const step = Math.min(2.4, 0.59 * closest / focus - 0.08)
+          if (step > 0) high = fittingCount(bands, step * step)
+        }
         if (parts) {
           const depth = Math.abs(
             matrices[i + 12] * m[2] + matrices[i + 13] * m[6] + matrices[i + 14] * m[10] + m[14] - verticalDepth * drop,
@@ -245,12 +247,15 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
         const dst = stream.reserve(capacity)
         for (let j = 0; j < visible; j++) {
           const src = order[j] * 16
-          let at = j * stride
+          let at = j * 16
           for (let k = 0; k < 16; k++) dst[at++] = matrices[src + k]
-          for (let k = 0; k < kinds.length; k++) {
-            const attr = extras.data[kinds[k]],
-              offset = order[j] * 4
-            for (let w = 0; w < 4; w++) dst[at++] = attr[offset + w]
+        }
+        let at = visible * 16
+        for (let k = 0; k < kinds.length; k++) {
+          const attr = extras.data[kinds[k]]
+          for (let j = 0; j < visible; j++) {
+            const src = order[j] * 4
+            for (let w = 0; w < 4; w++) dst[at++] = attr[src + w]
           }
         }
         cached = visible

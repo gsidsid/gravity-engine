@@ -4,7 +4,6 @@ import test from 'node:test'
 import { initSync, landscape } from '../src/pkg/gravity.js'
 import { goTo } from '../src/sandbox/simulation/body.ts'
 import { unpack } from '../src/sandbox/simulation/survey.ts'
-import { grid } from '../src/sandbox/land/field.ts'
 import { groundOf } from '../src/sandbox/land/groundwork.ts'
 import { contactFaces, faceHeight } from '../src/sandbox/land/contactFaces.ts'
 import { refine, locate } from '../src/sandbox/land/detail.ts'
@@ -14,12 +13,10 @@ const site = { theme: 'meadow', seed: 2026, port: false, place: [-800000, 188000
 const key = JSON.stringify(site)
 initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
 goTo(site)
-const data = groundOf(site, unpack(landscape(key, false, 0, 0)), [0, 0]), base = grid(data)
+const data = groundOf(site, unpack(landscape(key, false, 0, 0)), [0, 0])
 function survey(x, z, previous) {
   const input = unpack(landscape(key, true, x, z))
-  const h = refine(data, base, input, undefined, previous)
-  for (let k = 0; k < h.heights.length; k++) h.position[3 * k + 1] = input.vertices[4 * k]
-  return h
+  return refine(data, input, undefined, previous, true)
 }
 
 // Check actual emitted triangles, including the additional entries at

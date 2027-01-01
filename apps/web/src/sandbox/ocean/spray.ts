@@ -2,78 +2,10 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { overlay } from '../renderer/overlay'
+import { splash } from './spray.wgsl'
 
-const vertexSource = `
-precision highp float;
-attribute vec3 position;
-attribute vec2 uv;
-uniform mat4 worldView,projection;
-uniform vec4 impact;
-uniform vec2 contactPoint;
-uniform vec3 wind;
-varying vec2 local;
-varying float alpha;
-varying float sheet;
-void main(){
-  vec3 seed=position;
-  // A scalloped sheet of ejected water precedes the detached droplets.
-  // Its rim stretches outward, fragments and falls back under gravity.
-  sheet=step(seed.z,-.1);
-  if(sheet>.5){
-    float age=impact.x;
-    float a=seed.x*6.2831853;
-    float u=seed.y;
-    float scallop=.53+.227*sin(9.*a+.5)+.142*sin(23.*a)+.13*sin(41.*a-3.*age);
-    float speed=sqrt(impact.y)*(.42+scallop);
-    float elevation=max(0.,age*(8.85*speed-4.905*age));
-    float radial=3.55+.92*scallop+age*5.86+(1.-exp(-age*4.))*u*u*(1.84+scallop*3.02);
-    vec2 xz=contactPoint+vec2(cos(a),sin(a))*radial+wind.xz*age*u*.14;
-    float y=impact.z-.53+u*(elevation+1.2);
-    local=vec2(a,u);
-    alpha=smoothstep(.0,.09,age)*(1.-smoothstep(.32,1.39,age))*min(1.,impact.y*1.39);
-    gl_Position=projection*worldView*vec4(xz.x,y,xz.y,1.);
-    return;
-  }
-  float age=impact.x-seed.y*.317;
-  float power=impact.y;
-  float angle=seed.x*6.2831853;
-  vec2 direction=vec2(cos(angle),sin(angle));
-  float drag=1.-exp(-1.08*max(0.,age));
-  float spread=(2.+seed.y*3.)+drag*(7.+seed.z*13.)*power;
-  vec2 xz=direction*spread+contactPoint+wind.xz*drag*.22;
-  float grain=fract(seed.y*33.37+seed.x*31.88+seed.z*39.53);
-  float vertical=4.+grain*8.+1.6*sin(9.*angle);
-  float y=impact.z+.42+vertical*age*sqrt(power)-4.905*age*age;
-  vec4 viewPoint=worldView*vec4(xz.x,y,xz.y,1.);
-  float width=(.045+.62*seed.y*seed.y*seed.y)*(.53+drag);
-  vec2 planar=direction*(7.+seed.z*13.)*(1.-drag)*power+wind.xz*.22;
-  vec2 along=(worldView*vec4(planar.x,vertical*sqrt(power)-9.81*age,planar.y,0.)).xy;
-  along/=max(.0001,length(along));
-  viewPoint.xy+=width*(uv.x*vec2(along.y,-along.x)+uv.y*along*(1.17+.8*(1.-drag)));
-  local=uv;
-  float fade=smoothstep(.0,.073,age)*(1.-smoothstep(.86,2.59,age));
-  alpha=min(1.,power)*fade*smoothstep(impact.z-.8,impact.z+.6,y)*(.154+.44*(1.-seed.y));
-  gl_Position=projection*viewPoint;
-}
-`
-const fragmentSource = `
-precision highp float;
-varying vec2 local;
-varying float alpha;
-varying float sheet;
-void main(){
-  if(sheet>.5){
-    float t=local.x, v=local.y;
-    float lace=.48+.29*sin(77.*t+3.2*v+1.44*sin(18.*t+v))+.16*sin(196.*t-7.3*v)+.12*cos(371.*t+9.2*v);
-    float veil=alpha*(.18+.37*lace)*(1.-smoothstep(.41,.87+.18*lace,v));
-    gl_FragColor=vec4(mix(vec3(.34,.69,.74),vec3(.972,.996,.99),.37+.63*lace),veil);
-    return;
-  }
-  float mask=max(0.,1.-dot(local,local));
-  gl_FragColor=vec4(.852,.94,.976,alpha*mask*mask);
-}
-`
 // One indexed draw. Seed attributes fix the ballistic paths in simulation
 // time so paused frames, rewinds and changes in visual frame rate agree.
 export function createSpray(scene: Scene, root: TransformNode) {
@@ -109,18 +41,10 @@ export function createSpray(scene: Scene, root: TransformNode) {
   mesh.alwaysSelectAsActiveMesh = true
   mesh.isPickable = false
   mesh.parent = root
-  const material = new ShaderMaterial(
-    'Entrained droplets',
-    scene,
-    { vertexSource, fragmentSource },
-    {
-      attributes: ['position', 'uv'],
-      uniforms: ['worldView', 'projection', 'impact', 'contactPoint', 'wind'],
-      needAlphaBlending: true,
-    },
-  )
-  material.backFaceCulling = false
-  material.disableDepthWrite = true
+  const material = overlay('Entrained droplets', scene, splash, {
+    attributes: ['position', 'uv'],
+    uniforms: ['worldView', 'projection', 'impact', 'contactPoint', 'wind'],
+  }, Constants.ALPHA_COMBINE)
   mesh.material = material
   mesh.setEnabled(false)
   return {

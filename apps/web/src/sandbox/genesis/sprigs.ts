@@ -11,7 +11,7 @@ import { draw } from './swift.ts'
 // group takes its part of the field at a place and a turn of its own, and every
 // leaf in it still has a colour and a tilt of its own, because each texel knows
 // how far off the middle of its leaf is. Right in front of the eye the shaders
-// of `leafview.ts` work out the same shapes for each pixel.
+// of `leaves.wgsl.ts` work out the same shapes for each pixel.
 
 /** Texels along one side of a layer. */
 export const side = 256
@@ -80,6 +80,7 @@ export const { layers, field } = (() => {
 /** Layers that also exist in tiles, in the order of these. */
 export const close = layers.flatMap(({ what }, n) => (what === 'shoots' ? [n] : []))
 export const depth = layers.length + close.length * finer * finer
+export const baseBytes = layers.length * side * side * 4
 
 const clamp = (x: number, low = 0, high = 1) => Math.min(high, Math.max(low, x))
 const step = (a: number, b: number, x: number) => {
@@ -352,9 +353,8 @@ function blank(size: number, data = new Uint8Array(size * size * 4)): Sheet {
   new Uint32Array(data.buffer, data.byteOffset, size * size).fill(empty)
   return { data, near: new Float32Array(size * size).fill(-1e9), size }
 }
-/** All layers, one after another, four bytes a texel. */
-export function sprigs() {
-  const data = new Uint8Array(depth * side * side * 4)
+/** The repeated species fields, four bytes per texel, in layer order. */
+export function baseSprigs(data = new Uint8Array(baseBytes)) {
   for (const [n, layer] of layers.entries()) {
     const sheet = blank(side, data.subarray(n * side * side * 4, (n + 1) * side * side * 4))
     const key: Key = [world[0] + n, world[1]]
@@ -362,6 +362,13 @@ export function sprigs() {
     else if (layer.what === 'shoots') shoots(sheet, key, layer.thick)
     else needles(sheet, key, layer.needles, layer.view)
   }
+  return data
+}
+
+/** Allocate the complete sheet and paint the high-detail shoot tiles
+ * at its end. The first layers can arrive while this runs. */
+export function closeSprigs() {
+  const data = new Uint8Array(depth * side * side * 4)
   for (const [k, n] of close.entries()) {
     const large = blank(side * finer)
     shoots(large, [world[0] + n, world[1]], (layers[n] as { thick: number }).thick)
@@ -375,4 +382,9 @@ export function sprigs() {
       }
   }
   return data
+}
+
+/** All layers, including the same local fallback used during authoring. */
+export function sprigs() {
+  return baseSprigs(closeSprigs())
 }

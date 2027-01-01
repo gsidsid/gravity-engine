@@ -1,5 +1,8 @@
 import type { Part } from '../simulation/airframe'
 import type { Slices } from '../view/slices'
+import { nacelleCut } from './nacelle.ts'
+import { finStump, wingStump } from './shape.ts'
+export { finStump, wingStump } from './shape.ts'
 import { trace } from './skin'
 import { flightPaint as paint } from './paint'
 import { add, type Coating, mul, Shell, type V } from './geometry'
@@ -16,8 +19,6 @@ const kinds = {
   uv: 2,
   uv2: 2,
   plate: 3,
-  bent: 3,
-  transfer: 3,
 } as const
 export type Kind = keyof typeof kinds
 export const sizes: Record<Kind, number> = kinds
@@ -35,9 +36,6 @@ export type Cuts = {
   caps: { part: number; beside: number; index: ArrayLike<number> }[]
 }
 
-// Wings break outside the engines that they carry, fins above them.
-export const wingStump = 6.75
-export const finStump = 2.05
 /** Chromate primer on what never sees daylight. */
 const primer: Coating = [0x5d5f42, 0.62, 0.12]
 const wall: Coating = [0x34362b, 0.7, 0.12]
@@ -78,10 +76,20 @@ const ragged: Field = (x, y, z) =>
   0.3 * noise(x * 4.3, y * 4.3, z * 4.3) +
   0.14 * noise(x * 13, y * 13, z * 13)
 
+// A side engine has its own attachment. The axial drive sections are
+// pressure hull stations, including in saved designs without side pods.
+const isPod = (part: Part) => part.system === 'engine' && part.on !== undefined
+const podsOf = (parts: readonly Part[]) => parts.flatMap((p, i) => {
+  if (!isPod(p)) return []
+  const z = boxOf(p)[2]
+  return [{ i, side: Math.sign(z[0]+z[1]) }]
+})
+
 /** Where the parts meet: which part a place belongs to, without the torn edges. */
 export function partAt(parts: readonly Part[]) {
-  const bodies = parts.flatMap((p, i) => (p.lifting ? [] : [{ i, end: boxOf(p)[0][1] }]))
+  const bodies = parts.flatMap((p, i) => (p.lifting || isPod(p) ? [] : [{ i, end: boxOf(p)[0][1] }]))
   const foils = parts.flatMap((p, i) => (p.lifting && !p.hinge ? [{ i, box: boxOf(p) }] : []))
+  const pods = podsOf(parts)
   const on = (y: number, z: number) =>
     foils.find(({ box: [, up, out] }) => {
       const side = Math.sign(out[0] + out[1])
@@ -89,7 +97,8 @@ export function partAt(parts: readonly Part[]) {
       return flat ? side * z > wingStump : side * z > 4 && y > finStump
     })?.i
   return (x: number, y: number, z: number) =>
-    on(y, z) ?? (bodies.find((b) => x <= b.end) ?? bodies[bodies.length - 1]).i
+    on(y, z) ?? pods.find(p => p.side*z > nacelleCut(x))?.i ??
+    (bodies.find((b) => x <= b.end) ?? bodies[bodies.length - 1]).i
 }
 
 class Mesh {
@@ -452,7 +461,7 @@ export function* cutHull(soup: Soup, parts: readonly Part[]): Slices<Cuts> {
   const { position } = mesh.data
   const bins = parts.map(() => Array.from({ length: CHUNKS }, () => [] as number[]))
   /** `sides` are the parts below and above the cut on its axis. */
-  type Joint = { axis: number; sides: [number, number] }
+  type Joint = { axis: number; sides: [number, number]; pod?: number }
   const joints: Joint[] = []
   let seams = 0
   let rest = Array.from(soup.index)
@@ -487,7 +496,18 @@ export function* cutHull(soup: Soup, parts: readonly Part[]): Slices<Cuts> {
       : (_x, y) => y - (finStump + up[1]) / 2
     yield* chop(goes, [half, (a) => a - x], bins[i])
   }
-  const bodies = parts.flatMap((p, i) => (p.lifting ? [] : [i]))
+  // Keep each bell and its tapered fairing together before slicing the
+  // central fuselage. The wing and fin cuts above stay on the outboard
+  // face of this same assembly when an entire side leaves the craft.
+  const pods = podsOf(parts)
+  for (const { i, side } of pods) {
+    const [stays, goes] = yield* mesh.split(rest, (x, _, z) => side*z - nacelleCut(x), ++seams, .16, .32)
+    rest = stays
+    const mount = parts[i].on!
+    joints.push({ axis: 2, sides: side < 0 ? [i, mount] : [mount, i], pod: side })
+    yield* chop(goes, [(x) => x + 5.73, (_, y) => y], bins[i])
+  }
+  const bodies = parts.flatMap((p, i) => (p.lifting || isPod(p) ? [] : [i]))
   for (const [n, i] of bodies.entries()) {
     let own = rest
     if (n < bodies.length - 1) {
@@ -496,10 +516,14 @@ export function* cutHull(soup: Soup, parts: readonly Part[]): Slices<Cuts> {
       ;[own, rest] = yield* mesh.split(rest, (x) => x - end, seam, 0.55)
       joints.push({ axis: 0, sides: [i, bodies[n + 1]] })
     }
-    // Both engines are chunks of their own.
+    const y = (boxes[i][1][0] + boxes[i][1][1]) / 2
+    if (pods.length) {
+      yield* chop(own, [(_x, b) => b - y, (_x, _y, c) => c], bins[i])
+      continue
+    }
+    // Older airframes included the side engines in each station.
     const [left, right] = yield* mesh.split(own, (_x, _y, z) => z - 3.35, 0, 0.1, 0.5)
     const [far, middle] = yield* mesh.split(left, (_x, _y, z) => z + 3.35, 0, 0.1, 0.5)
-    const y = (boxes[i][1][0] + boxes[i][1][1]) / 2
     yield* chop(middle, [(_x, b) => b - y, (_x, _y, c) => c], bins[i])
     bins[i][4] = right
     bins[i][5] = far
@@ -516,12 +540,10 @@ export function* cutHull(soup: Soup, parts: readonly Part[]): Slices<Cuts> {
     id = mesh.count
     for (let i = 0; i < 3; i++) data.position.push(position[v * 3 + i] - SKIN * data.normal[v * 3 + i])
     for (let i = 0; i < 3; i++) data.normal.push(-data.normal[v * 3 + i])
-    for (let i = 0; i < 3; i++) data.bent.push(-data.normal[v * 3 + i])
     data.color.push(((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255, 0.45)
     data.uv.push(-1, -1)
     data.uv2.push(rough, kind)
     data.plate.push(0, 0, 0)
-    data.transfer.push(0, 0, 0)
     seam.push(0)
     inner.set(v, id)
     return id
@@ -561,13 +583,13 @@ export function* cutHull(soup: Soup, parts: readonly Part[]): Slices<Cuts> {
     if (j < 0) continue
     const p: V = [position[v * 3], position[v * 3 + 1], position[v * 3 + 2]],
       { axis } = joints[j]
-    const lobe = axis || Math.abs(p[2]) < 3.3 ? 0 : p[2] > 0 ? 1 : 2
+    const lobe = axis || pods.length || Math.abs(p[2]) < 3.3 ? 0 : p[2] > 0 ? 1 : 2
     openings[j][lobe].push([p[(axis + 1) % 3], p[(axis + 2) % 3]])
   }
-  for (const [j, { axis, sides }] of joints.entries()) {
+  for (const [j, { axis, sides, pod }] of joints.entries()) {
     const foil = parts[sides[0]].lifting ? sides[0] : sides[1]
     const level =
-      axis === 0
+      pod ? 0 : axis === 0
         ? boxes[sides[0]][0][1]
         : axis === 1
           ? finStump
@@ -577,6 +599,8 @@ export function* cutHull(soup: Soup, parts: readonly Part[]): Slices<Cuts> {
       openings[j].forEach((points, lobe) => {
         if (points.length > 8) dress(g, outline(points), level, axis, n ? -1 : 1, 31 * j + 7 * lobe + n)
       })
+      // The exposed structure follows the curved mounting joint.
+      if (pod) for (let v = 0; v < g.pos.length; v += 3) g.pos[v+2] += pod*nacelleCut(g.pos[v])
       const first = mesh.count
       append(mesh.data, g)
       caps.push({ part, beside: sides[1 - n], index: g.idx.map((v) => v + first) })
@@ -595,8 +619,6 @@ function append(data: Record<Kind, number[]>, g: Shell) {
   for (let i = 0; i < n * 3; i++) {
     data.position.push(pos[i])
     data.normal.push(norm[i])
-    data.bent.push(norm[i])
-    data.transfer.push(0)
     data.plate.push(0)
   }
   for (let i = 0; i < n * 4; i++) data.color.push(i % 4 === 3 ? 0.6 : tint[i])

@@ -3,8 +3,8 @@
 //   node scripts/renderer-fixture.mjs --root . --sample $m --out /tmp/test-$m
 // done
 // GRAVITY_BROWSER=chromium node scripts/flight-aliasing.mjs /tmp /tmp/aa meadow
-// Optional ARMS=temporal,fxaa and DPR=2. Image readback changes timing.
-// COST=1 runs the identical route with draw timers instead of readback.
+// Optional ARMS=temporal,fxaa and DPR=1 WIDTH=1280. Image readback changes timing.
+// COST=1 times camera through resolve on RaySynapse, resolve only on older builds.
 // Use a separate output directory. Compare AB and BA orders.
 // Compare display pixels to four-sample supersampling and its *changes*.
 // A sharp image can still flicker. Blur can hide flicker and lose structure.
@@ -14,6 +14,8 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
+import { webGPUArgs } from './gpu-observer.mjs'
+import { machine, readCanvas, rendererDevice, watchRenderer } from './renderer-webgpu.mjs'
 import { watchResolve } from './alias-cost.mjs'
 
 const [,,fixtures,out,...names]=process.argv
@@ -38,14 +40,16 @@ const viewport={width:w,height:Math.round(w*5/8)}
 const size=[Math.min(544,Math.floor(w*dpr*.32)),Math.min(244,Math.floor(viewport.height*dpr*.26))]
 const phases={still:[23,54],slow:[55,86],turn:[87,118],brake:[119,126],rest:[127,139]}
 const film=[28,54,67,86,102,117,119,139]
-function capture({site,frames,size,film,cost}) {
+function capture({site,frames,size,film,cost},read) {
   const info=window.aaRun={frames:[],losses:0}
   const shots=window.aaFilm=[]
   let first,view,alpha,start,i=-1
-  const clip=document.createElement('canvas')
-  ;[clip.width,clip.height]=size
-  const ctx=clip.getContext('2d',{alpha:false,willReadFrequently:true})
-  addEventListener('webglcontextlost',()=>info.losses++,true)
+  const pending=[]
+  function keep(key,engine,region){
+    const task=read(engine,region).then(image=>shots.push([key,image.png]))
+    // Surface failed mappings immediately, even on a paused final frame.
+    pending.push(task.catch(error=>{info.error=String(error);info.done=true}))
+  }
   window.__beforeFlightFrame=(sample,{radius,spin,offsetOn,directionOn,vectorOn})=>{
     if(!view||!sample?.air||i>=frames-1)return
     if(!first){
@@ -88,9 +92,12 @@ function capture({site,frames,size,film,cost}) {
       if(f.lumen.count%32!==17)return
       view=f.camera
       alpha=f.camera.alpha
-      const gl=f.scene.getEngine()._gl
-      const dbg=gl.getExtension('WEBGL_debug_renderer_info')
-      info.gpu=dbg&&gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)
+      const device=f.scene.getEngine()._device
+      const {vendor,architecture,description,isFallbackAdapter}=device.adapterInfo
+      info.gpu={vendor,architecture,description,software:isFallbackAdapter}
+      info.renderer=f.canvas.dataset.renderer
+      info.method=f.canvas.dataset.aliasSample
+      void device.lost.then(()=>{info.losses++})
       return
     }
     if(i<0)return
@@ -99,23 +106,33 @@ function capture({site,frames,size,film,cost}) {
     if(region[0]+size[0]>output[0]||region[1]+size[1]>output[1])throw Error('Crop outside the image')
     const control={i,canopy:window.__canopyPhase,position,eye,camera,projection,output,sun,radiance,ship,region,fov:f.camera.fov,grain:f.detailGrain,
       seat:f.lens.seat,animated:f.animated,rain:weather.rain,snow:weather.snowDepth,air}
-    info.frames.push({control,jitter,render,whole,coverage:ground?.covered,sky,webReady,ms:performance.now()})
-    if(!cost&&film.includes(i)) shots.push(['full-'+i,f.canvas.toDataURL()])
-    if(!cost&&i>=23){
-      ctx.drawImage(f.canvas,...region,0,0,...size)
-      shots.push([i,clip.toDataURL()])
+    info.frames.push({control,jitter,render,weight:f.lumen.ray?.aliasWeight,whole,coverage:ground?.covered,sky,webReady,ms:performance.now()})
+    const engine=f.scene.getEngine()
+    if(!cost&&film.includes(i))keep('full-'+i,engine)
+    if(!cost&&i>=23)keep(i,engine,{x:region[0],y:region[1],width:size[0],height:size[1]})
+    if(i===frames-1){
+      window.__holdFlight=true
+      Promise.all(pending).then(()=>{info.done=true})
     }
-    if(i===frames-1) info.done=window.__holdFlight=true
   }
 }
 
 function validate(run,ref,arm) {
   assert.equal(run.losses,0)
+  assert(!run.error,run.error)
   assert.equal(run.frames.length,frames)
   const frame0=run.frames[0], [W,H]=frame0.control.output
-  if(arm==='ssaa')assert.deepEqual(frame0.render,[W*2,H*2])
-  if(arm==='native')assert.deepEqual(frame0.render,[W+(W&1),H+(H&1)])
-  if(['linear','ssaa','fxaa'].includes(arm))assert(run.frames.every(f=>f.jitter.every(k=>!k)),'Jitter on a spatial method')
+  const spatial=['linear','ssaa','fxaa'].includes(arm)
+  if(run.renderer==='raysynapse'){
+    assert.equal(run.method,spatial?arm:'temporal','Unexpected RaySynapse fixture')
+    assert.deepEqual(frame0.render,arm==='ssaa'?[2*W,2*H]:[W,H])
+    if(spatial)assert(run.frames.every(f=>f.weight===0),'Native history active on a spatial method')
+    else assert(run.frames.some(f=>f.weight>0),'Temporal history never accumulated')
+  }else{
+    if(arm==='ssaa')assert.deepEqual(frame0.render,[W*2,H*2])
+    if(arm==='native')assert.deepEqual(frame0.render,[W+(W&1),H+(H&1)])
+  }
+  if(spatial)assert(run.frames.every(f=>f.jitter.every(k=>!k)),'Jitter on a spatial method')
   else assert.equal(new Set(run.frames.map(f=>f.jitter.join(','))).size,32)
   for(const [i,row] of run.frames.entries()){
     assert.equal(row.control.i,i)
@@ -129,7 +146,7 @@ function validate(run,ref,arm) {
         ...rest,camera:camera.map((x,j)=>j===12&&Math.abs(x)<1e-12?0:x),
       })
       assert.deepEqual(controls(row.control),controls(ref.frames[i].control),arm+' pose or light at '+i)
-      if(!['ssaa','native'].includes(arm))assert.deepEqual(row.render,ref.frames[i].render)
+      if(![arm,ref.arm].some(a=>a==='ssaa'||a==='native'))assert.deepEqual(row.render,ref.frames[i].render)
     }
     if(row.whole===false||row.coverage===false)throw Error('Incomplete ground at '+i)
   }
@@ -242,23 +259,21 @@ async function record(arm,name){
   const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(fixtures,'test-'+arm)},preview:{host:'127.0.0.1',port:0}})
   let browser
   try{
-    browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER})
+    browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
     const page=await browser.newPage({viewport,deviceScaleFactor:dpr})
     const problems=[]
     const stop=e=>{
-      problems.push(e.message)
+      problems.push(String(e).slice(0,400))
       void page.evaluate(()=>{if(window.aaRun)window.aaRun.done=true}).catch(()=>{})
     }
-    page.on('pageerror',stop)
-    page.on('console',m=>{
-      if(m.type()==='error' && /unable to compile effect|error:\s*0:\d+/i.test(m.text()))stop(Error(m.text().slice(0,400)))
-    })
+    await watchRenderer(page,stop)
     if(cost)await page.addInitScript(watchResolve)
-    await page.addInitScript(capture,{site:route,size,frames,film,cost})
+    const input=JSON.stringify({site:route,size,frames,film,cost})
+    await page.addInitScript({content:'('+capture.toString()+')('+input+','+readCanvas.toString()+')'})
     await page.goto(new URL(url,server.resolvedUrls.local[0]).href)
     await page.waitForFunction(()=>window.aaRun?.done||window.aaRun?.losses,null,{timeout:240000})
     const run=await page.evaluate(()=>window.aaRun)
-    const report={...run,arm,route,url,viewport,dpr}
+    const report={...run,arm,route,url,viewport,dpr,host:machine(browser),device:await rendererDevice(page,problems)}
     if(cost && !problems.length && !run.losses)report.timer=await page.evaluate(()=>window.collectCost())
     writeFileSync(join(folder,'controls.json'),JSON.stringify(report))
     assert.deepEqual(problems,[])
@@ -267,6 +282,11 @@ async function record(arm,name){
       const {timer}=report
       const expected=['linear','ssaa','fxaa'].includes(arm)?arm:'temporal'
       assert.equal(timer.method,expected)
+      assert.equal(timer.scope,report.renderer==='raysynapse'?'camera through resolve':'resolve')
+      if(!timer.available){
+        console.log(name,arm,run.gpu,timer.reason)
+        return
+      }
       assert.deepEqual(timer.samples.map(s=>s.index),Array.from({length:104},(_,i)=>23+i))
       assert.deepEqual(timer.viewport,[0,0,...run.frames[0].control.output])
       const times=timer.samples.map(s=>s.ms).sort((a,b)=>a-b)
@@ -274,14 +294,14 @@ async function record(arm,name){
       // Keep small and zero readings. Selecting only the positive ones
       // biases a short shader upward on coarse guest clocks.
       const median=(times[51]+times[52])*.5
-      console.log(name,arm,run.gpu,median,times.filter(t=>t<.001).length+' below 1 us')
+      console.log(name,arm,run.gpu,timer.scope,median,times.filter(t=>t<.001).length+' below 1 us')
       return
     }
     const n=await page.evaluate(()=>window.aaFilm.length)
     assert.equal(n,frames-23+film.length)
     for(let offset=0;offset<n;offset+=5){
       const batch=await page.evaluate(k=>window.aaFilm.slice(k,k+5),offset)
-      for(const [i,png] of batch)writeFileSync(join(folder,i+'.png'),Buffer.from(png.split(',')[1],'base64'))
+      for(const [i,png] of batch)writeFileSync(join(folder,i+'.png'),Buffer.from(png,'base64'))
     }
     console.log(name,arm,run.gpu,run.frames[0].render,run.frames[0].control.output)
   }finally{await browser?.close();await server.close()}
@@ -294,6 +314,10 @@ async function score(name){
     for(const arm of arms){
       const run=report(arm)
       validate(run,ref,arm)
+      if(!run.timer.available){
+        summary[arm]={gpu:run.gpu,available:false,reason:run.timer.reason}
+        continue
+      }
       const values=run.timer.samples.map(s=>s.ms).sort((a,b)=>a-b)
       assert.equal(values.length,104)
       const interval=run.frames[126].ms-run.frames[22].ms
@@ -301,7 +325,8 @@ async function score(name){
         median:(values[51]+values[52])*.5,belowMicrosecond:values.filter(v=>v<.001).length,
         mean:values.reduce((a,b)=>a+b)/values.length,interval}
     }
-    writeFileSync(join(base,'times.json'),JSON.stringify({name,viewport,dpr,summary},null,2))
+    for(const arm of arms)assert.equal(report(arm).timer.scope,ref.timer.scope,'Different GPU intervals')
+    writeFileSync(join(base,'times.json'),JSON.stringify({name,viewport,dpr,scope:ref.timer.scope,summary},null,2))
     return
   }
   const oracle=arms.includes('ssaa')?join(base,'ssaa'):undefined

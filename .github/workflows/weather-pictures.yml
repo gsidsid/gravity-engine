@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       group:
-        description: Views from weather.json to take on main and on this branch, such as dry. None when empty.
+        description: Optional weather group to compare with WebGPU main, such as dry. Branch views always run.
         default: ''
 permissions:
   contents: read
@@ -62,7 +62,11 @@ jobs:
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           apps/web/node_modules/.bin/playwright install --with-deps chromium
-      - run: node apps/web/scripts/shaders.mjs
+      - name: Validate weather pipelines on WebGPU with SwiftShader
+        env:
+          GRAVITY_BROWSER: chromium
+          GRAVITY_SOFTWARE: '1'
+        run: node apps/web/scripts/shaders.mjs
       # The package for hosts is not built here, so its import may stay open.
       - run: |
           apps/web/node_modules/.bin/tsc --noEmit -p apps/web > types.txt || true
@@ -79,7 +83,7 @@ jobs:
     timeout-minutes: 45
     env:
       GRAVITY_BROWSER: chromium
-      GROUP: ${{ inputs.group || 'snow' }}
+      GROUP: ${{ inputs.group }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -89,6 +93,13 @@ jobs:
           ref: main
           path: old
           persist-credentials: false
+      - id: main
+        run: |
+          if test -f old/apps/web/src/gpu/device.ts; then
+            echo "webgpu=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No WebGPU weather baseline exists on main yet. Only the branch views will be captured."
+          fi
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -98,24 +109,28 @@ jobs:
         with:
           name: web-engine
           path: apps/web/src/pkg
-      - run: |
+      - id: tools
+        run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - run: node apps/web/scripts/views.mjs apps/web/scripts/views/weather.json "$GROUP"
+      - name: Capture main with the same WebGPU harness, cameras and engine
+        if: always() && steps.tools.outcome == 'success' && steps.main.outputs.webgpu == 'true'
+        run: |
           npm ci --prefix old/apps/host
           npm ci --prefix old/apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-          cp -R apps/web/src/pkg old/apps/web/src/pkg
-          cp -R apps/web/scripts/views* apps/web/scripts/tour* old/apps/web/scripts/
-      - run: node apps/web/scripts/views.mjs apps/web/scripts/views/weather.json "$GROUP"
-      - run: node old/apps/web/scripts/views.mjs old/apps/web/scripts/views/weather.json "$GROUP"
-        if: always()
+          mkdir -p old/apps/web/src/pkg
+          cp -R apps/web/src/pkg/. old/apps/web/src/pkg/
+          cp apps/web/scripts/{views,gpu-observer}.mjs old/apps/web/scripts/
+          node old/apps/web/scripts/views.mjs apps/web/scripts/views/weather.json "$GROUP"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: after
           path: apps/web/artifacts/views
           retention-days: 7
-      - if: always()
+      - if: always() && steps.main.outputs.webgpu == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: before
@@ -135,7 +150,6 @@ jobs:
         group: [snow, ship, street, rain, wash, dust, dry]
     env:
       GRAVITY_BROWSER: chromium
-      GROUP: ${{ inputs.group || 'snow' }}
     steps:
       - uses: actions/checkout@v7
         with:

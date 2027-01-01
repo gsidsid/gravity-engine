@@ -1,30 +1,16 @@
 import assert from 'node:assert/strict'
-import { registerHooks } from 'node:module'
 import test from 'node:test'
-import { crowns } from '../src/sandbox/genesis/farview.ts'
-import { vertexSource, fragmentSource } from '../src/sandbox/land/foliage.ts'
-
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    if (context.parentURL?.includes('/src/sandbox/')) {
-      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
-    }
-    return next(name, context)
-  },
-})
-const { cards } = await import('../src/sandbox/light/growth.ts')
-hooks.deregister()
+import { crowns } from '../src/sandbox/genesis/crowns.wgsl.ts'
 
 test('only non-stem pixels can leave before the second crown sample', () => {
-  const shader = crowns(cards({ vertexSource, fragmentSource })).fragmentSource
-  const bound = shader.indexOf('float limit_=smoothstep(-.6*crownFoot,.6*crownFoot,best);')
-  const reject = shader.indexOf('if(!stem&&limit_<=third*.98+.01)discard;')
-  const surface = shader.indexOf('vec2 k=crownAtSide(turnOf(p),p.y);')
-  const finish = shader.indexOf('if(cover<=third*.98+.01)discard;')
+  const shader = crowns.fragmentSource.replace(/\s/g,'')
+  const bound = shader.indexOf('letlimit=smoothstep(-.6*pixel,.6*pixel,best);')
+  const reject = shader.indexOf('if(!stem&&limit<=third*.98+.01){discard;}')
+  const surface = shader.indexOf('letk=crownAtSide(turnOf(p),p.y,level);')
+  const finish = shader.indexOf('if(cover<=third*.98+.01){discard;}')
   assert.ok(bound > 0 && bound < reject && reject < surface && surface < finish)
   assert.doesNotMatch(shader.slice(bound, finish), /\bbest\s*[-+*/]?=/)
-  assert.match(shader.slice(surface, finish), /float cover=limit_\*/)
+  assert.match(shader.slice(surface, finish), /varcover=limit\*/)
 })
 
 test('a crown at full density bounds every sampled bough, including leaf fall and gaps', () => {

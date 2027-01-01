@@ -1,5 +1,5 @@
 import {designSeed} from '../simulation/home.ts'
-import {paving as drawingOf} from './paving.ts'
+import {paving as drawingOf,requestPaving} from './paving.ts'
 import {planAirTraffic} from '../simulation/aviation.ts'
 import {emptySeat,soilBytes,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import {putSeat,seatBands} from './seating.ts'
@@ -50,10 +50,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  // The first tiles are the same for every camera, so they are asked for early.
  const early=new Map<string,Extract<SurveyResult,{kind:'tile'}>|'asked'>()
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
- // A moving survey overlaps the one still on screen. The flight's tile
- // address is independent of the survey centre. Share the pending worker
- // packet too, just as surface.ts shares packets that have already arrived.
- type TileJob=Extract<SurveyRequest,{kind:'tile'}>
+ // The moving surveys overlap. Ground and rock packets both use fixed
+ // chart coordinates, so each pending address only needs one worker.
+ type TileJob=Extract<SurveyRequest,{kind:'tile'|'rubble'}>
  const pending=new Map<TileJob,Set<number|undefined>>()
  const current=(q:TileJob)=>(q.to??0)===newest||pending.get(q)?.has(newest)
  const sameTile=(a:TileKey,b:TileKey)=>a.level===b.level&&a.x===b.x&&a.z===b.z
@@ -260,14 +259,23 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      unseated-=reply.heights.length
      if(unseated)return
      receive({kind:'seat',from:0,heights:seat.heights,cover:seat.cover})
-   }else if(reply.kind==='tile'){
+   }else if(reply.kind==='tile'||reply.kind==='rubble'){
      for(const [job,targets] of pending){
-       if(job.to!==reply.to||!sameTile(job.tile,reply.tile))continue
+       if(job.kind!==reply.kind||job.to!==reply.to||!sameTile(job.tile,reply.tile))continue
        pending.delete(job)
-       for(const to of targets)receive(to===reply.to?reply:{...reply,to})
+       // A window writes its own cover coordinates into stone rows.
+       // Keep the mesh shared and give the last reader the original rows.
+       let left=targets.size
+       for(const to of targets){
+         left--
+         if(left&&reply.kind==='rubble'){
+           const data=reply.data
+           receive({...reply,to,data:{...data,stones:data.stones.slice()}})
+         }else receive(to===reply.to?reply:{...reply,to})
+       }
        return
      }
-     if(early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
+     if(reply.kind==='tile'&&early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
      else receive(reply)
    }else receive(reply)
  }
@@ -310,15 +318,44 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    return !!source&&!!port&&source.theme===port.theme&&source.seed===port.seed&&
      source.globe===port.globe&&source.day===port.day&&sameChart(source.place,port.place)
  }
- // Only the flight worker needs the lease book and every tower. Terrain
- // workers need the surveyed perimeter of each block for foliage and rubble.
+ // The renderer needs the exact flight lease book. Terrain workers only
+ // need the surveyed perimeter of each block for foliage and rubble.
  let drawing:ReturnType<typeof drawingOf>
+ let releasePaving:(()=>void)|undefined
+ function sendPaving(){
+   // A retiring worker may still be waiting for a cache miss.
+   for(const worker of [...hands.map(h=>h.worker),...leaving])worker.postMessage(paving)
+ }
  function pavingFor(plan:ReturnType<typeof roadsOf>|null):SurveyRequest{
-   drawing=plan?drawingOf(plan):undefined
-   // A complete cut already carries every road. Keep the independent
-   // numbers only for older flight workers which lack the recipe.
-   return {world:source??world,kind:'roads',plan:drawing?null:plan?plan.numbers:plan,terrain:plan?.terrain,
-     blocks:drawing?.blocks,perimeter:drawing?.perimeter}
+   releasePaving?.()
+   releasePaving=undefined
+   drawing=undefined
+   const chart=source??world
+   // A complete cut carries every road. Only older flight workers need
+   // the independent numbers when no terrain recipe is present.
+   const packed=():SurveyRequest=>({world:chart,kind:'roads',plan:drawing?null:plan?plan.numbers:plan,
+     terrain:plan?.terrain,blocks:drawing?.blocks,perimeter:drawing?.perimeter})
+   if(plan){
+     const cancel:(()=>void)|undefined=requestPaving(plan,{
+       // The first hand is reserved for contact and opening paint.
+       send:q=>(hands[1]??hands[0]).worker.postMessage(q,[q.port]),
+       ready:result=>{
+         if(closed||releasePaving!==cancel)return
+         releasePaving=undefined
+         drawing=result
+         paving=packed()
+         sendPaving()
+       },
+       fail:message=>{if(!closed&&releasePaving===cancel){releasePaving=undefined;fail(message)}},
+     })
+     if(cancel){
+       releasePaving=cancel
+       // The usual blind-survey gate. No worker may grade its own city.
+       return {world:chart,kind:'roads',plan:undefined}
+     }
+     drawing=drawingOf(plan)
+   }
+   return packed()
  }
  let paving=source&&(roads||blind)?pavingFor(roads):undefined
  // An IndexedDB write stays open until its byte count callback runs.
@@ -426,9 +463,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     blind=false
     if(source&&waiting){
       paving=pavingFor(roadsOf(source)??null)
-      // A retiring worker may still be waiting for the road plan of a cache miss.
-      for(const worker of [...hands.map(h=>h.worker),...leaving])
-        worker.postMessage(paving)
+      sendPaving()
     }
   },
   /** Another survey, around a new place, maybe on another chart of the same
@@ -462,7 +497,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
         previous=undefined
         source=port
         paving=pavingFor(plan)
-        for(const h of hands)h.worker.postMessage(paving)
+        sendPaving()
       }
     }
     moved=true;region=undefined;missing=bands
@@ -483,11 +518,11 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
         return
       }
     }
-    if(q.kind==='tile'){
+    if(q.kind==='tile'||q.kind==='rubble'){
       for(const [job,targets] of pending){
         // Only share on the same world instance. Adjacent charts can use
         // identical tile numbers for entirely different terrain.
-        if(job.world!==q.world||!sameTile(job.tile,q.tile))continue
+        if(job.kind!==q.kind||job.world!==q.world||!sameTile(job.tile,q.tile))continue
         targets.add(q.to)
         return
       }
@@ -497,6 +532,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   },
   dispose(){
     closed=true
+    releasePaving?.()
+    releasePaving=undefined
+    drawing=undefined
+    paving=undefined
     clearTimeout(idle)
     clearTimeout(timer)
     pending.clear()

@@ -12,7 +12,7 @@ export type Order = { data: LandData; beds: Float64Array; x: number; z: number }
 
 /** The still water of a survey is known at vertices and half steps. Reject
  * only blocks in which no interpolation can produce warm shallow water.
- * Each strip shares a turn with one of the sixteen near meshes. */
+ * Scan in strips before creating any meshes for this survey. */
 export function* beds(data: LandData, copy?: (start: number, stop: number) => void) {
   const result: Bed[] = [], seat = data.seat, cover = seat?.cover
   if (!seat || !cover || !data.biomes) return result

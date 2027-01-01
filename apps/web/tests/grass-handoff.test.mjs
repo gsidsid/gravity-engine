@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
+import { trackFlight } from '../src/sandbox/renderer/motionDetail.ts'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { bladeBytes, block, tuftCell } from '../src/sandbox/genesis/pasture.ts'
+import { bladesOf } from '../src/sandbox/genesis/bladeBatch.ts'
+import { bladeBytes } from '../src/sandbox/genesis/pasture.ts'
 import { grassFlight, overlapGrass } from '../src/sandbox/renderer/grassFlight.ts'
 import { advance, finish } from '../src/sandbox/view/slices.ts'
 
@@ -31,9 +33,6 @@ test('only the opening batch fills the gap between parked fields and full flight
   const opening = at(18), live = at(36)
   assert.ok(Number.isFinite(opening.field(90 - opening.leadX, 0, 32, 96)))
   assert.equal(live.field(90 - live.leadX, 0, 32, 96), Infinity)
-  assert.ok(live.chart(32, 0, 32, 1, true) > live.chart(32, 0, 32, 1))
-  for (const side of [2, 8, 128])
-    assert.equal(live.chart(32, 0, side, 1, true), live.chart(32, 0, side, 1))
   assert.ok(at(18).leadX < 0)
   assert.ok(at(36, 30, { x: .18, y: -.98, z: 0 }))
   assert.equal(at(36), undefined)
@@ -89,13 +88,12 @@ function fixture(t) {
     postMessage(task) { this.queue.push({ worker: this, task }) }
     terminate() {}
   }
-  const chart = { pixels: new Uint8Array(4 * block ** 2), heights: new Float32Array((block / tuftCell) ** 2) }
   function survey(name, seed = 2026, count = 1) {
     const jobs = [], root = new TransformNode(name, scene)
     const data = { theme: 'meadow', seed, globe: true, axis: new Float64Array([-4096, 4096]),
       vertices: Float32Array.from(Array(4).fill([0, .47, .03, 288]).flat()) }
     const grass = lawn(root, data, new Float32Array(16), { defines: [], uniforms: [], samplers: [] },
-      texture, new Vector3(0, 0, 128), texture, true)
+      texture, new Vector3(0, 0, 128), texture)
     const blade = new Uint8Array(bladeBytes)
     blade[4] = 255
     blade[8] = name === 'active' ? 41 : 82
@@ -105,8 +103,7 @@ function fixture(t) {
       while (jobs.length && countdown-- > 0) {
         const { worker, task } = jobs.shift()
         const a = task.afar
-        const result = task.survey ? { chart: { ...chart, id: task.survey.id } }
-          : a ? { plot: { id: a.id, count, level: a.ring, blades: blade.buffer,
+        const result = a ? { plot: { id: a.id, count, level: a.ring, blades: blade.buffer,
               sight: { minimum: a.minimum, counts: new Uint32Array(64).fill(count) } } }
           : { plot: { id: task.sow.id, count: 0, level: task.sow.level } }
         worker.onmessage({ data: { ...result, ms: 1 } })
@@ -124,7 +121,7 @@ function fixture(t) {
       for (let n = 0; n < 100; n++) {
         step(x)
         if (grass.stats.whole) return fields().map(m => [m.material.name, m.position.x, m.position.z,
-          m.forcedInstanceCount, m.getVertexBuffer('place').getData()[8]].join('/')).sort()
+          bladesOf(m).count, bladesOf(m).buffer.getData()[8]].join('/')).sort()
       }
       assert.fail('unsettled field after draining all work')
     }
@@ -144,7 +141,7 @@ function fixture(t) {
   return { scene, survey }
 }
 
-test('only a sown, faded coarse chart and actual fields can release the hidden stand', t => {
+test('only a visible, fully faded-in field can release the hidden stand', t => {
   const { survey } = fixture(t), next = survey('next')
   next.root.setEnabled(false)
   for (let i = 0; i < 5; i++) {
@@ -155,6 +152,7 @@ test('only a sown, faded coarse chart and actual fields can release the hidden s
   for (let i = 5; i < 25; i++) {
     next.step(i * 18)
     if (i < 8) assert.equal(next.grass.overlap.ready, false)
+    if (next.grass.overlap.ready) assert.ok(next.grass.overlap.visible)
     ready ||= next.grass.overlap.ready
   }
   assert.ok(ready)
@@ -242,7 +240,7 @@ test('cancelling a hidden survey leaves the original live; a jump evicts borrowe
   assert.equal(scene.meshes.length, 0)
 })
 
-test('stopping over an incoming survey fills its broad colour before switching', t => {
+test('stopping over an incoming survey finishes the first visible field before switching', t => {
   const { survey } = fixture(t)
   const next = survey('next')
   next.root.setEnabled(false)
@@ -275,18 +273,43 @@ test('the two middle rings share the six flight slots under frequent chart turno
   const live = survey('active')
   live.settle(0)
   const step = 24
-  const gap = [0, 0, 0]
+  const gap = [0, 0]
   for (let i = 1; i <= 96; i++) {
     live.step(i * step, true)
     const tasks = live.jobs.map(({ task }) => task)
-    // A chart square and each middle ring get through at least once
+    // Both middle rings get through at least once
     // while the camera crosses a 64 m field, even at 24 m per frame.
-    const served = [tasks.some(t => t.survey), ...[1, 2].map(r => tasks.some(t => t.afar?.ring === r))]
+    const served = [1, 2].map(r => tasks.some(t => t.afar?.ring === r))
     for (let j = 0; j < served.length; j++) {
       gap[j] = served[j] ? 0 : gap[j] + 1
       assert.ok(gap[j] * step < 64, 'missed a full field of travel')
     }
     live.drain()
   }
+  live.dispose()
+})
+
+test('a speed reversal retires obsolete lawn work and exposes warm tufts only at cruise', t => {
+  const { scene, survey } = fixture(t)
+  const live = survey('active')
+  live.step(0, true)
+  assert.ok(live.jobs.length)
+  trackFlight(scene, 0, [300, 0, 0])
+  live.step(0)
+  assert.equal(live.grass.stats.plots, 0)
+  assert.equal(live.fields().length, 0, 'late replies cannot resurrect evicted plots')
+  live.step(1, true)
+  assert.equal(live.jobs.length, 0)
+  trackFlight(scene, .25, [190, 0, 0])
+  live.settle(2)
+  assert.ok(live.fields().length)
+  assert.ok(live.fields().every(m => !m.isEnabled()))
+  trackFlight(scene, 3, [120, 0, 0])
+  live.settle(2)
+  assert.ok(live.fields().some(m => m.isEnabled()))
+  assert.equal(live.grass.stats.plots, 0)
+  trackFlight(scene, 4, [0, 0, 0])
+  live.settle(2)
+  assert.ok(live.grass.stats.plots)
   live.dispose()
 })

@@ -137,7 +137,7 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
     const sx = east / cell,
       sz = south / cell
     const slope = Math.sqrt(sx * sx + sz * sz)
-    // The ground turns to rock and scree where `land/ground.ts` draws them.
+    // The ground turns to rock and scree where `land/appearance.wgsl.ts` draws them.
     const grade = 1 - 1 / Math.sqrt(1 + slope * slope)
     const held = (1 - rise(grade, 0.13, 0.25)) * (1 - rise(grade, 0.075, 0.16) * rise(v[4], 0.1, 0.32))
     return {
@@ -203,6 +203,11 @@ export function bareGround(turf: sward.Turf, ground: Float32Array, chart: boolea
     (!possible(turf.herbs, soil) && !possible(turf.mosses, Math.max(soil, 0.02))))
 }
 
+/** The worker and the owner of a road survey must agree on which
+ * distant fields cannot support a single blade. */
+export const emptyField = (world: number, ground: Float32Array) =>
+  bareGround(flora(world).turf, ground, false)
+
 const byte = (v: number) => Math.round(clamp(v) * 255)
 const within = (v: number, [low, high]: readonly [number, number]) => byte((v - low) / (high - low))
 const ink = (v: number) => byte(Math.sqrt(clamp(v)))
@@ -220,25 +225,76 @@ export function sow(o: Order): Plot {
   if (bareGround(turf, o.ground, false))
     return { id: o.id, level: o.level, ...pack([], x0, z0, span, share) }
   const n = Math.round(span / sward.tuft)
-  const list = [
-    ...sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
-      share,
-      cell: o.level < 2 ? 0.125 : 0.25,
-      // Most dead blades lie hidden. The chart has their colour.
-      thatch: 0.2,
-    }),
-  ].sort((a, b) => a.rank - b.rank)
+  const list = sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
+    share,
+    cell: o.level < 2 ? 0.125 : 0.25,
+    // Most dead blades lie hidden. The chart has their colour.
+    thatch: 0.2,
+  }, 'card')
   return { id: o.id, level: o.level, ...pack(list, x0, z0, span, share) }
 }
-/** Blades as the card reads them, sorted by rank already. */
-function pack(list: readonly sward.Card[], x0: number, z0: number, side: number, share: number) {
-  const blades = new ArrayBuffer(list.length * bladeBytes)
-  const u16 = new Uint16Array(blades),
-    u8 = new Uint8Array(blades)
+
+// A dry plot can have tens of thousands of blades. Keep just the packed
+// record and its full rank while sowing. Partition once before comparing
+// ranks to avoid a large comparison sort and restore the exact draw order.
+function rankedBlades(records: ArrayBuffer, ranks: Float64Array, n: number, share: number) {
+  const counts = new Uint32Array(n)
+  const scale = n / share
+  const key = (i: number) => Math.min(n - 1, Math.floor(ranks[i] * scale))
+  let largest = 0
+  for (let i = 0; i < n; i++) largest = Math.max(largest, ++counts[key(i)])
+  const order = new Uint32Array(n)
+  if (largest > 64) {
+    // Prevent a quadratic tail if a plant gives many blades the same rank.
+    for (let i = 0; i < n; i++) order[i] = i
+    order.sort((a, b) => ranks[a] - ranks[b])
+  } else {
+    for (let i = 1; i < n; i++) counts[i] += counts[i - 1]
+    for (let i = n - 1; i >= 0; i--) order[--counts[key(i)]] = i
+    for (let i = 1; i < n; i++) {
+      const current = order[i]
+      let j = i
+      while (j && ranks[order[j - 1]] > ranks[current]) {
+        order[j] = order[j - 1]
+        j--
+      }
+      order[j] = current
+    }
+  }
+  const words = bladeBytes / Uint32Array.BYTES_PER_ELEMENT
+  const packed = new Uint32Array(records), sorted = new Uint32Array(n * words)
+  for (let i = 0; i < n; i++)
+    for (let k = 0; k < words; k++) sorted[i * words + k] = packed[words * order[i] + k]
+  return sorted.buffer
+}
+
+/** A list of distant blades already has the required order. Pack near
+ * blades directly from their generator before sorting by rank. */
+function pack(list: sward.Card[] | Generator<sward.Card>, x0: number, z0: number, side: number, share: number) {
+  // Start with one plot of full tufts (up to 34 stems each), scaled
+  // by the requested share. Last year's thatch can take it beyond this.
+  const capacity = Array.isArray(list) ? list.length : Math.ceil((span / sward.tuft) ** 2 * 34 * share)
+  let exactRanks = Array.isArray(list) ? undefined : new Float64Array(capacity)
+  let blades = new ArrayBuffer(capacity * bladeBytes)
+  let u16 = new Uint16Array(blades), u8 = new Uint8Array(blades)
   const ranks = new Uint32Array(33)
   const half = (v: number) => Math.round(clamp(v) * 15)
-  for (let i = 0; i < list.length; i++) {
-    const b = list[i]
+  let count = 0
+  for (const b of list) {
+    const i = count++
+    if (exactRanks) {
+      if (i === exactRanks.length) {
+        const more = new Float64Array(i * 2)
+        more.set(exactRanks)
+        exactRanks = more
+        blades = new ArrayBuffer(i * 2 * bladeBytes)
+        u16 = new Uint16Array(blades)
+        const bytes = new Uint8Array(blades)
+        bytes.set(u8)
+        u8 = bytes
+      }
+      exactRanks[i] = b.rank
+    }
     const q = i * bladeBytes
     u16[q / 2] = place(b.x - x0, side)
     u16[q / 2 + 1] = place(b.z - z0, side)
@@ -264,7 +320,7 @@ function pack(list: readonly sward.Card[], x0: number, z0: number, side: number,
     ranks[Math.min(32, Math.floor((u8[q + 12] / 255) * 32) + 1)]++
   }
   for (let k = 1; k <= 32; k++) ranks[k] += ranks[k - 1]
-  return { blades, count: list.length, ranks }
+  return { blades: exactRanks ? rankedBlades(blades, exactRanks, count, share) : blades, count, ranks }
 }
 
 /** Grass past the plots above. Each ring starts where the one before it ends,
@@ -280,6 +336,9 @@ export const rings = [16, 32, 64, 128, 256].map((side, k) => ({
   full: (k ? 1.25 * 0.6 : 1) * thinning.reach * 2 ** k,
 }))
 export const ringEnd = (k: number) => rings[k + 1]?.full ?? 2.5 * rings[k].from
+/** These rings draw paired blades in low turf. Preserve the full height
+ * distribution there to keep both the pairing and its opacity stable. */
+export const pairedRings = 2
 /** The incoming ramp is the inverse of bladeRange over the lawn's final
  * fade. The next ring waits until that ramp has finished on a long lens. */
 export const ringStart = (k: number, stretch: number) =>
@@ -327,7 +386,7 @@ export function sowFar(o: Expanse): Plot {
   }
   const blades = bareGround(turf, o.ground, false) ? [] : [
     ...sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
-      share: 1,
+      share: o.minimum && o.ring >= pairedRings ? visibleShare[o.ring] : 1,
       cell: side / 32,
       thatch: 0,
       apart,
@@ -344,7 +403,7 @@ export function sowFar(o: Expanse): Plot {
 // the rest several times over. Order by the last distance at which *both*
 // height and rank could pass. One immutable buffer and one draw per field.
 const bands = 64
-type Sight = { minimum: number; counts: Uint32Array }
+type Sight = { minimum: number; counts: Uint32Array; tallest: number; thin: number }
 const lastByRank = rings.map(({ from, full }, ring) => {
   // The incoming ramp smoothstep(a,b,d) * (a/d)^2 peaks where
   // (b-a)t² = 3a(1-t), t=(d-a)/(b-a). For the first ring stretching the
@@ -369,26 +428,45 @@ const lastByRank = rings.map(({ from, full }, ring) => {
     return hi
   })
 })
+// Conservatively round up to the first byte no lens can show. The final
+// packing pass uses the actual byte, and needs no camera-specific cutoff.
+const visibleShare = lastByRank.map((cuts) => {
+  const first = cuts.findIndex((d) => d < 0)
+  return first < 0 ? 1 : first / 255
+})
 function bySight(plot: Plot, minimum: number): Plot {
   const { count, level, blades } = plot
   const cuts = lastByRank[level], bytes = new Uint8Array(blades)
   const bucket = new Uint8Array(count), counts = new Uint32Array(bands + 1)
-  const per = bands / ringEnd(level)
+  const many = new Uint32Array(256), per = bands / ringEnd(level)
+  let tall = 0
   for (let i = 0; i < count; i++) {
     const k = i * bladeBytes
-    const height = (bytes[k + 4] / 255) ** 2 * tallestTuft
+    const length = bytes[k + 4]
+    many[length]++
+    tall = Math.max(tall, length)
+    const height = (length / 255) ** 2 * tallestTuft
     const last = Math.min(cuts[bytes[k + 12]], (height * 1.001) / minimum)
     const band = last < 0 ? bands : Math.max(0, bands - 1 - Math.floor(per * last))
     counts[band]++
     bucket[i] = band
   }
   for (let i = 1; i <= bands; i++) counts[i] += counts[i - 1]
-  const at = counts.slice(), from = new Uint32Array(blades), to = new Uint32Array(from.length)
+  // Pairing uses the original upper quartile, including the hidden tail.
+  let upper = tall
+  for (let above = many[upper]; upper && above < count / 4;) above += many[--upper]
+  const t = clamp((0.32 - (upper / 255) ** 2 * longest) / 0.14)
+  const sight = { minimum, counts, tallest: (tall / 255) ** 2 * longest, thin: t * t * (3 - 2 * t) }
+  const visible = counts[bands - 1]
+  counts[bands] = visible
+  const at = counts.slice(), from = new Uint32Array(blades), to = new Uint32Array(visible * 4)
   for (let i = count - 1; i >= 0; i--) {
+    if (bucket[i] === bands) continue
     const j = --at[bucket[i]] * 4
     for (let k = 0; k < 4; k++) to[j + k] = from[i * 4 + k]
   }
-  return { ...plot, blades: to.buffer, sight: { minimum, counts } }
+  for (let i = 0; i < plot.ranks.length; i++) plot.ranks[i] = Math.min(visible, plot.ranks[i])
+  return { ...plot, count: visible, blades: to.buffer, sight }
 }
 
 export function fieldCount(sight: Sight, ring: number, near: number, minimum: number) {

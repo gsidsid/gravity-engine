@@ -1,4 +1,9 @@
 import { test, expect, type Page } from 'playwright/test'
+import { observeGPU } from '../scripts/gpu-observer.mjs'
+
+test.beforeEach(({ page }) => page.addInitScript(observeGPU))
+const interrupt = (page: Page) => page.evaluate(() => window.gpuProbe.interrupt())
+const resume = (page: Page) => page.evaluate(() => window.gpuProbe.resume())
 
 test('failed module worker holds controls until a fresh WASM generation arrives', async ({ page }) => {
   await page.route(
@@ -52,34 +57,26 @@ async function holdModel(page: Page) {
   })
   return release
 }
-const loseContext = (page: Page) =>
-  page.evaluateHandle(() => {
-    const canvas = document.querySelector('canvas')!
-    const context = canvas.getContext('webgl2')!.getExtension('WEBGL_lose_context')!
-    context.loseContext()
-    return context
-  })
-
 test('graphics lost while the scene loads say so, and come back', async ({ page }) => {
   test.setTimeout(60000)
   const release = await holdModel(page)
   await page.goto(URL)
   const canvas = page.locator('canvas')
-  await expect(canvas).toHaveAttribute('data-graphics', 'webgl2')
+  await expect(canvas).toHaveAttribute('data-graphics', 'webgpu')
   // Lost and back before the ship arrives: still loading.
-  let context = await loseContext(page)
+  await interrupt(page)
   await expect(page.getByText('Graphics interrupted')).toBeVisible()
-  await context.evaluate((c) => c.restoreContext())
+  await resume(page)
   await expect(page.getByText('Loading scene')).toBeVisible()
   // Lost again, and the ship arrives meanwhile.
-  context = await loseContext(page)
+  await interrupt(page)
   await expect(page.getByText('Graphics interrupted')).toBeVisible()
   const loaded = page.waitForResponse('**/*.glb*')
   release()
   await loaded
   await expect(page.getByText('Graphics did not come back')).toBeVisible({ timeout: 15000 })
   await expect(reload(page)).toBeVisible()
-  await context.evaluate((c) => c.restoreContext())
+  await resume(page)
   await expect(page.locator('.message')).toBeHidden()
   await expect.poll(() => frame(page)).toBeGreaterThan(5)
 })
@@ -125,31 +122,28 @@ test('lost graphics that do not come back offer a reload', async ({ page }) => {
   const canvas = page.locator('canvas')
   await expect(canvas).toHaveAttribute('data-status', 'ready', { timeout: 15000 })
   await expect(page.locator('.message')).toBeHidden()
-  const context = await page.evaluateHandle(() =>
-    document.querySelector('canvas')!.getContext('webgl2')!.getExtension('WEBGL_lose_context')!,
-  )
   // A quick recovery shows no button.
-  await context.evaluate((c) => c.loseContext())
+  await interrupt(page)
   await expect(page.getByText('Graphics interrupted')).toBeVisible()
   await expect(reload(page)).toBeHidden()
-  await context.evaluate((c) => c.restoreContext())
+  await resume(page)
   await expect(canvas).toHaveAttribute('data-status', 'restored')
   await expect(page.locator('.message')).toBeHidden()
   // Each loss has its own wait of ten seconds.
   await page.waitForTimeout(6000)
   await expect(page.locator('.message')).toBeHidden()
-  await context.evaluate((c) => c.loseContext())
+  await interrupt(page)
   await page.waitForTimeout(7000)
   await expect(page.getByText('Graphics interrupted')).toBeVisible()
   await expect(page.getByText('Graphics did not come back')).toBeVisible({ timeout: 15000 })
   await readingsRun(page)
   // A late recovery clears the message, and drawing goes on.
-  await context.evaluate((c) => c.restoreContext())
+  await resume(page)
   await expect(page.locator('.message')).toBeHidden()
   const at = await frame(page)
   await expect.poll(() => frame(page)).toBeGreaterThan(at + 5)
   // The next loss starts a new wait.
-  await context.evaluate((c) => c.loseContext())
+  await interrupt(page)
   await expect(page.getByText('Graphics interrupted')).toBeVisible()
   await expect(reload(page)).toBeHidden()
   await reload(page).click({ timeout: 15000 })

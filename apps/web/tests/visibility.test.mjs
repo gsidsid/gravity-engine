@@ -6,6 +6,9 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import '@babylonjs/core/Meshes/instancedMesh.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 
 const hooks = registerHooks({
@@ -17,9 +20,35 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { orderParts } = await import('../src/sandbox/visibility/islands.ts')
+const { fittingCount, orderFittings, orderParts } = await import('../src/sandbox/visibility/islands.ts')
 const { installVisibility } = await import('../src/sandbox/visibility/index.ts')
+const { rigidFootprint } = await import('../src/sandbox/visibility/charts.ts')
+const { GroundBounds } = await import('../src/sandbox/land/bounds.ts')
 hooks.deregister()
+
+test('authored fitting runs keep 32-bit winding, stagger equal parts and always round up', () => {
+  const source = [0, 1, 2], fittings = []
+  for (let i = 0; i < 31; i++) {
+    const n = 65535 + i * 4
+    const first = source.length
+    source.push(n, n+1, n+2, n+2, n+1, n+3)
+    fittings.push({ first, end: source.length, area: .5 })
+  }
+  source.push(3, 4, 5)
+  const { ordered, bands } = orderFittings(66000, source, fittings)
+  assert.ok(ordered instanceof Uint32Array)
+  assert.deepEqual([...ordered.slice(0, 6)], [0, 1, 2, 3, 4, 5])
+  assert.equal(fittingCount(bands, .5), source.length)
+  assert.equal(fittingCount(bands, .7), 6)
+  const middle = fittingCount(bands, .56)
+  assert.ok(middle > 6 && middle < source.length)
+  for (let i = 0; i < 80; i++) assert.equal(fittingCount(bands, i / 100) % 6, 0)
+  for (let i = 6; i < ordered.length; i += 6) {
+    const n = ordered[i]
+    assert.deepEqual([...ordered.slice(i, i + 6)], [n, n+1, n+2, n+2, n+1, n+3])
+  }
+  assert.deepEqual(orderFittings(66000, source, fittings), { ordered, bands })
+})
 
 // Two flat-shaded sheets meet on duplicated edge positions. A separate
 // fitting and an even smaller lit marker have their own vertices.
@@ -67,6 +96,211 @@ test('a thin handrail remains when a shorter strip of identical area disappears'
   const parts = orderParts(positions, [0, 1, 2, 6, 7, 8, 3, 4, 5], new Float32Array(18))
   assert.equal(parts.count(0.01), 6)
   assert.deepEqual([...parts.ordered.slice(3, 6)], [3, 4, 5])
+})
+
+test('active candidates honor live ancestors, visibility, scene order and same-frame camera changes', () => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const camera = new FreeCamera('one', Vector3.Zero(), scene)
+  const other = new FreeCamera('two', Vector3.Zero(), scene)
+  scene.activeCamera = camera
+  const parent = new Mesh('block', scene)
+  const child = new Mesh('wing', scene)
+  child.parent = parent
+  const hidden = new Mesh('instance source', scene)
+  hidden.isVisible = false
+  const draw = names => assert.deepEqual(scene.getActiveMeshCandidates().data.map(m => m.name), names)
+  const original = scene.getActiveMeshCandidates
+  const renderer = installVisibility(scene, camera)
+  try {
+    parent.setEnabled(false)
+    draw(['instance source'])
+    scene.activeCamera = other
+    parent.setEnabled(true)
+    draw(['block', 'wing', 'instance source'])
+    child.setEnabled(false)
+    draw(['block', 'instance source'])
+    assert.deepEqual(scene.meshes.map(m => m.name), ['block', 'wing', 'instance source'])
+    assert.equal(scene.getMeshByName('wing'), child)
+    child.setEnabled(true)
+    child.dispose()
+    draw(['block', 'instance source'])
+    renderer.dispose()
+    assert.equal(scene.getActiveMeshCandidates, original)
+  } finally {
+    renderer.dispose()
+    scene.dispose()
+    engine.dispose()
+  }
+})
+
+test('only dormant published batches leave camera candidates, with no extra frame on wakeup', () => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const camera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  const probe = new FreeCamera('probe', Vector3.Zero(), scene)
+  scene.activeCamera = camera
+  const { mesh } = batch(scene)
+  const renderer = installVisibility(scene, camera)
+  const selected = () => scene.getActiveMeshCandidates().data.includes(mesh)
+  try {
+    assert.ok(selected())
+    mesh.isVisible = false
+    assert.ok(!selected(), 'a hidden tier may retain its previous matrices')
+    assert.ok(mesh.isEnabled())
+    assert.equal(scene.getMeshByName(mesh.name), mesh)
+    mesh.thinInstanceCount = 0
+    assert.ok(!selected())
+    scene.activeCamera = probe
+    mesh.thinInstanceCount = 1
+    mesh.isVisible = true
+    assert.ok(selected())
+    mesh.isVisible = false
+    mesh.actionManager = {}
+    assert.ok(selected(), 'intersection manager')
+    mesh.actionManager = null
+    const instance = mesh.createInstance('independent copy')
+    assert.ok(selected(), 'regular instances need the source even if it is hidden')
+    instance.dispose()
+    assert.ok(!selected())
+    renderer.dispose()
+    assert.ok(selected())
+  } finally {
+    renderer.dispose()
+    scene.dispose()
+    engine.dispose()
+  }
+})
+
+function chart(t, air) {
+  const engine = new NullEngine({ renderWidth: 1280, renderHeight: 720 })
+  const scene = new Scene(engine), root = new TransformNode('chart', scene)
+  const camera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  const other = new FreeCamera('scout', Vector3.Zero(), scene)
+  const material = new StandardMaterial('terminal', scene)
+  material.terminalSurface = true
+  const visited = []
+  const geometry = () => {
+    const mesh = new Mesh('stock', scene)
+    mesh.material = material
+    mesh.parent = root
+    mesh.setVerticesData('position', [-1, -1, 0, 1, -1, 0, 0, 1, 0])
+    mesh.setIndices([0, 1, 2])
+    const ready = mesh.isReady.bind(mesh)
+    mesh.isReady = (...args) => { visited.push(mesh); return ready(...args) }
+    return mesh
+  }
+  const renderer = installVisibility(scene, camera, { air })
+  const evaluate = (view = camera, pass = view.renderPassId) => {
+    scene.activeCamera = view
+    scene.incrementRenderId()
+    scene.setTransformMatrix(view.getViewMatrix(true), view.getProjectionMatrix(true))
+    engine.currentRenderPassId = pass
+    visited.length = 0
+    scene._evaluateActiveMeshes()
+    return visited.length
+  }
+  t.after(() => { renderer.dispose(); scene.dispose(); engine.dispose() })
+  return { scene, camera, other, root, geometry, evaluate }
+}
+
+test('dense air applies to the live pilot only and a high tracking camera immediately restores the view', t => {
+  const air = { haze: [1, .9, .15, 0], overview: 0 }
+  const { scene, camera, other, geometry, evaluate } = chart(t, air)
+  const mesh = geometry(), poses = new Float32Array(16 * 80)
+  rigidFootprint(mesh)
+  mesh.alwaysSelectAsActiveMesh = true
+  for (let i = 0; i < 80; i++) Matrix.Translation(i, 0, 760).copyToArray(poses, 16 * i)
+  mesh.thinInstanceSetBuffer('matrix', poses, 16, false)
+  assert.equal(evaluate(), 0)
+  assert.equal(evaluate(other), 1)
+  assert.equal(evaluate(camera, other.renderPassId), 1)
+  air.overview = .001
+  assert.equal(evaluate(), 1)
+  air.overview = 0
+  assert.equal(evaluate(), 0)
+  air.haze[2] = 70
+  assert.equal(evaluate(), 1)
+  air.haze[2] = .15
+  Matrix.Translation(0, 0, 230).copyToArray(poses, 16 * 79)
+  assert.equal(evaluate(), 1, 'retain an entire batch for even its last visible row')
+  assert.equal(mesh.thinInstanceCount, 80)
+  assert.equal(scene.getActiveMeshCandidates().data[0], mesh)
+})
+
+test('an extra lamp placement behind the pilot remains in the survey, never in the primary draw', t => {
+  const { scene, camera, other, root, geometry, evaluate } = chart(t)
+  const mesh = geometry(), poses = new Float32Array(32)
+  rigidFootprint(mesh)
+  mesh.alwaysSelectAsActiveMesh = true
+  Matrix.Translation(25, 0, 80).copyToArray(poses, 0)
+  Matrix.Translation(0, 0, -120).copyToArray(poses, 16)
+  mesh.thinInstanceSetBuffer('matrix', poses, 16, false)
+  camera.fov = .09
+  assert.equal(evaluate(), 0, 'neither pose should even ask the material for readiness')
+  assert.equal(scene.getActiveMeshes().length, 0)
+  assert.equal(scene.getActiveMeshCandidates().data[0], mesh, 'independent shadow list')
+  assert.equal(mesh.thinInstanceCount, 2)
+  assert.equal(evaluate(other), 1)
+  assert.equal(evaluate(camera, other.renderPassId), 1, 'independent render pass')
+  scene.metadata = { portCapture: true }
+  assert.equal(evaluate(), 1)
+  scene.metadata = {}
+  scene.activeCameras = [camera]
+  assert.equal(evaluate(), 1)
+  scene.activeCameras = null
+  camera.fov = 1
+  assert.equal(evaluate(), 1)
+  camera.fov = .09
+  assert.equal(evaluate(), 0)
+  root.position.x = -25
+  assert.equal(evaluate(), 1, 'chart rebase')
+  root.position.x = 0
+  root.rotation.y = Math.PI
+  assert.equal(evaluate(), 1, 'other side of the same chart')
+  root.rotation.y = 0
+  assert.equal(evaluate(), 0)
+  poses[30] = 12
+  mesh.thinInstanceBufferUpdated('matrix')
+  assert.equal(evaluate(), 1, 'same-tick placement edit')
+  mesh.thinInstanceCount = 1
+  assert.equal(evaluate(), 0, 'inactive tail')
+  camera.fov = .8
+  camera.maxZ = 64000
+  const depth = 28000
+  const edge = depth / Math.abs(camera.getProjectionMatrix(true).m[0])
+  const pixel = 2 * edge / scene.getEngine().getRenderWidth(true)
+  poses[14] = depth
+  poses[12] = edge + .45 * pixel
+  mesh.thinInstanceBufferUpdated('matrix')
+  assert.equal(evaluate(), 1, 'the following temporal sample can still cover the edge pixel')
+  poses[12] = edge + 2 * pixel
+  mesh.thinInstanceBufferUpdated('matrix')
+  assert.equal(evaluate(), 0)
+  root.scaling.setAll(1e-6)
+  assert.equal(evaluate(), 1, 'hidden rehearsal')
+})
+
+test('translated terrain uses the same curved survey and lens before and after mesh evaluation', t => {
+  const { scene, camera, root, geometry, evaluate } = chart(t)
+  const mesh = geometry()
+  const bounds = new GroundBounds(mesh, { x: 0, z: 0, size: 512 }, -20, 30)
+  mesh.setBoundingInfo(bounds)
+  let hidden = 0
+  for (let i = 0; i < 90; i++) {
+    camera.fov = [.05, .37, 1.4][i % 3]
+    camera.position.set(i % 12 - 6, 0, 0)
+    root.position.set(830 * Math.cos(i), 25 - i, 1200 * Math.sin(i))
+    const count = evaluate()
+    mesh.computeWorldMatrix(true)
+    assert.equal(count, +bounds.isInFrustum(scene.frustumPlanes))
+    assert.equal(count, scene.getActiveMeshes().length)
+    if (!count) hidden++
+  }
+  assert.ok(hidden > 20 && hidden < 85)
+  root.position.set(0, 0, -800)
+  assert.equal(evaluate(), 0)
+  mesh.position.z = 1600
+  assert.equal(evaluate(), 1, 'transformed child leaves the chart path')
+  assert.equal(scene.getActiveMeshes().length, 1)
 })
 
 function batch(scene) {
@@ -270,17 +504,24 @@ test('handle post-load meshes and remove temporary draw state if the port unload
 })
 
 // Record Babylon's attribute overrides and indexed submissions without a GPU.
-// NullEngine supplies the same camera, instance and draw-range state as WebGL.
+// Observe the same buffer binding API used by the WebGPU renderer.
 function captureEngine() {
   const engine = new NullEngine({ renderWidth: 1280, renderHeight: 720 })
-  engine.getCaps().vertexArrayObject = true
   const calls = [],
     uploads = [],
     bindings = [],
     released = []
-  engine.recordVertexArrayObject = (_vertices, _index, _effect, override) => ({ override })
-  engine.bindVertexArrayObject = (vao) => bindings.push(vao)
-  engine.releaseVertexArrayObject = (vao) => released.push(vao)
+  const tracked = new Set()
+  const release = engine._releaseBuffer.bind(engine)
+  engine.bindBuffers = (vertices, index, effect, override) => {
+    const resource = Object.values(override)[0].getBuffer()
+    tracked.add(resource)
+    bindings.push({ vertices, index, effect, override, resource })
+  }
+  engine._releaseBuffer = buffer => {
+    if (tracked.delete(buffer)) released.push(buffer)
+    return release(buffer)
+  }
   engine.drawElementsType = (...args) => calls.push(args)
   engine.updateDynamicVertexBuffer = (_buffer, data, _offset, length) =>
     uploads.push(data.slice(0, length / 4))
@@ -322,8 +563,16 @@ test('one shared silhouette and one near-only draw retain moving attributes and 
     const active = uploads.at(-1)
     assert.equal(active.length, 24 * 11)
     assert.equal(active[14], 35)
-    assert.deepEqual([...active.slice(16, 24)], [...phase.slice(4, 8), ...demand.slice(4, 8)])
-    assert.equal(bindings[0].override.motorDemand.byteStride, 24 * 4)
+    assert.equal(uploads.length, 1)
+    const { override, resource } = bindings[0]
+    for (const [kind, stream] of Object.entries(override)) {
+      assert.equal(stream.getBuffer(), resource)
+      assert.equal(stream.byteStride, mesh.getVertexBuffer(kind).byteStride)
+    }
+    assert.equal(override.motorPhase.byteOffset, 11 * 16 * 4)
+    assert.equal(override.motorDemand.byteOffset, 11 * 20 * 4)
+    assert.deepEqual(active.slice(11 * 16, 11 * 16 + 4), phase.slice(4, 8))
+    assert.deepEqual(active.slice(11 * 20, 11 * 20 + 4), demand.slice(4, 8))
     assert.equal(mesh.getVertexBuffer('world0'), source)
     end()
     mesh.onBeforeDrawObservable.notifyObservers(mesh)
@@ -334,20 +583,20 @@ test('one shared silhouette and one near-only draw retain moving attributes and 
     assert.equal(mesh._thinInstanceDataStorage.matrixData, data)
     assert.equal(mesh._userThinInstanceBuffersStorage.data.motorPhase, phase)
     engine.onContextRestoredObservable.notifyObservers(engine)
-    assert.equal(released.length, 0)
+    assert.deepEqual(released, [bindings[0].resource])
     Matrix.Translation(0, 0, -200).copyToArray(data, 16)
     Matrix.Translation(0, 0, 32).copyToArray(data, 80)
     phase[20] = 99
     begin()
     mesh.onBeforeDrawObservable.notifyObservers(mesh)
     assert.equal(uploads.at(-1)[14], 32)
-    assert.equal(uploads.at(-1)[16], 99)
+    assert.equal(uploads.at(-1)[11 * 16], 99)
     assert.equal(bindings.length, 2)
     renderer.dispose()
     assert.equal(mesh.thinInstanceCount, 12)
     assert.equal(mesh.getIndices(), indices)
-    assert.equal(released.length, 1)
-    assert.equal(released[0], bindings[1])
+    assert.notEqual(bindings[0].resource, bindings[1].resource)
+    assert.deepEqual(released, bindings.map(b => b.resource))
   } finally {
     renderer.dispose()
     scene.dispose()
@@ -426,8 +675,8 @@ test('district stamps follow each visible matrix and immutable placements upload
     begin()
     assert.equal(mesh.thinInstanceCount, 6)
     for (let i = 0; i < 6; i++) {
-      assert.equal(uploads.at(-1)[20 * i + 12], 2 * i + 1)
-      assert.equal(uploads.at(-1)[20 * i + 16], stamp[4 * (2 * i + 1)])
+      assert.equal(uploads.at(-1)[16 * i + 12], 2 * i + 1)
+      assert.equal(uploads.at(-1)[16 * 6 + 4 * i], stamp[4 * (2 * i + 1)])
     }
     end()
     const before = uploads.length
@@ -442,7 +691,7 @@ test('district stamps follow each visible matrix and immutable placements upload
     point(0, -1)
     begin()
     assert.equal(mesh.thinInstanceCount, 6)
-    for (let i = 0; i < 6; i++) assert.equal(uploads.at(-1)[20 * i + 16], stamp[8 * i])
+    for (let i = 0; i < 6; i++) assert.equal(uploads.at(-1)[16 * 6 + 4 * i], stamp[8 * i])
     end()
     assert.equal(mesh.thinInstanceCount, 12)
     assert.equal(mesh._thinInstanceDataStorage.matrixData, data)
@@ -494,7 +743,7 @@ test('a renderer with its own draw order and instance-ID foliage retains both', 
 test('an offscreen pass can specify an independent frustum and restore before the next pass', async () => {
   const { instanceBatch } = await import('../src/sandbox/visibility/instances.ts')
   const { StandardMaterial } = await import('@babylonjs/core/Materials/standardMaterial.js')
-  const { engine, scene, camera, uploads } = captureEngine()
+  const { engine, scene, camera, uploads, bindings } = captureEngine()
   const { mesh } = batch(scene)
   mesh.isPickable = false
   mesh.material = new StandardMaterial('fleet', scene)
@@ -510,11 +759,16 @@ test('an offscreen pass can specify an independent frustum and restore before th
     renderer.draw(Matrix.Identity(), 1, rear)
     assert.equal(mesh.thinInstanceCount, 4)
     assert.equal(uploads.at(-1)[14], -200)
+    mesh.onBeforeDrawObservable.notifyObservers(mesh)
     renderer.restore()
     assert.equal(mesh.thinInstanceCount, 12)
     renderer.draw(Matrix.Identity(), 1)
     assert.equal(mesh.thinInstanceCount, 8)
     assert.equal(uploads.at(-1)[14], 200)
+    mesh.onBeforeDrawObservable.notifyObservers(mesh)
+    // Both draws belong to one submission. The forward upload must not
+    // overwrite the rear camera's selection before the GPU consumes it.
+    assert.notEqual(bindings[0].resource, bindings[1].resource)
     renderer.dispose()
     assert.equal(mesh.thinInstanceCount, 12)
   } finally {

@@ -1,4 +1,4 @@
-import { annunciator } from '../avionics/chime'
+import { alarmBus, annunciator } from '../avionics/chime'
 import type { Warning } from '../avionics/alerts'
 import { pressureCycle, jetCurve } from '../acoustics/propulsion'
 import { mounts, type Vibration } from '../transmission'
@@ -47,7 +47,8 @@ export function mixer(ctx: AudioContext) {
 
   const drive = pressureCycle()
   const mounting=mounts(ctx,guard)
-  const alarm=annunciator(ctx,guard)
+  const warningLine=alarmBus(ctx,guard)
+  const alarm=annunciator(ctx,warningLine.input)
   let field:ReturnType<typeof soundscape>|undefined
   try {
     field=soundscape(ctx,guard)
@@ -199,7 +200,10 @@ export function mixer(ctx: AudioContext) {
     })))
   return {
     ready,
-    warn(w?:Warning){alarm.sound(enabled?w:undefined)},
+    warn(w?:Warning,inside=false){
+      warningLine.listen(inside)
+      alarm.sound(enabled?w:undefined)
+    },
     frame(tick:Tick,active:boolean,cockpit:boolean,bay?:BayAudio,shake?:Vibration){
       // Observe the accepted controls once per audio frame, even when
       // throttle has remained exactly zero since the last input.
@@ -288,8 +292,15 @@ export function cabin() {
     let ctx: AudioContext | undefined
     try {
       ctx = new AudioContext({ latencyHint: 'interactive' })
-      if (silent) void ctx.suspend().catch(() => {})
-      const next = mixer(ctx)
+      let next: ReturnType<typeof mixer> | undefined
+      if (silent) void ctx.suspend().catch(() => {
+        // A denied preflight must leave the next gesture free to retry.
+        if (next && engine === next && !enabled) {
+          engine = undefined
+          next.close()
+        }
+      })
+      next = mixer(ctx)
       next.update(state)
       engine = next
       return engine
@@ -313,8 +324,19 @@ export function cabin() {
     prime() {
       open(true)
     },
+    // Never hold the launch cover for audio, or schedule a timeout that
+    // could interrupt a live flight. The normal gesture still enables it.
+    prepare(signal: AbortSignal, covered: () => boolean) {
+      if (closed || engine || signal.aborted || typeof requestIdleCallback !== 'function') return
+      const cancel = () => cancelIdleCallback(task)
+      const task = requestIdleCallback(() => {
+        signal.removeEventListener('abort', cancel)
+        if (!signal.aborted && covered()) open(true)
+      })
+      signal.addEventListener('abort', cancel, { once: true })
+    },
     enable,
-    warn(w?:Warning){engine?.warn(w)},
+    warn(w?:Warning,inside=false){engine?.warn(w,inside)},
     frame(tick:Tick,active:boolean,cockpit:boolean,bay?:BayAudio,shake?:Vibration){
       engine?.frame(tick,active,cockpit,bay,shake)
     },

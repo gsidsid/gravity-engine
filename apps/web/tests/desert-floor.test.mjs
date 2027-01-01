@@ -1,58 +1,43 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { desertGLSL } from '../src/sandbox/land/desert.ts'
-import { reliefGLSL } from '../src/sandbox/land/pieces.ts'
+import { gravelBed } from '../src/sandbox/land/gravel.ts'
+import { withGPU } from './gpu-fixture.mjs'
 
-const f = Math.fround
-const floor = desertGLSL.slice(desertGLSL.indexOf('Bed pavedAt('))
-const sizes = reliefGLSL.match(/const vec4 shapes\[\d+\][\s\S]*?\);/)[0]
-const shapes = [...sizes.matchAll(/vec4\(([^,]+),([^,]+),/g)].map(([, size, share]) => [f(+size), f(+share)])
-const [, first, last] = reliefGLSL.match(/floorOfStones=ivec2\((\d+),(\d+)\)/).map(Number)
-const threshold = f(+floor.match(/if\(footing>=([\d.]+)\)/)[1])
-const [, fine, coarse] = reliefGLSL.match(/float seen=1\.-smoothstep\(([\d.]+),([\d.]+),footing\/b\.size/).map(Number)
-
-test('the desert shortcut starts beyond the last individual stone of every floor size', () => {
-  assert.deepEqual([first, last], [0, 6])
-  assert.equal(shapes.length, 14)
-  assert.ok(coarse > fine && threshold > 0)
-  for (const [size] of shapes.slice(first, last)) assert.ok(f(threshold / size) > coarse)
-  assert.ok(f(.08 / shapes[first][0]) < coarse)
-  assert.match(floor, /if\(footing>=\.09\)\{[\s\S]*for\(int k=0;k<6;k\+\+\)[\s\S]*return o;\s*\}\s*strew\(p,floorOfStones/)
+test('each gravel map retains slopes, fine grains and open ground across seeds', () => {
+  for (const seed of [0, 77, 1234, 4_000_000_000]) {
+    const pixels = gravelBed(seed, 128)
+    let clear = 0, grains = 0, shapes = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      const rank = pixels[i+2]
+      if (rank === 0) clear++
+      if (rank >= 225) grains++
+      if (rank > 0 && (pixels[i] !== 128 || pixels[i+1] !== 128)) shapes++
+    }
+    assert.ok(clear && grains && shapes > 500, JSON.stringify({ seed, clear, grains, shapes }))
+  }
 })
 
-function blend(a, b, w) {
-  return f(f(a * f(1 - w)) + f(b * w))
-}
-
-function rays(many) {
-  let whole = 0, tone = 1, light = 1
-  for (const [, fraction] of shapes.slice(first, last)) {
-    if (whole > f(.99)) break
-    const free = f(1 - whole), share = f(many * fraction)
-    if (free <= f(.004) || share <= 0) continue
-    // strewPieces when the stone projects below the cutoff (seen == 0).
-    const w = f(f(free * share) * f(f(.13) + f(f(.3) * share))), sum = f(whole + w)
-    tone = blend(tone, f(.8), f(w / sum))
-    light = blend(light, 1, f(w / sum))
-    whole = sum
-  }
-  return [whole, tone, light]
-}
-
-test('six ordered float32 cover and lighting updates retain the original rounding', () => {
-  for (let i = 0; i <= 65535; i++) {
-    const many = f(f(1.15) * f(i / 65535))
-    let whole = 0, tone = 1, light = 1
-    for (let k = 0; k < 6; k++) {
-      const share = f(shapes[k][1] * many)
-      if (whole <= f(.99) && share > 0) {
-        const w = f(f(f(1 - whole) * share) * f(f(.13) + f(f(.3) * share)))
-        const sum = f(whole + w)
-        tone = blend(tone, f(.8), f(w / sum))
-        light = blend(light, 1, f(w / sum))
-        whole = sum
+// node tests/desert-floor.test.mjs --gpu
+// Pair each draw with exactly the same lens, bed, light, coordinates and
+// geometry. Disable the gravel texel or the bed to isolate each contribution.
+if (process.argv.includes('--gpu')) test('fine gravel passes to pigment, then unmarked sand on both terrain grids', async () => {
+  const pixels = [.004,.022,.052,.08,.11,.3,.54,.98,1.4]
+  const rows = await withGPU(async pixels => {
+    const { exercise } = await import('/tests/gpu-terrain-browser.mjs')
+    const profiles = {}
+    for (const pixel of pixels) for (const mode of ['fine','bed','sand']) {
+      profiles[mode + pixel] = {
+        pixel, arid:[0,1,0,0], range:100, gravel:mode === 'fine', cover:mode !== 'sand',
       }
     }
-    assert.deepEqual([whole, tone, light], rays(many))
+    return exercise(window.fixture, false, profiles)
+  }, pixels)
+  for (const grid of ['tile.', 'contact.']) for (const p of pixels) {
+    const fine = rows[grid+'fine'+p], bed = rows[grid+'bed'+p], sand = rows[grid+'sand'+p]
+    assert.equal(Math.round(255*fine.meta[3]),1)
+    if (p < .108) assert.notDeepEqual(fine.slope,bed.slope,grid+p)
+    else assert.deepEqual(fine,bed,grid+p)
+    if (p < .96) assert.notDeepEqual(bed.base,sand.base,grid+p)
+    else assert.deepEqual(bed,sand,grid+p)
   }
 })

@@ -18,7 +18,7 @@ import type { V } from '../vessel/geometry'
 import { architecture } from '../port/sheets'
 import { uploadWorks } from '../port/upload'
 import { noise } from './height'
-import { finish, radius } from './pad'
+import { radius } from './pad'
 import {
   amber,
   beacon,
@@ -61,8 +61,6 @@ export const trial: Site = {
     ]),
   ],
   workshop: ['STATIC TEST', 'TELEMETRY', 'RECOVERY', 'LIFE SUPPORT'],
-  deck: finish,
-  roof: '',
 }
 
 function hangar(g: Works, id: number) {

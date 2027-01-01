@@ -2,6 +2,10 @@
 //! follow actual mesh edges. The survey, renderer and collision solver share
 //! the resulting building prisms. All coordinates are in local metres.
 mod boroughs;
+#[cfg(test)]
+mod flight;
+mod obstacles;
+mod port_contact;
 use super::{
     APRON_M, CELL_M, Seat, Theme, WorldKey, home,
     roads::{self, Parcel, Section},
@@ -703,6 +707,28 @@ fn hub(plan: &Plan, radius_m: f64) -> Grade {
     }
 }
 
+// Lower edge of districts/viaduct.ts in its native 20 m frame. Evaluate
+// at the outermost possible point in the sweep, where the arch is lowest.
+// The piers and braces stand only along the centre of each end of a span.
+fn viaduct_bottom(theme: Theme, along: f64, across: f64) -> f64 {
+    if along >= 8.215 && across <= 6.055 {
+        return 0.;
+    }
+    let centre = if theme == Theme::Ice { 15.1 } else { 16.68 } - 0.97 - 1.66;
+    let arch = if along <= 4.6 {
+        centre
+    } else if along < 6.8 {
+        centre + (9.77 - centre) * (along - 4.6) / 2.2
+    } else {
+        9.77 + (6.49 - 9.77) * (along - 6.8) / 3.2
+    };
+    if across <= 0.66 && along >= 6.45 {
+        arch.min(12.26 - (along - 6.45) * 9. / 2.32)
+    } else {
+        arch
+    }
+}
+
 impl Site {
     /// Loose rock clearance reads only road sections and district parcels.
     /// Keep the normal site header so the client can use its site decoder.
@@ -741,16 +767,14 @@ impl Site {
         }
     }
 
-    /// `laid` are the roads of this very site, if another thread planned them.
-    pub fn design(
+    fn field(
         plan: &Plan,
         recipe: &mut Definition,
         axis: &[f64],
-        laid: Option<Vec<Section>>,
-    ) -> Result<Self, String> {
+    ) -> Result<(Self, Airfield), String> {
         let mut site = Self::empty(plan.layout);
         recipe.grades.push(hub(plan, recipe.radius_m));
-        let (cx, cz, cw, cd, json) = apron(plan.layout);
+        let (_, _, _, _, json) = apron(plan.layout);
         site.central = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let field = airfield(plan.layout)?;
         field.grade(plan, recipe, axis, &mut site.central);
@@ -791,6 +815,18 @@ impl Site {
         site.extent = site.central.iter().fold([0_f64; 2], |[u, v], b| {
             [u.max(b[0].abs() + b[2]), v.max(b[1].abs() + b[3])]
         });
+        Ok((site, field))
+    }
+
+    /// `laid` are the roads of this very site, if another thread planned them.
+    pub fn design(
+        plan: &Plan,
+        recipe: &mut Definition,
+        axis: &[f64],
+        laid: Option<Vec<Section>>,
+    ) -> Result<Self, String> {
+        let (mut site, field) = Self::field(plan, recipe, axis)?;
+        let (cx, cz, cw, cd, _) = apron(plan.layout);
         let source = recipe.clone().build()?;
         // Lots lie close together. What one probe works out saves time for the
         // next and never changes a height.
@@ -843,7 +879,7 @@ impl Site {
             // Adjacent parcels cannot share a support vertex or feather a
             // retaining wall into a neighbor's flat.
             if approaches.iter().any(|&[a, b, u, v]| {
-                (x-a).abs() < half_x + u + 32. && (z-b).abs() < half_z + v + 32.
+                (x - a).abs() < half_x + u + 32. && (z - b).abs() < half_z + v + 32.
             }) || x.abs() < half_x + 330.
                 || ((x - cx).abs() < cw + half_x + 302. && (z - cz).abs() < cd + half_z + 302.)
                 || field.areas.iter().any(|&[u, v, w, h]| {
@@ -1075,11 +1111,22 @@ impl Site {
     // The outer guard band catches lateral strikes. Only the broad
     // load-bearing surface inside the bevel is a horizontal landing floor.
     pub(super) fn deck_surface(&self, x: f64, z: f64, roof: f64) -> bool {
-        self.town.is_deck(x, z, roof)
+        self.deck_within([x, z], [0.; 2], [roof; 2])
+    }
+    /// Bounds the same usable landing surfaces as `deck_surface`. When
+    /// the body has its own swept volume, unrelated walls cannot force
+    /// repeated subdivision of the terrain and leg clearance test.
+    pub(super) fn deck_within(
+        &self,
+        [x, z]: [f64; 2],
+        [dx, dz]: [f64; 2],
+        [low, high]: [f64; 2],
+    ) -> bool {
+        self.town.deck_within([x, z], [dx, dz], [low, high])
             || self.terraces.iter().any(|&[a, b, w, d, cut, h, _]| {
-                let u = (x - a).abs() + 4.;
-                let v = (z - b).abs() + 4.;
-                roof == self.base + h && u <= w && v <= d && u + v <= w + d - cut
+                let u = ((x - a).abs() - dx).max(0.) + 4.;
+                let v = ((z - b).abs() - dz).max(0.) + 4.;
+                (low..=high).contains(&(self.base + h)) && u <= w && v <= d && u + v <= w + d - cut
             })
     }
     pub fn peak(&self) -> f64 {
@@ -1098,6 +1145,9 @@ impl Site {
     /// Highest obstruction overlapping a rectangular sweep. Footprints use
     /// the vehicle-centre safety margins already present in the chart.
     pub fn roof(&self, x: f64, z: f64, dx: f64, dz: f64) -> f64 {
+        self.roof_below(x, z, dx, dz, f64::INFINITY)
+    }
+    pub fn roof_below(&self, x: f64, z: f64, dx: f64, dz: f64, top_m: f64) -> f64 {
         let overlaps =
             |p: f64, q: f64, w: f64, d: f64| (x - p).abs() <= w + dx && (z - q).abs() <= d + dz;
         let maximum = |blocks: &[Block], base: f64, mut top: f64| {
@@ -1108,9 +1158,18 @@ impl Site {
             }
             top
         };
-        let mut top = self.town.roof(x, z, dx, dz);
+        let mut top = self.town.roof_below(x, z, dx, dz, top_m);
         if overlaps(0., 0., self.extent[0], self.extent[1]) {
-            top = maximum(&self.central, self.base, top)
+            top = top.max(
+                self.base
+                    + port_contact::roof_below(
+                        self.theme,
+                        &self.central,
+                        [x, z],
+                        [dx, dz],
+                        top_m - self.base,
+                    ),
+            )
         }
         // Test the two axes of the swept chart box followed by the
         // two axes of the part. An axis-aligned approximation alone
@@ -1142,26 +1201,28 @@ impl Site {
         for d in &self.districts {
             if overlaps(d.x, d.z, d.half_x, d.half_z) {
                 top = maximum(&d.blocks, d.base, top);
-                top = maximum(&d.spans, d.base, top);
-                // Roadside ground supply sits outside the ship clearance.
-                // The signed road normal is cardinal (see taxi_pad). Use
-                // exactly the plinth and case dimensions in districts/tender.
-                if let (true, Some(r), Some([tx, tz])) = (d.open_ground, d.pad, d.stop) {
-                    let [a, b] = d.hub;
-                    let (s, c) = ((tx - a) / (r + 20.), (tz - b) / (r + 20.));
-                    let (u, v) = if s.abs() > 0.5 {
-                        (0.98, 1.98)
-                    } else {
-                        (1.98, 0.98)
-                    };
-                    if overlaps(
-                        a + c * 5.71 + s * (r + 1.648),
-                        b - s * 5.71 + c * (r + 1.648),
-                        u,
-                        v,
-                    ) {
-                        top = top.max(d.base - 3. + 1.772);
+                for (&[a, b, w, v, h], &(i, j, _, _)) in d.spans.iter().zip(&d.bridge) {
+                    if top >= d.base + h || !overlaps(a, b, w, v) {
+                        continue;
                     }
+                    let (u, p) = (d.blocks[i], d.blocks[j]);
+                    let east = (x - a).abs();
+                    let south = (z - b).abs();
+                    let (along, across) = if (u[1] - p[1]).abs() >= u[3] + p[3] {
+                        ((south + dz) / v, (east - dx) / w)
+                    } else {
+                        ((east + dx) / w, (south - dz) / v)
+                    };
+                    let floor = viaduct_bottom(self.theme, 10. * along.min(1.), 10. * across);
+                    // District geometry sits on an embedded bearing course.
+                    if top_m >= d.base - 3.42 + (h + 3.42) * floor / 20. {
+                        top = d.base + h;
+                    }
+                }
+                if let Some([a, b, u, v, h]) = d.tender()
+                    && overlaps(a, b, u, v)
+                {
+                    top = top.max(h);
                 }
             }
         }
@@ -1224,6 +1285,144 @@ impl super::World {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    // A 100 m span above a real terrain lattice. The middle of the
+    // court is clear under it, and the piers overlap the back of the arch.
+    pub(super) fn court(base: f64) -> District {
+        District {
+            x: 0.,
+            z: 0.,
+            half_x: 120.,
+            half_z: 120.,
+            base,
+            kind: "plant",
+            seed: 2,
+            outpost: false,
+            open_ground: true,
+            hub: [80., 80.],
+            pad: None,
+            stop: None,
+            core: 0,
+            uses: vec!["cargo", "cargo"],
+            bridge: vec![(0, 1, 80., 10.)],
+            spans: vec![[0., 0., 50., 10., 80.]],
+            blocks: vec![[-72., 0., 22., 34., 172.], [72., 0., 22., 34., 172.]],
+        }
+    }
+
+    #[test]
+    fn district_arch_clearance_tracks_span_orientation_bearing_course_and_swept_width() {
+        let mut s = Site::empty(Theme::Alpine);
+        s.districts.push(court(100.));
+        let underside = 100. - 3.42 + (80. + 3.42) * (16.68 - 0.97 - 1.66) / 20.;
+        for swap in [false, true] {
+            let roof = |x: f64, z: f64, w: f64, h: f64| {
+                if swap {
+                    s.roof_below(z, x, 0., w, h)
+                } else {
+                    s.roof_below(x, z, w, 0., h)
+                }
+            };
+            assert_eq!(roof(0., 0., 0., underside - 0.01), f64::NEG_INFINITY);
+            assert_eq!(roof(0., 0., 0., underside + 0.01), 180.);
+            assert_eq!(roof(0., 0., 42., 111.), 180.);
+            assert_eq!(roof(42., 0., 0., 111.), 180.);
+            assert_eq!(roof(42., 8., 0., 111.), f64::NEG_INFINITY);
+            // The diagonal brace crosses 38 m at 129 m ASL, with the
+            // surrounding underside still at about 134 m ASL.
+            assert_eq!(roof(38., 0., 0., 131.), 180.);
+            assert_eq!(roof(38., 4., 0., 131.), f64::NEG_INFINITY);
+            assert_eq!(roof(55., 0., 0., 110.), 272.);
+            assert_eq!(s.roof(0., 0., 0., 0.), 180.);
+            let d = &mut s.districts[0];
+            for lot in d.blocks.iter_mut().chain(&mut d.spans) {
+                lot.swap(0, 1);
+                lot.swap(2, 3);
+            }
+        }
+    }
+
+    #[test]
+    fn sweep_passes_under_a_viaduct_but_stops_on_piers_and_the_underside_in_both_directions() {
+        let key = WorldKey {
+            theme: Theme::Dune,
+            seed: 7,
+            globe: false,
+            town: false,
+            place: None,
+            port: false,
+            day: 0,
+        };
+        let mut w = key
+            .world(
+                key.recipe().unwrap().build().unwrap(),
+                Site::empty(key.theme),
+            )
+            .unwrap();
+        let w = std::rc::Rc::get_mut(&mut w).unwrap();
+        w.key.port = true;
+        let base = w.land.as_ref().unwrap().height_bounds_m()[1] + 135.;
+        let r = w.planet.definition().radius_m;
+        w.facilities.central.push([600., 600., 1., 1., 1.]);
+        w.facilities.districts.push(court(base));
+        let point = |x: f64, z: f64, h: f64| Vec3::new(r, x, -z).normalize() * (r + base + h);
+        let hit = |a: Vec3, b: Vec3| {
+            w.sweep(
+                [a, b],
+                [b - a, b - a],
+                0.,
+                0.,
+                0.,
+                (1e-6, 5., |v| if v.x > 0. { 2. } else { 4. }),
+            )
+            .unwrap()
+            .map(|(low, high)| {
+                assert!((high - low) < 1e-7);
+                a + (b - a) * high
+            })
+        };
+        for side in [-1., 1.] {
+            assert!(hit(point(0., side * 100., 20.), point(0., -side * 100., 20.)).is_none());
+            let clip = hit(point(43., side * 100., 15.), point(43., -side * 100., 15.)).unwrap();
+            assert!((clip.z.abs() - 6.055).abs() < 0.01);
+            let through = hit(point(0., side * 100., 66.), point(0., -side * 100., 66.)).unwrap();
+            assert!((through.z.abs() - 10.).abs() < 0.01);
+        }
+        let (low, high) = (point(0., 0., 10.), point(0., 0., 100.));
+        let below = hit(low, high).unwrap();
+        let above = hit(high, low).unwrap();
+        let underside = base - 3.42 + (80. + 3.42) * (16.68 - 0.97 - 1.66) / 20.;
+        assert!((below.norm() + 4. - r - underside).abs() < 0.001);
+        assert!((above.norm() - 2. - r - base - 80.).abs() < 0.001);
+        assert!(w.support_for(below, 0., 4.).unwrap().obstruction);
+        assert!(!w.support_for(low, 0., 4.).unwrap().obstruction);
+        // The vertical landing search must never target the opening.
+        assert!(w.support(low, 0.).unwrap().obstruction);
+        assert_eq!(w.spot([0., 0.]).unwrap().height, base + 80.);
+
+        // A flight with convex contact handles the same pier separately.
+        // The gear must still stop on an available raised landing surface.
+        w.facilities
+            .terraces
+            .push([0., 60., 30., 26., 4., base + 20. - APRON_M, 20.]);
+        let floor = |a: Vec3, b: Vec3| {
+            w.sweep_floor(
+                [a, b],
+                [b - a; 2],
+                0.,
+                0.,
+                0.,
+                (1e-6, 5., |v| if v.x > 0. { 2. } else { 4. }),
+            )
+            .unwrap()
+            .map(|(_, f)| a + (b - a) * f)
+        };
+        assert!(floor(point(43., 100., 15.), point(43., -100., 15.)).is_none());
+        assert!(floor(high, low).is_none());
+        let on_deck = floor(point(0., 60., 80.), point(0., 60., 10.)).unwrap();
+        assert!((on_deck.norm() - 2. - r - base - 20.).abs() < 0.001);
+        assert!(floor(point(0., 60., 12.), point(0., 60., 19.)).is_none());
+    }
 
     #[test]
     fn rubble_plan_keeps_exact_sections_and_parcels_without_the_capital() {

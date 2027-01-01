@@ -3,8 +3,6 @@ import { patchHeight } from './morph.ts'
 
 type Patch = ReturnType<typeof refine>
 const side = 257, rows = 256, rim = 12, free = 2 * rim, span = rows - free
-const fields = ['position', 'normal', 'uv', 'climate', 'grass', 'mineral', 'earth', 'state', 'burnt'] as const
-const widths = [3, 3, 2, 4, 4, 4, 4, 4, 4]
 
 function regular({ nested, east, south }: Patch) {
   if (!nested || east.length !== side || south.length !== side) return false
@@ -54,7 +52,7 @@ function spare(k: number) {
  * parent plane interpolated along each strip edge. */
 export function contactFaces() {
   const used = new Uint8Array(rows)
-  let previous: Uint32Array | undefined, changed: Uint32Array, saved: Float32Array
+  let previous: Uint32Array | undefined, changed: Uint32Array, saved: Float32Array, links: Float32Array
   let cells = 0, points = 0
 
   function clear(indices: Uint32Array) {
@@ -69,23 +67,23 @@ export function contactFaces() {
 
   function cross(h: Patch, left: number, right: number, t: number, bend: number) {
     const slot = spare(points)
-    let offset = 32 * points++
-    for (let i = 0; i < fields.length; i++) {
-      const field = h[fields[i]], width = widths[i]
-      for (let c = 0; c < width; c++) {
-        const index = slot * width + c
-        saved[offset++] = field[index]
-        field[index] = (1 - t) * field[left * width + c] + t * field[right * width + c]
-      }
-    }
     const p = h.position
+    links[4 * points] = slot
+    links[4 * points + 1] = left
+    links[4 * points + 2] = right
+    links[4 * points + 3] = t
+    for (let c = 0; c < 3; c++) {
+      saved[3 * points + c] = p[3 * slot + c]
+      p[3 * slot + c] = (1 - t) * p[3 * left + c] + t * p[3 * right + c]
+    }
+    points++
     // At the diagonal the parent differs from a line between the two
     // sides by t(1-t) times the difference between opposite corner sums.
     p[3 * slot + 1] = (1 - t) * p[3 * left + 1] + t * p[3 * right + 1] + bend * t * (1 - t)
     return slot
   }
 
-  // Called after refine has replaced all vertex attributes. The mesh may
+  // Called after refine has replaced all positions. The mesh may
   // still share the previous index buffer, so undo its cuts before reuse.
   function write(h: Patch, sea?: number) {
     const { position: p, indices } = h
@@ -117,7 +115,8 @@ export function contactFaces() {
           } else for (let k = j; k < j + n; k++) if (used[k] === free) continue squares
           if (!points && !had) border(indices, true)
           changed ??= new Uint32Array(span * free)
-          saved ??= new Float32Array(span * free * 32)
+          saved ??= new Float32Array(span * free * 3)
+          links ??= new Float32Array(span * free * 4)
           let upper = a + step
           for (let k = 0; k < n; k++) {
             const l = a + k * stride, r = l + stride
@@ -156,18 +155,18 @@ export function contactFaces() {
     if (!points) return false
     for (let k = 0; k < points; k++) {
       const slot = spare(k)
-      let offset = 32 * k
-      for (let i = 0; i < fields.length; i++) {
-        const field = h[fields[i]], width = widths[i]
-        for (let c = 0; c < width; c++) field[slot * width + c] = saved[offset++]
-      }
+      for (let c = 0; c < 3; c++) h.position[3 * slot + c] = saved[3 * k + c]
     }
     clear(h.indices)
     border(h.indices, false)
     return true
   }
 
-  return { write, restore, get active() { return !!points } }
+  return {
+    write, restore,
+    get active() { return !!points },
+    get splits() { return points ? links.subarray(0, 4 * points) : undefined },
+  }
 }
 
 /** Sample the same split triangles for the camera. Landing and plant

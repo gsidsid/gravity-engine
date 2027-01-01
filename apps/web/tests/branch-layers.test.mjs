@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { branchLayers, branchReach, branchStep } from '../src/sandbox/land/branchLayers.ts'
-import { vertexSource } from '../src/sandbox/land/foliage.ts'
+import { crossed } from '../src/sandbox/land/foliage.wgsl.ts'
 
 const forward = { x: 0, y: 0, z: 1 }
 const down = { x: 0, y: -1, z: 0 }
@@ -17,9 +17,9 @@ test('secondary cards retain the small trees, reeds and order of a mixed stand',
   const draw = branchLayers(8, true)
   assert.deepEqual(draw(records, 0, 0, forward, .7), patch(a, c, d).trees)
   assert.equal(draw(undefined, 0, 0, forward, .7), undefined, 'held camera does not upload')
-  // A renderer without growth.cards still needs the full crossed tree.
+  // Without a portrait the crossed selection still retains each whole tree.
   assert.deepEqual(branchLayers(8, false)(records, 0, 0, forward, .7), patch(a, b, c, d).trees)
-  assert.match(vertexSource, new RegExp(':' + branchReach + '\\.,range'))
+  assert.ok(crossed.vertexSource.includes('if (d >= select(' + branchReach + '.,'))
 })
 
 test('a turn, wider lens, empty survey or renewed ground replaces the live selection', () => {

@@ -18,12 +18,16 @@ const reach=8000
 // before the first outer wards even on a reciprocal, near-ground flight.
 const harbour=126000
 export const returning=117000
+// Keep the previous support under a very low approach in the overlap.
+// Even a skimming ship must acquire the solid chart before the first
+// 112 km outer lots (including their aprons and transport approaches).
+const outerApproach=114000
 /** A chart ends 20.5 km from its station. */
 const edge=19000
 /** Height at which a flight from orbit gets its first chart, a little above the air. */
 export const arrival=130000
 /** Above this height the ground is only read from afar. */
-const lofty=40000
+export const lofty=40000
 
 /** Up, east and north at a station, on a planet that has not turned yet. */
 export function seatOf(place?:Place){
@@ -121,7 +125,7 @@ export function reseat<S extends Seated>(setup:S,state:State,altitude_m:number,c
    if(candidate?.town||candidate?.port){
      const near=ports.find(p=>Math.hypot(...offsetOn(p.place,state))<returning)
      if(near){
-       if(delta<edge&&clearance_m<6)return setup
+       if(delta<edge&&clearance_m<6&&Math.hypot(...offsetOn(near.place,state))>outerApproach)return setup
        const result={...setup,place:near.place}
        if(result.stand&&portOf(setup.mission)?.id!==near.id)delete result.stand
        delete result.startPlace
@@ -131,6 +135,10 @@ export function reseat<S extends Seated>(setup:S,state:State,altitude_m:number,c
    if(here&&(delta<(altitude_m>lofty?300000:reach)||clearance_m<40&&delta<edge))return setup
    if(sameChart(here,next))return setup
    const {startPlace:_,...rest}=setup
+   // A visiting pilot can request a bay at a different port. Once clear
+   // it cannot be looked up by flight name (or reassigned to a namesake).
+   // An original home assignment still survives a trip out and back.
+   if(own&&rest.stand&&portOf(setup.mission)?.id!==own.id)delete rest.stand
    return {...rest,place:next} as S
  }
  if(setup.globe&&!setup.place&&orbitsGlobe(setup.mission))return altitude_m>arrival?setup:{...setup,place:below(state)}
@@ -145,7 +153,8 @@ export function reseat<S extends Seated>(setup:S,state:State,altitude_m:number,c
  const back=!based&&(!setup.globe||!!base)&&away(base)<(port?returning:home*.8)
  // Its buildings are solid on that chart only, so a ship that comes in low
  // changes too, unless it is about to touch the ground.
- if(clearance_m<(port&&back?6:40)&&away(setup.place)<(port&&based?130000:edge))return setup
+ if(clearance_m<(port&&back?6:40)&&away(setup.place)<(port&&based?130000:edge)&&
+    !(port&&back&&away(base)<=outerApproach))return setup
  if(near&&!(port&&back))return setup
  const {place:_,...rest}=setup
  if(back)return {...rest,...base?{place:base}:{}} as S

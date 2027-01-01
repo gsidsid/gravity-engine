@@ -23,19 +23,3 @@ export function fixtureLight(g:Works,first:number){
   }
   return response
 }
-
-// Diffuse return in the opaque surface pass. Use the actual finish after
-// texture, wear and AO, and a broad specular lobe on the turned hardware.
-// No new texture, light list or draw call. Keep the sign and window paths
-// separate, including their direct contributions to the fog.
-export const fixtureSurface=String.raw`
-#if defined(PORT_FACE) && defined(DIFFUSE) && !defined(MOTOR_TRACTION)
-  if(fitted.x< -1.99 && fitted.x> -2.01 && abs(fitted.y)>.002 &&
-     abs(fitted.y)<1.01 && fitted.z>=63.9 && fitted.z<74.1 && kindOut<1.5) {
-    vec3 source=fitted.y<0.?vec3(1.,.704,.414):vec3(.76,.907,1.);
-    float polish=metal*(.24+.52*rough);
-    vec3 stockLight=albedo*(1.-.77*metal)+polish*mix(vec3(.07),albedo,.67);
-    glow+=stockLight*source*(.76*abs(fitted.y)*(.39+.61*ao));
-  }
-#endif
-`

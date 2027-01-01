@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
@@ -10,8 +11,9 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { initSync, ground_rocks, landscape } from '../src/pkg/gravity.js'
 import { groundOf } from '../src/sandbox/land/groundwork.ts'
+import { bindBlades, bladesOf } from '../src/sandbox/genesis/bladeBatch.ts'
 import { landingPending, prepareRockFace, prepareSeedHeads } from '../src/sandbox/renderer/landing.ts'
-import { approachingLand, branchTriangle, fieldTriangle, limbTriangle } from '../src/sandbox/renderer/shore.ts'
+import { approachingLand, branchTriangle, canopyTriangle, fieldTriangle, limbTriangle } from '../src/sandbox/renderer/shore.ts'
 import { unpack } from '../src/sandbox/simulation/survey.ts'
 
 function rig(t) {
@@ -50,28 +52,31 @@ test('the island lies across the water from a low launch, with no rehearsal inla
 
 function plants(scene, root) {
   const make = (name, attributes) => new ShaderMaterial(name, scene, {
-    vertexSource: 'precision highp float;void main(){gl_Position=vec4(0.);}',
-    fragmentSource: 'precision highp float;void main(){gl_FragColor=vec4(1.);}',
-  }, { attributes, defines: ['#define ' + name] })
+    vertexSource: '@vertex fn main(input: VertexInputs) -> FragmentInputs { vertexOutputs.position = vec4f(0.); }',
+    fragmentSource: '@fragment fn main(input: FragmentInputs) -> FragmentOutputs { fragmentOutputs.color = vec4f(1.); }',
+  }, { attributes, shaderLanguage: ShaderLanguage.WGSL, defines: ['#define ' + name] })
   const source = new Mesh('stock', scene)
   source.material = make('stock', ['origin', 'detail'])
   source.parent = root
   source.setEnabled(false)
   const layouts = [
-    { material: make('fields', ['position', 'place', 'form', 'turn', 'rest']), triangle: fieldTriangle },
+    { material: make('fields', []), triangle: fieldTriangle },
     { material: make('limbs', ['corner', 'plot']), triangle: limbTriangle },
     { material: make('cards', ['position', 'origin', 'detail']), triangle: branchTriangle },
+    { material: make('canopy', ['position', 'pick']), triangle: canopyTriangle },
   ]
   prepareSeedHeads(root, source, branchTriangle, layouts)
   return { source, layouts }
 }
 
-test('launch uses one exact instanced layout at a time, drawing repeated indices before the rock bake', t => {
+test('launch binds storage and instanced layouts in turn, drawing repeated indices before the rock bake', t => {
   const { scene, root, flags, engine } = rig(t)
   const { layouts } = plants(scene, root)
   let baked = false
   prepareRockFace(root, () => baked = true)
-  const draws = []
+  const draws = [], bindings = []
+  engine._currentDrawContext = { setBuffer: (name, data) => bindings.push([name, data]) }
+  bindBlades(layouts[0].material)
   t.mock.method(engine, 'drawElementsType', (...args) => draws.push(args.slice(1, 4)))
   const end = () => scene.onAfterRenderObservable.notifyObservers(scene)
   flags.shadows = 'pending'
@@ -80,9 +85,10 @@ test('launch uses one exact instanced layout at a time, drawing repeated indices
   flags.shadows = 'ready'
   end()
   const layout = [
-    [['place', 16, 0, 5123, true, 1], ['turn', 16, 4, 5121, true, 1], ['form', 16, 8, 5121, true, 1], ['rest', 16, 12, 5121, true, 1]],
-    [['corner', 16, 0, 5126, false, 0], ['plot', 2, 0, 5123, false, 1]],
+    [],
+    [['corner', 16, 0, 5126, false, 0], ['plot', 4, 0, 5126, false, 1]],
     [['origin', 32, 0, 5126, false, 1], ['detail', 32, 16, 5126, false, 1]],
+    [['pick', 4, 0, 5126, false, 1]],
     [],
   ]
   const retained = []
@@ -91,18 +97,29 @@ test('launch uses one exact instanced layout at a time, drawing repeated indices
     const live = scene.meshes.filter(m => m.isEnabled())
     assert.equal(live.length, 1)
     const mesh = live[0]
-    if (i < 3) assert.equal(mesh.material, layouts[i].material)
+    if (i < layouts.length) assert.equal(mesh.material, layouts[i].material)
     assert.deepEqual(mesh.getIndices(), new Uint16Array(3))
     assert.ok(mesh.metadata.skipRadiance)
+    const batch = bladesOf(mesh)
+    const binding = batch?.buffer.getBuffer()
+    if (i === 0) {
+      assert.equal(batch.count, 1)
+      assert.equal(batch.bytes, 16)
+      assert.ok(binding)
+    } else assert.equal(batch, undefined)
     for (const [name, ...fields] of layout[i]) {
       const v = mesh.getVertexBuffer(name)
       assert.deepEqual([v.byteStride, v.byteOffset, v.type, v.normalized, v.instanceDivisor], fields, name)
-      if (i === 0 || i === 2) assert.equal(v.getData().byteLength, 8192)
+      if (i === 2) assert.equal(v.getData().byteLength, 8192)
     }
     mesh.onBeforeDrawObservable.add(() => retained.push(mesh.subMeshes[0].effect))
     scene.render()
     assert.equal(draws.length, i + 1)
-    assert.deepEqual(draws[i], [0, 3, 1])
+    assert.deepEqual(draws[i], [0, 3, i === 0 ? undefined : 1])
+    if (i === 0) {
+      assert.deepEqual(bindings, [['bladeRecords', binding]])
+      assert.ok(batch.buffer.isDisposed)
+    }
     assert.ok(mesh.isDisposed())
     assert.ok(!baked)
   }
@@ -111,23 +128,25 @@ test('launch uses one exact instanced layout at a time, drawing repeated indices
   assert.ok(!landingPending(root))
   delete flags.launch
   scene.render()
-  assert.equal(draws.length, 4)
-  assert.equal(retained.length, 4)
+  assert.equal(draws.length, layout.length)
+  assert.equal(retained.length, layout.length)
   assert.ok(retained.every(effect => effect && !effect.isDisposed))
 })
 
-test('cancellation and retirement during an intermediate stage release current and pending trials', t => {
-  for (const retire of [false, true]) {
+test('cancellation and retirement release both storage and instanced trials', t => {
+  for (const retire of [false, true]) for (const stage of ['fields','limbs']) {
     const { scene, root, flags } = rig(t)
     plants(scene, root)
     scene.render()
-    scene.render()
+    if (stage === 'limbs') scene.render()
     assert.ok(landingPending(root))
-    const mesh = scene.getMeshByName('limbs shader trial')
+    const mesh = scene.getMeshByName(stage+' shader trial')
+    const batch = bladesOf(mesh)
     if (retire) root.dispose()
     else delete flags.launch
     scene.onAfterRenderObservable.notifyObservers(scene)
     assert.ok(mesh.isDisposed())
+    if (stage === 'fields') assert.ok(batch.buffer.isDisposed)
     assert.ok(!landingPending(root))
     assert.ok(!scene.meshes.some(m => m.name.endsWith('shader trial')))
   }

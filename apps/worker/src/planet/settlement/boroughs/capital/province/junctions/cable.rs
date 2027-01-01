@@ -37,15 +37,18 @@ impl Line {
             v: (q - p) * 0.5,
             ..self.bed.shift(0., (p + q - d) * 0.5)
         };
-        town.add(strip(-GALLERY, APPROACH), self.y + 4.4);
-        town.add(strip(APPROACH, HEAD), self.at(0.) + 6.4);
-        town.add(strip(d - HEAD, d - APPROACH), self.at(d) + 6.4);
-        town.add(strip(d - APPROACH, d + GALLERY), self.y + self.rise + 4.4);
+        let end = self.y + self.rise;
+        town.span(strip(-GALLERY, APPROACH), self.y - 2., self.y + 4.4);
+        town.span(strip(APPROACH, HEAD), self.y - PILE, self.at(0.) + 6.4);
+        town.span(strip(d - HEAD, d - APPROACH), end - PILE, self.at(d) + 6.4);
+        town.span(strip(d - APPROACH, d + GALLERY), end - 2., end + 4.4);
         let n = ((d - 2. * HEAD) / 64.).ceil() as usize;
+        let sag = SAG * (d - 2. * HEAD) / (n * n) as f64;
         let mut a = HEAD;
         for i in 1..=n {
             let b = HEAD + (d - 2. * HEAD) * i as f64 / n as f64;
-            town.add(strip(a, b), self.at(a).max(self.at(b)) + 1.25);
+            let (u, v) = (self.at(a), self.at(b));
+            town.span(strip(a, b), u.min(v) - 10. - sag, u.max(v) + 1.25);
             a = b;
         }
     }

@@ -130,6 +130,7 @@ impl Survey<'_, '_> {
             lot: q,
             level,
             depth: level - bottom,
+            suspended: false,
         }))
     }
 }
@@ -234,7 +235,15 @@ pub(super) fn build(
     site.town.capital.contours = survey.corridor()?;
     let town = &mut site.town;
     grading::agree(&mut blocks);
-    junctions::link(&mut blocks, town, grid, street, survey.land, plan.theme, plan.angle)?;
+    junctions::link(
+        &mut blocks,
+        town,
+        grid,
+        street,
+        survey.land,
+        plan.theme,
+        plan.angle,
+    )?;
     let first = town.capital.wards.len();
     outward::reserve(&mut town.capital, &blocks, &mut survey)?;
     drop(survey);
@@ -243,7 +252,10 @@ pub(super) fn build(
     // Measure each settlement from its actual interchange. Its station
     // may be later in street order and inaccessible via capital.wards yet.
     for (index, (&b, reserved)) in blocks.iter().zip(&easements).enumerate() {
-        let centre = town.capital.districts.iter()
+        let centre = town
+            .capital
+            .districts
+            .iter()
             .find(|&&[_, start, n, ..]| (start..start + n).contains(&(first + index)))
             .map(|d| (d[4], blocks[d[3] - first].fit.lot));
         frontage::develop(town, plan, b, &book, lib, reserved, centre)
@@ -282,6 +294,7 @@ fn adjacent_contours_keep_the_exact_height_of_each_street_in_purchase_order() {
         let mut survey = Survey {
             land: &mut land,
             limit: 0.,
+            fringe: 39_000.,
             samples: HashMap::new(),
         };
         survey.prefetch(ahead.iter().rev().copied()).unwrap();

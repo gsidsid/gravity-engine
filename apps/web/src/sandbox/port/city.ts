@@ -186,7 +186,8 @@ function junction(g: Works, road?: Passage) {
 // Regional roads leave three gates through a building. Each span is the
 // strip kept open, in chart metres across the road. The lanes swing by up
 // to 7 m before the far wall, so a span is not centred on its gate.
-// The collision survey still treats the whole plot as solid.
+// Keep these spans in sync with flight contact in settlement/port_contact.rs.
+// Siting and approach planning still reserve the whole plot.
 const headroom = 7.3
 const interchangeRoads = new Map([
   [districts.stations[7], [51.8, 67.5]],

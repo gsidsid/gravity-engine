@@ -2,6 +2,12 @@
 // The first and second computers occupy adjacent halves of the same texture.
 export const glass = { width: 0.21, top: 0.762, height: 0.248 }
 export const rail = 0.42
+// A bank of six illuminated keys between the canopy reading lights.
+export const overhead = { width: .36, top: .09, height: .069, depth: .55 }
+export const caution = {width:overhead.width, top:overhead.top+overhead.height+.009, height:.052, key:1/6}
+// Fall back to the full-size HUD keys when a projected key would be
+// too narrow to read, or when the altimeter would cover its lamp.
+export const fullPlate = (width:number, height:number) => width >= 950 && height >= 640
 
 // The host uses these same locations for the interactive hit rectangles.
 export const pilotRegions = {
@@ -23,4 +29,7 @@ export type PilotControls = {
   /** Seat visibility and the normalized zoom into the maneuver plot. */
   seat: number
   panel: number
+  plate?: boolean
+  alerts?: import('../avionics/alerts').Warnings
+  override?: import('../flightdeck/selectors').Override
 }

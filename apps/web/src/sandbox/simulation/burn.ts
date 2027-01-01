@@ -1,5 +1,5 @@
 import { engines } from '../avionics/vehicle.ts'
-import { dryOf, type Maneuver, type Tick, type Triple } from './schema.ts'
+import { massWithoutFuel, type Maneuver, type Tick, type Triple } from './schema.ts'
 import { mainExhaust } from '../avionics/propellant.ts'
 
 export type Step=(from:Tick,dt:number,power:number,nose?:Triple)=>Tick
@@ -10,7 +10,8 @@ export const downed=({air,hardware,craft}:Tick)=>!!air&&(air.crashed||
  !air.landed&&!air.failed&&!!hardware?.failed&&craft.altitude_m-(air.ground_m??-Infinity)<100)
 export const stopped=(t?:Tick)=>Boolean(t?.air?.landed||t?.air?.crashed||t?.craft.impact||t?.air?.failed||t?.hardware?.failed)
 export const thrust=(t:Tick,power:number)=>power*(t.hardware?.thrust_fraction??1)*engines(t.setup).mainN
-const dry=(t:Tick)=>dryOf(t.setup,t.hardware)+(t.air?.thermal.coating_kg??t.setup.shield??0)
+const dry=(t:Tick)=>massWithoutFuel(t.setup,t.hardware,t.air)
+export const burnFuel=(t:Tick,dv:number)=>-(dry(t)+t.craft.state.fuel_kg)*Math.expm1(-dv/mainExhaust(t.setup))
 export function delivered(start:Tick,end:Tick){
  // The trim manifold and the lift jets cannot pay off a planned axial burn.
  if(end.mainImpulse!==undefined)return end.mainImpulse
@@ -18,8 +19,8 @@ export function delivered(start:Tick,end:Tick){
  return mainExhaust(start.setup)*Math.log((mass+start.craft.state.fuel_kg)/(mass+end.craft.state.fuel_kg))
 }
 export function cutoff(t:Tick,power:number,dv:number){
- const force=thrust(t,power),exhaust=mainExhaust(t.setup)
- return force>0?-(dry(t)+t.craft.state.fuel_kg)*Math.expm1(-dv/exhaust)*exhaust/force:Infinity
+ const force=thrust(t,power)
+ return force>0?burnFuel(t,dv)*mainExhaust(t.setup)/force:Infinity
 }
 export function interrupted(t:Tick):Maneuver['reason']{
  if(t.craft.impact||t.air?.landed||t.air?.crashed)return 'impact'

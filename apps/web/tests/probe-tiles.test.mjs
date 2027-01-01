@@ -10,15 +10,14 @@ import { Observable } from '@babylonjs/core/Misc/observable.js'
 import { GroundBounds } from '../src/sandbox/land/bounds.ts'
 import { cell, tileIndices, decode, midpointLoss, quads, corners } from '../src/sandbox/land/tile.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
-import { probeGrid, probeStride, reflectedStride } from '../src/sandbox/illumination/probeGrid.ts'
+import { cameraStride, probeGrid, probeStride, reflectedStride } from '../src/sandbox/illumination/probeGrid.ts'
 import { faceMask, groundFaces } from '../src/sandbox/illumination/bounds.ts'
 import { capture } from '../src/sandbox/illumination/probe.ts'
 import { tiles } from '../src/sandbox/illumination/tiles.ts'
 
 test('camera and cube cuts retain visible tile triangles, skirts and independent draw ranges', () => {
   const engine = new NullEngine()
-  engine.getCaps().vertexArrayObject = true
-  Object.defineProperty(engine, 'version', { value: 2 })
+  Object.defineProperty(engine, 'isNDCHalfZRange', { value: true })
   const scene = new Scene(engine)
   const eye = new Vector3(256, -18, 256)
   scene.metadata = { gravityRadianceOrigin: eye }
@@ -42,15 +41,19 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
     resetRefreshCounter() {},
   }
   let uploads = 0,
-    records = 0,
     released = 0,
     bound
+  const used = new Set()
   engine.createIndexBuffer = (data) => ({ data, id: ++uploads })
-  engine.recordVertexArrayObject = () => ({ id: ++records })
-  engine.releaseVertexArrayObject = () => {
+  const release = engine._releaseBuffer.bind(engine)
+  engine._releaseBuffer = buffer => {
+    if (!used.has(buffer)) return release(buffer)
     released++
+    return true
   }
-  engine.bindVertexArrayObject = (_, index) => {
+  engine.bindBuffers = (_, index, shader) => {
+    assert.equal(effect, shader)
+    used.add(index)
     bound = index.data
   }
   const camera = new FreeCamera('ship', Vector3.Zero(), scene)
@@ -104,11 +107,11 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
     assert.equal(bound, undefined)
     if (reduce) assert.ok(submitted < source.length * 4.25)
   }
-  function cameraDraw(x, z, manager = scene.renderingManager) {
+  function cameraDraw(x, z, manager = scene.renderingManager, adaptive = false) {
     mesh.position.set(x, -70, z)
     mesh.computeWorldMatrix(true)
     const sub = mesh.subMeshes[0]
-    const lens = Matrix.PerspectiveFovRH(0.77, 1.6, 0.2, 52000)
+    const lens = Matrix.PerspectiveFovRH(0.77, 1.6, 0.2, 52000, true)
     scene.setTransformMatrix(Matrix.Identity(), lens)
     scene.onBeforeDrawPhaseObservable.notifyObservers(scene)
     // The temporal sample is chosen after visibility and before group zero.
@@ -127,6 +130,7 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
     scene.onAfterDrawPhaseObservable.notifyObservers(scene)
     assert.equal(sub.indexStart, 0)
     assert.equal(sub.indexCount, source.length)
+    if (adaptive) return actual
     // Each missing triangle lies outside one common side plane, even
     // after the vertex shader lowers its corners to match the planet.
     const mask = new Uint8Array(corners)
@@ -168,7 +172,25 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
     }
     assert.equal(cameraDraw(1800, -300), 0)
     assert.equal(uploads, 1)
-    assert.equal(records, 1)
+    assert.equal(used.size, 1)
+    const near = cameraDraw(-256, -720, undefined, true)
+    const heights = new Float32Array(n)
+    const loss = { heights, drawn: { heights }, two: 0, four: 0, eight: 0 }
+    const aperture = { x: 0, y: 0, z: 0, w: 0 }
+    mesh.metadata = { relief: loss }
+    mesh.material.metadata = { aperture }
+    const distant = () => cameraDraw(-256, -12000, undefined, true)
+    assert.deepEqual(distant(), probeGrid(8))
+    assert.deepEqual(cameraDraw(-256, -720, undefined, true), near)
+    aperture.z = aperture.w = 16
+    assert.deepEqual(distant(), source)
+    aperture.z = aperture.w = 0
+    loss.drawn.heights = heights.slice()
+    assert.deepEqual(distant(), source)
+    loss.drawn.heights = heights
+    assert.deepEqual(distant(), probeGrid(8))
+    mesh.metadata = null
+    assert.equal(uploads, 1)
     mesh.position.setAll(0)
     mesh.computeWorldMatrix(true)
     scene.forceWireframe = true
@@ -178,13 +200,16 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
     assert.equal(released, 0)
     verify()
     assert.equal(uploads, 2)
-    assert.equal(records, 2)
+    assert.equal(used.size, 2)
     // An excavated tile uses CPU indices even if its count happens to match.
     mesh.setIndices(source)
     assert.equal(mesh.getIndices(), source)
     verify(false)
     assert.equal(cameraDraw(200, -660), source.length)
     scene.removeMesh(mesh)
+    // The shared index buffer lives until the final tile stream is gone.
+    assert.equal(released, 0)
+    streamed.dispose()
     assert.equal(released, 1)
     mesh.dispose()
   } finally {
@@ -362,4 +387,20 @@ test('midpoint losses bound each coarser triangle plane, including negative terr
       assert.ok(Math.abs(actual-h[z*n+x])<=error+1e-6)
     }
   }
+})
+test('camera relief follows the projection, holds through small oscillations and respects curvature', () => {
+  const smooth = { two: .01, four: .03, eight: .08 }
+  const at = (scale, previous = 1, measured = smooth, bend = 0) =>
+    cameraStride(8, scale, scale, measured, bend, previous)
+  assert.equal(at(.2), 8)
+  assert.equal(at(.31), 4)
+  assert.equal(at(.31, 8), 8)
+  assert.equal(at(.39, 8), 4)
+  assert.equal(at(.72), 2)
+  assert.equal(at(1.7, 8), 1)
+  assert.equal(at(.2, 1, { ...smooth, eight: 7 }), 4)
+  assert.equal(at(.2, 1, { two: 3, four: 4, eight: 7 }), 1)
+  assert.equal(at(.2, 1, smooth, .01), 2)
+  assert.equal(at(0), 1)
+  assert.equal(at(Infinity), 1)
 })

@@ -132,12 +132,12 @@ fn alignment(
                 let width = f64::from(from[side]) * (1. - t) + f64::from(to[side]) * t;
                 let wave = phase + side as f64 * 2.851 + p[0] / 3500. + p[1] / 4100.;
                 // Outlying neighbourhoods spread along the surveyed benches. Let
-            // the contour walk below stop both banks at real cliffs and water.
-            let bank = match plan.theme {
-                Theme::Alpine => 1180. + 470. * ramp(7600., 17200., dist),
-                Theme::Ice => 1000.,
-                _ => 1000. + 120. * ramp(9600., 20400., dist),
-            };
+                // the contour walk below stop both banks at real cliffs and water.
+                let bank = match plan.theme {
+                    Theme::Alpine => 1180. + 470. * ramp(7600., 17200., dist),
+                    Theme::Ice => 1000.,
+                    _ => 1000. + 120. * ramp(9600., 20400., dist),
+                };
                 let extent = width * bank * (1. + 0.139 * wave.sin() + 0.087 * (wave * 2.71).cos());
                 // Stop the outer grid at a continuous ridge or inlet.
                 // Short depressions can still take a pair of bridgeheads.

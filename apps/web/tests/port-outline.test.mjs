@@ -13,7 +13,7 @@ import copper from '../src/sandbox/copper/layout.json' with { type: 'json' }
 import fields from '../src/sandbox/berths/airfields.json' with { type: 'json' }
 
 // The NullEngine has no four-target surface pass. Exercise the actual mesh,
-// thin-instance and shader adapter while controlling worker and compile order.
+// thin-instance and shader setup while controlling worker and compile order.
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
@@ -27,7 +27,7 @@ const hooks = registerHooks({
       return {
         format: 'module',
         shortCircuit: true,
-        source: 'export const pipelineOf = scene => scene.metadata?.lit',
+        source: 'export const pipelineOf = () => undefined',
       }
     return next(url, context)
   },
@@ -132,10 +132,9 @@ for (const theme of Object.keys(plans))
     },
   )
 
-function setup(t, lit = true) {
+function setup(t) {
   const engine = new NullEngine(),
     scene = new Scene(engine)
-  scene.metadata = { lit }
   const original = globalThis.Worker
   let worker
   globalThis.Worker = class {
@@ -223,7 +222,7 @@ test('the terminal upgrades in bounded batches after compilation and leaves the 
 })
 
 test('an early worker can win the race without a second central port appearing', (t) => {
-  const { stage, plan, frame, send, allow } = setup(t, false)
+  const { stage, plan, frame, send, allow } = setup(t)
   send(1)
   allow()
   frame()
@@ -253,7 +252,6 @@ test('a remote skyline follows its ground through recentering and releases its m
     scene.dispose()
     engine.dispose()
   })
-  scene.metadata = { lit: true }
   const oldMaterials = scene.materials.length
   const ground = new TransformNode('terrain', scene)
   const site = { world: { theme: 'ice' }, x: 10000, z: -3000, cos: 0.8, sin: 0.6 }

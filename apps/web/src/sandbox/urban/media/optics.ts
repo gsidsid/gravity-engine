@@ -1,61 +1,51 @@
-import { bend, curve } from '../../land/curve'
-import { Constants } from '@babylonjs/core/Engines/constants'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { curveWGSL, fall } from '../../land/curve.ts'
+import { overlay } from '../../renderer/overlay.ts'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 
-// Add the radiance of the fixtures to the shaded building, with the pilot's
-// depth test, then let the shared bloom, exposure and temporal filter see it.
-// eye is the camera in the same east / ASL / south chart as the landmarks.
-const atmosphere = String.raw`
-precision highp float;
-uniform mat4 worldView,world,view,projection;
-uniform vec3 eye;
-uniform vec4 air; // clock, dark adaptation, extinction per metre, beam gain
-float visibilityAt(vec3 p){
-  float d=distance(eye,p);
-  return exp(-air.z*d)*(1.-smoothstep(5400.,10700.,d));
-}
+// Emitters share the same east / ASL / south survey and atmospheric response.
+// Bend every luminous sheet with its shaded glass on a curved planet.
+const atmosphere = /* wgsl */ `
+uniform air: vec4f;
 `
+const survey = /* wgsl */ `
+${atmosphere}
+${curveWGSL}
+attribute position: vec3f;
+attribute axis: vec3f;
+attribute uv: vec3f;
+attribute spec: vec4f;
+uniform worldView: mat4x4f;
+uniform world: mat4x4f;
+uniform view: mat4x4f;
+uniform projection: mat4x4f;
+uniform eye: vec3f;
 
-// Apply the same fall as the shaded city before resolving a luminous
-// sheet. On a small globe two kilometres already separate flat and
-// curved glass by two metres, enough to detach a strip from its housing.
-const survey = String.raw`
-vec4 inView(vec3 p) {
-  vec4 w=world*vec4(p,1.);
-  w.y-=fall(w.xyz);
-  return view*w;
+fn visibilityAt(p: vec3f) -> f32 {
+  let d = distance(uniforms.eye,p);
+  return exp(-uniforms.air.z*d)*(1.-smoothstep(5400.,10700.,d));
+}
+fn inView(p: vec3f) -> vec4f {
+  var w = uniforms.world * vec4f(p,1.);
+  w.y -= fall(w.xz);
+  return uniforms.view*w;
 }
 `
 
 export function optics(
-  scene: Scene,
-  name: string,
-  vertex: string,
-  fragment: string,
-  maps: string[] = [],
+  scene: Scene, name: string, vertex: string, fragment: string, maps: string[] = [],
 ) {
-  const mat = new ShaderMaterial(
-    name,
-    scene,
-    {
-      vertexSource: atmosphere + '\n#ifndef BEND\n' + bend() + '\n#endif\n' + curve + survey + vertex,
-      fragmentSource: fragment,
-    },
-    {
-      attributes: ['position', 'axis', 'uv', 'spec'],
-      uniforms: ['worldView', 'world', 'view', 'projection', 'eye', 'air', 'pixel', 'cool', 'warm'],
-      samplers: maps,
-      needAlphaBlending: true,
-    },
-  )
-  mat.disableDepthWrite = true
-  mat.backFaceCulling = false
-  mat.alphaMode = Constants.ALPHA_ONEONE
-  return mat
+  const material = overlay(name, scene, {
+    vertexSource: survey + vertex, fragmentSource: atmosphere + fragment,
+  }, {
+    attributes: ['position','axis','uv','spec'],
+    uniforms: ['worldView','world','view','projection','eye','air','pixel','curvature'],
+    samplers: maps,
+  })
+  return material.setFloat('curvature',fall(1))
 }
 
 /** Groups of fixtures share one immutable vertex buffer. */

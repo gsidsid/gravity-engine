@@ -13,7 +13,10 @@ import { cloudSample } from './flight-cloud.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
-import { depthReader, compareDepth } from './flight-depth.mjs'
+import { compareDepth } from './flight-depth.mjs'
+import { flightCapture } from './flight-capture.mjs'
+import { webGPUArgs } from './gpu-observer.mjs'
+import { machine, readCanvas, rendererDevice, watchRenderer } from './renderer-webgpu.mjs'
 
 const [,,dist,out,...names] = process.argv
 assert(dist && out, 'Choose an instrumented build and an output directory')
@@ -37,17 +40,21 @@ const length = crossing==='slow'?192:128, cycles = crossing?1:3, width = 384, he
 const frameList = process.env.PLATES?.split(',').map(Number) ?? []
 assert(frameList.length <= 24 && frameList.every(i=>Number.isInteger(i) && i>=0 && i<length*cycles))
 
-function observe({ length, cycles, width, height, crossing, plate, readDepth, compare, opacity }) {
+function observe({ length, cycles, width, height, crossing, plate, capture, fullImage, compare, opacity }) {
   const report = window.continuity = { samples:[], losses:0, warnings:[] }
   const images = window.framesCaptured = []
   const thumbnail = document.createElement('canvas')
   thumbnail.width = width
   thumbnail.height = height
   const ctx = thumbnail.getContext('2d',{alpha:false,willReadFrequently:true})
-  const bank = Array(length)
-  let first, camera, start, read, prev, earlier, ground, index = -1
+  const pixels = ctx.createImageData(width,height)
+  const bank = Array(length), extra = []
+  let first, camera, start, recorder, film, prev, earlier, ground, index = -1
   const snap = new Set(plate)
-  addEventListener('webglcontextlost', () => report.losses++, true)
+  function fail(error) {
+    report.error ??= String(error)
+    window.__holdFlight = report.done = true
+  }
   window.__probeLand = data => { ground = data }
   window.__beforeFlightFrame = (sample, { navigate }) => {
     if (!camera || !sample?.air || index >= length*cycles-1) return
@@ -88,9 +95,7 @@ function observe({ length, cycles, width, height, crossing, plate, readDepth, co
     const px=width*height
     return { mean:total/px, pixels:changed, depths, sky, peak:peak/64, block }
   }
-  // Read the sparse cloud rays before reconstruction, without changing
-  // the renderer's draw bindings. The slow crossing is the same arc
-  // 44.5 → 64 as the fast path. No additional frames at either end.
+
   function change(gray,last,earlier){
     let total=0,spikes=0,edges=0
     for(let i=0;i<gray.length;i++){
@@ -104,20 +109,22 @@ function observe({ length, cycles, width, height, crossing, plate, readDepth, co
   }
   window.__afterFlightFrame = f => {
     if (report.done || f.canvas.dataset.state!=='ready' || !f.sample?.air) return
+    const engine = f.scene.getEngine()
     if (!camera) {
-      const gl = f.scene.getEngine()._gl
-      const debug = gl.getExtension('WEBGL_debug_renderer_info')
-      report.gpu = debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)
+      if(f.canvas.dataset.graphics!=='webgpu')throw Error('Expected a WebGPU flight')
       camera = f.camera
       start = camera.alpha
-      read = readDepth(gl,width,height)
+      film = f.lumen.filmSubmissions
+      recorder = capture(engine,width,height,accept,fail)
       report.control = performance.now()
       return
     }
     if (index<0) return
     const d = f.describe()
+    if(d.film!==film+1)throw Error('Missing film submission at frame '+index)
+    film=d.film
     const {view,projection,eye,sun,ship,fov,position,output,render,jitter,weather} = d
-    const frame = {index,phase:index%length,view,projection,eye,sun,ship,fov,position,
+    const frame = {index,phase:index%length,film,view,projection,eye,sun,ship,fov,position,
       output,render,jitter,radiance:d.radiance,grain:f.detailGrain,rain:weather.rain,snow:weather.snowDepth,animated:f.animated,
       range:f.distance,chart:ground?.chart,active:ground?.active,depthEye:ground?.observer,
       survey:ground?.survey,whole:d.whole,detail:d.ground?.metres,covered:d.ground?.covered,
@@ -125,16 +132,37 @@ function observe({ length, cycles, width, height, crossing, plate, readDepth, co
       portShare:f.portShare,height:f.viewHeight,ms:performance.now()-report.control}
     if (frame.animated !== 22) throw Error('Missing fixture animation clock')
     if(crossing){
+      // The slow crossing follows the same arc 44.5 → 64 as the fast path.
       const range=crossing==='fast'?[50,76]:[79,139]
-      if(index>=range[0] && index<=range[1]){
-        frame.trace=opacity(f)
-        if(frame.trace.phase!==index+34)throw Error('Cloud phase did not follow the recorded frame')
-      }
+      if(index>=range[0] && index<=range[1])
+        extra.push(opacity(f).then(trace=>{
+          if(trace.phase!==frame.index+34)throw Error('Cloud phase did not follow the recorded frame')
+          frame.trace=trace
+        }).catch(fail))
     }
-    const depth=read(f.lumen)
+    // Copy all three sources on this frame's encoder. Never consult the
+    // live swapchain, camera or temporal ping-pong index after submission.
+    if(snap.has(index))extra.push(fullImage(engine).then(({png,width,height})=>{
+      if(width!==output[0]||height!==output[1])throw Error('Mismatched full image size')
+      images.push(['full-'+frame.index,png])
+    }).catch(fail))
+    const target=f.lumen.targets?.image?.[d.count&1]
+    if(!target)throw Error('Missing signed depth at frame '+index)
+    recorder.enqueue({r:{frame:index},frame},target)
+    if(index+1===length*cycles){
+      window.__holdFlight=true
+      recorder.finish(count=>{
+        if(count!==length*cycles)return fail('Missing pictures in continuity sequence')
+        void Promise.all(extra).then(()=>{report.done=true}).catch(fail)
+      })
+    }
+  }
+  // The recorder delivers batches in pose order. Its mapped colour plane
+  // is valid only in this callback. The depth plane is an owned copy.
+  function accept({frame},rgba,depth){
     if (!depth) throw Error('Missing or nonfinite depth')
-    ctx.drawImage(f.canvas,0,0,width,height)
-    const rgba=ctx.getImageData(0,0,width,height).data
+    pixels.data.set(rgba)
+    ctx.putImageData(pixels,0,0)
     const gray=new Uint8Array(width*height)
     for(let i=0;i<gray.length;i++) gray[i]=(rgba[i*4]+2*rgba[i*4+1]+rgba[i*4+2]+2)>>2
     const now={frame,depth,gray}
@@ -151,9 +179,7 @@ function observe({ length, cycles, width, height, crossing, plate, readDepth, co
     earlier=prev?.gray
     bank[frame.phase]=prev=now
     report.samples.push(frame)
-    images.push([index,thumbnail.toDataURL('image/png')])
-    if (snap.has(index)) images.push(['full-'+index,f.canvas.toDataURL('image/png')])
-    if (index+1===length*cycles) window.__holdFlight=report.done=true
+    images.push([frame.index,thumbnail.toDataURL('image/png').split(',')[1]])
   }
 }
 function stats(rows) {
@@ -171,7 +197,7 @@ function stats(rows) {
 const server = await preview({configFile:false,logLevel:'error',build:{outDir:resolve(dist)},preview:{host:'127.0.0.1',port:0}})
 let browser, failed = false
 try {
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER})
+  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
   for(const name of names) {
     assert(Object.hasOwn(sites,name),name)
     const [position,heading,rain,extra]=sites[name]
@@ -180,25 +206,36 @@ try {
     mkdirSync(folder,{recursive:true})
     const page=await browser.newPage({viewport:{width:1440,height:810},deviceScaleFactor:2})
     const problems=[]
-    page.on('pageerror',e=>{
-      problems.push(e.message)
-      void page.evaluate(()=>{if(window.continuity)window.continuity.done=true}).catch(()=>{})
-    })
     try {
+      await watchRenderer(page,e=>{
+        if(problems.length<20)problems.push(String(e).slice(0,500))
+        if(problems.length===1)void page.evaluate(()=>{if(window.continuity)window.continuity.done=true}).catch(()=>{})
+      })
       const opts=JSON.stringify({length,cycles,width,height,crossing,plate:frameList})
-      await page.addInitScript({content:'('+observe.toString()+')({...'+opts+',opacity:'+cloudSample.toString()+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+'})'})
+      await page.addInitScript({content:'('+observe.toString()+')({...'+opts+',capture:'+flightCapture.toString()+
+        ',fullImage:'+readCanvas.toString()+',opacity:'+cloudSample.toString()+',compare:'+compareDepth.toString()+'})'})
       await page.goto(new URL('/sandbox.html'+site,server.resolvedUrls.local[0]).href)
-      await page.waitForFunction(()=>window.continuity?.done||window.continuity?.losses,null,{timeout:210000})
+      await page.waitForFunction(()=>window.continuity?.done||window.__flightGPU?.losses.length||
+        window.__flightGPU?.errors.length||document.querySelector('#space')?.dataset.state==='failed',null,{timeout:210000})
       const report=await page.evaluate(()=>window.continuity)
+      report.host=machine(browser)
+      report.adapter=await rendererDevice(page,problems)
+      report.losses=report.adapter?.losses.length
+      const gpu=report.adapter?.devices.at(-1)
+      report.gpu=gpu?.description||gpu?.architecture||gpu?.vendor
+      if(report.error)throw Error(report.error)
       assert.deepEqual(problems,[])
       assert.equal(report.losses,0)
       assert.equal(report.samples.length,length*cycles)
+      assert(report.samples.every((sample,i)=>sample.index===i),'Mismatched continuity frame')
+      if(crossing)assert.equal(report.samples.filter(sample=>sample.trace).length,crossing==='fast'?27:61)
       const rounds=Array.from({length:cycles},(_,j)=>stats(report.samples.slice(j*length,(j+1)*length)))
       writeFileSync(join(folder,'report.json'),JSON.stringify({...report,site,length,width,height,crossing,rounds}))
       const total=await page.evaluate(()=>window.framesCaptured.length)
+      assert.equal(total,length*cycles+new Set(frameList).size)
       for(let j=0;j<total;j+=8){
         const batch=await page.evaluate(offset=>window.framesCaptured.slice(offset,offset+8),j)
-        for (const [i,png] of batch) writeFileSync(join(folder,i+'.png'),Buffer.from(png.split(',')[1],'base64'))
+        for (const [i,png] of batch) writeFileSync(join(folder,i+'.png'),Buffer.from(png,'base64'))
       }
       console.log(name,JSON.stringify(rounds))
       if (rounds.some(r=>r.mismatches)) failed = true

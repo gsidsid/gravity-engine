@@ -1,5 +1,9 @@
 import type { LandData } from './field.ts'
 
+// Up to 3 m of root jitter and another 2.5 m to either side for the
+// centred differences in barren(). Use terrain slopes only inside this rim.
+export const plantingRim = 5.5
+
 /** Bounds on every point in a planting square, including any jitter.
  * Outside the even grid, elevation() switches interpolants.
  * In that case run the ordinary point tests, likewise at a survey edge. */
@@ -15,13 +19,17 @@ export function plotBounds(data: LandData, x: number, z: number, side: number, p
     i1 = Math.floor((x + side + pad - east) / step + half) + 1,
     j1 = Math.floor((z + side + pad - south) / step + half) + 1
   if (!(i0 >= 0 && j0 >= 0 && i1 < n && j1 < n)) return
-  let low = Infinity, high = -Infinity
+  let low = Infinity, high = -Infinity, rise = 0
   for (let j = j0; j <= j1; j++) {
     for (let i = i0; i <= i1; i++) {
-      const h = heights[j * n + i]
+      const k = j * n + i, h = heights[k]
       if (!Number.isFinite(h)) return
       low = Math.min(low, h)
       high = Math.max(high, h)
+      if (pad >= plantingRim) {
+        if (i > i0) rise = Math.max(rise, Math.abs(h - heights[k - 1]))
+        if (j > j0) rise = Math.max(rise, Math.abs(h - heights[k - n]))
+      }
     }
   }
   // Triangle interpolation is a convex combination. Allow for rounding.
@@ -30,6 +38,9 @@ export function plotBounds(data: LandData, x: number, z: number, side: number, p
   return {
     low: low - guard,
     high: high + guard,
+    // Each triangle has one grid edge per axis. Across any number of
+    // triangles an axis slope <= .23 keeps grade <= 1-1/√(1+2·.23²) < .05.
+    gentle: pad >= plantingRim && rise + 2 * guard < 0.23 * step,
     submerged: !!data.globe && sea !== undefined && high + guard < sea - 0.5,
   }
 }

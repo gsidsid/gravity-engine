@@ -13,7 +13,7 @@ type Batch = { stream?: Stream; indices: DataBuffer | null; matrices: Float32Arr
 export type Placements = ReturnType<typeof placements>
 
 // The same full-detail instances are needed by the camera, the light and
-// several reflection faces. Keep an independent VAO for these off-screen
+// several reflection faces. Keep an independent stream for these off-screen
 // draws, with all instanced attributes in source order. The original buffers
 // are never modified. The light and the faces take turns using this stream.
 export function placements(scene: Scene) {
@@ -29,7 +29,6 @@ export function placements(scene: Scene) {
     const count = mesh.thinInstanceCount
     if (
       !(count >= 3) ||
-      scene.getEngine().version !== 2 ||
       !mesh.geometry ||
       count * mesh.getTotalIndices() < 24000
     )

@@ -5,7 +5,56 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { cadence } from '../src/sandbox/renderer/cadence.ts'
+import { displayPreference, displayRatio } from '../src/sandbox/renderer/presentation.ts'
 import { buildRevision } from '../scripts/revision.ts'
+
+test('the two display limits preserve the window shape and leave smaller screens alone', () => {
+  for (const [w,h] of [[1440,900], [900,1440], [2560,1440], [3840,2160]]) {
+    for (const [rate, pixels] of [[false,3340000], [true,1450000]]) {
+      const d = displayRatio(w,h,2,rate)
+      assert.ok(Math.abs(w*h*d*d - pixels) < .001)
+      assert.ok(d <= 2)
+    }
+  }
+  for (const rate of [true,false]) {
+    assert.equal(displayRatio(1280,720,1,rate),1)
+    assert.equal(displayRatio(375,812,3,rate),2)
+    assert.equal(displayRatio(0,0,0,rate),1)
+  }
+})
+
+test('a display preference survives reload when possible and works in memory with storage blocked', () => {
+  let reads = 0
+  const data = new Map([['other', 'flight']])
+  const store = () => ({
+    getItem(k) { reads++; return data.get(k) },
+    setItem(k,v) { data.set(k,v) },
+    removeItem(k) { data.delete(k) },
+  })
+  const first = displayPreference(store)
+  assert.equal(first.preferRate,false)
+  first.preferRate = true
+  const loaded = displayPreference(store)
+  for (let i=0;i<1000;++i) assert.equal(loaded.preferRate,true)
+  assert.equal(reads,2)
+  loaded.preferRate = false
+  assert.equal(displayPreference(store).preferRate,false)
+  assert.deepEqual([...data], [['other','flight']])
+  const unavailable = displayPreference(() => { throw Error('Storage unavailable') })
+  assert.equal(unavailable.preferRate,false)
+  unavailable.preferRate = true
+  assert.equal(unavailable.preferRate,true)
+})
+
+test('one percent low counts each long frame and uses the mean of the slowest intervals', () => {
+  const log = cadence()
+  log.submit(0,1)
+  for (let i=1;i<=99;i++) log.submit(16*i,16*i+1)
+  log.submit(1600,1625)
+  assert.equal(log.snapshot().low1Fps,25)
+  log.submit(1635,1685)
+  assert.equal(log.snapshot().low1Fps,20)
+})
 
 test('A 4.5 fps interval counts even when the simulation clamps dt and terrain arrives late', () => {
   const log = cadence()

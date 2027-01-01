@@ -19,6 +19,12 @@ export type HullShape = {
 function stations(list: number[][]): HullSection[] {
   return list.map(([x, center, width, height, curvature]) => ({ x, center, width, height, curvature }))
 }
+// Wings break outside their engines. Elastic bending starts a little
+// inboard of the break. Rendering and the skin shader share this limit.
+export const wingStump = 6.75
+export const wingSpring = wingStump - 0.25
+export const finStump = 2.05
+
 export const defaultHull: HullShape = {
   wingSweep: 0.68,
   span: 19.9,

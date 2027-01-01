@@ -1,6 +1,7 @@
 // Production comparison. Build both instruments with renderer-fixture.mjs.
 // Reports are per-frame and raw, including the exact camera, light and exposure
 // inputs. An incomplete or mismatched pair can never be marked as matched.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { resolve, join } from 'node:path'
@@ -8,6 +9,7 @@ import { parseArgs } from 'node:util'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
+import { imageDifference, machine, readCanvas, rendererDevice, watchRenderer } from './renderer-webgpu.mjs'
 
 const s={type:'string'}, many={...s,multiple:true}
 const {values:o,positionals}=parseArgs({allowPositionals:true, options:{
@@ -18,18 +20,18 @@ const out=resolve(o.out||'evidence-pairs')
 mkdirSync(out,{recursive:true})
 const sites=positionals.length?positionals:['dustport&stand=C4','snowport&stand=F1','forest','badlands','ice','ocean']
 const builds=[],runs=[],comparisons=[]
-const inputs=['mission','world','seed','place','stand','position','ship','t','time','eye','view','projection','fov','output','render','jitter','sun','radiance','weather','air','haze','shown','renderer']
+const inputs=['mission','world','seed','place','stand','position','ship','t','time','eye','view','projection','fov','level','band','distance','output','render','jitter','sun','radiance','weather','air','haze','shown','renderer','format']
 const comparePage=readFileSync(new URL('./renderer-compare.html',import.meta.url),'utf8')
 const write=()=>{
-  const report={width,height,frames,browser:browser.version(),runs,comparisons}
+  const report={width,height,frames,browser:browser.version(),host,runs,comparisons}
   writeFileSync(join(out,'review.json'),JSON.stringify(report,null,2)+'\n')
   const page=JSON.stringify(report).replaceAll('<','\\u003c')
   writeFileSync(join(out,'index.html'),comparePage.replace('__REVIEW__',()=>page))
 }
-function collect({frames,timeout}) {
-  let stable=0, start=0, lastStage, since=0
+function collect({frames,timeout}, capture) {
+  let stable=0, start=0, lastStage
   const stages={}
-  globalThis.__afterFlightFrame=({canvas,describe,lumen,planetScene})=>{
+  globalThis.__afterFlightFrame=({canvas,describe,lumen,planetScene,scene})=>{
     if(!start) start=performance.now()
     const c=canvas.dataset, now=Math.round(performance.now())
     const mark = (name,ok)=>{if(ok)stages[name]??=now;return ok}
@@ -46,20 +48,17 @@ function collect({frames,timeout}) {
     const matched=stable>=frames&&lumen.count%32===0
     if(!matched && now-start<timeout) return
     globalThis.__holdFlight=true
-    globalThis.__received={...describe(),stable,stages,matched,checked:{ready,world,land,rock,light},at:now}
+    const info={...describe(),stable,stages,matched,checked:{ready,world,land,rock,light},at:now}
+    void capture(scene.getEngine()).then(image=>{
+      globalThis.__received={...info,image}
+    }).catch(e=>{globalThis.__received={...info,error:String(e)}})
   }
 }
 async function differences(left,right){
-  const a=await sharp(left).removeAlpha().raw().toBuffer()
-  const b=await sharp(right).removeAlpha().raw().toBuffer()
-  assert.equal(a.length,b.length)
-  let total=0,signed=0,large=0,sum=0
-  for(let i=0;i<a.length;i++){
-    const d=b[i]-a[i]
-    signed+=d;total+=Math.abs(d);sum+=d*d
-    if(Math.abs(d)>16)large++
-  }
-  return {meanAbsolute:total/a.length,bias:signed/a.length,rms:Math.sqrt(sum/a.length),over16:large/a.length}
+  const [a,b]=await Promise.all([left,right].map(name=>sharp(name).removeAlpha().raw().toBuffer({resolveWithObject:true})))
+  assert.equal(a.info.width,b.info.width)
+  assert.equal(a.info.height,b.info.height)
+  return imageDifference(a.data,b.data,a.info.width,a.info.height)
 }
 async function capture(server,name,flight){
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
@@ -68,21 +67,27 @@ async function capture(server,name,flight){
   const shot={name,flight,errors,png:name+'-'+tag+'.png'}
   runs.push(shot)
   try{
-    page.on('pageerror',e=>errors.push(String(e).slice(0,500)))
-    page.on('console',m=>{if(m.type()==='error'||/INVALID_|CONTEXT_LOST_WEBGL|incomplete framebuffer|feedback loop/i.test(m.text()))errors.push(m.text().slice(0,500))})
-    await page.addInitScript(collect,{frames,timeout})
+    await watchRenderer(page,e=>{if(errors.length<20)errors.push(String(e).slice(0,500))})
+    await page.addInitScript({content:'('+collect.toString()+')('+JSON.stringify({frames,timeout})+','+readCanvas.toString()+')'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+flight,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>document.querySelector('#space')?.dataset.state==='ready',null,{timeout})
     await page.mouse.move(1,1)
     await page.keyboard.press('KeyH')
     await page.waitForFunction(()=>window.__received,null,{timeout:timeout+5000})
-    Object.assign(shot,await page.evaluate(()=>{
-      const canvas=document.querySelector('#space')
-      const gl=canvas.getContext('webgl2'), ext=gl?.getExtension('WEBGL_debug_renderer_info')
-      return {...window.__received,renderer:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)}
-    }))
-    // The captured surface stays on screen while compositor requests run.
-    const png=await page.screenshot({path:join(out,shot.png)})
+    const { image, error, ...frame } = await page.evaluate(()=>window.__received)
+    Object.assign(shot,frame)
+    shot.gpu=await rendererDevice(page,errors)
+    shot.renderer=shot.gpu?.devices.at(-1)
+    assert.equal(shot.scene?.graphics,'webgpu')
+    if(error) throw Error(error)
+    assert.deepEqual([image.width,image.height],shot.output)
+    const png=Buffer.from(image.png,'base64')
+    shot.format=image.format
+    writeFileSync(join(out,shot.png),png)
+    // Also retain the composited page including any UI. Pair metrics use
+    // the exact canvas pixels of the frame whose camera was recorded.
+    shot.page=name+'-'+tag+'-page.png'
+    await page.screenshot({path:join(out,shot.page)})
     const stats=await sharp(png).greyscale().stats()
     shot.luminance=stats.channels[0].mean
     console.log(shot.png,shot.at,shot.matched,JSON.stringify(shot.checked),shot.sun,shot.render,shot.triangles,shot.luminance.toFixed(2))
@@ -91,6 +96,7 @@ async function capture(server,name,flight){
     assert.equal(shot.time,0)
     assert.deepEqual(errors,[])
   }catch(e){
+    shot.gpu??=await rendererDevice(page,errors)
     shot.failed=String(e).slice(0,500)
     console.error(shot.png,shot.failed,errors.slice(0,2))
     process.exitCode=1
@@ -100,7 +106,8 @@ async function capture(server,name,flight){
   }
   return shot
 }
-const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
+const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:webGPUArgs()})
+const host=machine(browser)
 try{
   for(const spec of o.build??[]){
     const [name,...folder]=spec.split('=')

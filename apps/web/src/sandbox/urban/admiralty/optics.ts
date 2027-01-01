@@ -9,65 +9,68 @@ import { Batch, optics } from '../media/optics'
 // Project the pupil at the physical emitter. The beacon and the shaft
 // use scene depth and the very same colour as the opaque fixture. A ray
 // has width in metres and fades along the line, before atmospheric haze.
-const vertex = String.raw`
-attribute vec3 position,axis,uv;
-attribute vec4 spec;
-uniform float pixel;
-varying vec2 coord;
-varying vec3 flux;
-varying float line;
-void main(){
-  float mode=spec.w;
-  line=step(4.5,mode);
-  float warning=step(.5,mode)*(1.-step(1.5,mode));
-  float signal=step(2.5,mode);
-  float pulse=pow(max(.0,cos(air.x*4.+6.28318*fract(mode))),8.);
-  float shutter=mix(1.,.086+1.4*pulse,warning);
-  float level=visibilityAt(position)*shutter*mix(.24,1.35,air.y);
-  vec4 v=inView(position);
-  float scale=max(.001,-v.z*pixel);
-  coord=uv.xy;
-  if(line>.5){
-    vec3 d=(inView(position+axis*uv.z).xyz-v.xyz)/uv.z;
-    v.xyz+=d*uv.y*uv.z;
-    vec2 tangent=d.xy-v.xy*d.z/min(-.1,v.z);
-    vec2 n=vec2(-tangent.y,tangent.x)/max(.00001,length(tangent));
-    float halfWidth=1.42+uv.y*10.3;
-    float span=max(halfWidth,scale*2.1);
-    v.xy+=n*uv.x*span;
-    float attenuation=exp(-air.z*uv.y*uv.z)*mix(.35,1.,air.y)*air.w;
-    level*=attenuation*halfWidth/span;
-  }else{
-    float radius=uv.z*(.82+.48*air.y);
-    float span=max(radius,7.25*scale);
-    v.xy+=uv.xy*span;
-    v.z+=min(.13,scale*.35+.022);
-    float chase=pow(.5+.5*cos(air.x*5.-fract(mode)*18.85),5.);
-    level*=mix(1.,.72+.81*chase,signal)*mix(.26,1.,min(1.,radius/span));
+const pupil = /* wgsl */ `
+varying coord: vec2f;
+varying flux: vec3f;
+varying line: f32;
+`
+const vertex = pupil + /* wgsl */ `
+uniform pixel: f32;
+@vertex
+fn main(input: VertexInputs) -> FragmentInputs {
+  let mode = input.spec.w;
+  let line = step(4.5,mode);
+  let warning = step(.5,mode)*(1.-step(1.5,mode));
+  let signal = step(2.5,mode);
+  let air = uniforms.air;
+  let pulse = pow(max(0.,cos(air.x*4.+6.28318*fract(mode))),8.);
+  let shutter = mix(1.,.086+1.4*pulse,warning);
+  var level = visibilityAt(input.position)*shutter*mix(.24,1.35,air.y);
+  var v = inView(input.position);
+  let scale = max(.001,-v.z*uniforms.pixel);
+  let uv = input.uv;
+  if (line>.5) {
+    let d = (inView(input.position+input.axis*uv.z).xyz-v.xyz)/uv.z;
+    v += vec4f(d*uv.y*uv.z,0.);
+    let tangent = d.xy-v.xy*d.z/min(-.1,v.z);
+    let n = vec2f(-tangent.y,tangent.x)/max(.00001,length(tangent));
+    let halfWidth = 1.42+uv.y*10.3;
+    let span = max(halfWidth,scale*2.1);
+    v += vec4f(n*uv.x*span,0.,0.);
+    let attenuation = exp(-air.z*uv.y*uv.z)*mix(.35,1.,air.y)*air.w;
+    level *= attenuation*halfWidth/span;
+  } else {
+    let radius = uv.z*(.82+.48*air.y);
+    let span = max(radius,7.25*scale);
+    v += vec4f(uv.xy*span,min(.13,scale*.35+.022),0.);
+    let chase = pow(.5+.5*cos(air.x*5.-fract(mode)*18.85),5.);
+    level *= mix(1.,.72+.81*chase,signal)*mix(.26,1.,min(1.,radius/span));
   }
-  flux=spec.rgb*level;
-  gl_Position=projection*v;
-}`
-const fragment=String.raw`
-precision highp float;
-varying vec3 flux;
-varying vec2 coord;
-varying float line;
-void main(){
-  float glow;
-  if(line>.5){
-    float v=abs(coord.x);
-    float cone=exp(-v*v*5.6);
-    float core=exp(-v*v*75.);
-    glow=(.086*cone+.137*core)*(1.-smoothstep(.05,1.,coord.y));
-  }else{
-    float r2=dot(coord,coord);
-    glow=exp(-r2*7.2)*.226+exp(-r2*66.)*1.84+exp(-r2*281.)*4.14;
-    glow+=.102*exp(-abs(coord.y)*60.-abs(coord.x)*4.5);
-    glow*=1.-smoothstep(.6,1.,r2);
+  vertexOutputs.line = line;
+  vertexOutputs.coord = uv.xy;
+  vertexOutputs.flux = input.spec.rgb*level;
+  vertexOutputs.position = uniforms.projection*v;
+}
+`
+const fragment = pupil + /* wgsl */ `
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let coord = input.coord;
+  var glow: f32;
+  if (input.line>.5) {
+    let v = abs(coord.x);
+    let cone = exp(-v*v*5.6);
+    let core = exp(-v*v*75.);
+    glow = (.086*cone+.137*core)*(1.-smoothstep(.05,1.,coord.y));
+  } else {
+    let r2 = dot(coord,coord);
+    glow = exp(-r2*7.2)*.226+exp(-r2*66.)*1.84+exp(-r2*281.)*4.14;
+    glow += .102*exp(-abs(coord.y)*60.-abs(coord.x)*4.5);
+    glow *= 1.-smoothstep(.6,1.,r2);
   }
-  gl_FragColor=vec4(glow*flux,1.);
-}`
+  fragmentOutputs.color = vec4f(glow*input.flux,1.);
+}
+`
 
 export function guideLights(root:TransformNode,site:Gate){
   const scene=root.getScene(),engine=scene.getEngine(),pipeline=pipelineOf(scene)

@@ -3,6 +3,9 @@
 // and jet commands. All persisted state lives on the simulated timeline.
 import { add, body, clamp, dot, initialPose, local, mag, mu, scale, sub, surfaceVelocity, unit, zero } from '../simulation/frames.ts'
 import type { Air, Hardware, Pose, State, Triple } from '../simulation/schema.ts'
+import { inertia } from '../simulation/airframe.ts'
+import { liftReserve } from '../simulation/installation.ts'
+import { balanceLift, trimVanes, type Balance } from './liftBalance.ts'
 
 import { equipment, vehicles, type Vehicle } from '../avionics/vehicle.ts'
 export type { Vehicle } from '../avionics/vehicle.ts'
@@ -19,9 +22,12 @@ export type Instruments={
  // Ventral is a rated fraction. Trim asks for inertial acceleration (m/s²).
  ventral?:number,trim?:Triple
 }
-export type Nozzles={main:number,ventral:number,trim:Triple,vanes:[number,number]}
+export type Nozzles={main:number,ventral:number,trim:Triple,vanes:[number,number],balance?:Balance,
+  /** Actual fractions by installation, in drives, motors and layout order. */
+  outlets?:{main:number[],lift:number[],jets:number[],trim?:number[]}}
 export type Propulsion={
  attitude_xyzw:Pose['attitude_xyzw'],belly:boolean,extension:number,ventral:number,trim_n:Triple,vanes:[number,number]
+ jet_force_n?:Triple
 }
 
 // Existing controls and tests import the standard installation's ratings.
@@ -113,24 +119,29 @@ export function flightActive(mode:Switches['mode'],vehicle:Vehicle,altitude:numb
 }
 
 type Input={craft:State,altitude:number,mass:number,pose:Pose,hardware?:Hardware,air?:Air,
+  liftReserve?:number,column?:boolean,
   axes:Triple,dt:number,power:number,vehicle:Vehicle,controls:Instruments,station?:State}
 export function dispatch(before:FlightState,p:Input){
  const {dt,craft,pose,hardware,vehicle,altitude,air,controls,station}=p
  const {up,north,east}=local(craft.position_m),axis=body(pose)
  const s=controls.settings??before.switches
- const final=controls.final
  const {gear,airControl,engines}=equipment(vehicle)
  const {mainN,liftN,trimN,trimExhaust,vaneSlope}=engines
  const aero=!!airControl
- const inAir=altitude<=120000
- const active=flightActive(s.mode,vehicle,altitude,air?.airspeed_m_s??Infinity,before.active)
+ // Lift and its metered fuel run through the atmospheric flight solver.
+ // A program can straddle the boundary or be replayed in a ring system.
+ // Do not dispatch a lift or final-approach command to a vacuum coast.
+ const inAir=p.column!==false&&altitude<=120000
+ const final=inAir?controls.final:undefined
+ const active=inAir&&flightActive(s.mode,vehicle,altitude,air?.airspeed_m_s??Infinity,before.active)
  const held=!controls.inhibit && (active||!!final)
  const v=surfaceVelocity(craft)
  const vy=dot(v,up),flat=tangent(v,up)
  const h=altitude-(air?.ground_m??0)-(air?.support_m??0)
  const mass=p.mass
- const drive=craft.fuel_kg>0?hardware?.thrust_fraction??1:0
- const main=p.power*drive
+ const forward=craft.fuel_kg>0?hardware?.thrust_fraction??1:0
+ const drive=aero&&craft.fuel_kg>0?p.liftReserve??liftReserve(hardware):forward
+ const main=p.power*forward
  const out:FlightState={...before,active,switches:s,limited:false}
  const axes=[...p.axes] as Triple
  const down=!!gear&&(s.down||!!final)
@@ -142,6 +153,12 @@ export function dispatch(before:FlightState,p:Input){
  const want=controls.vertical??0
  const assist=held&&(s.hold||!!final||!!want)
  const authority=(hardware?.rcs_fraction??1)*Number(s.rcs&&pose.rcs_kg>0)
+ // The lift engines can carry the levelling loop as RCS runs out.
+ // Keep Level independent from the altitude and velocity controllers,
+ // and hand attitude back to the surfaces when air is carrying the ship.
+ const levelling=steady&&s.level&&aero&&drive>0&&dt>0?
+   (1-authority*smooth(0,5,pose.rcs_kg))*(1-smooth(200,1400,air?.dynamic_pressure_pa??0)):0
+ let poweredStop=0
  if(steady){
    const rate=pose.omega_rad_s
    const correct=(error:number,omega:number)=>{
@@ -154,11 +171,24 @@ export function dispatch(before:FlightState,p:Input){
      // of the load. Keep sufficient pitch authority to flare at the end.
      const speed=dot(air?.environment?.relative_air_m_s??v,axis.nose)
      const cruise=.09*smooth(36,98,speed)*(1-smooth(125,236,speed))+.021*smooth(144,233,speed)
+     // Flare gently through the transition to hover. Aft lift then
+     // helps stop the ship without burning reaction mass. Fade back
+     // to level before touchdown, at speed or on any pilot input.
+     const braking=s.brake&&s.hold&&!final&&!want&&main===0&&!mag(p.axes)&&drive>0
+     const fore=dot(flat,axis.nose)
+     // At approach speed the cruise angle puts almost all the weight on
+     // the wings. Level off to give the lift vanes some flow to steer.
+     // Keep wing support if the main feed is weak or nearly exhausted.
+     const hoverSeconds=craft.fuel_kg*engines.liftExhaust/(mass*9.81)
+     if(braking)poweredStop=smooth(10,14,drive*liftN/mass)*smooth(12,32,hoverSeconds)*
+       (1-smooth(110,160,Math.abs(speed)))
+     const flare=braking?.18*smooth(2,10,h)*smooth(1.5,13,Math.abs(fore))*
+       (1-smooth(31,50,mag(flat)))*Math.sign(fore):0
      const pitch=Math.asin(clamp(dot(axis.nose,up),-1,1))
      const lateral=dot(axis.right,up),top=dot(axis.roof,up)
      const roll=Math.atan2(lateral,top)
      if(!axes[0]&&Math.abs(dot(axis.nose,up))<.992)axes[0]=correct(roll,rate[0])
-     if(!axes[2])axes[2]=correct((final?0:cruise)-pitch,rate[2])
+     if(!axes[2])axes[2]=correct((final?0:cruise*(1-poweredStop)+flare)-pitch,rate[2])
    }else{
      const along=dot(axis.nose,up)
      if(!axes[1])axes[1]=correct(-Math.atan2(dot(axis.right,up),along),rate[1])
@@ -195,7 +225,7 @@ export function dispatch(before:FlightState,p:Input){
    if(!aero)power=Math.max(main,out.lift)
    out.vertical=want
  }else{
-   out.lift=aero&&controls.inhibit?drive*(controls.ventral??0):0
+   out.lift=inAir&&aero&&controls.inhibit?drive*(controls.ventral??0):0
    out.datum=null;out.vertical=0;out.airLift=0
  }
  // In vacuum cancel only the extra velocity accumulated during a manual
@@ -207,7 +237,9 @@ export function dispatch(before:FlightState,p:Input){
  const match=!inAir&&station&&mag(sub(station.position_m,craft.position_m))<13500
  if(!s.brake||inAir||match||controls.inhibit)out.drift=zero
  let required:Triple=zero
- if((s.brake||final)&&authority&&dt>0&&!controls.inhibit&&main===0&&!mag(p.axes)){
+ // The lift vanes run on the main feed. Losing or isolating RCS should
+ // not take away the brake on an otherwise healthy hovering vehicle.
+ if((s.brake||final)&&(authority||aero&&out.lift>0)&&dt>0&&!controls.inhibit&&main===0&&!mag(p.axes)){
    let error=inAir?flat:match?sub(craft.velocity_m_s,station.velocity_m_s):out.drift
    if(final&&air?.environment){
      const [x,z]=air.environment.offset_m
@@ -219,6 +251,8 @@ export function dispatch(before:FlightState,p:Input){
    required=scale(controls.trim,mass)
  }
  if(mag(required)>0){
+   const along=unit(flat)
+   let retarding=0
    if(aero&&out.lift>0){
      // Both guided and manual braking use collective vectoring first.
      // Retain the vertical component, pay for the entire resultant in
@@ -227,15 +261,49 @@ export function dispatch(before:FlightState,p:Input){
      const budget=Math.sqrt(Math.max(0,(liftN*drive)**2-vertical**2))
      const limit=Math.min(vaneSlope*vertical,budget)
      const across=tangent(required,axis.roof)
-     const allocation=scale(across,Math.min(1,limit/Math.max(.0001,mag(across))))
+     let allocation=scale(across,Math.min(1,limit/Math.max(.0001,mag(across))))
      vanes[0]=dot(allocation,axis.nose)/vertical
      vanes[1]=dot(allocation,axis.right)/vertical
+     // Steering below the centre of mass needs a matching redistribution
+     // even with Level off. Leave enough headroom at every motor.
+     const scaleDown=trimVanes(vanes,vertical,liftN*drive)
+     vanes[0]*=scaleDown
+     vanes[1]*=scaleDown
+     allocation=scale(allocation,scaleDown)
+     retarding=-dot(allocation,along)-vertical*dot(axis.roof,along)
      required=sub(required,allocation)
    }
-   const rate=Math.min(authority*trimN,mag(required),pose.rcs_kg*trimExhaust/dt)
+   // A spring to zero velocity used to saturate 16 kN of trim throughout
+   // a high speed glide, including one already slowing under lift and
+   // drag. Use trim only to make up the approach braking demand. Leave
+   // final capture, explicit maneuvers and orbital station keeping alone.
+   let limit=authority*trimN
+   if(airControl&&inAir&&!final&&!controls.inhibit){
+     const speed=mag(flat)
+     const close=1-smooth(2,6,speed)
+     const approach=1-smooth(airControl.hoverMps,airControl.poweredBrakeMps,speed)
+     // Aim for 3.5 m/s² near hover, up to 8.9 m/s² on approach. Include
+     // the horizontal components of lift thrust and measured drag. The
+     // last few m/s need direct drift control in a crosswind. Protect
+     // the last 5 kg for attitude control and guided manoeuvres.
+     const airBrake=(air?.airframe?.drag_n??0)*dot(unit(air?.environment?.relative_air_m_s??flat),along)
+     const target=mix(3.5,8+.9*poweredStop,smooth(35,85,speed))*mass
+     const need=clamp(target-retarding-airBrake,0,limit)
+     limit=mix(need*approach,limit,close)*smooth(5,20,pose.rcs_kg)
+   }
+   const rate=Math.min(limit,mag(required),pose.rcs_kg*trimExhaust/dt)
    trim=scale(unit(required),rate)
  }
- return {axes,power,trim,vanes,state:out,assist:steady,track:!inAir&&!match&&s.brake&&!controls.inhibit}
+ let differential
+ if(out.lift>0&&(levelling||vanes[0]||vanes[1])){
+   const moment=(i:0|2)=>p.axes[i]?0:
+     levelling*inertia(mass)*(axes[i]*100*Math.PI/180-(air?.airframe?.air_rad_s2[i]??0))
+   differential=balanceLift(out.lift*liftN,drive*liftN,vanes,moment(0),moment(2))
+ }
+ // A neutral trim changes the valve openings without commanding a turn.
+ // Only Level may request additional attitude correction.
+ return {axes,power,trim,vanes,balance:differential?.balance,differential:levelling?differential:undefined,
+   state:out,assist:steady,track:!inAir&&!match&&s.brake&&!controls.inhibit}
 }
 
 // Measured air reaction includes the present flap trim, drag, lift, wind
@@ -247,7 +315,7 @@ export function observe(state:FlightState,start:State,end:State,vertical:number,
  const {up}=local(start.position_m)
  const axis=body({attitude_xyzw:support.attitude_xyzw,omega_rad_s:zero,rcs_kg:0,jets:zero})
  const thrust=unit(add(axis.roof,add(scale(axis.nose,support.vanes[0]),scale(axis.right,support.vanes[1]))))
- const drive=add(scale(axis.nose,main*mainN),add(scale(thrust,support.ventral*liftN),support.trim_n))
+ const drive=add(scale(axis.nose,main*mainN),add(scale(thrust,support.ventral*liftN),add(support.trim_n,support.jet_force_n??zero)))
  if(track)state.drift=add(state.drift,scale(drive,dt/mass))
  if(state.datum===null)return
  const r=mag(start.position_m)

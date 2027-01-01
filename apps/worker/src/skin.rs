@@ -78,7 +78,9 @@ pub fn run(input: &str) -> Result<String, String> {
     let world = q.world.resolve()?;
     let r = Vec3::from(q.position_m);
     let up = r.try_normalize(1.).ok_or("invalid skin position")?;
-    let (air, weather) = q.weather.observe(&world, r, (q.time_s * 1e6).round() as i64)?;
+    let (air, weather) = q
+        .weather
+        .observe(&world, r, (q.time_s * 1e6).round() as i64)?;
     let medium = world.planet.definition().medium();
     let turn = rotation(q.attitude_xyzw)?.inverse();
     let east = Vec3::z()

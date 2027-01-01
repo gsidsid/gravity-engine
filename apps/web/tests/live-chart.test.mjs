@@ -13,9 +13,10 @@ import { globe, goTo } from '../src/sandbox/simulation/body.ts'
 import { ports } from '../src/sandbox/simulation/home.ts'
 import { placeShip } from '../src/sandbox/simulation/destinations.ts'
 import { startOffset } from '../src/sandbox/simulation/chartTransfer.ts'
+import { poolFrame } from '../src/sandbox/land/poolFrame.ts'
 import { launchContact } from '../src/sandbox/simulation/launch.ts'
 import { prepareTerrain } from '../src/sandbox/view/reseat.ts'
-import { directionOn, offsetOn, reseat } from '../src/sandbox/simulation/stations.ts'
+import { directionOn, offsetOn, reseat, sameChart } from '../src/sandbox/simulation/stations.ts'
 import { emptySeat, seating } from '../src/sandbox/simulation/survey.ts'
 import { worldFor } from '../src/sandbox/simulation/worlds.ts'
 
@@ -23,7 +24,7 @@ import { worldFor } from '../src/sandbox/simulation/worlds.ts'
 // controller and surface lifetime. Replace workers and large GPU builders at
 // their module boundaries so a test frame can hold a survey or a terminal.
 const standIns = new Set([
-  './weather', './fallout', './terminal', './city', '../port/distant',
+  './weather', './fallout', './terminal', './cityEntry', './city', '../port/distant',
   '../land', '../land/reading', '../ocean', '../ocean/liquids', '../ocean/inView',
   '../light/substance', '../light/pipeline', '../light/creep', '../light/dust',
 ])
@@ -53,7 +54,7 @@ const noop = () => {}
 export const substances = noop, substancesReady = () => true, pipelineOf = noop,
   reading = noop, highest_m = 0, liftsSand = 0, liftsSnow = noop, stir = noop,
   toneOf = () => [.5, .5, .5], seas = {}, inClimate = noop, shoreline = () => () => true,
-  primeElevations = noop, portHalfExtents = () => [2000, 2000], valleyAir = noop, createFallout = noop
+  prepareCity = noop, portHalfExtents = () => [2000, 2000], valleyAir = noop, createFallout = noop
 
 let nextLand, terminalHeld, web, water
 export function createOcean(scene) {
@@ -76,12 +77,18 @@ function track(name) {
   equipment.set(name, device)
   return device
 }
-export function createLand(scene, data, ask, rubble, digs, gravel, work, settlement) {
+export function createLand(scene, data, ask, rubble, digs, gravel, work, settlement, previous) {
   assert.deepEqual(work.paint.veins, [data.seed])
   assert.deepEqual(work.paint.soil?.surface, wooded(data.theme) ? [data.seed] : undefined)
   const root = new TransformNode('Ground', scene)
   if (data.site) settlement.guide ??= track('guide')
   nextLand = {
+    terrain: previous ?? { gravel }, takeTerrain: noop,
+    receiveGravel(x,z,pixels) { this.gravel = {x,z,pixels} },
+    hasPool: () => false,
+    waves: poolFrame(data.wind),
+    setWaves(frame = poolFrame(data.wind)) { this.waves = frame },
+    setPoolWake(map) { assert.equal(map, undefined, 'dry terrain received a wake') },
     data, root, paint: work.paint, tiles: { shown: 20, focused: false, settled: true, covered: true },
     plants: [], *plant(seat) { this.grid = seat }, unveil: noop, follow: noop, update: noop, fell: noop, receiveRocks: noop,
     setDetail(d) { this.patch = d },
@@ -219,7 +226,7 @@ test('carry live ground into Copper, operate its bay and release the whole city 
     assert.fail('stalled on ' + JSON.stringify(surface.world))
   }
   async function transfer(...position) {
-    const old = frame.ground
+    const old = frame.ground, prior = surface.world.place
     sample = fly(...position)
     await draw()
     await setImmediate()
@@ -228,6 +235,7 @@ test('carry live ground into Copper, operate its bay and release the whole city 
     for (let n = 0; n < 3; n++) {
       await draw()
       assert.equal(frame.ground, old)
+      assert.deepEqual(fresh.waves.origin,[0,0],'hidden survey committed an early wave phase')
       assert(old.isEnabled() && !fresh.root.isEnabled())
       // A second chart can have a completely different origin. City
       // visibility must use the same camera as its visible street grid.
@@ -239,13 +247,15 @@ test('carry live ground into Copper, operate its bay and release the whole city 
     }
     fresh.tiles.focused = true
     await until(() => frame.ground === fresh.root)
+    if (!sameChart(prior, fresh.data.place))
+      assert.deepEqual(fresh.waves.origin,offsetOn(fresh.data.place,sample.craft.state),'wave frame missed handoff')
     assert(old.isDisposed())
   }
 
   await until(() => frame.whole)
   // Turn back through the outer threshold before the port survey has
   // enough visible tiles. A late reply must never take over the screen.
-  const first = frame.ground, meadow = nextLand.paint
+  const first = frame.ground, original = nextLand, meadow = nextLand.paint
   sample = fly(116000)
   await draw()
   await setImmediate()
@@ -257,6 +267,7 @@ test('carry live ground into Copper, operate its bay and release the whole city 
   sample = fly(132000)
   await draw()
   assert(frame.ground === first && aborted.isDisposed())
+  assert.deepEqual(original.waves.origin,[0,0],'aborted survey disturbed active waves')
   assert.deepEqual([...equipment.keys()], [])
 
   await transfer(116000)
@@ -325,10 +336,46 @@ test('re-entry warms the landing chart while the globe still hides the old, dist
   assert(Math.abs(nextLand.warmed.x - 116000) < .001, 'preparing tiles on the wrong chart')
 })
 
+test('a hidden handoff beyond the horizon preserves finite weather and restarts local waves', async t => {
+  const { renderer, scene, fly } = await flight(t)
+  const initial = fly(132000, 0, 39000, -2000)
+  const surface = renderer.set(initial)
+  async function over(sample) {
+    assert.equal(renderer.set(sample),surface,'test restarted the renderer')
+    await setImmediate()
+    const frame = surface.update(sample, 0, Vector3.Up(), 0, false, 1200, 0, .04, Vector3.Zero(), 0)
+    scene.onAfterRenderObservable.notifyObservers(scene)
+    return frame
+  }
+  for (let n = 0; !(await over(initial)).whole; n++) assert(n < 60)
+  const old = nextLand
+  old.tiles.focused = true
+  const falling = fly(116000, 0, 39000, -2000)
+  for (let n = 0; nextLand === old; n++) {
+    assert(n < 60,'missing overlapping survey')
+    await over(falling)
+  }
+  assert(!old.root.isDisposed())
+  // An accelerated flight can crest the horizon before the hidden chart
+  // finishes. The support worker retains its last chart aloft. Neither
+  // tangent plane can represent the antipode as a finite coordinate.
+  const position_m = falling.craft.state.position_m.map(x => -x * (globe.radius_m+90000)/(globe.radius_m+39000))
+  const far = {...falling,craft:{altitude_m:90000,state:{...falling.craft.state,position_m}}}
+  assert.equal(offsetOn(old.data.place,far.craft.state)[0],Infinity)
+  nextLand.tiles.focused = true
+  for (let n = 0; !old.root.isDisposed(); n++) {
+    assert(n < 60,'hidden chart did not complete')
+    await over(far)
+  }
+  const landing = await over(falling)
+  assert.deepEqual(landing.weather.transport_m,landing.weather.aloft_m,'inaccessible origin contaminated weather')
+  assert.deepEqual(nextLand.waves.origin,[0,0])
+})
+
 test('weather and a nearby pad reuse Copper, a remote berth and a return seat the new contact', async t => {
   const { renderer, scene, fly } = await flight(t)
   const centres = [], detail = []
-  let hires = 0, planted = 0
+  let hires = 0, planted = 0, answer
   // Sample a known continuous world at the actual worker strip addresses.
   // Reusing the right bytes one row too far would put plants in a berth.
   const height = ([x, z], row, col) => x + (col - seating.half) * seating.step +
@@ -337,6 +384,10 @@ test('weather and a nearby pad reuse Copper, a remote berth and a return seat th
     constructor() { super(); hires++; this.waves = [[0, 1]] }
     postMessage(q) {
       if (q.kind === 'roads') return
+      if (q.kind === 'gravel') {
+        answer = pixels => this.onmessage({ data:{kind:q.kind, to:q.to, x:q.x, z:q.z, pixels} })
+        return
+      }
       if (q.kind === 'terrain' && !q.part) centres.push(q.at)
       if (q.kind === 'seat') {
         const { kind, at, from, end, strip } = q
@@ -418,6 +469,8 @@ test('weather and a nearby pad reuse Copper, a remote berth and a return seat th
   assert.equal(centres.length, 1)
   assert.equal(hires, opened)
 
+  // A slow texture request outlives the current stand on this chart.
+  first.terrain.gravel(32,-16)
   planted = 0
   // A skipped hidden render must still spend its assembly turns on the
   // new stand. Drive it solely through the launch panel's prepare hook.
@@ -440,6 +493,11 @@ test('weather and a nearby pad reuse Copper, a remote berth and a return seat th
   assert.equal(hires, opened)
   assert.equal(equipment.get('terminal'), terminal)
   assert.ok(first.root.isDisposed())
+  assert.equal(nextLand.terrain,first.terrain)
+  const pixels = Uint8Array.of(1,2,3,4)
+  answer(pixels)
+  assert.equal(first.gravel, undefined)
+  assert.deepEqual(nextLand.gravel,{x:32,z:-16,pixels})
   const nearShip = () => sample.air.environment.offset_m.every((v, i) => Math.abs(centres.at(-1)[i] - v) <= 64)
   assert.ok(nearShip())
 

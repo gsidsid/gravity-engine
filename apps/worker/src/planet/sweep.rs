@@ -9,11 +9,14 @@ struct Probe {
     x: f64,
     z: f64,
     altitude: f64,
+    centre: f64,
+    top: f64,
     clearance: f64,
 }
 
 struct Trace<'a> {
     world: &'a World,
+    floor_only: bool,
     height_error: f64,
     curve_error: f64,
     water_error: f64,
@@ -35,11 +38,31 @@ impl Trace<'_> {
         // Even if neither endpoint sampled a roof, the swept footprint
         // can cut across one. Test the expanded chart box before slopes.
         if self.world.key.port {
-            let roof =
-                self.world
-                    .facilities
-                    .roof((a.x + b.x) / 2., (a.z + b.z) / 2., dx + e, dz + e);
-            if a.altitude.min(b.altitude) - self.height_error * dt2 <= roof + self.tolerance {
+            // Bound the swept crown as well as the keel. A high bridge
+            // that cannot be touched must not force unlimited subdivision
+            // of an otherwise clear path. A climb can still clip its belly.
+            let (x, z) = ((a.x + b.x) / 2., (a.z + b.z) / 2.);
+            let low = a.altitude.min(b.altitude) - self.height_error * dt2;
+            let meets = if self.floor_only {
+                self.world.facilities.deck_within(
+                    [x, z],
+                    [dx + e, dz + e],
+                    [
+                        low - self.tolerance,
+                        a.centre.max(b.centre) + self.height_error * dt2,
+                    ],
+                )
+            } else {
+                let roof = self.world.facilities.roof_below(
+                    x,
+                    z,
+                    dx + e,
+                    dz + e,
+                    a.top.max(b.top) + self.height_error * dt2,
+                );
+                low <= roof + self.tolerance
+            };
+            if meets {
                 return false;
             }
         }
@@ -99,6 +122,21 @@ impl Trace<'_> {
 }
 
 impl World {
+    /// Use only when the flight step separately sweeps all attached
+    /// parts against structures. The landing gear still meets the terrain,
+    /// water and the usable portions of surveyed elevated decks.
+    pub fn sweep_floor(
+        &self,
+        ends: [Vec3; 2],
+        tangents: [Vec3; 2],
+        epoch: f64,
+        dt: f64,
+        slope: f64,
+        contact: (f64, f64, impl Fn(Vec3) -> f64),
+    ) -> Result<Option<(f64, f64)>, String> {
+        self.trace(ends, tangents, [epoch, dt], slope, contact, true)
+    }
+
     pub fn sweep(
         &self,
         ends: [Vec3; 2],
@@ -106,7 +144,19 @@ impl World {
         epoch: f64,
         dt: f64,
         slope: f64,
+        contact: (f64, f64, impl Fn(Vec3) -> f64),
+    ) -> Result<Option<(f64, f64)>, String> {
+        self.trace(ends, tangents, [epoch, dt], slope, contact, false)
+    }
+
+    fn trace(
+        &self,
+        ends: [Vec3; 2],
+        tangents: [Vec3; 2],
+        [epoch, dt]: [f64; 2],
+        slope: f64,
         (tolerance, envelope, support): (f64, f64, impl Fn(Vec3) -> f64),
+        floor_only: bool,
     ) -> Result<Option<(f64, f64)>, String> {
         let [p, q] = ends;
         let [v, w] = tangents;
@@ -119,13 +169,21 @@ impl World {
         let sample = |at: f64| -> Result<Probe, String> {
             let (f2, f3) = (at * at, at * at * at);
             let r = p + edge * (3. * f2 - 2. * f3) + v * (f3 - 2. * f2 + at) + w * (f3 - f2);
-            let g = self.support(r, epoch + dt * at)?;
-            let altitude = r.norm() - def.radius_m - support(r);
+            let crown = if self.key.port { support(-r) } else { 0. };
+            let g = if floor_only {
+                self.support_floor(r, epoch + dt * at, crown)?
+            } else {
+                self.support_for(r, epoch + dt * at, crown)?
+            };
+            let centre = r.norm() - def.radius_m;
+            let altitude = centre - support(r);
             Ok(Probe {
                 at,
                 x: g.offset[0],
                 z: g.offset[1],
                 altitude,
+                centre,
+                top: centre + crown,
                 clearance: altitude - g.height,
             })
         };
@@ -140,8 +198,10 @@ impl World {
         let bend = accel + omega * (speed + rate);
         // A twice differentiable scalar deviates from a chord by at most
         // max|f''| * step^2 / 8. Include the curvature of R*(Y,-Z)/X.
-        let height_error = (accel + speed * speed / 6e6) / 8.;
-        let curve_error = (1.2 * bend + 4. * rate * rate / 6e6) / 8.;
+        // The sandbox globe is much smaller than the older Earth missions.
+        let radius = (def.radius_m - reach).max(1.);
+        let height_error = (accel + speed * speed / radius) / 8.;
+        let curve_error = (1.2 * bend + 4. * rate * rate / radius) / 8.;
         let mut water_error = 0.;
         if let Some(sea) = &self.sea {
             for wave in &sea.waves {
@@ -152,6 +212,7 @@ impl World {
         }
         let mut scan = Trace {
             world: self,
+            floor_only,
             height_error,
             curve_error,
             water_error,

@@ -5,65 +5,78 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder'
 import type { Scene } from '@babylonjs/core/scene'
-import { softEdge } from '../light/lamps'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
+import { surfaceDepth } from '../light/lamps'
+import { eddies } from './ink'
 import { pipelineOf } from '../light/pipeline'
 import type { Triple } from './airflow'
 import { prepareIgnition } from './ignition'
 import { turbulenceOf } from './noise'
+import { plotDefines, plotSampling } from './plots.ts'
 
 // The ground that exhaust has swept clean: darker, without the coat of dust.
 // One box over the place, which looks up what the picture shows inside it.
 
 /** What the dust layer knows about the ground. `span` is the side of its maps. */
 type Marks = { bed: InternalTexture; land: BaseTexture; middle: readonly [number, number]; origin: Triple; span: number }
-const tall = 120
+const vertexSource = /* wgsl */ `
+attribute position: vec3f;
+uniform view: mat4x4f;
+uniform projection: mat4x4f;
+uniform middle: vec4f;
+varying ray: vec3f;
+@vertex
+fn main(input: VertexInputs) -> FragmentInputs {
+  let m = uniforms.middle;
+  let p = vec3f(m.x,0.,m.z)+input.position*vec3f(m.w,120.,m.w);
+  let c = uniforms.view*vec4f(p,1.);
+  vertexOutputs.ray = c.xyz;
+  vertexOutputs.position = uniforms.projection*c;
+}
+`
 
-const vertexSource = String.raw`
-precision highp float;
-attribute vec3 position;
-uniform mat4 view,projection;
-uniform vec4 middle;
-varying vec3 vView;
-void main(){
-  vec4 c=view*vec4(vec3(middle.x,0.,middle.z)+position*vec3(middle.w,${tall.toFixed(1)},middle.w),1.);
-  vView=c.xyz;
-  gl_Position=projection*c;
-}`
-const fragmentSource =
-  String.raw`
-precision highp float;
-precision highp sampler3D;
-varying vec3 vView;
-uniform mat4 toScene;
-uniform vec4 middle,site;
-uniform sampler2D bed,land;
-uniform sampler3D eddies;
-` +
-  softEdge +
-  String.raw`
-void main(){
-  float deep=abs(texelFetch(surfaceGuide,ivec2(min(gl_FragCoord.xy*.5,vec2(textureSize(surfaceGuide,0))-1.)),0).z);
-  if(deep<=0.)discard;
-  vec3 at=(toScene*vec4(vView*(deep/max(.001,-vView.z)),1.)).xyz;
-  vec2 p=at.xz+site.xz,off=abs(at.xz-middle.xz)/middle.w;
-  float edge=smoothstep(.49,.44,max(off.x,off.y));
-  if(edge<=0.)discard;
-  float gone=textureLod(bed,p/middle.w,0.).a;
-  vec4 ground=textureLod(land,p/middle.w,0.);
-  // Snow keeps its own account, and green land shows no coat of dust.
-  if(gone<.01||ground.w<=0.)discard;
-  // Only the ground itself, not what stands on it.
-  float lies=1.-smoothstep(.35,.9,abs(at.y+site.y-ground.x));
-  float n=textureLod(eddies,vec3(p*.021,.3),0.).g*.65+textureLod(eddies,vec3(p*.097,.7),0.).g*.35;
-  float clean=smoothstep(.12,.75,gone+(n-.5)*.8)*lies*edge*(1.-smoothstep(300.,900.,deep))*smoothstep(.1,.5,ground.y);
-  // The coat was pale and warm. What lies under it is darker and more neutral.
-  vec3 left=mix(vec3(1.),vec3(.5,.58,.68),clean);
-  gl_FragColor=vec4(pow(left,vec3(.4545)),0.);
-}`
+const fragmentSource = /* wgsl */ `
+${surfaceDepth}
+${plotSampling}
+${eddies}
+varying ray: vec3f;
+uniform toScene: mat4x4f;
+uniform middle: vec4f;
+uniform site: vec4f;
+var bedSampler: sampler;
+var bed: texture_2d<f32>;
+var landSampler: sampler;
+var land: texture_2d<f32>;
+
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let depth = surfaceDepth(input.position.xy);
+  if (depth <= 0.) { discard; }
+  let at = (uniforms.toScene*vec4f(input.ray*(depth/max(.001,-input.ray.z)),1.)).xyz;
+  let m = uniforms.middle;
+  let p = at.xz+uniforms.site.xz;
+  let off = abs(at.xz-m.xz)/m.w;
+  let edge = 1.-smoothstep(.44,.49,max(off.x,off.y));
+  if (edge <= 0.) { discard; }
+  let gone = textureSampleLevel(bed,bedSampler,p/m.w,0.).a;
+  if (gone < .01) { discard; }
+  let ground = plotAt(land,landSampler,p/m.w);
+  if (ground.w <= 0.) { discard; }
+  // Only darken ground stripped of its coat. A building's depth may
+  // intersect the same box as the dust below it.
+  let lies = 1.-smoothstep(.35,.9,abs(at.y+uniforms.site.y-ground.x));
+  let n = swirl(vec3f(p*.021,.3)).g*.65+swirl(vec3f(p*.097,.7)).g*.35;
+  let clean = smoothstep(.12,.75,gone+(n-.5)*.8)*lies*edge*(1.-smoothstep(300.,900.,depth))*smoothstep(.1,.5,ground.y);
+  let left = mix(vec3f(1.),vec3f(.5,.58,.68),clean);
+  fragmentOutputs.color = vec4f(pow(left,vec3f(.4545)),0.);
+}
+`
 
 export function createSwept(scene: Scene) {
   const pipeline = pipelineOf(scene)
   const material = new ShaderMaterial('Swept ground', scene, { vertexSource, fragmentSource }, {
+    shaderLanguage: ShaderLanguage.WGSL,
+    defines: plotDefines(scene.getEngine()),
     attributes: ['position'],
     uniforms: ['view', 'projection', 'toScene', 'middle', 'site'],
     samplers: ['bed', 'land', 'eddies', 'surfaceGuide'],

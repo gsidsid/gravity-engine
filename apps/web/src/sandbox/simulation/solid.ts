@@ -1,17 +1,18 @@
-import { bump, bump_nearby, rubble_plan, solid_rocks } from '../../pkg/gravity.js'
+import { bump, bump_nearby, rubble_plan, solid_rock_epoch, solid_rocks } from '../../pkg/gravity.js'
 import { person } from '../genesis/far.ts'
 import { grow } from '../genesis/grow.ts'
 import { wooded } from '../genesis/natives.ts'
+import { chartVelocity } from '../land/prediction.ts'
 import { offSite } from '../land/rubble.ts'
-import { type Felled, type Hit, type Pose, type State } from './schema.ts'
+import { type Felled, type Hit, type Level, type Pose, type State } from './schema.ts'
 import { decodeSite } from './sites.ts'
 import { offsetOn } from './stations.ts'
-import { row, stood, type Trees } from './trees.ts'
+import { treeRows, stood, type Trees } from './trees.ts'
 import type { WorldKey } from './worlds.ts'
+import type { Geometry } from './installation.ts'
 
-// What stands around a ship and gives no way: the rocks and trunks that are
-// drawn there. Rust holds the shapes of the rocks, this grows the trunks. Only
-// what the hull may touch in a step is ever made.
+// Rust keeps the surveyed buildings and rock shapes. This side grows the
+// visible trunks. Only what the hull may touch in a step is ever made.
 
 /** The plants of every world are grown with this number. */
 const garden = 4101
@@ -32,23 +33,38 @@ type Rock = { key: [number, number]; x: number; z: number; wide: number }
 const square = 8
 /** No rock reaches further from its middle, or higher. */
 const largest = 4.5
-let rubble: { key: string; free: ReturnType<typeof offSite>; squares: Map<string, Rock[]> } | undefined
+type RockSurvey = { key: string; epoch: number; free: ReturnType<typeof offSite>; squares: Map<string, Rock[]> }
+let rubble: RockSurvey | undefined
+// The worker bounds individual rocks. The page bounds whole squares,
+// including empty ones. Neither count predicts when the other rolls over.
+function refresh(from: RockSurvey) {
+  const epoch = solid_rock_epoch()
+  if (epoch !== from.epoch) {
+    from.squares.clear()
+    from.epoch = epoch
+  }
+}
 function rubbleOf(world: WorldKey, key: string) {
-  if (rubble?.key === key) return rubble
+  if (rubble?.key === key) {
+    refresh(rubble)
+    return rubble
+  }
   const site = world.port ? decodeSite(rubble_plan(key)) : undefined
   return (rubble = {
     key,
+    epoch: solid_rock_epoch(),
     // The page draws none on sites and roads.
     free: site && offSite({ theme: world.theme as never, seed: world.seed, port: true, districts: site.districts, roads: site.roads }),
     squares: new Map(),
   })
 }
-function find(from: NonNullable<typeof rubble>, i: number, j: number) {
+function find(from: RockSurvey, i: number, j: number) {
   const name = i + ' ' + j,
     known = from.squares.get(name)
   if (known) return known
   if (from.squares.size > 4000) from.squares.clear()
   const rows = solid_rocks(from.key, i * square, j * square, square)
+  refresh(from)
   const made: Rock[] = []
   for (let k = 0; k < rows.length; k += 5) {
     const [low, high, x, z, wide] = rows.subarray(k, k + 5)
@@ -68,13 +84,52 @@ function squares(x: number, z: number, reach: number) {
   return out.sort((a, b) => a[0] - b[0])
 }
 /** Finds a square or two on the way ahead, so that no step has to find many. */
-function scout(from: NonNullable<typeof rubble>, x: number, z: number, reach: number) {
+function scout(from: RockSurvey, x: number, z: number, reach: number) {
   let left = 2
   for (const [, i, j] of squares(x, z, reach)) {
     if (from.squares.has(i + ' ' + j)) continue
     find(from, i, j)
     if (!--left) return
   }
+}
+
+/** Fill one missing square per idle turn, nearest first. A live step
+ * always surveys its complete footprint, even if interrupted. */
+function idleSquares(from: RockSurvey, x: number, z: number, reach: number, limit = Infinity) {
+  if (!Number.isFinite(x + z)) return
+  const cells = squares(x, z, reach + largest + square).filter(([, i, j]) => !from.squares.has(i + ' ' + j))
+  if (cells.length > limit) cells.length = limit
+  if (!cells.length) return
+  let at = 0
+  return () => {
+    if (rubble !== from || at === cells.length) return false
+    const [, i, j] = cells[at++]
+    find(from, i, j)
+    return at < cells.length
+  }
+}
+
+/** A cold low launch can need dozens of squares on its first thrust. */
+export function launchRocks(world: WorldKey, state: State, over: number, reach: number) {
+  if (world.port || world.theme === 'ocean' || !(over < reach + 2 * largest && reach > 0 && reach <= 64)) return
+  const [x, z] = offsetOn(world.place, state)
+  if (!Number.isFinite(x + z)) return
+  return idleSquares(rubbleOf(world, JSON.stringify(world)), x, z, reach)
+}
+
+/** Rising ground can close the last few centimetres under horizontal
+ * flight without any descent. Only extend an existing survey, at most
+ * four missing squares per pilot reply, two cells ahead of the hull. */
+export function approachRocks(world: WorldKey, state: State, over: number, reach: number) {
+  const gap = over - (reach + 2 * largest)
+  if (!rubble || world.port || world.theme === 'ocean' || !(reach > 0 && reach <= 64 && gap >= 0 && gap < .25)) return
+  const [vx, , vz] = chartVelocity(world.place, state)
+  const speed = Math.hypot(vx, vz)
+  if (!(speed > 1 && gap < .01 * speed) || rubble.key !== JSON.stringify(world)) return
+  const [x, z] = offsetOn(world.place, state)
+  const lead = Math.min(1, 2 * square / speed)
+  refresh(rubble)
+  return idleSquares(rubble, x + vx * lead, z + vz * lead, reach, 4)
 }
 
 const grown = new Map<string, number[][]>()
@@ -85,9 +140,7 @@ function treesBy(list: Float32Array, x: number, z: number, reach: number) {
   const a = Math.round(x / cell) * cell,
     b = Math.round(z / cell) * cell
   if (forest?.of !== list || forest.x !== a || forest.z !== b) {
-    const near: number[] = []
-    for (let k = 0; k < list.length; k += row)
-      if (Math.abs(list[k] - a) < 64 && Math.abs(list[k + 1] - b) < 64 && wooded(list[k + 4], list[k + 5])) near.push(k)
+    const near = treeRows(list, a, b, 64, k => wooded(list[k + 4], list[k + 5]))
     forest = { x: a, z: b, of: list, near }
   }
   // Trunks lean by up to a third of their height.
@@ -134,7 +187,13 @@ export type Step = {
   turned: Pose
   mass_kg: number
   inertia_kg_m2: number
+  balance?: Geometry
   lost: number[]
+  /** Current condition and original dry mass determine how much a foil can take. */
+  wear?: Level[]
+  dry_kg?: number
+  /** The descent step handles terrain and gear, leaving buildings to the hull sweep. */
+  structures?: boolean
   /** The parts of the hull as text. */
   parts: string
   trees?: Trees
@@ -142,57 +201,103 @@ export type Step = {
 }
 export type Bump = Pick<State, 'position_m' | 'velocity_m_s'> & Pick<Pose, 'attitude_xyzw' | 'omega_rad_s'> & { hits: Hit[]; felled: Felled[] }
 
-/** What a step of flight runs into, and where it ends then. */
-export function collide(s: Step): Bump | undefined {
-  const step_s = s.to.time_s - s.from.time_s
-  if (!(step_s > 0 && step_s <= 1) || s.over_m > tallest + s.reach_m) return
+function nearby(s: Step, step_s: number) {
   const key = JSON.stringify(s.world)
   const [x, z] = offsetOn(s.world.place, s.from),
     [x1, z1] = offsetOn(s.world.place, s.to)
-  const reach = s.reach_m + Math.hypot(x1 - x, z1 - z)
+  const distance = Math.hypot(x1 - x, z1 - z)
+  const reach = s.reach_m + distance
   const from = rubbleOf(s.world, key)
-  // The next second of speculative rock generation used to run even
-  // during level flight above the canopy. Resume when descending toward
-  // the rock band. Always gather the entire current footprint below,
-  // even if a rising hillside or abrupt dive outruns that prediction.
+  // Forecast two squares ahead at low speed. A full second at speed
+  // puts the guesses hundreds of metres past a bend or sudden stop.
+  // Allow at least two integration steps, at most the original second.
+  const lead = distance > 0 ? Math.min(1, Math.max(0.1, 2 * step_s, (2 * square * step_s) / distance)) : 1
   const band = s.reach_m + 2 * largest
   const falling = (Math.hypot(...s.from.position_m) - Math.hypot(...s.to.position_m)) / step_s
-  if (s.over_m < band + Math.max(0, falling)) {
-    const ahead = 1 / step_s
+  // Warm a cold rock field on the first descent as early as before.
+  // The exact current footprint below is independent of every forecast.
+  if (s.over_m < band + Math.max(0, falling) * (from.squares.size ? lead : 1)) {
+    const ahead = lead / step_s
     scout(from, x + (x1 - x) * ahead, z + (z1 - z) * ahead, reach + largest + square)
   }
+  let epoch = from.epoch
   const stones =
     s.over_m < band
       ? squares(x, z, reach + largest)
           .flatMap(([, i, j]) => find(from, i, j))
           .filter((r) => Math.hypot(r.x - x, r.z - z) < reach + r.wide)
+          .slice(0, 256)
       : []
+  // A cell fetched late in this sweep can retire earlier registrations.
+  // Restore only selected rocks, in the original collision order.
+  // If that last batch nearly filled the registry, finish once more
+  // with the fresh registry. Never spin if a survey exceeds capacity.
+  for (let attempt = 0; from.epoch !== epoch; attempt++) {
+    if (attempt === 2) throw Error('Too many rocks in a single collision sweep')
+    epoch = from.epoch
+    for (const r of stones) find(from, Math.floor(r.x / square), Math.floor(r.z / square))
+  }
   const list = s.trees && JSON.stringify(s.trees.world) === key ? s.trees.list : undefined
   const standing = (k: number) => !s.felled.some((f) => stood(f, list![k], list![k + 1]))
   const near = list ? treesBy(list, x, z, reach).filter(standing) : []
   const trunks = near.flatMap((id) => stemsAt(list!, id).map((knots) => ({ id, east_m: list![id], south_m: list![id + 1], knots })))
-  if (!stones.length && !trunks.length) return
+  return { stones, trunks, list }
+}
+
+// Select once for either the standalone hull cast or the joint debris
+// pass. The packed stems borrow the same scratch buffer until the next
+// survey. Both callers consume them synchronously.
+export function survey(s: Step) {
+  const step_s = s.to.time_s - s.from.time_s
+  const structures = !!(s.structures && s.world.port)
+  if (!(step_s >= 0 && step_s <= 1)) return
+  // A tower may rise hundreds of metres above the ground beneath the
+  // centreline. That pass needs neither a rock survey nor a forest.
+  const ground = step_s > 0 && s.over_m <= tallest + s.reach_m
+  if (!ground && !structures) return
+  const { stones, trunks, list } = ground ? nearby(s, step_s) : { stones: [], trunks: [], list: undefined }
+  if (!structures && !stones.length && !trunks.length) return
+  return {
+    site: { structures, rocks: stones.map((r) => r.key) },
+    packed: trunks.length ? pack(trunks.slice(0, 256)) : undefined,
+    list,
+    time: s.to.time_s,
+  }
+}
+export type Survey = NonNullable<ReturnType<typeof survey>>
+export type Fall = { id: number; way: [number, number]; speed_m_s: number }
+export function fallen({ list, time }: Survey, events: Fall[]): Felled[] {
+  if (!list || !events.length) return []
+  const once = events.filter((f, i) => events.findIndex((g) => g.id === f.id) === i)
+  return once.map((f) => ({ at: [list[f.id], list[f.id + 1]], height_m: list[f.id + 5], way: f.way, speed_m_s: f.speed_m_s, time_s: time }))
+}
+
+/** What a step of flight runs into, and where it ends then. */
+export function collide(s?: Step): Bump | undefined {
+  if (!s) return
+  const targets = survey(s)
+  if (!targets) return
   const end = (state: State, pose: Pose) => ({ position_m: state.position_m, velocity_m_s: state.velocity_m_s, attitude_xyzw: pose.attitude_xyzw })
   const request = JSON.stringify({
     world: s.world,
     time_s: s.from.time_s,
-    step_s,
+    step_s: s.to.time_s - s.from.time_s,
     from: end(s.from, s.pose),
     to: end(s.to, s.turned),
     omega_rad_s: s.turned.omega_rad_s,
     mass_kg: s.mass_kg,
     inertia_kg_m2: s.inertia_kg_m2,
+    balance: s.balance,
     lost: s.lost,
-    rocks: stones.slice(0, 256).map((r) => r.key),
+    wear: s.wear,
+    dry_kg: s.dry_kg,
+    structures: targets.site.structures || undefined,
+    rocks: targets.site.rocks,
     trunks: [],
   })
   const step = `${request.slice(0, -1)},"parts":${s.parts}}`
-  const reply = trunks.length ? bump_nearby(step, pack(trunks.slice(0, 256))) : bump(step)
+  const reply = targets.packed ? bump_nearby(step, targets.packed) : bump(step)
   if (!reply) return
-  const out = JSON.parse(reply) as Omit<Bump, 'felled'> & { felled: { id: number; way: [number, number]; speed_m_s: number }[] }
-  const once = out.felled.filter((f, i) => out.felled.findIndex((g) => g.id === f.id) === i)
-  return {
-    ...out,
-    felled: once.map((f) => ({ at: [list![f.id], list![f.id + 1]], height_m: list![f.id + 5], way: f.way, speed_m_s: f.speed_m_s, time_s: s.to.time_s })),
-  }
+  const out = JSON.parse(reply) as Omit<Bump, 'felled'> & { felled: Fall[] }
+  return { ...out, felled: fallen(targets, out.felled) }
 }

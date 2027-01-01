@@ -1,19 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { registerHooks } from 'node:module'
-
-// Only the arithmetic is tested. The graphics library is not needed for it.
-registerHooks({
-  resolve(name, context, next) {
-    if (!name.startsWith('@babylonjs/')) return next(name, context)
-    return {
-      url: 'data:text/javascript,export const Constants={},BaseTexture=class{}',
-      shortCircuit: true,
-    }
-  },
-})
-const { facingStone } = await import('./rockface.ts')
-const { row } = await import('./rubble.ts')
+import { facingStone, row } from './rubble.ts'
 
 test('the camera turns the other way than the stone', () => {
   const stones = new Float32Array(2 * row),

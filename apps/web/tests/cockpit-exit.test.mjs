@@ -5,7 +5,7 @@ import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import { Vector3 as V, Quaternion as Q } from '@babylonjs/core/Maths/math.vector.js'
 import { pilotDepth } from '../src/sandbox/view/pilotDepth.ts'
 import { leaveSeat, rehearsalCoverage, hideRehearsal } from '../src/sandbox/cockpit/travel.ts'
-import { coverageGLSL } from '../src/sandbox/vessel/reveal.ts'
+import { coverage } from '../src/sandbox/vessel/reveal.ts'
 
 // The production cabin uses TypeScript parameter properties. Load its
 // geometry in Node without a browser, including the actual pane slopes.
@@ -30,6 +30,7 @@ const { chassis } = await import('../src/sandbox/vessel/hull.ts')
 const { Bed, add, mul } = await import('../src/sandbox/cockpit/fabrication.ts')
 const { consoleDeck } = await import('../src/sandbox/cockpit/deck.ts')
 const { pressureFrame } = await import('../src/sandbox/cockpit/frame.ts')
+const { keyplate } = await import('../src/sandbox/cockpit/keyplate.ts')
 const { centerFace, secondaryFace } = await import('../src/sandbox/cockpit/face.ts')
 hooks.deregister()
 
@@ -63,6 +64,7 @@ test('The entire pressure frame and three instrument faces clear the view before
   const bed = new Bed()
   pressureFrame(bed)
   consoleDeck(bed)
+  keyplate(bed)
   const { pos, idx } = bed.g
   function face(vertices) {
     const start = pos.length / 3
@@ -142,47 +144,38 @@ test('Exit and return are a single continuous path, including the floor clamp an
 
 // node tests/cockpit-exit.test.mjs --gpu
 if (process.argv.includes('--gpu')) test('Opaque deck and hull never write a screen-space stipple', async () => {
-  const { chromium } = await import('playwright')
-  const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER })
-  try {
-    const page = await browser.newPage()
-    const counts = await page.evaluate(({ deck, hull, warm }) => {
-      const gl = new OffscreenCanvas(64, 64).getContext('webgl2', { antialias: false })
-      const program = gl.createProgram()
-      function stage(type, src) {
-        const shader = gl.createShader(type)
-        gl.shaderSource(shader, '#version 300 es\n' + src)
-        gl.compileShader(shader)
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
-        gl.attachShader(program, shader)
-      }
-      stage(gl.VERTEX_SHADER, 'void main(){gl_Position=vec4(2.*vec2((gl_VertexID<<1)&2,gl_VertexID&2)-1.,0.,1.);}')
-      stage(gl.FRAGMENT_SHADER, `precision highp float;
-        uniform float reveal;
-        out vec4 color;
+  const { withGPU } = await import('./gpu-fixture.mjs')
+  const counts = await withGPU(async ({ deck, hull, warm }) => {
+    const fx = await window.fixture.fragment({
+      width: 64, height: 64, uniforms: ['reveal', 'hullReveal'],
+      shaderLanguage: window.fixture.ShaderLanguage.WGSL,
+      source: `
+        uniform reveal: f32;
         ${hull}
-        void main(){
-          if(gl_FragCoord.x<32.){${deck}}else{testHullCoverage();}
-          color=vec4(1.);
-        }`)
-      gl.linkProgram(program)
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
-      gl.useProgram(program)
-      const data = new Uint8Array(64*64*4)
-      return [[warm,0], [1,0], [.92,.01], [.34,.3], [.08,.53], [0,1]].map(([seat, body]) => {
-        gl.uniform1f(gl.getUniformLocation(program,'reveal'), seat)
-        gl.uniform1f(gl.getUniformLocation(program,'hullReveal'), body)
-        gl.clear(gl.COLOR_BUFFER_BIT)
-        gl.drawArrays(gl.TRIANGLES, 0, 3)
-        gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,data)
+        @fragment
+        fn main(input: FragmentInputs) -> FragmentOutputs {
+          let reveal = uniforms.reveal;
+          if (input.position.x<32.) { ${deck} } else { testHullCoverage(); }
+          fragmentOutputs.color = vec4f(1.);
+        }`,
+    })
+    const counts = []
+    try {
+      for (const [seat, body] of [[warm,0], [1,0], [.92,.01], [.34,.3], [.08,.53], [0,1]]) {
+        fx.draw(effect => {
+          effect.setFloat('reveal', seat)
+          effect.setFloat('hullReveal', body)
+        }, { clear: [0,0,0,0] })
+        const data = await fx.read()
         const n = [0,0]
         for (let i=0; i<64*64; i++) if (data[4*i]) n[(i>>5)&1]++
-        return n
-      })
-    }, { deck: hideRehearsal, hull: coverageGLSL, warm: rehearsalCoverage })
-    const full = 32*64
-    assert.deepEqual(counts, [[0,0], [full,0], [full,full], [full,full], [full,full], [0,full]])
-  } finally {
-    await browser.close()
-  }
+        counts.push(n)
+      }
+      return counts
+    } finally {
+      fx.dispose()
+    }
+  }, { deck: hideRehearsal, hull: coverage, warm: rehearsalCoverage })
+  const full = 32*64
+  assert.deepEqual(counts, [[0,0], [full,0], [full,full], [full,full], [full,full], [0,full]])
 })

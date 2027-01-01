@@ -15,14 +15,14 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { dolly, mapLens } = await import('../src/sandbox/view/dolly.ts').finally(() => hooks.deregister())
+const { dolly, mapLens, planetLens, mapTilt } = await import('../src/sandbox/view/dolly.ts').finally(() => hooks.deregister())
 goTo({ globe: true })
 const radius = globe.radius_m
 const track = { alpha: -Math.PI, beta: 0.045, radius: 52, fov: 0.75, roll: 0 }
 // Above the launch longitude, looking down. Only the distance and roll
 // can vary, so measure the length of the projected chord between two
 // fixed points instead of tracking a changing patch of weather.
-const chart = { ...mapLens(), alpha: Math.PI / 2, beta: Math.PI / 2 }
+const chart = planetLens(Math.PI / 2, Math.PI / 2)
 function photo(level, alt = 8900, aspect = 16 / 9, longitude = 0) {
   const r = radius + alt
   const horizon = local([r * Math.cos(longitude), r * Math.sin(longitude), 0])
@@ -91,6 +91,27 @@ test('the same landmarks and cloud tops stay trackable on a rapid map zoom and r
         if (target === 4 ? level >= reverse : level <= 3.68) break
       }
       assert.ok(target === 4 ? route.level >= reverse : route.level <= 3.68)
+    }
+  }
+})
+
+test('the default orbit lens pins the actual vessel through drag, approach and reversal', () => {
+  for (const alt of [2, 8900, 125000, 2e6]) for (const lng of [0, 1.5, -2.8]) {
+    const r = radius + alt
+    const frame = local([r * Math.cos(lng), r * Math.sin(lng), 0])
+    const exterior = { ...track, alpha: 2.2, beta: 1.34 }
+    for (const beta of [.025, .59, mapTilt(alt), Math.PI - .025]) {
+      for (const level of [3, 3.15, lenses.map, 3.54, 3.74, 4, 4.64, 3.86, 3.25, 3]) {
+        const lens = { ...mapLens(2.2 + 1.5 * (level - 3)), beta }
+        const { view, height, range, factor } = dolly(level, exterior, lens, frame, Q.Identity(),
+          alt, alt, new V(730, -200, 901), .68)
+        // The vessel lives at the local origin. Check the real optical
+        // axis rather than the target typed into the navigation control.
+        const pixelError = V.Cross(view.nose, view.eye).length() / view.eye.length() * 3000
+        assert.ok(pixelError < .002 && V.Dot(view.nose, view.eye) < 0)
+        assert.ok(height > 0)
+        assert.ok(Math.abs(view.eye.length() / factor / range - 1) < 1e-6)
+      }
     }
   }
 })

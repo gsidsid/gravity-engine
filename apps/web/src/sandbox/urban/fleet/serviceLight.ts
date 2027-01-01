@@ -5,29 +5,11 @@ import { beamSpan } from '../../citykit/mobility/motor/beamSpan'
 import { EMBER } from '../../light/embers'
 import type { Lamp } from '../../light/lamps'
 import { pipelineOf } from '../../light/pipeline'
-import { lamps } from './schedule'
-import { campLamps } from './bodyworkCampFrame'
-import { type Alignment, type Run, cab, orient, pickup, saloon } from './servicePath'
+import { regionalLights } from './roadLights'
+import { type Alignment, type Run, cab, orient, saloon } from './servicePath'
 
-const cabHead = [1.584, 1.981, 10.554, 0] as const
+const cabHead = { gap: 1.584, h: 1.981, front: 10.554, back: 0 }
 const beam = [0.87, 1.02, 1.19], stop = [3.96, 0.181, 0.042]
-// Regional roads use the six primary vehicle bodies, followed by the two
-// camp carriers in their own slots 6/7. The regular street variants do
-// not run here. Use a visible part of each aperture at every draw level.
-function guide(headX:number, headY:number, stopX:number, stopY:number, span:number) {
-  // Keep the diffuse red lens out of the <130 mm point-marker mode.
-  return { headX, headY, stopX, stopY, radius:Math.max(.131, span / Math.sqrt(6)) }
-}
-const serviceGuides = [
-  guide(.552, .6328, .552, .618, .370),   // Riva
-  guide(.653, .626, .653, .626, .093),    // twin service pods
-  guide(.677, .688, .690, .681, .371),    // tractor
-  guide(.6425, .6875, .679, .739, .422),  // stop shuttle
-  guide(.552, .6685, .552, .611, .370),   // estate
-  guide(.714, .712, .714, .651, .366),    // reefer
-  // The middle 100 mm pane is white or red. The outer one signals.
-  ...campLamps.map(([x,y]) => guide(x, y, x, y, .100)),
-]
 const limit = 8
 type Light = { line:Alignment, run:Run, distance:number }
 
@@ -62,9 +44,8 @@ export function serviceLight(root: TransformNode) {
     for (const light of lights) light.reach=0
     for(const {line,run:p,distance} of nearest) {
       const rail=p.model===cab
-      const [side,level,front,back]=rail ? cabHead :
-        p.model<pickup ? lamps[p.model] : campLamps[p.model-pickup]
-      const face=serviceGuides[p.model]
+      const face=regionalLights[p.model]
+      const { gap: side, h: level, front, back } = rail ? cabHead : face
       // Use exactly the submitted instance frame, including the signed
       // axle chord on a crest and the full platen travel inside a shaft.
       orient(seat,0,line,p)

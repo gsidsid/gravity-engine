@@ -1,20 +1,26 @@
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
+import { reserveSurfaces } from '../../gpu/surfaces.ts'
 
-const engines = new WeakSet<Mesh>()
-const departure = new WeakMap<Scene, number>()
+// Only an atmospheric departure requests draws. Each dormant plume joins
+// the existing lit-target queue when its real fog variant is ready.
+const pending = new WeakMap<Scene, Map<Mesh, ShaderMaterial>>()
 
-/** The covered launch can try one disabled mesh per frame on the actual
- * translucent target. Never carry this request across a change of flight. */
 export function requestIgnition(scene: Scene) {
-  departure.set(scene, scene.getEngine().frameId)
-}
-
-export function warmingIgnition(mesh: Mesh) {
-  if (!engines.has(mesh)) return false
-  const scene = mesh.getScene()
-  return departure.get(scene) === scene.getEngine().frameId
+  const jets = pending.get(scene)
+  if (!jets) return
+  for (const [mesh, material] of jets) {
+    const part = mesh.subMeshes?.[0]
+    if (part && mesh.material === material && !mesh.isDisposed()) {
+      // The main camera may have acquired its own draw wrapper since the
+      // first fog check. Resolve the material in the current render pass.
+      if (!material.isReadyForSubMesh(mesh, part, false)) continue
+      reserveSurfaces(scene, mesh, 'overlay')
+    }
+    jets.delete(mesh)
+  }
+  if (!jets.size) pending.delete(scene)
 }
 
 /** Ask for the real programs at the first render with the flight fog
@@ -24,7 +30,11 @@ export function prepareIgnition(mesh: Mesh, material: ShaderMaterial) {
     if (mesh.isDisposed() || mesh.material !== material) return
     const part = mesh.subMeshes[0]
     if (!part) return
-    engines.add(mesh)
+    const scene = mesh.getScene()
+    let jets = pending.get(scene)
+    if (!jets) pending.set(scene, jets = new Map())
+    jets.set(mesh, material)
+    mesh.onDisposeObservable.addOnce(() => jets.delete(mesh))
     material.isReadyForSubMesh(mesh, part, false)
   })
 }

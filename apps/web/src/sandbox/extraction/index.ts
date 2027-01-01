@@ -2,28 +2,23 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
-import { Effect } from '@babylonjs/core/Materials/effect'
+import type { Effect } from '@babylonjs/core/Materials/effect'
 import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
 import { size, turbulence } from './turbulence'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { PostProcess } from '@babylonjs/core/PostProcesses/postProcess'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import type { PortTheme } from '../berths/reserve'
 import { beaconSites, beamBearing } from '../berths/operations'
 import { track, span, displacement } from '../berths/carriage'
 import type { Tick } from '../simulation/schema'
-import { sceneFormat, sceneOptics } from '../view/lensLight'
 import { airFor } from '../view/weather'
 import { flow } from './flow'
 import { shutterWake } from '../optics/aerosol'
-import { pipelineOf } from '../light/pipeline'
-import { registerDeck, liftUniforms } from '../optics/deck'
-import { volume } from './volume'
+import { registerDeck } from '../optics/deck'
 
 export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) {
-  const engine = scene.getEngine()
   const camera = scene.activeCamera
-  if (!camera || theme === 'alpine' || engine.version < 2) return
+  if (!camera || theme === 'alpine') return
   const noise = new RawTexture3D(
     turbulence(),
     size,
@@ -37,19 +32,6 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
   )
   noise.name = 'Ventilation • boundary layer turbulence'
   noise.wrapU = noise.wrapV = noise.wrapR = Texture.WRAP_ADDRESSMODE
-  Effect.ShadersStore.gravityExtractorFragmentShader = volume
-  const view=sceneOptics(scene)
-  const deferred=!!pipelineOf(scene)
-  const pass = deferred ? undefined : new PostProcess(
-    'Extractor flow',
-    'gravityExtractor', {
-    uniforms:liftUniforms,
-    samplers: ['sceneDepth', 'turbulence'],
-    size: view?.size ?? 1,
-    samplingMode: Texture.BILINEAR_SAMPLINGMODE,
-    engine,
-    textureType: sceneFormat(scene),
-  })
   const inverse = Matrix.Identity(),
     eye = Vector3.Zero(),
     cameraToLift = Matrix.Identity()
@@ -58,17 +40,10 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
   let sample: ReturnType<typeof flow>
   const wake=shutterWake()
   const positions = new Array<number>(16)
-  let attached = false
-  if(!view && pass)pass.onSizeChangedObservable.add(() => {
-    const input = pass.inputTexture
-    if (!input.depthStencilTexture)
-      input.createDepthStencilTexture(0, false, false, 1, Constants.TEXTUREFORMAT_DEPTH24)
-  })
   const apply=(effect:Effect)=>{
     if (!sample) return
     // The exhaust is local to the chamber. Resolve it before integrating
     // the exterior air, sharing the very same hull and cockpit depth.
-    if(pass)effect._bindTexture('sceneDepth',view?view.targets.depth:pass.inputTexture.depthStencilTexture)
     effect.setTexture('turbulence', noise)
     root.getWorldMatrix().invertToRef(inverse)
     camera.getWorldMatrix().multiplyToRef(inverse, cameraToLift)
@@ -96,12 +71,7 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
     eye.y -= deck
     eye.z -= bay.z
     if (solar) Vector3.TransformNormalToRef(solar.direction, inverse, sun).normalize().negateInPlace()
-    const history=view?.history
-    if(aperture>0)history?.trackDeck(root.getWorldMatrix().m[13]+deck)
-    const lens=history?.projection??camera.getProjectionMatrix()
-    lens.invertToRef(inverse)
-    effect.setFloat('packedFlow', view?.transfer?1:0)
-    effect.setFloat('phaseShift',history?.phase??0)
+    camera.getProjectionMatrix().invertToRef(inverse)
     effect.setMatrix('inverseProjection', inverse)
     effect.setMatrix('cameraToLift', cameraToLift)
     effect.setFloat2('clipRange', camera.minZ, camera.maxZ)
@@ -110,14 +80,13 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
     effect.setFloat3('extent', capital?.u ?? 64, roof - deck, capital?.v ?? 64)
     effect.setFloat('clearanceM',clearance)
     // The surface pass follows each live nozzle and its lingering trail.
-    // Only the landing pressure pulse is local to this room. Keep the
-    // original in-flight source available on the direct fallback path.
-    const floorWash=(history||deferred) && airFor(scene)?.followsJets ? sample.pressure : strength
+    // Only the landing pressure pulse is local to this room.
+    const floorWash=airFor(scene)?.followsJets ? sample.pressure : strength
     effect.setFloat4('thrust', seconds, floorWash, front, pull)
     effect.setFloat('settling', sample.age)
     effect.setFloat2('nozzles', x0, z0)
-    effect.setFloat3('jets', jetX, jetZ, current)
-    effect.setFloat2('foreJets', sample.jetForeX, sample.jetForeZ)
+    effect.setFloat4('jets', jetX, jetZ, current, sample.balance?.[2] ?? 0)
+    effect.setFloat4('foreJets', sample.jetForeX, sample.jetForeZ, sample.balance?.[0] ?? 0, sample.balance?.[1] ?? 0)
     effect.setFloat4('belly',sample.hullX,sample.hullZ,sample.belly?sample.headingX:0,sample.belly?sample.headingZ:0)
     effect.setFloat4('room', deck, aperture, open, theme === 'ice' ? 1 : 0)
     if (capital) {
@@ -148,24 +117,13 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
     effect.setFloat4('drift', 0, 0, 0, 0)
     effect.setFloat4('ducts', ducts?.step ?? 0, ducts?.last ?? 0, ducts?.end ?? 0, ducts?.outer ?? 0)
   }
-  pass?.onApplyObservable.add(apply)
-  const release=deferred ? registerDeck(scene,{active:()=>!!sample,apply}) : undefined
+  const release = registerDeck(scene, { active: () => !!sample, apply })
   return {
     update(t: Tick, power: number) {
       sample = root.isEnabled() ? flow(t, power, true, wake) : undefined
-      if(!pass)return
-      const active = !!sample && pass.isReady()
-      if (attached === active) return
-      attached = active
-      if (view) view.extractor=active?pass:undefined
-      if (active) camera.attachPostProcess(pass,0)
-      else camera.detachPostProcess(pass)
     },
     dispose() {
-      release?.()
-      if (view && view.extractor===pass) view.extractor=undefined
-      if (pass && attached) camera.detachPostProcess(pass)
-      pass?.dispose()
+      release()
       noise.dispose()
     },
   }

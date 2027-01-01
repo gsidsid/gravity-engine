@@ -99,9 +99,9 @@ export function districtPixels(archive: Buffer, streets: Buffer) {
   const end = bytes.readUInt32LE(0)
   if(end<4||end>bytes.length)throw Error('Missing city header')
   const [format,,,,town] = JSON.parse(bytes.toString('utf8',4,end))
-  // Regional transfers changed the worker's placement rules in format 2.
-  // Both headers store the same surface parcels in their fifth field.
-  if ((format !== 1 && format !== 2) || !town?.capital?.wards?.length)
+  // All four revisions put the surface parcels in the fifth header field.
+  // Contact records after the header belong to the versioned physics reader.
+  if (![1, 2, 3, 4].includes(format) || !town?.capital?.wards?.length)
     throw Error('Unsupported city survey')
   return footprint(town,unpackRoads(gunzipSync(streets)))
 }

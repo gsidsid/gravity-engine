@@ -82,11 +82,11 @@ await runBrowser(
     }
     const wheel = async (delta, level) => {
       await page.mouse.move(500, 350)
-      // Each band now has independent zoom travel plus a detent, and
-      // momentum from one crossing must not activate another one.
+      // Wheel coordinates in 120 px ticks on the continuous zoom path.
+      const distance = [0, 4, 11, 24, 42]
       const arrive = async stop => {
         const from = await number('navigation')
-        const clicks = from===2 ? (stop===1?11:20) : 6
+        const clicks = Math.abs(distance[stop] - distance[from])
         for(let i=0;i<clicks;i++)await page.mouse.wheel(0,Math.sign(delta)*120)
         await wait('navigation',stop.toFixed(4))
       }
@@ -150,18 +150,6 @@ await runBrowser(
     page.on('response', (reply) => {
       if (reply.ok() && reply.url().endsWith('.mp3')) sound.add(reply.url())
     })
-    // The page builds its view again after the browser took its graphics away,
-    // so that alone would pass. Any logged error fails the run.
-    await page.addInitScript(() =>
-      addEventListener(
-        'webglcontextlost',
-        () => {
-          const { mission, view } = document.querySelector('main')?.dataset ?? {}
-          console.error(`Graphics context lost: flight ${mission}, view ${view}`)
-        },
-        true,
-      ),
-    )
     await page.goto(url + '/sandbox.html?flight=station', { waitUntil: 'domcontentloaded' })
     await ready()
     await above('clock', 0)

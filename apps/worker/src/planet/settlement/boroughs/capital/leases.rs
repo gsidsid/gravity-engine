@@ -267,11 +267,7 @@ pub(super) fn let_frontage(
         debug_assert!((16..LIMIT).contains(&model.family) && model.variant == 0);
         model.family
     };
-    debug_assert!(
-        (0..4).contains(&face)
-            && (-512..512).contains(&x)
-            && (-256..256).contains(&z)
-    );
+    debug_assert!((0..4).contains(&face) && (-512..512).contains(&x) && (-256..256).contains(&z));
     seat(t, fit, model, x, z, face);
     t.capital
         .frontage
@@ -293,5 +289,9 @@ fn seat(t: &mut Town, fit: SiteFit, model: StockPlan, x: i32, z: i32, face: i32)
         (lot.u, lot.v) = (lot.v, lot.u)
     }
     let roof = fit.level + h as f64 + if raised { 22. } else { 0. };
-    t.add(lot, roof);
+    if fit.suspended {
+        t.span(lot, fit.level, roof);
+    } else {
+        t.add(lot, roof);
+    }
 }

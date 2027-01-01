@@ -2,10 +2,17 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../berths/reserve'
 import type { BuiltPart } from '../port/fabrication'
 import type { SitePlan } from '../simulation/sites'
+import { arcadeRoads } from './arcades/survey'
 
 export type Plan = Pick<SitePlan, 'urban' | 'stationLots' | 'terraces_out' | 'halls' | 'roads'> & { theme: PortTheme }
 export type Block = BuiltPart & { name: string, bytes: number }
-type Job = { plan: SitePlan, theme: PortTheme, take: (name: string) => BuiltPart | undefined, close: () => void }
+type Job = {
+  plan: SitePlan
+  theme: PortTheme
+  roads: SitePlan['roads']
+  take: (name: string) => BuiltPart | undefined
+  close: () => void
+}
 const jobs = new WeakMap<TransformNode, Job>()
 
 /** Draw the ramps and footways while the transit network is surveyed.
@@ -56,7 +63,9 @@ export function primePaths(root: TransformNode, plan: SitePlan, theme: PortTheme
     } else local.push(name)
     return block
   }
-  const job = { plan, theme, take, close }
+  const { urban, stationLots, terraces_out, halls } = plan
+  const roads = arcadeRoads(halls ?? [], plan.roads)
+  const job = { plan, theme, roads, take, close }
   jobs.set(root, job)
   worker.onmessage = ({ data }: MessageEvent<Block[]>) => {
     if (jobs.get(root) !== job) return
@@ -69,7 +78,6 @@ export function primePaths(root: TransformNode, plan: SitePlan, theme: PortTheme
     more()
   }
   worker.onerror = worker.onmessageerror = close
-  const { urban, stationLots, terraces_out, halls, roads } = plan
   try { worker.postMessage({ theme, urban, stationLots, terraces_out, halls, roads } satisfies Plan) }
   catch { close(); return }
   return job

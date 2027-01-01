@@ -1,99 +1,194 @@
-// Compile the shaders of snow and rain in a browser. The type check cannot see
-// into them, and a mistake would otherwise show only as a missing picture.
-import { createServer } from 'vite'
-import { chromium } from 'playwright'
-import { fileURLToPath } from 'node:url'
+// Compile both stages with the flight compiler and validate the linked
+// WebGPU pipelines. No world, simulation worker or art pack is needed.
+import assert from 'node:assert/strict'
+import { softwareWebGPU } from './gpu-observer.mjs'
+import { withGPU } from '../tests/gpu-fixture.mjs'
 
-process.chdir(fileURLToPath(new URL('../', import.meta.url)))
-const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom', logLevel: 'error' })
-const L = '/src/sandbox/light/'
-const drifts = await server.ssrLoadModule(L + 'drifts.ts'), snow = await server.ssrLoadModule(L + 'snow.ts')
-const { weatherVertex, soakShader, ...rain } = await server.ssrLoadModule(L + 'rain.ts')
-const passes = await server.ssrLoadModule(L + 'passes.ts')
-const { bend } = await server.ssrLoadModule('/src/sandbox/land/curve.ts')
-const lawn = await server.ssrLoadModule('/src/sandbox/genesis/lawn.ts')
-const low = []
-{
-  const growth = await server.ssrLoadModule(L + 'growth.ts')
-  const [cards, plants, trees, floor] = await Promise.all(['foliage', 'botany', 'tree', 'bracken'].map((n) => server.ssrLoadModule(`/src/sandbox/land/${n}.ts`)))
-  for (const [name, change, vertexSource, fragmentSource] of [
-    ['tufts', growth.cards, cards.vertexSource, cards.fragmentSource],
-    ['flowers', growth.blades, plants.plantVertex, plants.plantFragment],
-    ['shrubs', growth.boughs, trees.treeVertex, trees.treeFragment],
-    ['ferns', growth.undergrowth, floor.floorVertex, floor.floorFragment],
-  ]) {
-    const plain = change({ vertexSource, fragmentSource }), made = growth.snowy(plain)
-    if (made.vertexSource === plain.vertexSource) throw Error('No snow on ' + name)
-    low.push([name, made])
+async function sweep({ first, size, streetsOnly }) {
+  const { device, engine, EffectWrapper, ShaderLanguage } = window.fixture
+  const phase = name => console.debug('WebGPU phase ' + name)
+  const load = path => {
+    phase(path)
+    return import('/src/sandbox/' + path + '.ts')
   }
-  // Verify the actual grown forms. A missed shader edit can still return
-  // a valid fallback shader with no sway, leaves or snow.
-  const [far, spray, leaf, meadow] = await Promise.all(['farview', 'spray', 'leafview', 'stock'].map((n) => server.ssrLoadModule(`/src/sandbox/genesis/${n}.ts`)))
-  const wood = far.burden(spray.sprays(growth.boughs({ vertexSource: trees.treeVertex, fragmentSource: trees.treeFragment })))
-  const forest = [
-    ['near wood', wood, 'sway(q,'],
-    ['near leaves', leaf.leaves(8192)(wood), 'leafShake(key)'],
-    ['branches', far.limbs(wood), 'limb(slot,'],
-    ['near plants', spray.barkless(wood), 'plantArrival('],
-    ['meadow plants', meadow.stocked(spray.barkless(wood)), 'meadowLayer'],
-    ['crowns', far.crowns(growth.cards({ vertexSource: cards.vertexSource, fragmentSource: cards.fragmentSource })), 'stemLean('],
+  const drifts = await load('light/drifts.wgsl'), snow = await load('light/crystals.wgsl')
+  const { settleShader } = await load('light/settle.wgsl')
+  const { weatherVertex, soakShader } = await load('light/rain')
+  const lighting = await load('light/shade.wgsl')
+  const lawn = await load('genesis/lawn.wgsl')
+  const { crowns } = await load('genesis/crowns.wgsl')
+  const { limbs } = await load('genesis/limbs.wgsl')
+  const { leaves } = await load('genesis/leaves.wgsl')
+  const { stockShader: stock, herbs, timber } = await load('genesis/stock.wgsl')
+  const { crossed } = await load('land/foliage.wgsl')
+  const { plants: flowers, trees: shrubs, floor: ferns } = await load('land/understorey.wgsl')
+  const sharedPlants = new Set()
+  {
+    phase('land plant sources')
+    const { species } = await load('genesis/kinds')
+    if (species.data.byteLength > device.limits.maxUniformBufferBindingSize) throw Error('Oversized plant table')
+    for (const [name, program] of Object.entries({ timber, leaves, herbs, stock })) {
+      if (program.vertexSource.split(species.wgsl).length !== 2)
+        throw Error('Expected one shared plant table in ' + name)
+    }
+  }
+  const lit = {
+    vertexSource: (await load('land/surface.wgsl')).vertexSource,
+    fragmentSource: (await load('land/appearance.wgsl')).fragmentSource,
+  }
+  const { rubbleShader, shadeShader } = await load('land/rubble.wgsl')
+  const water = await load('ocean/surface')
+  const streets = [], streetSamplers = new Map()
+  const { releaseShader } = await load('streetscape/emissions')
+  const { pavilionVertex, pavilionFragment } = await load('streetscape/promenade/medium')
+  const { kerbVertex, kerbFragment } = await load('streetscape/promenade/finish')
+  const road = await load('streetscape/light')
+  const { projectionVertex, projectionFragment } = await load('streetscape/projection')
+  // Every legal combination of venue, route chart and live reflection.
+  // Run the Range 04 approach first so a failing summit is reproducible
+  // with just `node scripts/shaders.mjs --streets`.
+  const mesh = ['VERTEXCOLOR', 'NUM_BONE_INFLUENCERS 0', 'NUM_MORPH_INFLUENCERS 0', 'FOG']
+  const switches = { STREETS: ['guideways'], SUMMIT: ['board', 'instruments'], 'PROBE true': ['probe'], POSTER: ['art'] }
+  const streetBindings = [...Object.values(switches).flat(),'castPage','mineral','timber','field']
+  function street(name, vertexSource, fragmentSource, ...flags) {
+    const active = flags.filter(Boolean)
+    const label = [name, ...active].join(' ')
+    const required = name === 'pavilion' ? ['castPage','mineral','timber']
+      : name === 'pavement' ? ['castPage'] : name === 'condensate' ? ['field'] : []
+    const optional = active.flatMap(flag => flag === 'SUMMIT' && name !== 'pavilion' ? [] : switches[flag] ?? [])
+    streetSamplers.set(label, required.concat(optional))
+    streets.push([label, { vertexSource, fragmentSource, attachments: 1 }, ...active, ...mesh])
+  }
+  for (const routes of ['STREETS', '']) {
+    for (const climate of ['SUMMIT', 'ICE', 'COPPER', ''])
+      for (const probe of ['PROBE true', ''])
+        street('pavilion', pavilionVertex, pavilionFragment, routes, climate, probe)
+    for (const climate of ['SUMMIT', 'ICE', 'COPPER', ''])
+      street('pavement', kerbVertex, kerbFragment, routes, climate)
+  }
+  const instances = ['INSTANCES', 'THIN_INSTANCES']
+  for (const poster of ['POSTER', ''])
+    for (const probe of ['PROBE true', ''])
+      street('interchange', road.vertex, road.fragment, ...instances, poster, probe)
+  street('light spill', road.spreadVertex, road.spreadFragment, ...instances, 'POSTER')
+  street('tread shadow', road.contactVertex, road.contactFragment, ...instances)
+  street('boarding guide', projectionVertex, projectionFragment, ...instances)
+  street('condensate', releaseShader.vertexSource, releaseShader.fragmentSource, ...instances)
+  for (const environment of ['woodland', 'open']) {
+    for (const name of ['litter','crowns','limbs','stock','timber','herbs','leaves']) sharedPlants.add(name + ' ' + environment)
+  }
+  const jobs = streetsOnly ? streets : [
+    ['rain on water', water],
+    ['surface weather', { vertexSource: weatherVertex, fragmentSource: soakShader, attachments: 3 }],
+    ['drifts', drifts],
+    ['ground of mountains', lit, 'TILED', 'GLOBE', 'SURVEY_AXIS', 'WOODLAND', 'FOREST_FLOOR'],
+    ['ground of streets', lit, 'TILED', 'GLOBE', 'STREETS', 'GRADED_SITE', 'ROUNDED_APRON', 'SHORE 0.'],
+    ['ground of ice', lit, 'TILED', 'GLACIAL', 'GRADED_SITE'],
+    ['contact terrain', lit, 'CONTACT_GROUND', 'GLOBE', 'STREETS'],
+    ['cut terrain', lit, 'CUT'],
+    ['grounded stone', rubbleShader, 'DRAWN_GROUND', 'GLOBE', 'WOODLAND'],
+    ['grounded stone shade', { ...shadeShader, attachments: 1 }, 'DRAWN_GROUND'],
+    ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, flowers, shrubs, ferns, crowns, crossed, limbs, stock, herbs, timber, leaves })
+      .map(([name, source]) => [name + ' ' + environment, source,
+        ...(environment === 'woodland' ? ['WOODLAND'] : [])])),
+    ['probe lighting', { fragmentSource: lighting.shadeShader(false), attachments: 1 }],
+    ['path lighting', { fragmentSource: lighting.shadeShader(true), attachments: 1 }],
+    ...Object.entries({ ...snow, settleShader })
+      .map(([name, fragmentSource]) => [name, { fragmentSource, attachments: 1 }]),
+    ...streets,
   ]
-  for (const [name, made, entry] of forest) {
-    if (!made.vertexSource.includes(entry) || !made.fragmentSource.includes('snowPlant(ladenAt')) throw Error('Missing growth in ' + name)
-    low.push([name, made])
+
+  async function link(name, effect, attachments = 4) {
+    phase('effect compilation')
+    await effect.whenCompiledAsync()
+    const { sources, stages, shaderProcessingContext } = effect.getPipelineContext()
+    if (sharedPlants.has(name) && !shaderProcessingContext.availableBuffers.PlantKinds) throw Error('Missing PlantKinds binding')
+    // A misspelled define can silently compile a different shader. Verify
+    // the texture bindings Babylon actually emitted on both sides of each switch.
+    const expected = streetSamplers.get(name)
+    if (expected) for (const sampler of streetBindings)
+      if (Object.hasOwn(shaderProcessingContext.availableTextures, sampler) !== expected.includes(sampler))
+        throw Error('Unexpected ' + sampler + ' binding in ' + name)
+    // Link both entry points in one validation operation. A successful
+    // pipeline guarantees both modules are valid. Chromium sometimes
+    // leaves getCompilationInfo() pending even on small, valid modules.
+    // Use the final expanded declarations. Conditional geometry and merged
+    // varyings make the original source an unreliable description of a pass.
+    const attributes = []
+    let arrayStride = 0
+    const locations = (source, type) => source.split('struct ' + type + ' {')[1].split('}')[0]
+    const nativeInput = /@location\((\d+)\)\s+\w+\s*:\s*(f32|vec[234])(?:f|<f32>)?,/g
+    for (const [, location, type] of locations(sources.vertex,'VertexInputs').matchAll(nativeInput)) {
+      const n = type === 'f32' ? 1 : Number(type.at(-1))
+      attributes.push({ shaderLocation: Number(location), offset: arrayStride, format: n === 1 ? 'float32' : 'float32x' + n })
+      arrayStride += 4 * n
+    }
+    if (attributes.length !== shaderProcessingContext.orderedAttributes.length) throw Error('Unaccounted vertex input')
+    const buffers = arrayStride ? [{ arrayStride, attributes }] : []
+    const outputs = locations(sources.fragment,'FragmentOutputs').matchAll(/@location\((\d+)\)/g)
+    const count = Math.max(0, ...Array.from(outputs, m => Number(m[1]))) + 1
+    if (count !== attachments) throw Error('Incomplete surface attachments')
+    const targets = Array.from({ length: count }, (_, i) => ({ format: attachments === 4 && !i ? 'rgba16float' : 'rgba8unorm' }))
+    phase('pipeline creation')
+    await device.createRenderPipelineAsync({
+      label: name, layout: 'auto',
+      vertex: { ...stages.vertexStage, buffers }, fragment: { ...stages.fragmentStage, targets },
+      depthStencil: sources.fragment.includes('@builtin(frag_depth)')
+        ? { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' } : undefined,
+    })
+    return { attributes: attributes.length, targets: count }
   }
+
+  const results = []
+  for (const [name, { vertexSource, fragmentSource, attachments }, ...flags] of jobs.slice(first, first + size)) {
+    let wrapper
+    console.debug('WebGPU probe ' + name)
+    const result = { name }
+    phase('open validation scope')
+    device.pushErrorScope('validation')
+    try {
+      phase('prepare wrapper')
+      wrapper = new EffectWrapper({
+        name, engine, shaderLanguage: ShaderLanguage.WGSL, vertexShader: vertexSource, fragmentShader: fragmentSource,
+        defines: flags.map(flag => '#define ' + flag),
+      })
+      Object.assign(result, await link(name, wrapper.effect, attachments))
+    } catch (error) {
+      result.error = String(error)
+    } finally {
+      try {
+        phase('pop validation scope')
+        const validation = await device.popErrorScope()
+        if (validation) result.error ??= validation.message
+      } finally {
+        phase('dispose wrapper')
+        wrapper?.dispose()
+      }
+    }
+    results.push(result)
+  }
+  return { names: jobs.map(([name]) => name), results }
 }
-const lit = (await server.ssrLoadModule(L + 'ground.ts')).ground(await server.ssrLoadModule('/src/sandbox/land/ground.ts'))
-const { rubbleShader, shadeShader } = await server.ssrLoadModule('/src/sandbox/land/rubble.glsl.ts')
-const water = await server.ssrLoadModule('/src/sandbox/ocean/surface.ts')
-const rock = (await server.ssrLoadModule(L + 'stones.ts')).stones(rubbleShader)
-// What the renderer does to a material before it compiles it.
-const modern = (s, defines) =>
-  v3(defines.map((d) => `#define ${d}\n`).join('') + 'precision highp float;\nprecision highp int;\nprecision highp sampler3D;\nlayout(location=0) out vec4 glFragColor;\n' + s.replace(/\bvarying\b/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace(/texture2D/g, 'texture'))
-const planted = (s, variant = 'TILED') => modern(s.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out'), [variant, bend().replace('#define ', '')]).replace('layout(location=0) out vec4 glFragColor;\n', '')
-const v3 = (s) => '#version 300 es\n' + s
-const jobs = [
-  ['rain on water', 1, modern(water.fragmentSource, [])],
-  ['surface weather vertex', 0, v3(weatherVertex.replace(/\bvarying\b/g, 'out'))],
-  ['surface weather fragment', 1, v3(soakShader.trimStart())],
-  ['drifts vertex', 0, v3(drifts.vertexSource.replace(/attribute/g, 'in').replace(/varying/g, 'out'))],
-  ['drifts fragment', 1, v3(drifts.fragmentSource.replace(/varying/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace('precision highp int;', 'precision highp int;\nlayout(location=0) out vec4 glFragColor;'))],
-  ['tiled terrain vertex', 0, planted(lit.vertexSource)],
-  ['contact terrain vertex', 0, planted(lit.vertexSource, 'CONTACT_GROUND')],
-  ['grounded stone vertex', 0, planted(rock.vertexSource, 'DRAWN_GROUND')],
-  ['grounded stone shade vertex', 0, planted(shadeShader.vertexSource, 'DRAWN_GROUND')],
-  ['ground of mountains', 1, modern(lit.fragmentSource, ['TILED', 'WOODLAND'])],
-  ['ground of ice', 1, modern(lit.fragmentSource, ['TILED', 'GLACIAL', 'GRADED_SITE'])],
-  ...low.flatMap(([name, s]) => [[name + ' vertex', 0, planted(s.vertexSource)], [name + ' fragment', 1, modern(s.fragmentSource, ['TILED'])]]),
-  ['grass vertex', 0, planted(lawn.bladeVertex)],
-  ['litter vertex', 0, planted(lawn.stillVertex)],
-  ...[false, true].flatMap((t) => [
-    ['grass fragment ' + t, 1, modern(lawn.bladeFragment(t), ['TILED'])],
-    ['litter fragment ' + t, 1, modern(lawn.stillFragment(t), ['TILED'])],
-  ]),
-  ...Object.entries({ ...snow, ...rain, ...passes }).filter(([, s]) => typeof s === 'string' && /void main/.test(s)).map(([k, s]) => [k, 1, v3(s.trimStart())]),
-]
-await server.close()
-const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER, args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
-const page = await browser.newPage()
-const found = await page.evaluate((jobs) => {
-  const gl = document.createElement('canvas').getContext('webgl2')
-  const made = {}
-  const r = jobs.map(([name, kind, source]) => {
-    const s = gl.createShader(kind ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER)
-    gl.shaderSource(s, source); gl.compileShader(s); made[name] = s
-    const ok = gl.getShaderParameter(s, gl.COMPILE_STATUS), log = ok ? '' : gl.getShaderInfoLog(s)
-    const lines = source.split('\n')
-    return [name, ok, log, [...log.matchAll(/ERROR: 0:(\d+)/g)].slice(0, 5).map((m) => m[1] + ': ' + lines[m[1] - 1])]
-  })
-  for (const key of Object.keys(made).filter((name) => name.endsWith(' vertex'))) {
-    const name = key.slice(0, -7)
-    if (!made[name + ' fragment']) continue
-    const p = gl.createProgram(); gl.attachShader(p, made[key]); gl.attachShader(p, made[name + ' fragment']); gl.linkProgram(p)
-    r.push([name + ' link', gl.getProgramParameter(p, gl.LINK_STATUS), gl.getProgramInfoLog(p), []])
+
+// Start a fresh software GPU process, device and pair of compiler heaps
+// every six links. Each job runs once, still under one sweep deadline.
+const size = softwareWebGPU ? 6 : Number.MAX_SAFE_INTEGER
+const streetsOnly = process.argv.includes('--streets')
+const deadline = performance.now() + (softwareWebGPU ? 480000 : 180000)
+let manifest, first = 0
+do {
+  const timeout = deadline - performance.now()
+  assert.ok(timeout > 0, 'Shader sweep deadline exceeded')
+  const { names, results } = await withGPU(sweep, { first, size, streetsOnly }, { timeout, stallMs: 120000 })
+  manifest ??= names
+  assert.deepEqual(names, manifest, 'Shader list changed between batches')
+  assert.ok(names.length >= (streetsOnly ? 32 : 70) && new Set(names).size === names.length, 'Missing or duplicate shader jobs')
+  assert.deepEqual(results.map(r => r.name), names.slice(first, first + size), 'Incomplete shader batch')
+  for (const { name, attributes, targets, error } of results) {
+    if (error) {
+      console.error('FAIL', name, error)
+      process.exitCode = 1
+    } else console.log('ok', name, attributes, 'attributes', targets, 'outputs')
   }
-  return r
-}, jobs)
-for (const [name, ok, log, lines] of found) console.log(ok ? 'ok   ' + name : 'FAIL ' + name + '\n' + log + '\n' + lines.join('\n'))
-await browser.close()
-process.exit(found.every((f) => f[1]) ? 0 : 1)
+  first += results.length
+} while (first < manifest.length)

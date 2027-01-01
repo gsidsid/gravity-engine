@@ -13,6 +13,7 @@ export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 export const kinds = ['projection', 'camera']
 export const budgets = { projection: 2000, camera: 3000 }
 export const clients = ['index.html', 'client.ts', 'projection.ts', 'camera.ts', 'zero.ts']
+export const gpuModules = ['device.ts', 'surfaces.ts', 'uniforms.ts', 'vertices.ts', 'warmup.ts']
 export const modules = ['views.ts', 'library.ts', 'glb.ts', 'space.ts', 'basis.ts']
 export const pins = JSON.parse(readFileSync(join(web, 'content/presentation.json')))
 const templates = Object.fromEntries(
@@ -30,12 +31,14 @@ export function sources() {
       (f) => 'tools/iteration/browser/' + f,
     ),
     ...modules.map((f) => 'apps/web/src/presentation/' + f),
+    ...gpuModules.map((f) => 'apps/web/src/gpu/' + f),
     'apps/web/content/presentation.json',
     'apps/web/content/assets.schema.json',
     'apps/web/package.json',
     'apps/web/package-lock.json',
     'apps/web/public/relay.glb',
     'apps/web/scripts/assets.mjs',
+    'apps/web/scripts/gpu-observer.mjs',
     'apps/web/scripts/content/catalog.mjs',
     'apps/web/scripts/content/import.mjs',
     'examples/assets/relay.json',

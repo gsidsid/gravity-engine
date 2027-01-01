@@ -1,13 +1,24 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { markSections, passTimer, passSummary, sections } from '../scripts/flight-passes.mjs'
+import { createRequire } from 'node:module'
+import { flightSource } from '../scripts/raysynapse.ts'
+import { markNativeSections, markSections, passTimer, passSummary, sections } from '../scripts/flight-passes.mjs'
 
 test('the build-only pass markers match this pipeline', () => {
   const code = readFileSync(new URL('../src/sandbox/light/pipeline.ts', import.meta.url), 'utf8')
   assert(!code.includes('__flightPass'))
   const output = markSections(code)
-  assert.equal(output.match(/__flightPass/g)?.length, 6)
+  const sdk = createRequire(import.meta.url).resolve('raysynapse/dist/raysynapse.js')
+  const port = flightSource('raysynapse.js', readFileSync(sdk, 'utf8'))
+  const native = markNativeSections(port)
+  assert.equal(output.match(/__flightPass/g)?.length, 8)
+  assert.equal(native.match(/__flightPass/g)?.length, 2)
+  assert.ok(output.indexOf('__flightPass?.("paths")') < output.indexOf('this.paths.run('))
+  assert.ok(output.indexOf('__flightPass?.("shade")') > output.indexOf('}, this.extra)'))
+  assert.ok(output.indexOf('__flightPass?.("resolve")') < output.indexOf('this.ray.publish('))
+  assert.match(native, /"Bloom pyramid"\)globalThis\.__flightPass\?\.\("glare",b\);c=b\.beginComputePass/)
+  assert.match(native, /"Output"\)globalThis\.__flightPass\?\.\("film",d\)/)
   assert.throws(() => markSections(code.replace('order.begin()', '')), /prepare/)
 })
 
@@ -68,8 +79,7 @@ test('a skipped stage does not inherit the next measurement', () => {
     frames.push(frame)
   }
   const stats = passSummary(frames)
-  assert.equal(stats.gather.measured, 0)
-  assert.equal(stats.trace.measured, 0)
+  assert.equal(stats.paths.measured, 0)
   assert.equal(stats.shade.measured, 1)
   assert.equal(stats.opaque.measured, 1)
   assert.equal(stats.update.measured, 1)

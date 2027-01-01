@@ -1,8 +1,6 @@
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { faces, translated } from './bounds.ts'
 
@@ -10,8 +8,6 @@ type Face = {
   count: number
   generation: number
   indices?: DataBuffer
-  vao?: WebGLVertexArrayObject
-  program?: Effect
 }
 const width = 96 // 32 consecutive triangles
 const margin = 96 // metres of probe travel before reclassifying pages
@@ -27,9 +23,6 @@ export function terrain(source: AbstractMesh) {
   const sub = mesh.subMeshes?.[0],
     material = mesh.material
   if (
-    !(engine instanceof ThinEngine) ||
-    engine.version !== 2 ||
-    !engine.getCaps().vertexArrayObject ||
     !sub ||
     mesh.subMeshes.length !== 1 ||
     sub.indexStart ||
@@ -111,22 +104,22 @@ export function terrain(source: AbstractMesh) {
     slot.generation = generation
     slot.count = n
     if (!n || n === src.length) return
-    const payload = packed.subarray(0, n)
-    if (slot.indices) engine.updateDynamicIndexBuffer(slot.indices, payload)
-    else slot.indices = engine.createIndexBuffer(payload, true)
+    // Queue writes precede submission of all six faces. Each face needs
+    // distinct storage even when it reuses the same CPU scratch array.
+    if (slot.indices) engine.updateDynamicIndexBuffer(slot.indices, packed.subarray(0, n))
+    else slot.indices = engine.createIndexBuffer(packed, true, 'Reflected terrain face ' + face)
   }
   function restore() {
     if (!active) return
     active = undefined
     sub.indexCount = src.length
   }
-  // Restored WebGL contexts cannot delete handles from the previous
-  // context. Recreate each index buffer and VAO on its next draw.
+  // Rebuild the visible index lists when the device is replaced.
   function reset() {
     restore()
     for (const slot of slots) {
       slot.generation = 0
-      slot.indices = slot.vao = slot.program = undefined
+      slot.indices = undefined
     }
   }
   const restored = engine.onContextRestoredObservable.add(reset)
@@ -137,16 +130,7 @@ export function terrain(source: AbstractMesh) {
       restore()
       return
     }
-    if (!active.vao || active.program !== effect) {
-      if (active.vao) engine.releaseVertexArrayObject(active.vao)
-      active.program = effect
-      active.vao = engine.recordVertexArrayObject(
-        mesh.geometry!.getVertexBuffers()!,
-        active.indices,
-        effect,
-      )
-    }
-    engine.bindVertexArrayObject(active.vao, active.indices)
+    engine.bindBuffers(mesh.geometry!.getVertexBuffers()!, active.indices, effect)
   })
   return {
     draw(face: number, origin: Vector3) {
@@ -196,8 +180,6 @@ export function terrain(source: AbstractMesh) {
       restored.remove()
       binding.remove()
       for (const slot of slots) {
-        if (slot.vao) engine.releaseVertexArrayObject(slot.vao)
-        // DataBuffer (unlike VertexBuffer) is reference-counted by ThinEngine.
         if (slot.indices) engine._releaseBuffer(slot.indices)
       }
       reset()

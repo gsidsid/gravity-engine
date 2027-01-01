@@ -97,8 +97,7 @@ export type Shop=ReturnType<typeof shop>
 
 // The two cable ducts are spliced by the adjacent instance. Use
 // smooth normals around a real bore, with no hidden circumferential caps.
-export function serviceTube(g:Works,y:number,z:number,m:Coating,curve?:Bend){
-  const n=14
+export function serviceTube(g:Works,y:number,z:number,m:Coating,curve?:Bend,n=14){
   const rim=(j:number):V=>[0,Math.cos(2*Math.PI*j/n),Math.sin(2*Math.PI*j/n)]
   for(let j=0;j<n;j++){
     const a=rim(j),b=rim((j+1)%n)

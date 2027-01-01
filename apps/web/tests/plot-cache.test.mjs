@@ -3,10 +3,11 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { parkedCraft, plotCache } from '../src/sandbox/renderer/plotCache.ts'
-import { bladeBytes, span, steps, survey, vertexBytes } from '../src/sandbox/genesis/pasture.ts'
+import { bladeBytes, span, steps, longest, vertexBytes } from '../src/sandbox/genesis/pasture.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -78,7 +79,7 @@ function meadow(t) {
     vertices: Float32Array.from(Array(4).fill([0, .47, .03, 288]).flat()),
   }
   const common = { defines: [], uniforms: [], samplers: [] }
-  const grass = lawn(root, data, new Float32Array(16), common, texture, 128, texture, true)
+  const grass = lawn(root, data, new Float32Array(16), common, texture, new Vector3(0, 0, 128), texture)
   let disposed = false
   const dispose = () => { if (!disposed) grass.dispose(); disposed = true }
   t.after(() => {
@@ -97,11 +98,10 @@ function meadow(t) {
     if (order) {
       const count = draw ? 1 : 0
       const blades = new Uint8Array(bladeBytes * count).fill(255)
-      const plot = { id: order.id, level: order.level ?? 0, count, blades: blades.buffer,
-        ranks: new Uint32Array(33).fill(count), sight: { minimum: .0003, counts: new Uint32Array(64).fill(count) } }
+      const plot = { id: order.id, level: order.level ?? order.ring, count, blades: blades.buffer,
+        ranks: new Uint32Array(33).fill(count),
+        sight: { minimum: .0003, counts: new Uint32Array(65).fill(count), tallest: longest, thin: 0 } }
       worker.onmessage({ data: { plot, ms: 1 } })
-    } else if (task.survey) {
-      worker.onmessage({ data: { chart: survey(task.survey), ms: 1 } })
     } else {
       worker.onmessage({ data: { strewn: { id: task.strew.id, indices: new Uint16Array() }, ms: 1 } })
     }

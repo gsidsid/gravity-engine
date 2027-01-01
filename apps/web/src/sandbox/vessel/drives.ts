@@ -1,4 +1,5 @@
-import { type HullShape, profile, mix, ramp } from './shape'
+import { type HullShape, mix, ramp } from './shape'
+import { nacelle, nacelleOffset } from './nacelle.ts'
 import { type Skin, skin, pressure, region, outward, trace } from './skin'
 import { flightPaint as p } from './finish'
 import { type Shell, type V, add, mul, roll, tau, pi, along, type Coating } from './geometry'
@@ -76,31 +77,8 @@ function nozzle(g: Shell, at: V, r: number) {
   }
 }
 
-const shroud = profile([
-  { x: -10.035, center: 0, width: 3.079, height: 3.107, curvature: 2 },
-  { x: -9.42, center: 0, width: 3.569, height: 3.35, curvature: 2.082 },
-  { x: -9.045, center: 0, width: 3.846, height: 3.507, curvature: 2.137 },
-  { x: -7.388, center: 0.017, width: 4.2, height: 3.951, curvature: 2.327 },
-  { x: -5.73, center: 0.017, width: 4.011, height: 3.816, curvature: 2.45 },
-  { x: -3.876, center: 0.056, width: 3.544, height: 3.38, curvature: 2.32 },
-  { x: -1.49, center: 0.103, width: 2.788, height: 2.72, curvature: 2.083 },
-  { x: 1.647, center: 0.097, width: 2.164, height: 1.749, curvature: 2.27 },
-  { x: 4.365, center: 0.088, width: 1.357, height: 1.371, curvature: 2.46 },
-  { x: 6.317, center: 0.114, width: 0.81, height: 0.749, curvature: 2.343 },
-])
-
 function shoulder(g: Shell, s: number, shape: HullShape) {
-  const body = pressure(
-    (x) => {
-      const b = shroud(x)
-      const taper = ramp(-5.119, -1.93, x)
-      b.width *= 1 + (shape.fairingWidth - 1) * taper
-      b.height *= 1 + (shape.crown - 1) * taper
-      return b
-    },
-    s,
-    (x) => 4.55 - 0.137 * ramp(-8.554, -5.616, x) - 2.957 * ramp(-5.316, 7.843, x),
-  )
+  const body = pressure((x) => nacelle(shape, x), s, nacelleOffset)
   const az = [-pi * 0.5, -0.711, 0.121, 0.478, 0.842, 1.238, 1.43, 1.746, 2.121, 2.562, pi, pi * 1.5]
   for (let i = 1; i < az.length; i++) {
     const a = az[i - 1],
@@ -195,7 +173,7 @@ function shoulder(g: Shell, s: number, shape: HullShape) {
     if (i === 5) {
       skin(g, p.graphite, region(sash, [0.062, 0.939, 0.217, 0.735]), n, 11, 3, { depth: 0.064 })
       trace(g, p.steel, (u) => sash(mix(0.083, 0.916, u), 0.241, 0.079), 0.019, 13)
-      trace(g, p.lamp, (u) => sash(mix(0.244, 0.576, u), 0.426, 0.079), 0.024, 8)
+      trace(g, p.lamp, (u) => sash(mix(0.244, 0.576, u), 0.426, 0.079), 0.024, 8, 6, 'exposed')
     }
     piece(paint(i === 5 ? p.graphite : p.ice), 0.827, 3.121, 7)
     piece(paint(p.tile), 3.121, 6.317, 9)

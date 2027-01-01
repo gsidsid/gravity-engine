@@ -1,8 +1,8 @@
 import { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Constants } from '@babylonjs/core/Engines/constants'
+import { overlay } from '../renderer/overlay.ts'
+import { warningOptics } from '../port/optics.wgsl.ts'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { type Motion, type Yard, type Pose } from '../port/fabrication'
 import { metal, captive, formedTube, milled } from '../port/metalwork'
@@ -144,56 +144,10 @@ export function signalOptics(scene:Scene,root:TransformNode) {
   mesh.setVerticesData('position',p)
   mesh.setVerticesData('uv',uv)
   mesh.setIndices(ix)
-  const group=new ShaderMaterial('Lockout • forward scatter',scene,{
-    vertexSource: `
-      precision highp float;
-      attribute vec3 position;
-      attribute vec2 uv;
-      uniform mat4 worldView,projection;
-      uniform vec4 bearing,beam;
-      varying vec2 q;
-      varying vec3 energy;
-      void main(){
-        vec2 d=bearing.xy;
-        if(position.z>0.)d=-d;
-        if(position.x*position.z<0.)d=vec2(-d.y,d.x);
-        vec3 axis=mat3(worldView)*vec3(d.x,0.,d.y);
-        vec2 a=position.xz*beam.xy;
-        vec3 bulb=(worldView*vec4(a.x,0.,a.y,1.)).xyz+axis*.51*bearing.z;
-        float range=max(1.,length(bulb));
-        float alignment=max(.0,dot(normalize(axis),-bulb/range));
-        float lens=pow(alignment,39.);
-        float haze=exp(-range*beam.w);
-        float i=position.y;
-        bool lamp=i<.5;
-        float offset=lamp?0.:.61*(exp(.132*i)-1.);
-        float cone=.293+offset*.132;
-        float footprint=max(.314*bearing.z,.0032*range);
-        float radius=lamp?footprint*9.:cone*2.35*bearing.z;
-        float scatter=.54/(1.+.007*offset*offset);
-        float flux=lamp?.43+1.62*alignment+3.9*lens:scatter*(.51+1.27*lens);
-        energy=vec3(flux*haze*bearing.w,float(lamp),lens);
-        q=uv;
-        vec3 at=bulb+offset*axis*bearing.z;
-        at.xy+=uv*radius;
-        gl_Position=projection*vec4(at,1.);
-      }`,
-    fragmentSource: `
-      precision highp float;
-      varying vec2 q;
-      varying vec3 energy;
-      void main(){
-        float r2=dot(q,q);
-        float halo=exp(-5.2*r2)*.21;
-        float spike=exp(-abs(q.y)*72.-abs(q.x)*3.6)*energy.z;
-        float lens=halo+spike+1.32*exp(-42.*r2)+2.8*exp(-126.*r2);
-        float strength=mix(exp(-6.18*r2)*.34,lens,energy.y)*energy.x;
-        gl_FragColor=vec4(vec3(1.,.095,.018)*strength,1.);
-      }`
-  },{attributes:['position','uv'],uniforms:['worldView','projection','bearing','beam'],needAlphaBlending:true})
-  group.alphaMode=Constants.ALPHA_ONEONE
-  group.backFaceCulling=false
-  group.disableDepthWrite=true
+  const group = overlay('Lockout • forward scatter', scene, warningOptics, {
+    attributes: ['position', 'uv'],
+    uniforms: ['worldView', 'projection', 'bearing', 'beam'],
+  })
   mesh.material=group
   return {
     update(sample:ReturnType<typeof access>){

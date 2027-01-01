@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { rubbleShader, shadeShader } from './rubble.glsl.ts'
-import { stones } from '../light/stones.ts'
+import { rubbleShader, shadeShader } from './rubble.wgsl.ts'
 import { cell, quads } from './tile.ts'
 import { least, offSite, row, side, smallest, split, stride, top, unpackRubble } from './rubble.ts'
 
@@ -109,11 +108,9 @@ test('no stone lies on the port', () => {
 test('stones and their shade bend down with far ground', () => {
   // The ground is drawn lower the farther it is from the ship, 5 m at 8 km.
   for (const { vertexSource } of [rubbleShader, shadeShader]) {
-    assert.match(vertexSource, /s\.sunk=vec3\(0\.,fall\(\(world\*vec4\(s\.foot,1\.\)\)\.xyz\),0\.\)/)
-    const drawn = [...vertexSource.matchAll(/worldViewProjection\*vec4\(([^)]*),1\.\)/g)].map(
-      (m) => m[1],
-    )
-    assert.deepEqual(drawn, ['p-s.sunk'])
+    assert.match(vertexSource, /fall\(\(uniforms.world\*vec4f\(s.foot,1.\)\).xz\)/)
+    assert.match(vertexSource, /worldViewProjection\*vec4f\(p - s.sunk,1.\)/)
+    assert.match(vertexSource, /dot\(world,world\)\*uniforms.curvature/)
   }
 })
 
@@ -124,7 +121,8 @@ test('a tile of stones never reaches over two ground tiles', () => {
 })
 
 test('the light stage takes over the stones', () => {
-  const lit = stones(rubbleShader).fragmentSource
-  assert.match(lit, /lumenSurface\(/)
-  assert.doesNotMatch(lit, /gl_FragColor=vec4\(haze/)
+  const lit = rubbleShader.fragmentSource
+  for (const target of [0,1,2,3]) assert.ok(lit.includes('fragmentOutputs.fragData' + target))
+  assert.ok(lit.includes('leafSurface(n,pigment'))
+  assert.doesNotMatch(lit, /haze\(/)
 })

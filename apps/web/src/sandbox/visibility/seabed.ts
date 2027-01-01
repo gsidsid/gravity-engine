@@ -131,12 +131,16 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
       sea[1] || sea[2] || sea[4] || sea[6] || sea[8] || sea[9] ||
       !(Math.abs(land[12] + x) + Math.abs(land[14] + z) + Math.abs(land[13] + level - sea[13]) < .05)) return 0
     const p = scene.getProjectionMatrix().m, eye = camera.globalPosition, up = eye.y - sea[13]
+    // Right-handed WebGPU perspective maps positive eye distance d to
+    // -p[10] + p[14] / d in [0,1]. The depth slope and physical near
+    // distance differ for a finite far plane.
+    const slope = -p[14], near = p[14] / p[10]
     // The chase camera can pass 400 m while the ship is still below
     // it. Keep testing the measured inner square until the high coast
     // takes over. The actual depth reserve below limits every tile.
     if (!(up > 20 && (high || wide || up < 1200) && p[11] === -1 && !p[15] && !p[2] && !p[3] && !p[6] && !p[7] &&
       p[0] > .5 && p[5] > .5 && p[10] <= -1 &&
-      -p[14] >= (wide ? 2 : .2) && -p[14] < (wide ? 4 : 2) && Math.abs(p[8]) + Math.abs(p[9]) < .1)) return 0
+      slope >= (wide ? 1 : .1) && slope < (wide ? 2 : 1) && Math.abs(p[8]) + Math.abs(p[9]) < .1)) return 0
     if (high || wide) {
       if (land[0] !== 1 || land[5] !== 1 || land[10] !== 1 ||
         land[1] || land[2] || land[4] || land[6] || land[8] || land[9] ||
@@ -146,7 +150,7 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
       coast.x = x
       coast.z = z
       coast.surface = sea[13]
-      coast.near = -.5 * p[14]
+      coast.near = slope
       coast.ceiling = level - depth
       // Outside the atlas the positive-datum fallback is deep only
       // if the entire bathymetric survey also lies inside it.
@@ -214,7 +218,6 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
       // Even the farthest corner of the jittered near plane must stay
       // above every crest. Account for a tilted camera and a wide lens.
       if (p[1] !== 0 || p[4] !== 0 || p[12] !== 0 || p[13] !== 0) return 0
-      const near = -p[14] / (1 - p[10])
       const reach = near * Math.hypot(1, (1 + Math.abs(p[8])) / p[0], (1 + Math.abs(p[9])) / p[5])
       const crest = trough + (both ? 0 : 17.5) + 3.12 * 1.5
       if (!(up - crest > reach + .05)) return 0
@@ -231,7 +234,7 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
     eyeX = eye.x
     eyeY = eye.y
     eyeZ = eye.z
-    margin = 2e-6 * (eyeY - floor) / -p[14]
+    margin = 1e-6 * (eyeY - floor) / slope
     return inside
   }
 

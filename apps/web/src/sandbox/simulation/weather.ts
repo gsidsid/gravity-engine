@@ -25,6 +25,22 @@ export function transport(theme:Theme|'globe',seconds:number,wind:readonly numbe
 export type Local={dust_kg_m3:number,
   /** Share of the ground under snow that stays. */
   lying:number}
+
+/** Extent of the rain-bearing volume, in metres above the reference sphere.
+ * The high ice veil and detached middle bank do not supply surface rain. */
+export const cloudDepth = (base: number, top: number) => Math.min(8000, Math.max(300, top - base))
+
+/** A chase camera may have cleared the crest while the hull is still wet.
+ * Only fade the last few metres here. The atmosphere models the actual
+ * precipitation profile. Surface grains settle much closer to the bed. */
+export function falloutAt(altitude: number, clearance: number, base = 1200, top = base + 1800) {
+  const crest = Math.min(top, base + cloudDepth(base, top))
+  const falling = ease(0, 85, crest - altitude)
+  // Measured airborne dust includes suspended fines. They rise well
+  // above the saltating sand and windblown surface snow.
+  return { falling, blown: falling * (1 - ease(18, 95, clearance)), suspended: falling * (1 - ease(120, 480, clearance)) }
+}
+
 /** Rain, snow and what the wind lifts, 0 to 1 each. The older worlds have no
  * `local` and go by their theme. */
 export function hydrometeors(theme:Theme,temperatureK:number,precipitation:number,wind:readonly number[],local?:Local){

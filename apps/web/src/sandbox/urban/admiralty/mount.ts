@@ -3,15 +3,16 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Eye } from '../../metropolis/intercity'
 import type { Streets } from '../batches'
 import type { Lamp } from '../../port/kit'
+import { grain } from '../../view/detail'
+import { terminalLibrary } from '../../../raysynapse/terminal.ts'
 import { union } from '../../citykit/harbours/plan'
 import { undercity } from './undercity'
 import { span } from './transfer'
 import { drawSection, harbourLots, type Section } from './drawing'
+import { terminalLevel, type TerminalLevel } from './detail'
 import { guideLights } from './optics'
 import type { Gate } from './survey'
 import foundations from './foundations.json' with { type: 'json' }
-
-type Level = 0 | 1 | 2
 
 /** The terminal is a single operation, but independent jobs stream its
  * concourses, tower and underside. Flying under the plate never orders
@@ -20,6 +21,7 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
   const [x, z, y, rise, c, s] = site
   const { wings } = foundations[theme]
   const guides = guideLights(root, site)
+  const library = terminalLibrary(root, theme)
   const jobs: ((eye: Eye) => void)[] = []
   function part(
     section: Section, a: number, b: number, floor: number, u: number, v: number, lo: number, hi: number, fx=0, fz=0
@@ -27,37 +29,54 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
     const wx=x+c*a+s*b, wz=z-s*a+c*b
     const base=y+floor
     const cx=wx+c*fx+s*fz, cz=wz-s*fx+c*fz
-    const key='Terminal '+(typeof section==='number'?'transfer '+section:
-      typeof section==='object'?'harbour '+section.harbour:section)
+    const name=typeof section==='number'?'transfer '+section:
+      typeof section==='object'?'harbour '+section.harbour:section
+    const key='Terminal '+name
     const record=(lamps:Lamp[])=>guides.record(lamps,a,b,floor,section==='apron')
     const distant=streets.part(key,function* (g){
       yield* drawSection(g,{section,theme,level:0,rise})
       record(g.lamps)
     })
+    distant.approach=library?.(name)
     if(section==='command'||section==='apron'){
       distant.early={section,theme}
       distant.record=record
     }
     const radius=Math.hypot(u,v,(hi-lo)*.5)
-    const get=(level:Level)=>{
+    const get=(level:TerminalLevel)=>{
       const drawing={section,theme,level,rise}
       const model=streets.part(key+'/'+level,g=>drawSection(g,drawing),level===2)
       model.drawing??=drawing
       return model
     }
+    let level: TerminalLevel = 0
+    const distance=(eye:Eye)=>{
+      const dx=eye.x-cx,dz=eye.z-cz,dy=eye.y-base
+      return Math.hypot(Math.max(0,Math.abs(dx*c-dz*s)-u),Math.max(0,Math.abs(dx*s+dz*c)-v),Math.max(0,dy-hi,lo-dy))
+    }
     jobs.push((eye)=>{
       if(!streets.visible(cx,base+(hi+lo)*.5,cz,radius))return
-      const dx=eye.x-cx,dz=eye.z-cz,dy=eye.y-base
-      const d=Math.hypot(Math.max(0,Math.abs(dx*c-dz*s)-u),Math.max(0,Math.abs(dx*s+dz*c)-v),Math.max(0,dy-hi,lo-dy))
-      if(d>49000)return
+      const d=distance(eye)
+      if(d>49000){level=0;return}
+      const next=terminalLevel(d,grain(),level)
+      level=0
       let model=distant
-      if(d<4750){
+      if(next){
         const medium=get(1)
-        if(streets.request(medium,d*.6-320))model=medium
-        if(d<378){
-          const full=get(2)
-          if(streets.request(full,d-133))model=full
+        if(streets.request(medium,d*.6-320)){
+          model=medium
+          level=1
         }
+        if(next===2){
+          const full=get(2)
+          if(streets.request(full,d-133)){
+            model=full
+            level=2
+          }
+        }
+      }else if(streets.terminalEye&&terminalLevel(distance(streets.terminalEye),grain(),0)){
+        const drawing={section,theme,level:1 as const,rise}
+        streets.reserveTerminal(key+'/1',drawing,g=>drawSection(g,drawing),d)
       }
       streets.stand(model,wx,base,wz,c,s)
     })

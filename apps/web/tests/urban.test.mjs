@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { decodeSite, obstacleAt, structures, urbanClearance } from '../src/sandbox/simulation/sites.ts'
 import { address, capitalBoxes, dimensions } from '../src/sandbox/urban/chart.ts'
-import { cells, draw, paint, tile, width } from '../src/sandbox/urban/daylight/plan.ts'
+import { cells, tile, width } from '../src/sandbox/urban/daylight/plan.ts'
+import { draw, paint } from './daylight-reference.ts'
 import { clearance } from '../src/sandbox/land/field.ts'
 import { offSite } from '../src/sandbox/land/rubble.ts'
 import { woodland } from '../src/sandbox/land/tile.ts'
@@ -136,7 +137,20 @@ test('commercial fronts, civic campuses and plants match rotated flight clearanc
       }
     }
   }
-  for (const word of [packed(172, 0, 0, 0), packed(118, 0, 180, 0), -1, 1.5]) {
+  // The new survey encodes nine short residential models after the
+  // commercial catalogue. They resolve to the existing home designs.
+  const variants = new Set()
+  for (let id = 172; id <= 180; id++) {
+    const capital = { ...emptyCity, wards: [street], frontage: [packed(id, 1, -29, 14)] }
+    const site = siteOf({ capital })
+    const [x,z,u,v,h,f,k,turn] = address(site.capital, 0)
+    assert.deepEqual([x,z,turn], [-29,14,1])
+    assert.ok(f >= 0 && f < 3 && k >= 0 && u>0 && v>0)
+    variants.add(f*4+k)
+    close(obstacleAt(site, ...local(x,z)),356+h)
+  }
+  assert.equal(variants.size, 9)
+  for (const word of [packed(181, 0, 0, 0), packed(118, 0, 180, 0), -1, 1.5]) {
     assert.throws(() => siteOf({ capital: { ...emptyCity, wards: [street], frontage: [word] } }), /Unsupported settlement chart/)
   }
 })

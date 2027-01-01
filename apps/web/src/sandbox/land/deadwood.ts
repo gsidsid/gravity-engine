@@ -1,20 +1,23 @@
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
-import { air, lighting } from './atmosphere.ts'
-import { curve, fall } from './curve.ts'
+import { fall } from './curve.ts'
+import { deadwoodSurface } from './deadwood.wgsl.ts'
 import { inFrame, misses } from '../genesis/order.ts'
 import { cameraEdges } from '../genesis/sight.ts'
 import { random, type LandData } from './field.ts'
 import { beds, harvest, row, variants, wetSurvey, type Bed, type Harvest } from './driftwood.ts'
-import { detailGLSL, detailMask, grain, seen } from '../view/detail.ts'
+import { fading, grain, reach, seen } from '../view/detail.ts'
+import { passingGround } from './motionDetail.ts'
+import { flightDetail } from '../renderer/motionDetail.ts'
 import { forms } from '../view/forms.ts'
 import { emptySeat, grain as channels, type Seat } from '../simulation/survey.ts'
 import { sameChart } from '../simulation/stations.ts'
-import { before, finish, splice, spliced, surface } from '../light/splice.ts'
 
 // Dead wood that stands and lies in still water: knees that swamp trees push
 // up for air, stumps, broken trunks and sunken logs. Water keeps it from
@@ -181,111 +184,6 @@ export function deadwood(kind: Kind, seed: number): Body {
   return out
 }
 
-const shader = {
-  vertexSource: `${lighting}${curve}${detailGLSL}
-attribute vec3 position,normal;
-attribute vec2 uv;
-// Where it stands and its turn, then its size and its place in the exposure map.
-attribute vec4 stand,site;
-attribute vec2 measure;
-attribute vec4 foot,tip;
-uniform float woodFrame,woodPixel;
-varying vec3 body,facing,ground_,seenFrom;
-varying vec2 grainAt;
-varying vec3 interval_;
-varying float own;
-void main(){
-  float c=cos(stand.w),s=sin(stand.w);
-  mat3 turn=mat3(c,0.,s,0.,1.,0.,-s,0.,c);
-  vec3 eye=cameraPosition-(world*vec4(stand.xyz,1.)).xyz;
-  float d=max(.0001,length(eye)),extent=abs(measure.x)*site.x;
-  float first=holds(extent,d,${forms.wood.forms[0].until}.),last=stays(extent,d);
-  if(measure.x<0.)last=min(last,stays(distance(foot.xyz,tip.xyz)*site.x,d));
-  float ready=max(1.-smoothstep(48.,96.,d),smoothstep(0.,12.,woodFrame-measure.y));
-  bool flat_=foot.w>0.;
-  interval_=flat_?vec3(first,last,1.):vec3(0.,first,0.);
-  if(interval_.x>=interval_.y){gl_Position=vec4(2.,2.,2.,1.);return;}
-  vec3 q;
-  if(flat_){
-    vec3 v=transpose(mat3(world))*(eye/d);
-    vec3 axis=turn*normalize(tip.xyz-foot.xyz),right=cross(v,axis);
-    if(dot(right,right)<.00001)right=cross(v,abs(v.y)<.9?vec3(0.,1.,0.):vec3(0.,0.,1.));
-    right=normalize(right);
-    float t=position.y,r=mix(foot.w,tip.w,t)*site.x,wide=max(r,max(.65*woodPixel,.52*detailGrain)*d);
-    q=turn*mix(foot.xyz,tip.xyz,t)*site.x;
-    // Seen end-on a trunk is a cap, not a zero-width line.
-    q+=wide*(position.x*right+(2.*t-1.)*abs(dot(axis,v))*cross(right,v));
-    interval_.y=mix(first,last,r/wide);
-    facing=normalize(v+1.4*position.x*right);
-    grainAt=vec2(position.x*r,t*distance(foot.xyz,tip.xyz));
-  }else{
-    q=turn*position*site.x;
-    facing=turn*normal;
-    grainAt=uv;
-  }
-  interval_.xy*=ready;
-  vec3 p=stand.xyz+q;
-  body=q;ground_=p;own=site.w;
-  illuminate(p,site.yz);
-  p.y-=fall((world*vec4(p,1.)).xyz);
-  seenFrom=cameraPosition-(world*vec4(p,1.)).xyz;
-  gl_Position=worldViewProjection*vec4(p,1.);
-}
-`,
-  fragmentSource: `${air}${detailMask}
-uniform sampler2D grit;
-varying vec3 body,facing,ground_,seenFrom;
-varying vec2 grainAt;
-varying vec3 interval_;
-varying float own;
-void main(){
-  float grain=detailThreshold(gl_FragCoord.xy);
-  if(grain<interval_.x||grain>=interval_.y)discard;
-  vec3 v=normalize(seenFrom),n=normalize(facing);
-  if(!gl_FrontFacing&&interval_.z<.5)n=-n;
-  // Fibres run along the stem, and cracks open between them as it dries.
-  bool end_=grainAt.x<-.5;
-  vec2 q=end_?body.xz*2.:grainAt;
-  vec4 spot=texture2D(grit,ground_.xz*.37+ground_.y*.23);
-  vec4 fibre=vec4(.5),wide=fibre,fine=fibre;
-  if(interval_.z<.5){
-    fibre=texture2D(grit,vec2(q.x*2.6,q.y*.31)+own);
-    wide=texture2D(grit,vec2(q.x*.7,q.y*.13)+own*3.1);
-    fine=texture2D(grit,vec2(q.x*11.,q.y*1.15)+own*5.3);
-  }
-  // Fine fibres only where they are wider than a pixel.
-  float close_=1.-smoothstep(3.,14.,length(seenFrom));
-  fibre=mix(fibre,.55*fibre+.45*fine,close_);
-  vec3 across=normalize(cross(vec3(0.,1.,.01),n)+1e-4);
-  n=normalize(n+across*((fibre.r-.5)*2.6+(wide.r-.5)*1.5)+vec3(0.,1.,0.)*(fibre.g-.5)*.35);
-  float crack=(1.-smoothstep(.3,.5,fibre.b))*(1.-smoothstep(.35,.62,wide.b));
-  vec3 tone=mix(vec3(.3,.27,.235),vec3(.52,.49,.45),sat(.5+1.3*(fibre.b-.5)+.8*(wide.b-.5)+.4*(own-.5)));
-  tone=mix(tone,vec3(.27,.2,.13),.6*smoothstep(.45,.65,spot.b));
-  tone*=(1.-.6*crack)*(1.+.9*close_*(fine.b-.5));
-  // Water has stood at different heights: black and wet at the foot, then a
-  // belt of algae, then grey dry wood. Moss takes what faces up.
-  float high=body.y+.12*(spot.b-.5)+.05*(fibre.b-.5);
-  float soaked=1.-smoothstep(.03,.11,high),belt=(1.-smoothstep(.16,.42,high))*(1.-soaked);
-  tone=mix(tone,vec3(.16,.17,.085)*(.7+.6*fibre.b),.7*belt);
-  float moss=smoothstep(.35,.8,facing.y+.9*(spot.b-.5))*(1.-soaked)*(1.-smoothstep(1.2,3.,high));
-  tone=mix(tone,mix(vec3(.17,.22,.07),vec3(.3,.36,.12),fibre.b),.85*moss);
-  tone*=1.-.55*soaked;
-  // Soaked fibres are dark and only a little smoother: no mirror.
-  float rough=mix(mix(.86,.95,moss),.68,soaked);
-  float beam=illumination.r,ao=illumination.g*(1.-.55*crack)*mix(.55,1.,smoothstep(-.1,.5,body.y));
-  vec3 color=tone*(vec3(.367,.429,.5)*ao*(.55+.45*n.y)+beamTint()*beam*1.36*max(0.,dot(n,sun)));
-  gl_FragColor=vec4(haze(color),1.);
-}
-`,
-}
-const lit = spliced(({ vertexSource, fragmentSource }) => ({
-  vertexSource,
-  fragmentSource: splice(fragmentSource, [
-    before('uniform sampler2D grit;', surface),
-    [finish, 'gN=n;gTone=natural(tone);gRough=rough;gSun=beam;gAo=sat(ao);grow();gl_FragColor=vec4(0.);'],
-  ]),
-}))
-
 const step = 18, margin = 24
 // Room for a change in any edge normal while reusing an instance list.
 const swing = 0.13
@@ -360,23 +258,58 @@ function woodSize(at: number[]) {
   return span
 }
 
+// Every survey uses the same sixteen shapes. Keep their immutable CPU data
+// independent of the scene, instance lists and GPU buffers.
+const templates: { shape: VertexData; form: Form }[] = []
+function template(i: number, v: number) {
+  const id = i * variants + v
+  if (templates[id]) return templates[id]
+  const kind = kinds[i]
+  const { at, uv, index, sticks } = deadwood(kind, 7919 * (i + 1) + 104729 * v)
+  const normals: number[] = []
+  VertexData.ComputeNormals(at, index, normals)
+  const shape = new VertexData()
+  shape.positions = Float32Array.from(at)
+  shape.normals = Float32Array.from(normals)
+  shape.uvs = Float32Array.from(uv)
+  shape.indices = index
+  const form = { size: woodSize(at), sticks, trunks: kind === 'log' ? 2 : kind === 'knees' ? sticks.length : 1 }
+  return templates[id] = { shape, form }
+}
+
 /** Keeps the dead wood around the camera. */
 export function* createDeadwood(
   root: TransformNode,
   data: LandData,
-  common: { defines: string[]; uniforms: string[]; samplers: string[] },
+  flags: readonly string[],
   grit: BaseTexture,
   coordinate: readonly [(v: number) => number, (v: number) => number],
-  traced: boolean,
   terrain?: { owner: TransformNode },
 ) {
   const scene = root.getScene()
-  const material = new ShaderMaterial('Dead wood', scene, traced ? lit(shader) : shader, {
-    ...common,
+  const threaded = !flightDetail(scene).preparing && typeof Worker !== 'undefined' && (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
+  let transfer: Seat | undefined
+  const areas = yield* beds(data, threaded ? (start, stop) => {
+    // The original survey stays under the craft. Copy only wet strips
+    // during setup to avoid a blocking 10 MB clone on the first draw.
+    const seat = data.seat!
+    transfer ??= emptySeat(seat.heights.length)
+    transfer.heights.set(seat.heights.subarray(start, stop), start)
+    transfer.cover.set(seat.cover!.subarray(start * channels, stop * channels), start * channels)
+  } : undefined)
+  const rolling = terrain && !data.port && !data.town && !data.districts?.length && !data.roads?.length
+  let prior = rolling && terrain.owner !== root ? standing.get(terrain.owner) : undefined
+  if (prior && !sameBeds(data, prior.data)) prior = undefined
+  if (!areas.length && !prior) return
+  const material = new ShaderMaterial('Dead wood', scene, deadwoodSurface, {
+    shaderLanguage: ShaderLanguage.WGSL,
+    defines: flags.filter(flag => flag === '#define WOODLAND'),
     attributes: ['position', 'normal', 'uv', 'stand', 'site', 'measure', 'foot', 'tip'],
-    uniforms: [...common.uniforms, 'detailGrain', 'woodPixel', 'woodFrame'],
-    samplers: [...common.samplers, 'grit'],
+    uniforms: ['world', 'worldViewProjection', 'cameraPosition', 'climateAir',
+      'moisture', 'curvature', 'detailGrain', 'woodPixel', 'woodFrame'],
+    samplers: ['exposure', 'grit'],
   })
+  surfaceMaterial(material, 'cutout')
   material.backFaceCulling = false
   material.setTexture('grit', grit)
   const build = (mesh: Mesh) => {
@@ -389,38 +322,16 @@ export function* createDeadwood(
     return drawing(mesh)
   }
   const near: ReturnType<typeof drawing>[] = [], formsAt: Form[] = []
-  const threaded = typeof Worker !== 'undefined' && (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
-  let transfer: Seat | undefined
-  const survey = beds(data, threaded ? (start, stop) => {
-    // The original survey stays under the craft. Copy only wet strips
-    // during setup to avoid a blocking 10 MB clone on the first draw.
-    const seat = data.seat!
-    transfer ??= emptySeat(seat.heights.length)
-    transfer.heights.set(seat.heights.subarray(start, stop), start)
-    transfer.cover.set(seat.cover!.subarray(start * channels, stop * channels), start * channels)
-  } : undefined)
-  let strip = survey.next()
   for (const [i, kind] of kinds.entries()) {
     for (let v = 0; v < variants; v++) {
       yield
-      if (!strip.done) strip = survey.next()
-      const mesh = new Mesh('Dead wood ' + kind + ' ' + v, scene),
-        shape = new VertexData(),
-        { at, uv, index, sticks } = deadwood(kind, 7919 * (i + 1) + 104729 * v)
-      const normals: number[] = []
-      VertexData.ComputeNormals(at, index, normals)
-      Object.assign(shape, { positions: at, normals, uvs: uv, indices: index })
+      const { shape, form } = template(i, v)
+      const mesh = new Mesh('Dead wood ' + kind + ' ' + v, scene)
       shape.applyToMesh(mesh)
       near.push(build(mesh))
-      formsAt.push({ size: woodSize(at), sticks, trunks: kind === 'log' ? 2 : kind === 'knees' ? sticks.length : 1 })
+      formsAt.push(form)
     }
   }
-  while (!strip.done) { yield; strip = survey.next() }
-  const areas = strip.value
-  const rolling = terrain && !data.port && !data.town && !data.districts?.length && !data.roads?.length
-  let prior = rolling && terrain.owner !== root ? standing.get(terrain.owner) : undefined
-  if (prior && !sameBeds(data, prior.data)) prior = undefined
-  if (!areas.length && !prior) return { material, update() {}, dispose() {} }
   yield
   // A single quad, instanced once for each visible length of wood.
   const flat = new Mesh('Distant dead wood', scene)
@@ -430,6 +341,9 @@ export function* createDeadwood(
   flat.setIndices([0, 1, 2, 2, 3, 0])
   const far = build(flat)
   const grow = harvest(data)
+  const passage = passingGround(data, 0)
+  // Match the largest possible scaled trunk and its twelve-frame reveal.
+  const tallest = 1.35 * Math.max(...formsAt.map(form => form.size))
   const available: Block[] = []
   const completed: Block[] = []
   const planes = new Float64Array(12)
@@ -528,15 +442,22 @@ export function* createDeadwood(
     worker?.terminate()
     worker = undefined
   }
+  function nearestFirst(x: number, z: number) {
+    const distance = (i: number) => (areas[i].x - x) ** 2 + (areas[i].z - z) ** 2
+    let n = 0
+    for (let j = cursor; j < work.length; j++) if (!drawn[work[j]]) work[n++] = work[j]
+    cursor = 0
+    work.length = n
+    work.sort((a, b) => distance(a) - distance(b))
+  }
   function start(x: number, z: number) {
     const packet = transfer
     transfer = undefined
     for (let i = 0; i < areas.length; i++) if (!drawn[i]) work.push(i)
-    if (!packet || !data.seat || work.length < 16) {
-      const d = (b: Bed) => (b.x - x) ** 2 + (b.z - z) ** 2
-      work.sort((a, b) => d(areas[a]) - d(areas[b]))
-      return
-    }
+    // On a fly-through, keep the sparse bed list. A full survey sort or
+    // a bulk background harvest is useful only when the ship stays here.
+    if (flightDetail(scene).preparing) return
+    if (!packet || !data.seat || work.length < 16) return nearestFirst(x, z)
     try {
       const lane = new Worker(new URL('./driftwood.worker.ts', import.meta.url), { type: 'module' })
       worker = lane
@@ -546,7 +467,10 @@ export function* createDeadwood(
         const frame = scene.getFrameId()
         for (const { i, plants } of batch) receive(work[i], plants, frame)
         received += batch.length
-        if (received === work.length) stop()
+        if (received === work.length) {
+          cursor = work.length
+          stop()
+        }
       }
       lane.onerror = stop
       lane.onmessageerror = stop
@@ -564,34 +488,87 @@ export function* createDeadwood(
       lane.postMessage({ data: habitat, beds, x, z }, [beds.buffer, packet.cover.buffer, packet.heights.buffer])
     } catch { stop() }
   }
-  function update(eye: { x: number; y?: number; z: number }) {
+  let passing = false, previous = 0
+  function update(eye: { x: number; y?: number; z: number }, velocity?: { x: number; y: number; z: number }) {
     if (closed) return
     const { x, z, y = 0 } = eye, frame = scene.getFrameId()
-    material.setFloat('detailGrain', grain()).setFloat('woodPixel', seen().pixel).setFloat('woodFrame', frame)
+    const pixel = seen().pixel
+    material.setFloat('detailGrain', grain()).setFloat('woodPixel', pixel).setFloat('woodFrame', frame)
     carry()
     if (!Number.isFinite(atX)) start(x, z)
-    const travelling = Math.hypot(x - atX, y - atY, z - atZ) >= margin || grain() !== lens
+    const { preparing } = flightDetail(scene)
+    if (preparing && worker) stop()
+    const now = cameraEdges(scene.activeCamera, planes)
+    const travelling = preparing !== previous || Math.hypot(x - atX, y - atY, z - atZ) >= margin ||
+      grain() !== lens || preparing > 0 && !inFrame({ edges }, { edges: now }, swing)
+    previous = preparing
+    passage.course(velocity)
+    const forecast = !worker && cursor < work.length && passage.move(x, y, z, now)
+    let next = -1, second = -1
     if (cursor < work.length && travelling) {
       // A fast craft never waits for the survey worker under its feet.
       // Above the beds, leave them to that worker until they're in reach.
+      const detail = {
+        height: tallest, pixel, fadeFrom: reach(tallest, fading.from), fadeEnd: reach(tallest),
+        rampMs: 12 * Math.min(50, scene.getEngine().getDeltaTime()), measured: { low: 0, high: 0 },
+      }
+      // The innermost 48 m never fade in. Even the fastest band keeps
+      // that disc plus a full movement margin until the list is rebuilt.
+      const contact = 96 - (margin / 2) * preparing
+      let nearest = detail.fadeEnd ** 2, spare = nearest
       for (let i = 0; i < areas.length; i++) {
         const bed = areas[i]
         if (drawn[i]) continue
         const dy = Math.max(0, bed.bottom - y - 0.1, y - bed.top)
         const dx = Math.max(0, Math.abs(bed.x - x) - bed.half)
         const dz = Math.max(0, Math.abs(bed.z - z) - bed.half)
-        if (dx * dx + dy * dy + dz * dz > 96 * 96) continue
-        receive(i, grow(bed), -12)
+        const distance = dx * dx + dy * dy + dz * dz
+        if (distance <= contact * contact) {
+          receive(i, grow(bed), -12)
+        } else if ((forecast || preparing) && distance < (preparing ? spare : nearest)) {
+          const side = 2 * bed.half
+          detail.measured.low = bed.bottom
+          detail.measured.high = bed.top
+          // Prefer beds whose centres enter the lens, including during
+          // a camera cut. The swept estimate can also nominate edge beds.
+          const central = preparing && (!now || !misses(now, bed.x - x, (bed.top + bed.bottom) / 2 - y,
+            bed.z - z, tallest + (bed.top - bed.bottom) / 2))
+          const rank = central ? 2 : forecast
+            ? passage.priority(bed.x / side - .5, bed.z / side - .5, side, tallest, tallest, detail.fadeEnd, detail)
+            : 0
+          if (!rank) continue
+          const score = rank === 2 ? distance : 4 * distance
+          if (score < nearest) {
+            spare = nearest
+            second = next
+            nearest = score
+            next = i
+          } else if (score < spare) {
+            spare = score
+            second = i
+          }
+        }
       }
     }
     if (!worker && cursor < work.length) {
-      const until = performance.now() + 0.65
-      while (cursor < work.length && performance.now() < until) {
-        const i = work[cursor++]
-        if (!drawn[i]) receive(i, grow(areas[i]), frame)
+      if (forecast || preparing) {
+        // No worker or background catch-up at speed. The extra bed
+        // replaces those bulk jobs, keeping turns covered.
+        if (next >= 0) receive(next, grow(areas[next]), frame)
+        if (preparing && second >= 0) receive(second, grow(areas[second]), frame)
+      } else {
+        // Resume around the camera after a crossing, skipping all the
+        // contact beds since launch. Worker replies still use the old
+        // indices so only reorder once the main thread owns the list.
+        if (passing) nearestFirst(x, z)
+        const until = performance.now() + 0.65
+        while (cursor < work.length && performance.now() < until) {
+          const i = work[cursor++]
+          if (!drawn[i]) receive(i, grow(areas[i]), frame)
+        }
       }
+      passing = !!(forecast || preparing)
     }
-    const now = cameraEdges(scene.activeCamera, planes)
     const moved = travelling || !inFrame({ edges }, { edges: now }, swing) ||
       Math.hypot(root.position.x - siteX, root.position.z - siteZ) > margin
     if (!moved && !changed) return

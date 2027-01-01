@@ -14,7 +14,9 @@
 //!
 //! Touchdown requires 5 m/s or less and a locked landing axis within 15°
 //! of the ground normal. Missions without a support kit use axial contact.
+mod rollout;
 mod support;
+mod water;
 use crate::airframe::{self, Airframe, Loads};
 use crate::planet::{Sensors, WeatherLevel, World, WorldKey};
 use gravity_dynamics::{Body, Field, PointMass, integrate};
@@ -24,7 +26,7 @@ use gravity_environment::{
 };
 use gravity_spatial::{Motion, Rotation, Vec3};
 use serde::{Deserialize, Serialize};
-use std::cell::Cell;
+use std::cell::OnceCell;
 pub(crate) use support::{LIFT_EXHAUST, VENTRAL_N};
 
 const FULL: f64 = 200_000.;
@@ -80,6 +82,17 @@ struct Input {
     throttle: f64,
     #[serde(default)]
     support: Option<support::Input>,
+    #[serde(default)]
+    wheels: Option<rollout::Command>,
+    #[serde(default)]
+    ditching: Option<water::Command>,
+    /// The caller also sweeps the attached convex airframe against
+    /// individual structures. Only decks and terrain support the feet.
+    #[serde(default)]
+    structures: bool,
+    /// Inertial offsets of the surviving mass centre from the design
+    /// origin at both ends of an unconstrained, rotating flight step.
+    motion: Option<[Offset; 2]>,
     step_s: f64,
     #[serde(default)]
     pad: Option<[f64; 3]>,
@@ -89,7 +102,7 @@ struct Input {
     weather: WeatherLevel,
     #[serde(default)]
     /// Parts of the craft. Their loads replace the drag of the equivalent
-    /// panel, which then only sets the heat.
+    /// panel unless the craft also carries the blunt entry panel.
     airframe: Option<airframe::Input>,
     /// Drag coefficient of a slender hull that flies nose first below the
     /// speed of sound. Leave it out for a blunt capsule.
@@ -109,6 +122,10 @@ struct Output {
     thrust_n: f64,
     failed: bool,
     landed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rollout: Option<rollout::Contact>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ditching: Option<water::Contact>,
     crashed: bool,
     /// Contact height above the sphere under the craft.
     ground_m: f64,
@@ -315,7 +332,75 @@ impl Snapshot {
     }
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Offset {
+    arm_m: Vec3,
+    drift_m_s: Vec3,
+}
+
+/// The integrator advances the mass centre. Sweeps, gear, sensors and
+/// checkpoints use the design origin. Sample the same cubic at both
+/// ends of every trial, including a bisected first contact or cutoff.
+struct Pivot {
+    duration: f64,
+    from: Offset,
+    to: Offset,
+    quadratic: Vec3,
+    cubic: Vec3,
+}
+impl Pivot {
+    fn new([from, to]: [Offset; 2], dt: f64) -> Result<Self, String> {
+        let delta = to.arm_m - from.arm_m;
+        if !(1e-9..=5.).contains(&dt)
+            || from.arm_m.norm().max(to.arm_m.norm()) > 100.
+            || (from.arm_m.norm() - to.arm_m.norm()).abs() > 1e-5
+            || from
+                .drift_m_s
+                .norm()
+                .max(to.drift_m_s.norm())
+                .max(delta.norm() / dt)
+                > 5000.
+        {
+            return Err("invalid mass centre path".into());
+        }
+        Ok(Self {
+            duration: dt,
+            from,
+            to,
+            quadratic: 3. * delta - (2. * from.drift_m_s + to.drift_m_s) * dt,
+            cubic: (from.drift_m_s + to.drift_m_s) * dt - 2. * delta,
+        })
+    }
+    fn at(&self, t: f64) -> Offset {
+        if t <= 0. {
+            return self.from;
+        }
+        if t >= self.duration {
+            return self.to;
+        }
+        let u = t / self.duration;
+        Offset {
+            arm_m: self.from.arm_m
+                + t * self.from.drift_m_s
+                + u * u * (self.quadratic + u * self.cubic),
+            drift_m_s: self.from.drift_m_s
+                + (u / self.duration) * (2. * self.quadratic + 3. * u * self.cubic),
+        }
+    }
+    fn acceleration(&self) -> f64 {
+        // The second derivative is linear, so the largest norm occurs
+        // at an endpoint. Include this in the grazing-contact bound.
+        2. * self
+            .quadratic
+            .norm()
+            .max((self.quadratic + 3. * self.cubic).norm())
+            / self.duration.powi(2)
+    }
+}
+
 struct Descent<'a> {
+    pivot: Option<Pivot>,
     pull: Pull,
     air: Stratified<'a>,
     nose: Vec3,
@@ -329,12 +414,17 @@ struct Descent<'a> {
     weather: WeatherLevel,
     limits: (f64, f64, f64),
     frame: Option<Airframe>,
+    structures: bool,
     slender: Option<f64>,
 }
 
 /// Air on a straight line in time between two samples.
 fn between([a, b]: &[Air; 2], share: f64) -> Air {
-    let blend = |a: f64, b: f64| a + (b - a) * share;
+    // Stage time is integrated too. At the edge of the atmosphere even
+    // a few ulps of extrapolation past the last sample turn vacuum into
+    // negative density. Keep both endpoints exact and only interpolate.
+    let share = share.clamp(0., 1.);
+    let blend = |a: f64, b: f64| a * (1. - share) + b * share;
     Air {
         density_kg_m3: blend(a.density_kg_m3, b.density_kg_m3),
         sound_m_s: blend(a.sound_m_s, b.sound_m_s),
@@ -345,6 +435,14 @@ fn between([a, b]: &[Air; 2], share: f64) -> Air {
 }
 
 impl Descent<'_> {
+    fn shifted(&self, mut body: Body, elapsed: f64, sign: f64) -> Body {
+        if let Some(path) = &self.pivot {
+            let p = path.at(elapsed);
+            body.r_m += sign * p.arm_m;
+            body.v_m_s += sign * p.drift_m_s;
+        }
+        body
+    }
     /// Speed over the turning ground.
     fn relative(&self, body: Body) -> Vec3 {
         body.v_m_s - self.pull.turn().cross(&body.r_m)
@@ -352,7 +450,11 @@ impl Descent<'_> {
     /// Contact height above the sphere and the outward normal under a point.
     fn surface(&self, r: Vec3, elapsed: f64) -> Result<(f64, Vec3), String> {
         if let Some(world) = &self.world {
-            let g = world.support(r, self.epoch + elapsed)?;
+            let g = if self.structures {
+                world.support_floor(r, self.epoch + elapsed, self.kit.height(-r))?
+            } else {
+                world.support_for(r, self.epoch + elapsed, self.kit.height(-r))?
+            };
             return Ok((g.height + self.kit.height(r), g.normal));
         }
         let (height, normal) = match &self.site {
@@ -384,7 +486,18 @@ impl Descent<'_> {
             v_m_s: s.velocity_m_s.into(),
             mass_kg: q.dry_kg + s.fuel_kg + thermal.coating_kg,
         };
-        if !(100. ..=1e8).contains(&q.dry_kg)
+        // A wreck can retain only a light fragment. Re-reading its
+        // instruments on restore must use its true surviving mass.
+        // The one-kilogram lower bound matches the orbital state reader.
+        // No powered or nonzero-duration step can use that allowance.
+        let observation = matches!(q.drive, Drive::Kestrel)
+            && q.step_s == 0.
+            && q.throttle == 0.
+            && q.thermal.is_some()
+            && q.support.is_some()
+            && self.frame.is_none();
+        let min_dry = if observation { 1. } else { 100. };
+        if !(min_dry..=1e8).contains(&q.dry_kg)
             || !(0. ..=1e8).contains(&s.fuel_kg)
             || !(0. ..=500.).contains(&q.shield_kg)
             || !(0. ..=q.shield_kg).contains(&thermal.coating_kg)
@@ -407,7 +520,9 @@ impl Descent<'_> {
                 && self
                     .world
                     .as_ref()
-                    .map(|world| world.support(body.r_m, self.epoch))
+                    .map(|world| {
+                        world.support_for(body.r_m, self.epoch, self.kit.height(-body.r_m))
+                    })
                     .transpose()?
                     .is_some_and(|g| g.obstruction))
         {
@@ -490,7 +605,19 @@ impl Descent<'_> {
         let at = |offset: Vec3| self.air(b.r_m + offset, elapsed);
         let [rear, middle, front, left, right] = f.probes(elapsed);
         let air = [at(rear)?, at(middle)?, at(front)?, at(left)?, at(right)?];
-        f.read(b.v_m_s, elapsed, air)
+        let middle = air[1];
+        let flow = b.v_m_s - middle.velocity_m_s;
+        let pressure_share = 1. - gravity_aero::hull::winged(flow.norm() / middle.sound_m_s);
+        // The same pressure transition as the wing model, restricted to
+        // the forebody's projected coverage. A tail-first entry sees the
+        // full exposed hull. Thermal coverage is independent of the stick.
+        let entry = if f.entry_panel && pressure_share > 0. && flow.dot(&self.nose) > 0. {
+            let (panel, coverage) = self.exchange_in(middle, b, elapsed)?;
+            Some((pressure_share * coverage, panel.load.force_n))
+        } else {
+            None
+        };
+        f.read(b.v_m_s, elapsed, air, entry)
     }
 
     /// The same at the start and at the end of a trial. The solver takes a
@@ -534,7 +661,10 @@ impl Descent<'_> {
     /// One smooth trial. No propellant or heat is committed by the solver's
     /// intermediate stages. The outer loop splits at exhaustion and events.
     fn trial(&self, s: Snapshot, dt: f64) -> Result<Snapshot, String> {
-        let lit = self.powered(s)?;
+        self.trial_powered(s, dt, self.powered(s)?)
+    }
+
+    fn trial_powered(&self, s: Snapshot, dt: f64, lit: bool) -> Result<Snapshot, String> {
         let flow = self.flow(lit);
         let drive = if lit {
             self.nose * self.command + self.kit.lift_axis * self.kit.lift_n
@@ -549,12 +679,13 @@ impl Descent<'_> {
             0.
         };
         let mass = |t: f64| (s.body.mass_kg - (flow + loss) * t).max(self.dry);
-        let load = self.load(s, dt, |t| jets / mass(t))?;
+        let center = self.shifted(s.body, s.elapsed, 1.);
+        let load = self.load(Snapshot { body: center, ..s }, dt, |t| jets / mass(t))?;
         let gusts = [
             self.air(s.body.r_m, s.elapsed)?,
             self.air(s.body.r_m + s.body.v_m_s * dt, s.elapsed + dt)?,
         ];
-        let invalid = Cell::new(false);
+        let invalid = OnceCell::new();
         let field = |t: f64, b: &Body| {
             let gravity = PointMass(self.pull.mu).acceleration(t, b);
             if let Some([from, to]) = &load {
@@ -566,16 +697,20 @@ impl Descent<'_> {
             } else {
                 self.exchange(*b, at)
             };
-            let Ok((air, _)) = drag else {
-                invalid.set(true);
-                return gravity;
+            let air = match drag {
+                Ok((air, _)) => air,
+                Err(reason) => {
+                    invalid.get_or_init(|| reason);
+                    return gravity;
+                }
             };
             gravity + (air.load.force_n + jets) / mass(t)
         };
-        let mut body = integrate(s.body, &field, dt, None, 60)?;
-        if invalid.get() {
-            return Err("outside aerodynamic envelope".into());
+        let integrated = integrate(center, &field, dt, None, 60);
+        if let Some(reason) = invalid.into_inner() {
+            return Err(format!("outside aerodynamic envelope: {reason}"));
         }
+        let mut body = self.shifted(integrated?, s.elapsed + dt, -1.);
         let (end, final_coverage) = self.exchange(body, s.elapsed + dt)?;
         let thermal = advance_heat(
             s.thermal,
@@ -620,13 +755,24 @@ impl Descent<'_> {
             return Ok(None);
         }
         if let Some(world) = &self.world {
+            let contact = (SURFACE_EPS, self.kit.bound(), |r| self.kit.height(r));
+            if self.structures {
+                return world.sweep_floor(
+                    [p, q],
+                    [v, w],
+                    self.epoch + a.elapsed,
+                    dt,
+                    self.limits.1,
+                    contact,
+                );
+            }
             return world.sweep(
                 [p, q],
                 [v, w],
                 self.epoch + a.elapsed,
                 dt,
                 self.limits.1,
-                (SURFACE_EPS, self.kit.bound(), |r| self.kit.height(r)),
+                contact,
             );
         }
         // A cubic through both ends, relative to `p` to keep precision.
@@ -682,9 +828,14 @@ impl Descent<'_> {
         // Before surface contact, drag does no positive work in the rotating
         // frame. Bound airspeed by thrust and gravity, and radial curvature
         // by the largest projected area, drag coefficient and air density.
-        let accel = force / self.dry;
+        let accel = force / self.dry + self.pivot.as_ref().map_or(0., Pivot::acceleration);
         let speed = self.relative(s.body).norm() + (12. + accel) * dt;
         let push = match &self.frame {
+            // A panel replaces the neutral load, so the triangle bound
+            // includes the measured parts, the neutral parts and the disk.
+            Some(f) if f.entry_panel => {
+                2. * f.most_force_n(1.22, speed) + 0.5 * 1.22 * 36. * 1.35 * speed.powi(2)
+            }
             Some(f) => f.most_force_n(1.22, speed),
             None => 0.5 * 1.22 * 36. * 1.35 * speed.powi(2),
         };
@@ -733,8 +884,28 @@ impl Descent<'_> {
 
     fn run(&self, q: &Input) -> Result<Output, String> {
         let mut s = self.launch(q)?;
+        let mut rollout = None;
+        let mut ditching = None;
         for _ in 0..1024 {
-            if s.elapsed >= q.step_s || self.ground(s)? || s.failed() {
+            if s.failed() {
+                break;
+            }
+            if self.ground(s)?
+                || (s.elapsed == 0.
+                    && (q.wheels.as_ref().is_some_and(|w| w.prior.is_some())
+                        || q.ditching.as_ref().is_some_and(|d| d.prior.is_some())))
+            {
+                rollout = self.rollout(q, &mut s)?;
+                if rollout.is_none() {
+                    ditching = self.ditch(q, &mut s)?;
+                }
+                // If the tyres unloaded above the pavement, finish the
+                // same input in the air, including any propellant limit.
+                if rollout.is_some() || ditching.is_some() || self.ground(s)? || s.failed() {
+                    break;
+                }
+            }
+            if s.elapsed >= q.step_s {
                 break;
             }
             let left = q.step_s - s.elapsed;
@@ -748,16 +919,23 @@ impl Descent<'_> {
             return Err("descent step budget exceeded".into());
         }
         let ground = self.ground(s)?;
-        let (height, _) = self.surface(s.body.r_m, s.elapsed)?;
+        let stroke = rollout.map_or(0., |v| v.stroke_m) + ditching.map_or(0., |d| d.draft_m);
+        let height = self.surface(s.body.r_m, s.elapsed)?.0 - stroke;
         // Rounding moves a point sideways too, which matters on a slope. The
         // wider margin there leaves a craft that already rests on it alone.
         let margin = if height > 0. { 1e-7 } else { 2e-9 };
         // An obstruction has a vertical wall. Do not lift a side impact
         // onto its roof, either here or during a checkpoint re-evaluation.
-        let wall = if ground {
+        let wall = if ground && !self.structures {
             self.world
                 .as_ref()
-                .map(|w| w.support(s.body.r_m, self.epoch + s.elapsed))
+                .map(|w| {
+                    w.support_for(
+                        s.body.r_m,
+                        self.epoch + s.elapsed,
+                        self.kit.height(-s.body.r_m),
+                    )
+                })
                 .transpose()?
                 .is_some_and(|g| g.obstruction)
         } else {
@@ -782,29 +960,42 @@ impl Descent<'_> {
         let environment = self
             .world
             .as_ref()
-            .map(|world| world.sensors(s.body.r_m, s.body.v_m_s, self.epoch + s.elapsed, self.weather))
+            .map(|world| {
+                world.sensors(
+                    s.body.r_m,
+                    s.body.v_m_s,
+                    self.epoch + s.elapsed,
+                    self.weather,
+                    self.kit.height(-s.body.r_m),
+                )
+            })
             .transpose()?;
         let airframe = self
             .frame
             .as_ref()
             .map(|f| {
-                let (force, torque) = self.push(f, s.body, s.elapsed)?;
+                let center = self.shifted(s.body, s.elapsed, 1.);
+                let (force, torque) = self.push(f, center, s.elapsed)?;
                 let mean = if s.elapsed > 0. {
                     s.twist / s.elapsed
                 } else {
                     torque
                 };
-                let flow = s.body.v_m_s - self.air(s.body.r_m, s.elapsed)?.velocity_m_s;
-                Ok::<_, String>(f.loads(s.elapsed, flow, force, mean))
+                let air = self.air(center.r_m, s.elapsed)?;
+                let flow = center.v_m_s - air.velocity_m_s;
+                f.loads(s.elapsed, flow, air.sound_m_s, force, mean)
             })
             .transpose()?;
         let impact_speed = environment.map_or_else(|| w.norm(), |e| e.speed_m_s);
         let landed = ground
-            && !wall
             && !failed
-            && self.kit.ready
-            && impact_speed <= SPEED_LIMIT
-            && tilt_deg <= TILT_LIMIT_DEG;
+            && !wall
+            && rollout.is_none()
+            && ditching.map_or(
+                self.kit.ready && impact_speed <= SPEED_LIMIT && tilt_deg <= TILT_LIMIT_DEG,
+                |d| d.settled,
+            );
+        let moving = rollout.is_some() || ditching.is_some_and(|d| !d.settled && !d.capsized);
         let deck = |(x, z): (f64, f64)| x * x + z * z <= DECK * DECK;
         let on_pad = self
             .site
@@ -839,10 +1030,17 @@ impl Descent<'_> {
                 .map_or_else(|| w.norm(), |e| Vec3::from(e.relative_air_m_s).norm()),
             vertical_m_s,
             horizontal_m_s: (w - up * vertical_m_s).norm(),
-            thrust_n: if self.powered(s)? { self.command } else { 0. },
-            support_m: q.support.as_ref().map(|_| self.kit.height(s.body.r_m)),
+            thrust_n: if self.powered(s)? || moving && s.fuel > 0. {
+                self.command
+            } else {
+                0.
+            },
+            support_m: q
+                .support
+                .as_ref()
+                .map(|_| self.kit.height(s.body.r_m) - stroke),
             ventral_n: q.support.as_ref().map(|_| self.kit.lift_n).map(|n| {
-                if ground || failed || s.fuel <= 0. {
+                if ground && !moving || failed || s.fuel <= 0. {
                     0.
                 } else {
                     n
@@ -850,7 +1048,9 @@ impl Descent<'_> {
             }),
             failed,
             landed,
-            crashed: ground && !failed && !landed,
+            crashed: ground && !failed && !landed && !moving,
+            rollout,
+            ditching,
             ground_m: ground_m - self.kit.height(s.body.r_m),
             tilt_deg,
             on_pad,
@@ -921,8 +1121,13 @@ pub(super) fn run(input: &str) -> Result<String, String> {
         return Err("slender drag coefficient outside limits".into());
     }
     Descent {
+        pivot: q
+            .motion
+            .map(|ends| Pivot::new(ends, q.step_s))
+            .transpose()?,
         pull,
         frame,
+        structures: q.structures && q.world.is_some_and(|w| w.port),
         slender: q.slender_drag,
         world,
         weather: q.weather,
@@ -965,6 +1170,44 @@ mod tests {
         reply
     }
 
+    #[test]
+    fn offset_hull_rotates_around_the_integrated_center_including_partial_steps() {
+        let dt = 0.125;
+        let mut free = request(130000., [0., 7500., 2.], 0., 0., [0., 1., 0.]);
+        let mut hull = request(130000., [0., 7500., 0.], 0., 0., [0., 1., 0.]);
+        free["state"]["position_m"][1] = json!(1.);
+        let (s, c) = f64::sin_cos(dt * 2.);
+        hull["motion"] = json!([
+            {"arm_m":[0.,1.,0.],"drift_m_s":[0.,0.,2.]},
+            {"arm_m":[0.,c,s],"drift_m_s":[0.,-2.*s,2.*c]}
+        ]);
+        // The 50 ms maximum integrator step forces interpolation.
+        let a = tick(&mut free, dt, 0.);
+        let b = tick(&mut hull, dt, 0.);
+        for (k, offset) in [
+            ("position_m", Vec3::new(0., c, s)),
+            ("velocity_m_s", Vec3::new(0., -2. * s, 2. * c)),
+        ] {
+            let read = |v: &Value| serde_json::from_value::<Vec3>(v["state"][k].clone()).unwrap();
+            assert!((read(&a) - read(&b) - offset).norm() < 1e-7);
+        }
+        hull["motion"][1]["arm_m"][1] = json!(13.);
+        assert!(run(&hull.to_string()).unwrap_err().contains("mass centre"));
+    }
+
+    #[test]
+    fn first_ground_contact_tracks_the_hull_instead_of_its_offset_center() {
+        let mut q = request(0.25, [-10., SPIN * R, 0.], 0., 0., [1., 0., 0.]);
+        let p = json!({"arm_m":[0.8,0.,0.],"drift_m_s":[0.,0.,0.]});
+        q["motion"] = json!([p, p]);
+        let hit = tick(&mut q, 0.1, 0.);
+        let time = hit["state"]["time_s"].as_f64().unwrap();
+        let at: Vec3 = serde_json::from_value(hit["state"]["position_m"].clone()).unwrap();
+        assert!((0.024..0.026).contains(&time));
+        assert!((at.norm() - R).abs() < 1e-6);
+        assert_eq!(hit["crashed"], true);
+    }
+
     fn level(height: f64, fuel: f64) -> Value {
         let mut q = request(
             height,
@@ -976,6 +1219,26 @@ mod tests {
         let a = std::f64::consts::FRAC_1_SQRT_2;
         q["support"] = json!({"attitude_xyzw":[a,a,0.,0.],"belly":true,"extension":1.0,"ventral":0.0,"trim_n":[0.,0.,0.]});
         q
+    }
+
+    #[test]
+    fn a_light_fragment_can_be_read_but_never_flown() {
+        let mut q = level(4.1, 0.);
+        q["drive"] = json!("kestrel");
+        tick(&mut q, 0., 0.);
+        q["dry_kg"] = json!(89.);
+        assert_eq!(tick(&mut q, 0., 0.)["state"], q["state"]);
+        for (field, value) in [
+            ("step_s", json!(0.001)),
+            ("throttle", json!(0.01)),
+            ("dry_kg", json!(0.99)),
+            ("drive", json!("standard")),
+            ("thermal", Value::Null),
+        ] {
+            let mut invalid = q.clone();
+            invalid[field] = value;
+            assert!(run(&invalid.to_string()).unwrap_err().contains("mass"));
+        }
     }
 
     #[test]
@@ -1091,6 +1354,39 @@ mod tests {
         let mut q = request(3000., [0., 600., 0.], 0., 0., east);
         q["slender_drag"] = json!(0.);
         assert!(run(&q.to_string()).is_err());
+    }
+
+    #[test]
+    fn entry_panel_keeps_the_real_flap_moment_through_the_shock_transition() {
+        let fly = |speed: f64, height: f64, panel: bool, stick: f64| {
+            let mut q = winged([0., 0., stick], true);
+            q["airframe"]["entry_panel"] = json!(panel);
+            q["airframe"].as_object_mut().unwrap().remove("flaps_rad");
+            let r = R + height;
+            q["state"]["position_m"] = json!([r, 0., 0.]);
+            q["state"]["velocity_m_s"] = json!([0., SPIN * r + speed, 0.]);
+            tick(&mut q, 0., 0.)
+        };
+        let pitch = |t: &Value| t["airframe"]["air_rad_s2"][2].as_f64().unwrap();
+        assert_eq!(fly(150., 3000., true, 1.), fly(150., 3000., false, 1.));
+        // The pressure on the neutral craft is the blunt disk. Deflecting
+        // the elevons still produces their own equal and opposite moments.
+        let rest = fly(1800., 40_000., true, 0.);
+        let area = rest["airframe"]["drag_n"].as_f64().unwrap()
+            / rest["dynamic_pressure_pa"].as_f64().unwrap();
+        assert!((area - 22. * 1.35).abs() < 0.01, "{area}");
+        for speed in [450., 700., 899., 900., 901., 1200., 1800., 3000.] {
+            let turn = |panel| {
+                pitch(&fly(speed, 40_000., panel, 1.)) - pitch(&fly(speed, 40_000., panel, -1.))
+            };
+            let actual = turn(true);
+            assert!(actual > 1e-5 && (actual - turn(false)).abs() < 1e-8);
+        }
+        let nominal = |t: &Value| t["airframe"]["reach_m3"][2].as_f64().unwrap();
+        assert!(nominal(&rest) < nominal(&fly(150., 3000., true, 0.)));
+        let thin = pitch(&fly(1800., 80_000., true, 1.));
+        assert!(thin > 0. && thin < pitch(&fly(1800., 40_000., true, 1.)));
+        assert_eq!(pitch(&fly(1800., 121_000., true, 1.)), 0.);
     }
 
     #[test]
@@ -1385,6 +1681,28 @@ mod tests {
         for pad in [[0., 0., 1.], [1., 1., 0.]] {
             q["pad"] = json!(pad);
             assert!(run(&q.to_string()).is_err());
+        }
+    }
+
+    #[test]
+    fn climbs_out_of_the_air_on_short_and_fractional_steps() {
+        // The same crossing used to fail at 50 and 60 Hz but work at 20 Hz.
+        for dt in [0.02, 1. / 60., 0.05, 0.01, 0.001] {
+            let mut q = request(0., [1000., 0., 0.], 2500., 0., [1., 0., 0.]);
+            let r = Pull::GLOBE.r + 120_000.;
+            q["state"]["position_m"] = json!([r - 500. * dt, 0., 0.]);
+            q["world"] = json!({"theme":"dune","seed":2026,"port":false,"globe":true});
+            assert!(
+                tick(&mut q, 0., 0.)["dynamic_pressure_pa"]
+                    .as_f64()
+                    .unwrap()
+                    > 0.
+            );
+            let out = tick(&mut q, dt, 0.);
+            assert!(out["state"]["position_m"][0].as_f64().unwrap() > r);
+            assert_eq!(out["dynamic_pressure_pa"], 0.);
+            assert_eq!(out["heat_w"], 0.);
+            assert_eq!(out["failed"], false);
         }
     }
 

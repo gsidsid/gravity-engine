@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { askForCopies } from './rehearse.ts'
+import { readyForDraw } from './rehearse.ts'
 
 test('a hidden street requests its real shader before any address enters view', () => {
   const calls = []
@@ -14,23 +14,25 @@ test('a hidden street requests its real shader before any address enters view', 
       return true
     },
   }
-  askForCopies(mesh)
-  assert(mesh.isReady(true))
+  const check = mesh.isReady
+  assert(readyForDraw(mesh))
   mesh.metadata = { city: true }
-  assert(mesh.isReady(true))
+  assert(readyForDraw(mesh))
   mesh.metadata.streetInstances = true
-  assert(mesh.isReady(true))
+  assert(readyForDraw(mesh))
+  assert.equal(mesh.isReady, check)
+  assert(mesh.isReady())
   assert.equal(mesh.forcedInstanceCount, 0)
   assert.equal(mesh.doNotSyncBoundingInfo, false)
   mesh.count = 12
-  assert(mesh.isReady(true))
+  assert(readyForDraw(mesh))
   mesh.count = 0
   mesh.fail = true
-  assert.throws(() => mesh.isReady(true), /compile/)
+  assert.throws(() => readyForDraw(mesh), /compile/)
   assert.equal(mesh.forcedInstanceCount, 0)
   assert.equal(mesh.doNotSyncBoundingInfo, false)
   assert.deepEqual(calls, [
     [true, undefined, false], [true, undefined, false], [true, true, true],
-    [true, undefined, true], [true, true, true],
+    [undefined, undefined, false], [true, undefined, true], [true, true, true],
   ])
 })

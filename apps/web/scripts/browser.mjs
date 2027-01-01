@@ -1,3 +1,4 @@
+import { observeGPU, webGPUArgs } from './gpu-observer.mjs'
 import { createServer, preview } from 'vite'
 import { chromium } from 'playwright'
 import { fileURLToPath } from 'node:url'
@@ -24,6 +25,7 @@ export function revision() {
     'public/gravity.svg',
     'scripts/capture.mjs',
     'scripts/browser.mjs',
+    'scripts/gpu-observer.mjs',
     'package-lock.json',
     'vite.config.ts',
     '../host/client.ts',
@@ -54,9 +56,14 @@ export async function runBrowser(
   try {
     if (!built) await server.listen()
     const url = 'http://127.0.0.1:' + server.httpServer.address().port
-    browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome' })
+    browser = await chromium.launch({
+      channel: process.env.GRAVITY_BROWSER ?? 'chrome',
+      headless: !process.env.GRAVITY_HEADED,
+      args: webGPUArgs(),
+    })
     const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 })
     const page = await context.newPage()
+    await page.addInitScript(observeGPU)
     page.setDefaultTimeout(15000)
     const errors = []
     page.on('pageerror', (e) => {
@@ -69,7 +76,7 @@ export async function runBrowser(
         console.error(m.text())
       }
     })
-    // Rendering a trace filmstrip of each WebGL frame is expensive. Record
+    // Rendering a trace filmstrip of each frame is expensive. Record
     // it on diagnostic runs only. Screenshots and errors are always kept.
     const trace = process.env.GRAVITY_TRACE === '1'
     if (trace) await context.tracing.start({ snapshots: true, screenshots: true })
@@ -90,15 +97,10 @@ export async function runBrowser(
 export async function contextRecovery(page, whileLost) {
   const canvas = page.locator('canvas')
   const previous = Number(await canvas.getAttribute('data-frame'))
-  await canvas.evaluate((c) => {
-    const ext = c.getContext('webgl2').getExtension('WEBGL_lose_context')
-    if (!ext) throw Error('WEBGL_lose_context unavailable')
-    window.restore = () => ext.restoreContext()
-    ext.loseContext()
-  })
+  await page.evaluate(() => window.gpuProbe.interrupt())
   await page.waitForSelector('canvas[data-status=lost]')
   if (whileLost) await whileLost()
-  await page.evaluate(() => window.restore())
+  await page.evaluate(() => window.gpuProbe.resume())
   await page.waitForSelector('canvas[data-status=restored]')
   await page.waitForFunction(
     (f) => Number(document.querySelector('canvas').dataset.frame) > f + 2,

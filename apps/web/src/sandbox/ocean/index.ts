@@ -1,11 +1,10 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { MirrorTexture } from '@babylonjs/core/Materials/Textures/mirrorTexture'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { SeaMaterial, seaLaunch } from './launch.ts'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
-import { Color4 } from '@babylonjs/core/Maths/math.color'
-import { Plane } from '@babylonjs/core/Maths/math.plane'
 import { Matrix, Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -14,26 +13,17 @@ import { grain } from '../view/detail.ts'
 import { observedAt } from '../transmission/observation.ts'
 import { bathymetry } from './bathymetry'
 import { dryShelf, seaReach } from './inView'
-import { vertexSource, fragmentSource } from './material'
-import {
-  createSpectrum,
-  packWaves,
-  swellCount,
-  packBands,
-  rippleCurrent,
-  bands as scales,
-  tileSize,
-  type OceanFrame,
-} from './waves'
+import { vertexSource, fragmentSource, shaderLanguage } from './surface'
+import { packWaves, swellCount, rippleCurrent, type OceanFrame } from './waves'
 import { createSpray } from './spray'
 import { airflowOf, airUniforms } from '../particles/airflow'
 import { pipelineOf } from '../light/pipeline'
-import * as traced from './surface'
 import { oceanGrid } from './sheet.ts'
 import { submitWater } from './submission.ts'
 import { seaDepth } from '../renderer/ocean-depth.ts'
-import { bend } from '../land/curve'
-import { createCascade, packPatches, patches } from './cascades'
+import { fall } from '../land/curve.ts'
+import { packPatches, patches } from './cascades'
+import { WaveMaps } from './mipmaps.ts'
 import { createPattern, patternSize } from './pattern'
 import type { CoastRequest, CoastResult } from './coast.worker'
 import { likeEarth, seas, type Sea } from './liquids'
@@ -62,83 +52,15 @@ function sheet(scene: Scene, parent: TransformNode) {
   return { mesh: ocean, indices }
 }
 
-function spectrumPair(scene: Scene, water: ShaderMaterial) {
-  const advance = createSpectrum()
-  function band() {
-    const buffer = new Uint8Array(tileSize * tileSize * 4)
-    const texture = new RawTexture(
-      buffer,
-      tileSize,
-      tileSize,
-      Constants.TEXTUREFORMAT_RGBA,
-      scene,
-      true,
-      false,
-      Texture.TRILINEAR_SAMPLINGMODE,
-    )
-    texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE
-    texture.anisotropicFilteringLevel = 2
-    return { texture, buffer }
-  }
-  let early = band(),
-    late = band()
-  // Blend neighboring spectra between simulation samples, including pauses.
-  const hz = 16
-  let frame = NaN
-  function sample(
-    { texture, buffer }: ReturnType<typeof band>,
-    tick: number,
-    wind: OceanFrame['wind'],
-  ) {
-    advance(buffer, tick / hz, wind[0], wind[2])
-    texture.update(buffer)
-  }
-  return {
-    reset() { frame = NaN },
-    update(time: number, wind: OceanFrame['wind']) {
-      const tick = Math.floor(time * hz)
-      if (frame !== tick) {
-        if (tick === frame + 1) {
-          const previous = early
-          early = late
-          late = previous
-        } else sample(early, tick, wind)
-        sample(late, tick + 1, wind)
-        water.setTexture('early', early.texture).setTexture('late', late.texture)
-        frame = tick
-      }
-      return time * hz - tick
-    },
-    dispose() {
-      early.texture.dispose()
-      late.texture.dispose()
-    },
-  }
-}
-
 // Patches of wind sea, their foam, and the pattern of foam and light.
 function windSea(scene: Scene, water: ShaderMaterial, sea: Sea) {
-  const image = (pixels: Uint8Array, edge: number, name: string) => {
-    const texture = new RawTexture(
-      pixels,
-      edge,
-      edge,
-      Constants.TEXTUREFORMAT_RGBA,
-      scene,
-      true,
-      false,
-      Texture.TRILINEAR_SAMPLINGMODE,
-    )
-    texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE
-    texture.anisotropicFilteringLevel = 4
-    water.setTexture(name, texture)
-    return texture
-  }
-  const pattern = image(createPattern(), patternSize, 'pattern')
-  const layers = patches.map((_, i) => {
-    const cascade = createCascade(sea, i)
-    return { cascade, texture: image(cascade.pixels, tileSize, ['long_', 'middle_', 'fine_'][i]) }
-  })
+  const pattern = RawTexture.CreateRGBATexture(createPattern(), patternSize, patternSize, scene,
+    true, false, Texture.TRILINEAR_SAMPLINGMODE)
+  pattern.wrapU = pattern.wrapV = Texture.WRAP_ADDRESSMODE
+  pattern.anisotropicFilteringLevel = 4
+  water.setTexture('pattern', pattern)
+  const waves = new WaveMaps(scene, sea), { layers } = waves
+  for (const { name, texture } of layers) water.setTexture(name, texture)
   const place = Array<number>(patches.length * 4).fill(0),
     body = new Vector4()
   let prepared = NaN, shown = NaN
@@ -151,21 +73,19 @@ function windSea(scene: Scene, water: ShaderMaterial, sea: Sea) {
     },
     update(time: number, wind: OceanFrame['wind'], offset: OceanFrame['offset'], visible: boolean) {
       if ((visible ? shown : prepared) !== time) {
-        for (const { cascade, texture } of layers) {
-          cascade.step(time, wind[0], wind[2], visible)
-          if (visible) texture.update(cascade.pixels)
-        }
+        for (const { cascade } of layers) cascade.step(time, wind[0], wind[2], visible)
+        if (visible) waves.upload()
         prepared = time
         shown = visible ? time : NaN
       }
       packPatches(place, offset)
       water.setArray4('patchAt', place)
-      const [a, b, c] = layers.map(({ cascade }) => cascade.variance)
-      water.setVector4('body', body.set(a, b, c, sea.index))
+      water.setVector4('body', body.set(layers[0].cascade.variance, layers[1].cascade.variance,
+        layers[2].cascade.variance, sea.index))
     },
     dispose() {
       pattern.dispose()
-      for (const { texture } of layers) texture.dispose()
+      waves.dispose()
     },
   }
 }
@@ -294,153 +214,78 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea, found: (lakes: La
   }
 }
 
-// The mirror sees only the opaque craft. It never sees the sea, exhaust,
-// particles, the station or another capture. Unregister it away from the hull.
-function reflection(scene: Scene, root: TransformNode, mesh: Mesh, water: ShaderMaterial) {
-  const mirror = new MirrorTexture(
-    'Hull mirror',
-    // WebGL 1 only generates mipmaps for power-of-two textures.
-    scene.getEngine().version > 1 ? 384 : 256,
-    scene,
-    true,
-    Constants.TEXTURETYPE_UNSIGNED_BYTE,
-    Texture.TRILINEAR_SAMPLINGMODE,
-  )
-  mirror.mirrorPlane = new Plane(0, -1, 0, 0)
-  mirror.clearColor = new Color4(0, 0, 0, 0)
-  mirror.renderParticles = false
-  mirror.useCameraPostProcesses = false
-  mirror.wrapU = mirror.wrapV = Texture.CLAMP_ADDRESSMODE
-  mirror.renderList = []
-  water.setTexture('mirrorMap', mirror)
-  const unregister = () => {
-    const at = scene.customRenderTargets.indexOf(mirror)
-    if (at >= 0) scene.customRenderTargets.splice(at, 1)
-  }
-  const observer = root.onEnabledStateChangedObservable.add((enabled) => {
-    if (!enabled) unregister()
-  })
-  let hull = scene.getTransformNodeByName('KESTREL')
-  const axis = new Vector3(),
-    nose = Vector3.Right()
-  let strength = 0
-  // A local sky probe can render the ocean. Do not feed a previous
-  // image of the spacecraft back into the spacecraft's own reflection.
-  mesh.onBeforeRenderObservable.add(() => {
-    const engine = scene.getEngine()
-    const main =
-      engine.getRenderWidth() === engine.getRenderWidth(true) &&
-      engine.getRenderHeight() === engine.getRenderHeight(true)
-    water.setFloat('mirrorAmount', main ? strength : 0)
-  })
-  return {
-    update(clearance: number) {
-      hull ??= scene.getTransformNodeByName('KESTREL')
-      if (hull?.isEnabled()) hull.getDirectionToRef(nose, axis)
-      else axis.setAll(0)
-      water.setVector3('hullAxis', axis)
-      if (!hull?.isEnabled() || !root.isEnabled() || clearance > 100) {
-        unregister()
-        strength = 0
-        return
-      }
-      if (!scene.customRenderTargets.includes(mirror)) {
-        mirror.renderList = hull
-          .getChildMeshes(false)
-          .filter((m) => m.isVisible && !!m.material && !m.material.needAlphaBlendingForMesh(m))
-        scene.customRenderTargets.push(mirror)
-      }
-      mirror.mirrorPlane.d = root.position.y
-      strength = Math.min(1, (100 - clearance) / 45)
-    },
-    dispose() {
-      observer.remove()
-      unregister()
-      mirror.dispose()
-    },
-  }
-}
-
 export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
+  const light = pipelineOf(scene)
+  if (!light) throw Error('Open water requires the flight lighting pipeline')
+  const { frame } = light
   const root = new TransformNode('Sea level', scene)
   const { mesh, indices } = sheet(scene, root)
-  const light = pipelineOf(scene),
-    rays = !!light
   // A sea can leave the frustum or the chart for many kilometres.
   // Keep a disabled sheet from wetting the next mountain or hangar.
-  function dry() {
-    if (light) light.frame.weather.tide = [0, 0]
-  }
-  if (light) root.onEnabledStateChangedObservable.add((enabled) => {
+  const dry = () => { frame.weather.tide = [0, 0] }
+  root.onEnabledStateChangedObservable.add((enabled) => {
     if (!enabled) dry()
   })
-  const water = new ShaderMaterial(
+  const water = new SeaMaterial(
     'Swell and whitecaps',
     scene,
-    rays
-      ? { vertexSource: traced.vertexSource, fragmentSource: traced.fragmentSource }
-      : { vertexSource, fragmentSource },
+    { vertexSource, fragmentSource },
     {
-      defines: [bend()],
+      shaderLanguage,
       attributes: ['position'],
       uniforms: [
         'world',
         'worldViewProjection',
+        'curvature',
         'cameraPosition',
         'sun',
         'seaState',
         'washOrigin',
-        'washPhase',
         'stir',
         'swells',
-        rays ? 'gustOrigin' : 'drift',
+        'gustOrigin',
         'airflow',
         'impact',
         'contactPoint',
-        'viewport',
-        'skyFog',
-        'mirrorAmount',
         'shelfBox',
+        'shallowShelf',
         'shallowsBox',
-        ...(rays ? ['contactBand', 'interiorDepth'] : []),
+        'contactBand', 'interiorDepth',
         'shoreOrigin',
-        'hullAxis',
-        ...(rays ? ['surf', 'roller', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'detailGrain', 'ice', 'seaLevel', 'lake', 'lakeAbsorbs', 'lakeScatters', 'lakeBed'] : []),
+        'surf', 'roller', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'detailGrain', 'ice', 'seaLevel', 'lake', 'lakeAbsorbs', 'lakeScatters', 'lakeBed',
         ...airUniforms,
       ],
       samplers: [
-        ...(rays ? ['long_', 'middle_', 'fine_', 'pattern', 'coast'] : ['early', 'late', 'mirrorMap']),
+        'long_', 'middle_', 'fine_', 'pattern', 'coast',
         'washMap',
-        ...(rays ? ['terrain'] : []),
+        'terrain',
         'shelf',
         'shallows',
       ],
     },
   )
-  // A linked shader can still compile its first Metal pipeline on draw.
-  // Track the sheet itself, so worker progress cannot complete the trial.
-  let drawn = false
-  mesh.onAfterRenderObservable.addOnce(() => { drawn = true })
+  water.setFloat('curvature', fall(1))
+  surfaceMaterial(water, 'water')
   mesh.material = water
   water.backFaceCulling = false
-  const submission = rays ? submitWater(mesh, water, indices, RADIUS) : undefined
+  const opening = seaLaunch(mesh, water, light)
+  const submission = submitWater(mesh, water, indices, RADIUS)
   const spray = createSpray(scene, root)
   const spindrift = createSpindrift(scene, root, water, 3 * sea.foams)
   const coast = bathymetry(scene, water, root)
   const noBand = new Vector4()
-  if (rays) water.setVector4('contactBand', noBand).setFloat('interiorDepth', 0)
+  water.setVector4('contactBand', noBand).setFloat('interiorDepth', 0)
   const shoreOrigin = new Vector2()
-  const depth = light && submission && seaDepth(mesh, water, light, shoreOrigin, () => drawn)
-  const bands = rays ? undefined : spectrumPair(scene, water)
-  const winds = rays ? windSea(scene, water, sea) : undefined
+  const depth = submission && seaDepth(mesh, water, light, shoreOrigin, () => opening.drawn)
+  const winds = windSea(scene, water, sea)
   let shelf: Elevations | undefined, level = 0, detailActive = false
-  const cover = winds && RADIUS >= 1e6 ? seaCover(mesh, water, winds.long, winds.middle) : undefined
+  const cover = RADIUS >= 1e6 ? seaCover(mesh, water, winds.long, winds.middle) : undefined
   let above: ((x: number, z: number, reach: number, floor: number) => boolean) | undefined
   const fromScreen = new Matrix()
   const hidden = (state: OceanFrame) => {
-    const camera = scene.activeCamera
+    const camera = scene.activeCamera, env = state.tick?.air?.environment
     if (!camera || !above || !shelf || detailActive || state.clearance < 200 || state.contact ||
-        state.power || state.tick?.air?.environment?.water || scene.activeCameras?.length) return false
+        state.power || (env?.water && !env.pool_m) || scene.activeCameras?.length) return false
     camera.getViewMatrix().getRotationMatrixToRef(fromScreen)
     const eye = camera.globalPosition
     if (Math.hypot(eye.x, eye.z) > 300) return false
@@ -453,8 +298,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     const x = state.offset[0] + eye.x, z = state.offset[1] + eye.z
     return dryShelf(shelf, x, z, reach, level + 40) && above(x, z, reach, level + 40)
   }
-  const lakes = rays ? craterLakes(water) : undefined
-  const shore = rays ? shores(scene, water, sea, lakes!.show) : undefined
+  const lakes = craterLakes(water)
+  const shore = shores(scene, water, sea, lakes.show)
   const surf = new Vector4()
   const gustOrigin = new Vector2()
   const frozen = new Vector4()
@@ -462,18 +307,14 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     ashore = false
   // Stays with the water while the root follows the ship.
   const anchor = new TransformNode('Sea anchor', scene)
-  const hull = rays ? undefined : reflection(scene, root, mesh, water)
   let current = rippleCurrent()
   const packed = Array<number>(swellCount * 4).fill(0)
   const params = new Vector4(),
     impact = new Vector4()
-  const drift = Array<number>(scales.length * 4 + 4).fill(0),
-    viewport = new Vector2(),
-    flow = new Vector2()
+  const flow = new Vector2()
   const wind = new Vector3(),
     point = new Vector2(),
     contactAt = new Vector2()
-  const fog = new Vector3(0.578, 0.711, 0.764)
   let lastImpact: number | undefined
   const tint = (look: Sea) =>
     water
@@ -513,12 +354,10 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     }
     const { time, offset, clearance } = state
     const contact = state.contact && time >= state.contact.time ? state.contact : undefined
-    const engine = scene.getEngine()
     // The rigid body rides the solver's phase, even after a long wait on
     // shore. Spray and wind use visual time throughout the flight.
     const phase = state.tick?.craft.state.time_s ?? contact?.time ?? time
-    const height = packWaves(packed, { time: phase, offset, waves: state.waves })
-    const blend = bands?.update(time, state.wind) ?? 0
+    const contactHeight = packWaves(packed, { time: phase, offset, waves: state.waves })
     const age = contact ? Math.max(0, time - contact.time) : 0
     if (lastImpact !== contact?.time) {
       contactAt.set(...offset)
@@ -526,60 +365,56 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     }
     if (contact) point.set(contactAt.x - offset[0], contactAt.y - offset[1])
     else point.setAll(0)
-    const wash = spindrift.update(state, packed, rays ? blasts() : undefined)
+    // A flooded terrace may be visible along with the ocean. Its hull
+    // and thrusters disturb only the upper water surface.
+    const wash = spindrift.update(state, packed, state.tick?.air?.environment?.pool_m ? [] : blasts())
     wind.set(...state.wind)
     const strength = contact ? Math.min(1.68, 0.43 + Math.abs(contact.speed) * 0.084) : 0
-    impact.set(age, strength, height, clearance)
+    impact.set(age, strength, contactHeight, clearance)
     const travel = current(state)
     const speed = Math.hypot(wind.x, wind.z)
-    if (winds) {
-      // Integrate the wind so a gust does not shift a whole flight of history.
-      water.setVector2('gustOrigin', gustOrigin.set(offset[0] - 0.7 * travel[0], offset[1] - 0.7 * travel[2]))
-      const visible = !!wash || !hidden(state)
-      winds.update(time, state.wind, offset, visible)
-      shore?.update(state.wind)
-      // Surf comes in with the period and height of the whole swell.
-      let energy = 0,
-        flux = 0
-      for (const [, , a, l] of state.waves) {
-        energy += a * a
-        flux += a * a * Math.sqrt(l)
-      }
-      const near = Math.sqrt((2 * Math.PI) / sea.gravity) * (energy ? flux / energy : 5)
-      const height = Math.max(0.05, 2 * Math.sqrt(energy))
-      // Somewhere on a sea the wind always blows. It raises the more the thicker
-      // the air and the weaker the pull are. Its swell is long and does not get
-      // through ice.
-      const swell = 0.85 * Math.min(2.5, likeEarth(sea, 1) ** 2),
-        roller = swell * (1 - Math.min(1, Math.max(0, frozen.x + offset[0] * frozen.y + offset[1] * frozen.z)))
-      const long = Math.max(near, 8 * Math.sqrt(9.81 / sea.gravity)),
-        far = swell ** 2 / (swell ** 2 + height ** 2)
-      surf.set(near + (long - near) * far, height, sea.gravity, sea.foams)
-      water.setFloat('roller', roller)
-      submission?.update(height, roller)
-      // Where there is land, the wash keeps its edge wet.
-      // Sea level has no parent. Read the position set for this submission.
-      // Its absolute transform is still at the origin on the first frame
-      // and can be a full frame behind during a fast vertical manoeuvre.
-      light!.frame.weather.tide = [root.position.y, ashore ? 0.12 + 1.1 * Math.max(surf.y, 0.75 * roller) : 0]
-      // The air at the ship tells how cold it is at the water, as long as the
-      // ship flies low enough for one lapse rate.
-      if (state.ice) frozen.set(...state.ice)
-      else if (state.air_k !== undefined && clearance < 9000) {
-        const cold = sea.freezes - state.air_k - 6.6e-4 * sea.gravity * clearance
-        const cover = Math.min(1, Math.max(0, cold / 14))
-        frozen.set(0.97 * cover * cover * (3 - 2 * cover), 0, 0, 0.15 + 0.05 * Math.max(0, cold))
-      }
-      water.setVector4('ice', frozen)
-      if (visible && drawn) cover?.update(state, surf.y, roller, frozen, wash)
-      else cover?.reset()
-      water.setVector4('surf', surf).setFloat('rain', light!.frame.weather.rain).setFloat('detailGrain', grain())
-      params.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
-    } else {
-      packBands(drift, state, travel)
-      water.setArray4('drift', drift)
-      params.set(time, blend, Math.min(1, speed / 16), wash)
+    // Integrate the wind so a gust does not shift a whole flight of history.
+    water.setVector2('gustOrigin', gustOrigin.set(offset[0] - 0.7 * travel[0], offset[1] - 0.7 * travel[2]))
+    const visible = !!wash || !hidden(state)
+    winds.update(time, state.wind, offset, visible)
+    shore.update(state.wind)
+    // Surf comes in with the period and height of the whole swell.
+    let energy = 0,
+      flux = 0
+    for (const [, , a, l] of state.waves) {
+      energy += a * a
+      flux += a * a * Math.sqrt(l)
     }
+    const near = Math.sqrt((2 * Math.PI) / sea.gravity) * (energy ? flux / energy : 5)
+    const height = Math.max(0.05, 2 * Math.sqrt(energy))
+    // Somewhere on a sea the wind always blows. It raises the more the thicker
+    // the air and the weaker the pull are. Its swell is long and does not get
+    // through ice.
+    const swell = 0.85 * Math.min(2.5, likeEarth(sea, 1) ** 2),
+      roller = swell * (1 - Math.min(1, Math.max(0, frozen.x + offset[0] * frozen.y + offset[1] * frozen.z)))
+    const long = Math.max(near, 8 * Math.sqrt(9.81 / sea.gravity)),
+      far = swell ** 2 / (swell ** 2 + height ** 2)
+    surf.set(near + (long - near) * far, height, sea.gravity, sea.foams)
+    water.setFloat('roller', roller)
+    submission?.update(height, roller)
+    // Where there is land, the wash keeps its edge wet.
+    // Sea level has no parent. Read the position set for this submission.
+    // Its absolute transform is still at the origin on the first frame
+    // and can be a full frame behind during a fast vertical manoeuvre.
+    frame.weather.tide = [root.position.y, ashore ? 0.12 + 1.1 * Math.max(surf.y, 0.75 * roller) : 0]
+    // The air at the ship tells how cold it is at the water, as long as the
+    // ship flies low enough for one lapse rate.
+    if (state.ice) frozen.set(...state.ice)
+    else if (state.air_k !== undefined && clearance < 9000) {
+      const cold = sea.freezes - state.air_k - 6.6e-4 * sea.gravity * clearance
+      const cover = Math.min(1, Math.max(0, cold / 14))
+      frozen.set(0.97 * cover * cover * (3 - 2 * cover), 0, 0, 0.15 + 0.05 * Math.max(0, cold))
+    }
+    water.setVector4('ice', frozen)
+    if (visible && opening.drawn) cover?.update(state, surf.y, roller, frozen, wash)
+    else cover?.reset()
+    water.setVector4('surf', surf).setFloat('rain', frame.weather.rain).setFloat('detailGrain', grain())
+    params.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
     anchor.position.set(-offset[0], root.position.y, -offset[1])
     water
       .setVector2('shoreOrigin', shoreOrigin.set(...offset))
@@ -588,24 +423,21 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       .setVector4('impact', impact)
       .setVector2('contactPoint', point)
       .setVector3('sun', state.sun)
-      .setVector3('skyFog', fog)
       .setVector2('airflow', flow.set(wind.x, wind.z))
-      .setVector2('viewport', viewport.set(engine.getRenderWidth(), engine.getRenderHeight()))
     airflowOf(scene).bind(water)
-    hull?.update(clearance)
     spray.update(impact, point, wind)
   }
   return {
     root,
     anchor,
-    get drawn() { return drawn },
+    get drawn() { return opening.drawn },
+    get prepared() { return opening.prepared },
     tint,
     update,
     /** A new placement can start at the same instant in completely
      * different weather. Keep the chart, seabed, meshes and textures. */
     restart() {
-      bands?.reset()
-      winds?.reset()
+      winds.reset()
       cover?.reset()
       spindrift.restart()
       current = rippleCurrent()
@@ -618,12 +450,12 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     setGround(heights: BaseTexture, higher?: typeof above, seabed?: Seabed & { contactBand?: Vector4 }) {
       above = higher
       cover?.bind(seabed)
-      if (rays) water.setTexture('terrain', heights).setVector4('contactBand', seabed?.contactBand ?? noBand)
+      water.setTexture('terrain', heights).setVector4('contactBand', seabed?.contactBand ?? noBand)
     },
     setSeabed(base: (Elevations & { fire?: Fire }) | undefined, mean: number, detail = false, place?: Place) {
       coast.set(base, mean, detail)
       cover?.survey(base, mean, detail)
-      if (rays) water.setFloat('seaLevel', mean)
+      water.setFloat('seaLevel', mean)
       if (detail) {
         detailActive = !!base
         return
@@ -632,18 +464,17 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       shelf = base
       level = mean
       ashore = !!base?.east.length
-      lakes?.move(place, base?.fire)
-      shore?.set(base, mean)
+      lakes.move(place, base?.fire)
+      shore.set(base, mean)
     },
     dispose() {
       dry()
+      opening.dispose()
       cover?.bind()
       anchor.dispose()
       coast.dispose()
-      hull?.dispose()
-      bands?.dispose()
-      winds?.dispose()
-      shore?.dispose()
+      winds.dispose()
+      shore.dispose()
       spray.dispose()
       depth?.dispose()
       submission?.dispose()

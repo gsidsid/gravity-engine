@@ -1,3 +1,4 @@
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -8,10 +9,12 @@ import type { V } from '../../vessel/geometry'
 import { sceneReflection } from '../reflections'
 import type { LightPage } from './raster'
 import { lightMap } from './shadow'
-import { furniture, reduce, tall, type Delivery } from './forms'
+import { furniture, tall, type Delivery } from './forms'
 import type { Parts, Piece } from './workshop'
 import { arrival, drawStreet, streetMaterial } from './dissolve'
-import type { Climate, Venue } from './pavilion'
+import type { Climate } from './pavilion'
+import { stockKey, type Order } from './stock'
+import released from './release'
 import { pavilionVertex, pavilionFragment } from './medium'
 import type { Feature } from './survey'
 
@@ -34,34 +37,18 @@ export function rooms(
   let studio: Worker | undefined,
     started = false,
     disposed = false
-  function warm(first: Venue) {
-    if (started) return
+  const requested = new Set<string>()
+  const open = () => import('./workshop').then(({ workshop }) => workshop())
+  let local: ReturnType<typeof open> | undefined
+  function warm() {
     started = true
-    // Fetch the material as the first pieces are cut in the worker.
-    // Starting this on mesh arrival left a shadow on empty pavement.
+    // Fetch the material alongside the first requested piece so a shadow
+    // doesn't appear before its terrace.
     stock()
-    const fallback = async () => {
-      studio?.terminate()
-      studio = undefined
-      const { fabricate } = await import('./workshop')
-      const queue: Piece[] = [first, first === 'garden' ? 'porch' : 'garden']
-      if (host) queue.push('bar')
-      for (const venue of queue)
-        if (!disposed && !pending.has(named(venue)) && !source.has(named(venue))) {
-          const parts = fabricate(venue, weather)
-          pending.set(named(venue), parts)
-          for (let form = 1; form < furniture.forms.length; form++)
-            pending.set(named(venue, form), reduce(parts, form))
-        }
-    }
-    if (typeof Worker === 'undefined') {
-      void fallback()
-      return
-    }
+    if (typeof Worker === 'undefined') return
     try {
       studio = new Worker(new URL('./workshop.worker.ts', import.meta.url), { type: 'module' })
     } catch {
-      void fallback()
       return
     }
     studio.onmessage = ({ data }: MessageEvent<Delivery | LightPage>) => {
@@ -70,9 +57,23 @@ export function rooms(
       else pending.set(named(data.parts.venue, data.form), data.parts)
     }
     studio.onerror = () => {
-      void fallback()
+      studio?.terminate()
+      studio = undefined
+      requested.clear()
     }
-    studio.postMessage({ first, weather, staffed: !!host })
+  }
+  function request(piece: Piece, form: number) {
+    const name = named(piece, form)
+    if (requested.has(name) || pending.has(name) || source.has(name)) return
+    if (!started) warm()
+    requested.add(name)
+    const order: Order = { piece, weather, form, url: released[stockKey(piece, weather, form)] }
+    if (studio) studio.postMessage(order)
+    else void (local ??= open()).then(async (supply) => {
+      if (disposed) return
+      const parts = await supply(order)
+      if (!disposed) pending.set(name, parts)
+    })
   }
   const chart = new Vector3(),
     gust = new Vector3()
@@ -92,6 +93,7 @@ export function rooms(
       scene,
       { vertexSource: pavilionVertex, fragmentSource: pavilionFragment },
       {
+        shaderLanguage: ShaderLanguage.WGSL,
         attributes: ['position', 'normal', 'color', 'uv', 'uv2'],
         uniforms: [
           'world',
@@ -174,6 +176,10 @@ export function rooms(
     let next: number | undefined, best = 0
     for (let k = 0; k < n; k++) {
       const need = furniture.share(k, size, distance)
+      // Start one transition ahead on approach, using the actual lens.
+      // Repeated views, reversals and duplicate sites share a single order.
+      if (need > 0 || (k < n - 1 && furniture.share(k, size, distance / 1.5) > 0))
+        request(venue, k)
       if (need <= 0) continue
       if (!available[k] && need > best && arrived(venue, k)) {
         best = need
@@ -230,7 +236,6 @@ export function rooms(
         }
         if (!nearest || nearest.distance > set.distance) nearest = set
       }
-      if (nearest) warm(nearest.feature.use)
       if (add) {
         room(add.set, add.venue, add.form)
       }
@@ -255,8 +260,9 @@ export function rooms(
           .setVector3('wind', gust.copyFromFloats(wind[0] || 0, 0, wind[2] || 0))
         reflection(kit)
         shade.tune(kit)
-        if (receiver) shade.tune(receiver)
       }
+      // Footways appear farther away and can outlive every seating group.
+      if (receiver) shade.tune(receiver)
       for (const set of active.values()) set.distance = Infinity
     },
     dispose() {

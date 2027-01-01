@@ -6,11 +6,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "npm run pack && tsc --noEmit && vite build",
+    "build": "npm run pack && npm run typecheck && vite build",
+    "typecheck": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc --noEmit",
     "pack": "node scripts/pack.mjs",
     "capture": "node scripts/capture.mjs",
     "probe": "node scripts/worker.mjs probe",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test:webgpu": "node scripts/shaders.mjs && node tests/gpu-layouts.test.mjs --gpu && node tests/gpu-budget.test.mjs --gpu && node tests/gpu-vertices.test.mjs --gpu && node tests/gpu-uniforms.test.mjs --gpu && node tests/gpu-entry.test.mjs --gpu && node tests/gpu-ventral.test.mjs --gpu && node tests/kestrel-damage.test.mjs --gpu && node tests/gpu-shroud.test.mjs --gpu && node tests/gpu-seabed.test.mjs --gpu && node tests/gpu-terrain.test.mjs --gpu && node tests/gpu-meadow.test.mjs --gpu && node tests/gpu-lawn.test.mjs --gpu && node tests/gpu-lamps.test.mjs --gpu && node tests/grove-storage.test.mjs --gpu && node tests/stone-stream.test.mjs --gpu && npm run test:raysynapse:gpu",
+    "test:raysynapse:gpu": "node tests/raysynapse.test.mjs --gpu && node tests/raysynapse-device-gpu.test.mjs --gpu && node tests/raysynapse-motion.test.mjs --gpu && node tests/raysynapse-tracking.test.mjs --gpu && node tests/raysynapse-shutter.test.mjs --gpu && node tests/raysynapse-occlusion.test.mjs --gpu && node tests/gpu-district-visibility.test.mjs --gpu && node tests/gpu-canopy.test.mjs --gpu && node tests/raysynapse-foliage.test.mjs --gpu && node tests/gpu-crowns.test.mjs --gpu && node tests/gpu-street-coat.test.mjs --gpu && node tests/gpu-tile-stream.test.mjs --gpu && node tests/ocean-launch.test.mjs --gpu && node tests/temporal-native.test.mjs --gpu && node src/sandbox/sky/target.test.mjs --gpu && node src/sandbox/sky/temporal.test.mjs --gpu",
+    "test:raysynapse:release": "node tests/raysynapse-zoom.test.mjs --production dist && node tests/raysynapse-detail.test.mjs --production dist && node tests/raysynapse-kestrel.test.mjs --production dist",
     "smoke": "node scripts/smoke.mjs",
     "visual": "vite build --logLevel error && playwright test",
     "bench": "node scripts/bench.mjs",
@@ -19,7 +23,9 @@
     "assets": "node scripts/assets.mjs",
     "presentation": "node scripts/presentation.mjs",
     "assets:workshop": "node ../../examples/assets/check.mjs",
-    "assets:bench": "node scripts/asset-edits.mjs"
+    "assets:bench": "node scripts/asset-edits.mjs",
+    "test:raysynapse:transitions": "node scripts/raysynapse-transitions.mjs",
+    "test:raysynapse": "node scripts/raysynapse-play.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.40.0",
@@ -27,6 +33,8 @@
     "@fontsource-variable/inter": "5.3.2",
     "@fontsource/ibm-plex-mono": "5.3.2",
     "lucide-react": "1.96.0",
+    "meshoptimizer": "1.0.1",
+    "raysynapse": "0.1.0-alpha.14",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -37,6 +45,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.4.0",
+    "@webgpu/types": "0.1.74",
     "ajv": "8.20.0",
     "gltf-validator": "2.0.0-dev.3.10",
     "playwright": "1.66.1",

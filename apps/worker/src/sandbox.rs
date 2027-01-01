@@ -561,9 +561,17 @@ pub(super) fn run(input: &str) -> Result<String, String> {
 
 const AUTHORITY: f64 = 100_f64.to_radians();
 const RATE_LIMIT: f64 = 60_f64.to_radians();
-/// Kilograms per second at full torque on one axis. Opposing jets form
-/// a pure couple, with a separate RCS reservoir and no net translation.
+/// Kilograms per second at full torque on one intact axis.
 const RCS_FLOW: f64 = 0.5;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Couple {
+    /// Body-axis response per full command, including cross-coupling.
+    axis: Vec3,
+    force: Vec3,
+    flow: f64,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -580,6 +588,12 @@ struct Pilot {
     /// Angular acceleration that the air gives the craft, body axes.
     #[serde(default)]
     air_rad_s2: [f64; 3],
+    /// Signed valve groups +X,-X,+Y,-Y,+Z,-Z. Omitted for the stock
+    /// balanced installation, for which an analytic solution suffices.
+    couples: Option<[Couple; 6]>,
+    /// The translation manifolds share the attitude valves' gas supply.
+    /// Their requested opening is already reflected in this response.
+    trim: Option<Couple>,
 }
 
 fn full_authority() -> f64 {
@@ -592,6 +606,98 @@ struct Attitude {
     omega_rad_s: [f64; 3],
     rcs_kg: f64,
     jets: [f64; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    jet_force_n: Option<Vec3>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trim_duty: Option<f64>,
+}
+
+/// Attitude servos can only request real jets, including after failure.
+/// Integrate their translation, fuel and moments over the same valve times.
+fn mounted(p: &Pilot, groups: &[Couple; 6]) -> Result<Attitude, String> {
+    if groups.iter().chain(&p.trim).any(|g| {
+        g.axis.norm() > 1000. || g.force.norm() > 500_000. || !(0. ..=100.).contains(&g.flow)
+    }) {
+        return Err("invalid jet installation".into());
+    }
+    let mut attitude = Rotation::from_quaternion(p.attitude_xyzw.into());
+    let mut omega = Vec3::from(p.omega_rad_s);
+    let mut fuel = p.rcs_kg;
+    let mut open = Vec3::zeros();
+    let mut impulse = Vec3::zeros();
+    let mut trimmed = 0.;
+    let steps = (p.step_s * 120.).ceil().max(1.) as usize;
+    let dt = p.step_s / steps as f64;
+    let external = Vec3::from(p.air_rad_s2) * (dt * 0.5);
+    for _ in 0..steps {
+        omega += external;
+        let mut rates = Vec3::zeros();
+        let mut force = Vec3::zeros();
+        let mut delta = Vec3::zeros();
+        let mut flow = 0.;
+        for i in 0..3 {
+            let axis = p.axes[i];
+            if fuel == 0. || p.authority == 0. || (axis == 0. && (!p.assist || omega[i] == 0.)) {
+                continue;
+            }
+            let sign = if axis == 0. {
+                -omega[i].signum()
+            } else {
+                axis.signum()
+            };
+            let group = &groups[i * 2 + usize::from(sign < 0.)];
+            let room = if axis == 0. {
+                omega[i].abs()
+            } else {
+                RATE_LIMIT - omega[i] * sign
+            };
+            if room <= 0. || group.flow == 0. {
+                continue;
+            }
+            // Stop opening a valve at the requested rate. An imbalance
+            // is free to push other axes beyond that pilot target.
+            let mut duty = p.authority * if axis == 0. { 1. } else { axis.abs() };
+            let gain = group.axis[i] * sign;
+            if gain > 0. {
+                duty = duty.min(room / (gain * dt));
+            }
+            rates[i] = sign * duty;
+            force += group.force * duty;
+            delta += group.axis * duty;
+            flow += group.flow * duty;
+        }
+        // The regulator sets the openings. All commanded valves then
+        // experience the same physical feed cut, including a partial step.
+        if let Some(trim) = &p.trim
+            && trim.flow > 0.
+        {
+            delta += trim.axis;
+            flow += trim.flow;
+        }
+        let hot = if flow > 0. { dt.min(fuel / flow) } else { 0. };
+        if p.trim.as_ref().is_some_and(|t| t.flow > 0.) {
+            trimmed += hot;
+        }
+        let next = omega + delta * hot;
+        // Handle the last fraction of a burn and its ballistic remainder.
+        attitude *= Rotation::from_scaled_axis((omega + next) * (hot * 0.5));
+        if hot < dt {
+            attitude *= Rotation::from_scaled_axis(next * (dt - hot));
+        }
+        omega = next + external;
+        fuel = (fuel - flow * hot).max(0.);
+        open += rates * hot;
+        impulse += force * hot;
+    }
+    attitude.renormalize();
+    Ok(Attitude {
+        attitude_xyzw: attitude.coords.into(),
+        omega_rad_s: omega.into(),
+        rcs_kg: fuel,
+        jets: (open / p.step_s).map(|v| v.clamp(-1., 1.)).into(),
+        jet_force_n: Some(impulse / p.step_s),
+        trim_duty: p.trim.as_ref().map(|_| (trimmed / p.step_s).min(1.)),
+    })
 }
 
 /// Body-to-inertial quaternion. Body rates and commands are right-handed
@@ -599,11 +705,12 @@ struct Attitude {
 /// Release with assist to brake individual axes, otherwise angular momentum
 /// persists. Jets are the signed fractions delivered on average over the tick.
 pub fn steer(input: &str) -> Result<String, String> {
-    if input.len() > 2048 {
+    if input.len() > 4096 {
         return Err("oversize steering command".into());
     }
     let p: Pilot = serde_json::from_str(input).map_err(|e| e.to_string())?;
-    if !near_unit(p.attitude_xyzw)
+    if p.trim.is_some() && p.couples.is_none()
+        || !near_unit(p.attitude_xyzw)
         || !p.omega_rad_s.iter().all(|x| x.abs() <= 4. * TAU)
         || !p.axes.iter().all(|x| x.abs() <= 1.)
         || !(0. ..=1.).contains(&p.authority)
@@ -612,6 +719,11 @@ pub fn steer(input: &str) -> Result<String, String> {
         || !p.air_rad_s2.iter().all(|x| x.abs() <= 1000.)
     {
         return Err("invalid steering quaternion, rates, axes, interval or propellant".into());
+    }
+    if let Some(groups) = &p.couples
+        && p.step_s > 0.
+    {
+        return serde_json::to_string(&mounted(&p, groups)?).map_err(|e| e.to_string());
     }
     let mut pose = Rotation::from_quaternion(p.attitude_xyzw.into());
     // Half of the push from the air acts before the jets and half after.
@@ -679,6 +791,8 @@ pub fn steer(input: &str) -> Result<String, String> {
     omega += push;
     pose.renormalize();
     let out = Attitude {
+        jet_force_n: None,
+        trim_duty: None,
         attitude_xyzw: if p.step_s == 0. {
             p.attitude_xyzw
         } else {

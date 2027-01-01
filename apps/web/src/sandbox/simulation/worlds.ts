@@ -39,6 +39,10 @@ export function portOf(mission:string){
  const a=Object.hasOwn(approaches,mission)?approaches[mission as keyof typeof approaches]:undefined
  return a?.port?ports.find(p=>p.layout===a.theme):undefined
 }
+/** Number of distinct lots available through siteFor, before the index wraps. */
+export function siteCount(mission:string){
+ return portOf(mission)?1:Object.hasOwn(sites,mission)?sites[mission].length:0
+}
 /** A landing on the globe for a wild flight: the usual one, or one by lot. */
 export function siteFor(mission:string,lot=0):{seed:number,place:Place,globe:true}|undefined{
  const port=portOf(mission)
@@ -50,6 +54,9 @@ export function siteFor(mission:string,lot=0):{seed:number,place:Place,globe:tru
 }
 export type Environment={
   offset_m:[number,number],water:boolean,obstruction:boolean,wave_speed_m_s:number,
+  /** Depth of still inland water. ground_m is its free surface. Absent at sea and on land. */
+  pool_m?:number,
+  structure_ceiling_m?:number,
   speed_m_s:number,relative_air_m_s:[number,number,number],wind_m_s:[number,number,number],steady_m_s:[number,number,number],
   /** Without gusts, ten metres above the ground, east and south. */
   ground_wind_m_s?:[number,number],

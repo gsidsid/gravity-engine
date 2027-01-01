@@ -25,6 +25,7 @@ const { Works } = await import('../src/sandbox/port/kit.ts')
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
 const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
+const { shoulder } = await import('../src/sandbox/urban/arcades/survey.ts')
 const { primePaths } = await import('../src/sandbox/urban/paths.ts')
 const { primeStreets } = await import('../src/sandbox/view/streetQueue.ts')
 const { takeWalls } = await import('../src/sandbox/view/streetWarm.ts')
@@ -71,11 +72,61 @@ function identical(a, b) {
     assert.deepEqual(a.getVertexBuffer(kind).getData(), b.getVertexBuffer(kind).getData(), kind)
 }
 
-test('small hosts skip both speculative queues', t => {
+test('footways retain complete tapered approaches and the original deck order in both builds', t => {
+  const { root, workers } = setup(t)
+  const halls = [
+    [0, 0, 14, 8, 1, 0, 0, 14, 0, 12, -1],
+    [-140, 0, 8, 6, 0, -1, 1, 12, .01, 10, -1],
+  ]
+  const first = { a: [20, 17], b: [-20, 17], half: 3, endHalf: 3, deck: [18, 24], offset: 0 }
+  const second = { ...first, deck: [97, 99] }
+  const tapered = { ...first, a: [-175, -20], b: [-175, 20], half: 2, endHalf: 8 }
+  const boundary = { ...first, a: [20, 32], b: [50, 32] }
+  const remote = { ...first, a: [21, 32], b: [50, 32] }
+  const roads = [remote, first, tapered, second, boundary]
+  const job = primePaths(root, { capital: {}, halls, roads }, 'ice')
+  const payload = workers[0].sent[0].request
+  assert.deepEqual(payload.roads, [first, tapered, second, boundary])
+  assert.equal(payload.roads, job.roads)
+  assert.deepEqual(roads, [remote, first, tapered, second, boundary])
+  for (const hall of halls) {
+    const all = shoulder(hall, roads), reduced = shoulder(hall, payload.roads)
+    for (const u of [-10.349, -7.1745, 0, 7.1745, 10.349]) assert.deepEqual(reduced(u), all(u))
+  }
+  assert.equal(shoulder(halls[0], payload.roads)(0)[1], 7)
+  const other = primePaths(root, { capital: {}, halls: [], roads }, 'alpine')
+  assert.equal(other.roads.length, 0)
+})
+
+test('small hosts in flight skip both speculative queues', t => {
   const { root, workers } = setup(t, 4)
   primeStreets('ice')
   assert.equal(primePaths(root, { capital: {} }, 'ice'), undefined)
   assert.equal(workers.length, 0)
+})
+
+test('a launch with fewer than four cores leaves the catalogue inline', t => {
+  const { workers } = setup(t, 3)
+  primeStreets('ice', true)
+  assert.equal(workers.length, 0)
+})
+
+for (const cores of [4, 5]) test(`${cores} cores can build one catalogue under the launch screen only`, t => {
+  const { workers } = setup(t, cores)
+  primeStreets('ice')
+  assert.equal(workers.length, 0)
+  primeStreets('ice', true)
+  primeStreets('ice', true)
+  primeStreets('ice')
+  assert.equal(workers.length, 1)
+  const [worker] = workers, [first] = worker.sent, { part } = block('command')
+  first.reply({ id: 0, part })
+  const take = takeWalls()
+  assert(worker.closed)
+  assert.equal(take(first.request.design), part)
+  assert.equal(take(first.request.design), undefined)
+  primeStreets('ice')
+  assert.equal(workers.length, 1)
 })
 
 test('a six-core city can pass a delayed drawing and skip the next local streets before baking', t => {
@@ -109,7 +160,10 @@ test('the fixed catalogue runs across a stalled event loop and keeps finished or
   const { workers } = setup(t, 6)
   primeStreets('ice')
   const worker = workers[0], { part } = block('first')
-  assert(worker.sent.length > 54, 'the terminal, basins and street walls are queued before any reply')
+  const stock = worker.sent.map(job => job.request.design).filter(d => 'family' in d)
+  assert.equal(stock.length, 54)
+  assert(stock.every(d => d.level === 0), 'keep every shared profile, reserve walls only at the actual arrival')
+  assert.equal(new Set(stock.map(d => d.family)).size, stock.length)
   for (const [i, { request }] of worker.sent.entries()) {
     assert.equal(request.id, i)
     assert.equal(request.limit, 96 * 1024 * 1024)

@@ -32,6 +32,8 @@ export type LandData = {
   globe?: true
   /** How far into its summer the land is, 1 to -1. Left out in the middle of it. */
   summer?: number
+  /** Season at the north pole, shared by every station on this date. */
+  northSummer?: number
   /** Mean level of open water, where some of it lies in this survey. */
   sea?: number
   /** Station of the chart that all of this is measured on. */
@@ -187,7 +189,15 @@ export function smooth(x: number) {
 
 export function random(seed: number) {
   let value = ((seed >>> 0) % 2147483646) + 1
-  return () => (value = (value * 16807) % 2147483647) / 2147483647
+  return () => {
+    // The Park–Miller product is an exact integer below 2^46. Modulo
+    // 2^31−1 its high bits add to its low 31 bits, with at most one
+    // subtraction. Keep the original division to preserve every sample.
+    const product = value * 16807
+    value = (product & 0x7fff_ffff) + Math.floor(product / 0x8000_0000)
+    if (value >= 2147483647) value -= 2147483647
+    return value / 2147483647
+  }
 }
 
 // A tiny periodic lattice feeds both the tree-line mask and the packed

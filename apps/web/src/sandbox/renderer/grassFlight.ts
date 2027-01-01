@@ -11,6 +11,7 @@ export function* overlapGrass(frame: () => number, needed: () => boolean): Slice
 }
 
 type Point = { x: number; z: number }
+export const grassArrivalMs = 180
 
 // Keep the two rings between the short lawn and the distant turf ahead of
 // the ship. A field needs time both to sow and to fade in. This is a hint
@@ -20,7 +21,7 @@ export function grassFlight() {
   let siteX = NaN, siteZ = NaN, eyeX = NaN, eyeZ = NaN
   return (
     site: Point, x: number, z: number, above: number, gaze: Point & { y: number },
-    fov: number, aspect: number, ms: number,
+    fov: number, aspect: number, ms: number, swept = false,
   ) => {
     const dx = x - eyeX, dz = z - eyeZ
     const east = siteX - site.x, south = siteZ - site.z
@@ -33,7 +34,8 @@ export function grassFlight() {
     // Forecast from the actual eye while the ship accounts for most of
     // its movement. A dolly changes the speed at which the ground passes.
     // A parked orbit, a camera jump or a change of chart is not flight.
-    const opening = !following
+    // A swept request already covers the interval between now and arrival.
+    const opening = !following && !swept
     following = false
     const step = Math.hypot(dx, dz)
     if (!(above > 12 && above < 500 && travel >= 1 && travel < 96 &&
@@ -45,31 +47,11 @@ export function grassFlight() {
     const ax = flat ? gaze.x / flat : 0, az = flat ? gaze.z / flat : 0
     // Allow one frame to dispatch, then the 180 ms arrival ramp. Match
     // its 50 ms advancement cap, without forecasting past one 128 m square.
-    const frames = Math.min(6, 128 / step, 1 + 180 / Math.max(1, Math.min(50, ms)))
+    const frames = Math.min(6, 128 / step, 1 + grassArrivalMs / Math.max(1, Math.min(50, ms)))
     const leadX = dx * frames, leadZ = dz * frames
 
     const forward = !overhead && dx * ax + dz * az > 0
     following = forward
-
-    function underLens(u: number, v: number, side: number) {
-      const along = u * ax + v * az
-      return along >= 0 && Math.abs(u * az - v * ax) <= along * width + side / 2
-    }
-
-    // A colour chart is just eight blocks wide. Its two finest levels
-    // can turn over completely in a frame. Fill the long-lived ground
-    // under the view first, before spending the same slots on fine work.
-    // Broad squares precede the first field (rank -.5), then come the
-    // 32 m squares. +100 defers a block without cancelling it.
-    function chart(u: number, v: number, side: number, ordinary: number, hidden = false) {
-      if (side < 32) return 100 + ordinary
-      // While hidden, fine colour behind the predicted eye would turn
-      // over before the handoff. Keep all the broad coverage under it.
-      const ahead = hidden && forward && side === 32
-      if (!overhead && (ahead || !underLens(u, v, side)) && !underLens(u - leadX, v - leadZ, side))
-        return 100 + ordinary
-      return -side / 128 + ordinary / 1024
-    }
 
     // Rank by useful time left when the answer reaches the camera.
     // A plot crossing the centre of its ring in front of the craft has
@@ -92,7 +74,7 @@ export function grassFlight() {
     function centred(u: number, v: number, side: number) {
       return !overhead && Math.abs((u - leadX) * az - (v - leadZ) * ax) <= side / 2
     }
-    return { leadX, leadZ, chart, field, centred }
+    return { leadX, leadZ, field, centred }
   }
 }
 

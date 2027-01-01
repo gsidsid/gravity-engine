@@ -1,38 +1,63 @@
-import type { Material } from '@babylonjs/core/Materials/material'
-import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase'
-import { RegisterMaterialPlugin } from '@babylonjs/core/Materials/materialPluginManager'
-import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
-import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { Scene } from '@babylonjs/core/scene'
-import { pipelineOf } from './pipeline'
-import { facesOf, gatherLights, glassGLSL, roomLights, type Face, type WindowLight } from './rooms'
-import { paneInputs, paneVertex, paneFragment, verticalPanes } from '../renderer/profile'
+import { facesOf, gatherLights, roomLights, type Face, type WindowLight } from './rooms'
+import { verticalPanes } from '../renderer/profile'
+import { gather } from './coarse'
+import { finish } from '../view/slices.ts'
 
 const known = new WeakMap<object, Face[]>()
 /** The walls of windows of a mesh, tagged for the shader on the first call. */
 export function glaze(mesh: AbstractMesh) {
   const key = (mesh as { geometry?: object | null }).geometry ?? mesh
-  let faces = known.get(key)
+  const faces = known.get(key)
   if (faces) return faces
   const position = mesh.getVerticesData('position'),
     uv = mesh.getVerticesData('uv')
   if (!position || !uv) return []
-  const found = facesOf(position, uv)
-  faces = found.faces
-  known.set(key, faces)
-  if (found.edges && found.rises) {
-    const shell = mesh as Mesh
+  return finish(installGlazing(mesh as Mesh, uv, facesOf(position, uv)))
+}
+
+/** The room survey can arrive with the building. Keep its unrounded
+ * faces for lighting and the original shader data for the windows.
+ * Only publish a cached result after both streams are installed. */
+export function* installGlazing(mesh: Mesh, uv: ArrayLike<number>, { faces, edges, rises }: ReturnType<typeof facesOf>) {
+  if (edges && rises) {
     if (mesh.metadata?.streetInstances && mesh.name.startsWith('Urban • profile ') &&
-        !mesh.isVerticesDataPresent('motorPhase') && verticalPanes(uv, faces, found.edges, found.rises)) {
-      shell.setVerticesData('profilePane', found.edges, false, 4)
+        !mesh.isVerticesDataPresent('motorPhase') && verticalPanes(uv, faces, edges, rises)) {
+      mesh.setVerticesData('profilePane', edges, false, 4)
     } else {
-      shell.setVerticesData('pane', found.edges, false, 4)
-      shell.setVerticesData('paneRise', found.rises, false, 3)
+      mesh.setVerticesData('pane', edges, false, 4)
+      yield
+      mesh.setVerticesData('paneRise', rises, false, 3)
     }
   }
+  known.set(mesh.geometry ?? mesh, faces)
   return faces
+}
+
+/** A projected building may keep only one triangle of a window, or use
+ * the same corner several times. Copy the original edges and room seed by
+ * source index. Rediscovering quads in the new order loses those windows. */
+export function inheritGlazing(original: Mesh, reduced: Mesh, vertices: Uint32Array) {
+  const walls = glaze(original), retained: Face[] = []
+  known.set(reduced.geometry ?? reduced, retained)
+  if (!walls.length) return
+  const kind = original.isVerticesDataPresent('profilePane') ? 'profilePane' : 'pane'
+  const edges = original.getVerticesData(kind)!
+  const keep = new Uint8Array(edges.length/4)
+  for (const i of vertices) keep[i] = 1
+  // facesOf marks exactly four consecutive corners for each surveyed sheet.
+  let sheet = 0
+  for (let i=0; i<keep.length; i++) {
+    if (!edges[4*i+3]) continue
+    if (keep[i] || keep[i+1] || keep[i+2] || keep[i+3]) retained.push(walls[sheet])
+    sheet++
+    i+=3
+  }
+  if (!retained.length) return
+  reduced.setVerticesData(kind,gather(edges,4,vertices),false,4)
+  if (kind==='pane')
+    reduced.setVerticesData('paneRise',gather(original.getVerticesData('paneRise')!,3,vertices),false,3)
 }
 
 /** All lit windows of the port on show, joined in cubes of `size` metres. */
@@ -76,52 +101,3 @@ const instanceSeed = (x: number, y: number, z: number) => {
   return (a * 13 + b * 29) % 401
 }
 const glazed = 'Terminal • shell and glazing'
-
-/** Gives a port material the sun, the weather and the size of its windows. */
-class Glazing extends MaterialPluginBase {
-  constructor(material: Material) {
-    super(material, 'Glazing', 130, { PANES: false, PROFILE_PANES: false }, true, true)
-  }
-  override prepareDefinesBeforeAttributes(defines: MaterialDefines, _scene: Scene, mesh: AbstractMesh) {
-    defines.PANES = glaze(mesh).length > 0
-    defines.PROFILE_PANES = mesh.isVerticesDataPresent('profilePane')
-  }
-  override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
-    if (mesh.isVerticesDataPresent('pane')) attributes.push('pane', 'paneRise')
-    if (mesh.isVerticesDataPresent('profilePane')) attributes.push('profilePane')
-  }
-  override getUniforms() {
-    return {
-      ubo: [
-        { name: 'paneSun', type: 'vec4', size: 4 },
-        { name: 'paneFall', type: 'vec4', size: 4 },
-      ],
-      fragment: 'uniform vec4 paneSun,paneFall;',
-    }
-  }
-  override bindForSubMesh(ubo: UniformBuffer, scene: Scene) {
-    const frame = pipelineOf(scene)?.frame
-    if (!frame) return
-    const { sunward: s, sun, weather: w } = frame
-    // A white wall in the sun returns this much.
-    ubo.updateFloat4('paneSun', s.x, s.y, s.z, 0.3183 * (0.21 * sun.r + 0.72 * sun.g + 0.07 * sun.b))
-    ubo.updateFloat4('paneFall', w.wet, w.rain, 0, w.time % 3600)
-  }
-  override getCustomCode(stage: string): Record<string, string> {
-    if (stage === 'vertex')
-      return {
-        CUSTOM_VERTEX_DEFINITIONS: paneInputs,
-        CUSTOM_VERTEX_MAIN_END: paneVertex,
-      }
-    return {
-      CUSTOM_FRAGMENT_DEFINITIONS: `
-        #ifdef PANES
-        ${paneFragment}
-        ${glassGLSL}
-        #endif`,
-    }
-  }
-}
-RegisterMaterialPlugin('Glazing', (material) =>
-  material.name === glazed && pipelineOf(material.getScene()) ? new Glazing(material) : null,
-)

@@ -1,3 +1,5 @@
+import { streetInstance } from '../../streetscape/instance.wgsl.ts'
+
 // Adjacent vertical slices of two uncorrelated scalar fields occupy
 // RG and BA. One filtered lookup reconstructs both values in a cell.
 export function rollingField(){
@@ -17,131 +19,159 @@ export function rollingField(){
   return cells
 }
 
-const common=`
-precision highp float;
-uniform mat4 viewProjection,projection;
-uniform vec4 draft,airDose;
-uniform float clock,share;
-varying vec3 eyeLocal,pointLocal;
-varying vec2 drift;
-varying vec4 bore,pulse;
+const plume = /* wgsl */ `
+uniform draft: vec4f;
+uniform airDose: vec4f;
+varying observer: vec3f;
+varying volume: vec3f;
+varying drift: vec2f;
+varying bore: vec4f;
+varying pulse: vec4f;
+varying sampling: vec2f;
 `
-export const vertexSource=common+`
-attribute vec3 position;
-attribute vec4 duty;
-uniform vec3 cameraPosition;
-#include<instancesDeclaration>
-void main(){
-  #include<instancesVertex>
-  vec3 lip=finalWorld[3].xyz;
-  // Same planet and same origin as the port material. Bending here
-  // preserves live registration as the ship or chart parent moves.
-  lip.y-=draft.w*dot(lip.xz,lip.xz);
-  eyeLocal=cameraPosition-lip;
-  float speed=length(draft.xy);
-  float q=duty.x,r=duty.y;
-  float ash=step(draft.z,-.5);
-  float rise=duty.z*mix(.718+.282*airDose.y,1.,ash)/(1.+.014*min(speed,36.));
-  float spread=rise*.337+r*1.15;
-  drift=draft.xy*(1.16/(3.24+speed));
-  pointLocal=position*vec3(spread,rise,spread);
-  pointLocal.xz+=drift*pointLocal.y;
-  float distanceToTap=length(eyeLocal-vec3(0.,2.4,0.));
-  float visible=1.-smoothstep(.564,1.,distanceToTap/max(.01,duty.w));
-  // Integer windings keep the valve and field continuous over the
-  // 2048 second clock, including after long or accelerated journeys.
-  float rate=floor(mix(94.,217.,q))*(1./2048.);
-  float phase=fract(q*17.41+clock*rate);
-  float velocity=floor(20.+21.*q)*(1./16.);
-  bore=vec4(r,rise,spread,q);
-  pulse=vec4(phase,rate/(1.12+.49*r+1.385*q),velocity*clock,visible*share);
-  gl_Position=viewProjection*vec4(pointLocal-eyeLocal,0.)+projection[3];
-  if(pulse.w<.001||abs(projection[2].w)<.0001)gl_Position=vec4(2.,2.,2.,1.);
+
+export const vertexSource = /* wgsl */ `
+${streetInstance}
+${plume}
+uniform clock: f32;
+uniform share: f32;
+uniform outputHeight: f32;
+
+@vertex
+fn main(input: VertexInputs) -> FragmentInputs {
+  let duty = input.duty;
+  let draft = uniforms.draft;
+  let tap = streetWorld(input)[3].xyz;
+  // Keep the mouth on the same curved roof as the chart moves.
+  let lip = tap - vec3f(0., draft.w*dot(tap.xz,tap.xz), 0.);
+  let eye = uniforms.cameraPosition - lip;
+  let speed = length(draft.xy);
+  let rise = duty.z * select(.718+.282*uniforms.airDose.y,1.,draft.z < -.5) / (1.+.014*min(speed,36.));
+  let spread = rise*.337 + duty.y*1.15;
+  let drift = draft.xy*(1.16/(3.24+speed));
+  let p = input.position*vec3f(spread,rise,spread);
+  let volume = vec3f(p.xz+drift*p.y,p.y).xzy;
+  let distanceToTap = length(eye - vec3f(0.,2.4,0.));
+  let weight = uniforms.share*(1.-smoothstep(.564,1.,distanceToTap/max(.01,duty.w)));
+  // Integer windings preserve the valve and field through the clock wrap.
+  let rate = floor(mix(94.,217.,duty.x))/2048.;
+  let phase = fract(duty.x*17.41 + uniforms.clock*rate);
+  let velocity = floor(20.+21.*duty.x)/16.;
+  vertexOutputs.observer = eye;
+  vertexOutputs.drift = drift;
+  vertexOutputs.volume = volume;
+  vertexOutputs.bore = vec4f(duty.y,rise,spread,duty.x);
+  vertexOutputs.pulse = vec4f(phase,rate/(1.12+.49*duty.y+1.385*duty.x),velocity*uniforms.clock,weight);
+
+  // Measure the visible stream in output pixels. Keep the near integral
+  // through a zoom and retire the shortest noise octave below a pixel.
+  let focal = .5*uniforms.outputHeight*abs(uniforms.projection[1].y);
+  let scale = focal/max(.01,length(eye)-rise);
+  let radius = scale*(.87*duty.y+.064*rise);
+  vertexOutputs.sampling = vec2f(mix(5.,16.,smoothstep(1.5,23.,radius)),
+    smoothstep(1.,3.,.5*scale*(.853*duty.y+.33)));
+  vertexOutputs.position = streetClip(eye-volume);
+  if (weight<.0028 || abs(uniforms.projection[2].w)<.0001) {
+    vertexOutputs.position = vec4f(2.,2.,2.,1.);
+  }
 }
 `
 
-export const fragmentSource=common+`
-uniform sampler2D field;
-uniform vec3 sun,mist;
-vec2 turbulent(vec3 p){
-  vec3 i=floor(p),f=fract(p);
-  f=f*f*(3.-2.*f);
-  vec2 xy=i.xz+vec2(29.,17.)*i.y+f.xz+.5;
-  vec4 u=texture2D(field,xy*(1./64.));
-  return mix(u.rb,u.ga,f.y);
+export const fragmentSource = /* wgsl */ `
+${plume}
+uniform viewProjection: mat4x4f;
+uniform projection: mat4x4f;
+uniform sun: vec3f;
+uniform mist: vec3f;
+var field: texture_2d<f32>;
+var fieldSampler: sampler;
+
+fn turbulent(p: vec3f) -> vec2f {
+  let i = floor(p);
+  let t = fract(p);
+  let f = t*t*(3.-2.*t);
+  let xy = i.xz+vec2f(29.,17.)*i.y+f.xz+.5;
+  let sample = textureSampleLevel(field,fieldSampler,xy/64.,0.);
+  return mix(sample.rb,sample.ga,f.y);
 }
-vec3 straighten(vec3 p){
-  return vec3(p.xz-drift*p.y,p.y).xzy;
+fn upright(p: vec3f, drift: vec2f) -> vec3f {
+  return vec3f(p.xz-drift*p.y,p.y).xzy;
 }
-void main(){
-  vec3 ray=normalize(pointLocal-eyeLocal);
-  vec3 origin=straighten(eyeLocal),dir=straighten(ray);
-  vec3 lower=vec3(-bore.z,0.,-bore.z);
-  vec3 upper=vec3(bore.z,bore.y,bore.z);
-  vec3 inv=(step(vec3(0.),dir)*2.-1.)/max(abs(dir),vec3(.000001));
-  vec3 a=(lower-origin)*inv,b=(upper-origin)*inv;
-  vec3 lo=min(a,b),hi=max(a,b);
-  float entry=max(max(lo.x,lo.y),lo.z);
-  float exitAt=min(min(hi.x,hi.y),hi.z);
-  if((entry<=0.)==gl_FrontFacing)discard;
-  entry=max(.033,entry);
-  if(exitAt<=entry)discard;
-  bool frost=draft.z>.5,ash=draft.z<-.5;
-  float travel=length(eyeLocal);
-  float steps=travel<54.?16.:travel<175.?11.:7.;
-  float dt=(exitAt-entry)/steps;
-  float trans=1.,centre=0.,scatter=0.;
-  float r=bore.x;
-  // Sample a physical line segment through the plume. Deflections start
-  // clear of the lip, then grow as turbulent air entrains the discharge.
-  for(int i=0;i<16;i++){
-    if(float(i)>=steps)break;
-    float t=entry+(float(i)+.5)*dt;
-    vec3 p=origin+dir*t;
-    float f=clamp(p.y/bore.y,0.,1.);
-    float cycle=cos(6.2831853*(pulse.x-p.y*pulse.y));
-    float rate=frost?.67+.33*cycle:
-      ash?smoothstep(.598,.936,cycle):smoothstep(.29-.88*airDose.y,.767,cycle);
-    if(rate<.001)continue;
-    p.xz+=drift*p.y*exp(-p.y/(r*.83+.109));
-    float width=r*(.63+.24*smoothstep(0.,.15,f))+p.y*(.084+.117*f);
-    float invW=1./width;
-    if(dot(p.xz,p.xz)*invW*invW>3.33)continue;
-    vec3 q=p/(r*.853+.33);
-    q.y-=pulse.z;
-    q.xz+=bore.w*vec2(69.,43.);
-    vec2 roll=turbulent(.5*q+7.923)-.5;
-    p.xz+=width*roll*smoothstep(0.,.28,f)*1.22;
-    float d2=dot(p.xz,p.xz)*invW*invW;
-    if(d2>1.617)continue;
-    vec2 eddy=turbulent(q+vec3(roll,0.)*.934);
-    float puff=.524*eddy.x+.271*eddy.y+.205*turbulent(2.*q).x;
-    float profile=1.-smoothstep(.06,1.+.578*(puff-.5),d2);
-    float cooling=smoothstep(.003,.068,f)*(1.-smoothstep(.216,1.,f));
-    float edge=smoothstep(.198,.803,puff+.33*(.43-f));
-    float tau=rate*profile*cooling*airDose.x*dt*(.099+1.089*edge)*invW;
-    float extinction=trans*(1.-exp(-tau));
-    centre+=extinction*t;
-    scatter+=extinction*clamp(.444+.435*puff+.171*f+.188*dot(p.xz*invW,sun.xz),.23,1.);
-    trans-=extinction;
+
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let boundary = input.volume-input.observer;
+  let ray = normalize(boundary);
+  let origin = upright(input.observer,input.drift);
+  let direction = upright(ray,input.drift);
+  let bore = input.bore;
+  let inv = select(vec3f(-1.),vec3f(1.),direction>=vec3f(0.))/max(vec3f(.000001),abs(direction));
+  let a = (vec3f(-bore.z,0.,-bore.z)-origin)*inv;
+  let b = (vec3f(bore.z,bore.y,bore.z)-origin)*inv;
+  let lo = min(a,b);
+  let hi = max(a,b);
+  let start = max(.033,max(max(lo.x,lo.y),lo.z));
+  let finish = min(min(hi.x,hi.y),hi.z);
+  // Only the exit face can be seen both inside and outside the column.
+  if (finish<=start || length(boundary)<.5*(start+finish)) { discard; }
+
+  let frost = uniforms.draft.z>.5;
+  let ash = uniforms.draft.z < -.5;
+  let dose = uniforms.airDose;
+  let pulse = input.pulse;
+  let sun = uniforms.sun;
+  let r = bore.x;
+  let stride = (finish-start)/input.sampling.x;
+  var trans = 1.;
+  var centre = 0.;
+  var scatter = 0.;
+  // Shorten the final interval continuously instead of switching all
+  // sample positions at one distance. Integrate only its actual length.
+  for (var i=0; i<16; i++) {
+    let at = start+f32(i)*stride;
+    if (at>=finish) { break; }
+    let dt = min(stride,finish-at);
+    let t = at+.5*dt;
+    let p = origin+direction*t;
+    let f = saturate(p.y/bore.y);
+    let cycle = cos(6.2831853*(pulse.x-p.y*pulse.y));
+    var rate = smoothstep(.29-.88*dose.y,.767,cycle);
+    if (frost) { rate = .67+.33*cycle; }
+    if (ash) { rate = smoothstep(.598,.936,cycle); }
+    if (rate<.001) { continue; }
+    var offset = p.xz+input.drift*p.y*exp(-p.y/(r*.83+.109));
+    let width = r*(.63+.24*smoothstep(0.,.15,f))+p.y*(.084+.117*f);
+    let invW = 1./width;
+    if (dot(offset,offset)*invW*invW>3.33) { continue; }
+    let q = vec3f(offset,p.y).xzy/(r*.853+.33)+vec3f(69.*bore.w,-pulse.z,43.*bore.w);
+    let roll = turbulent(.5*q+7.923)-.5;
+    offset += width*roll*smoothstep(0.,.28,f)*1.22;
+    let d2 = dot(offset,offset)*invW*invW;
+    if (d2>1.617) { continue; }
+    let eddy = turbulent(q+vec3f(roll,0.)*.934);
+    var fine = .5;
+    if (input.sampling.y>0.) { fine = mix(.5,turbulent(2.*q).x,input.sampling.y); }
+    let puff = .524*eddy.x+.271*eddy.y+.205*fine;
+    let profile = 1.-smoothstep(.06,1.+.578*(puff-.5),d2);
+    let cooling = smoothstep(.003,.068,f)*(1.-smoothstep(.216,1.,f));
+    let edge = smoothstep(.198,.803,puff+.33*(.43-f));
+    let tau = rate*profile*cooling*dose.x*dt*(.099+1.089*edge)*invW;
+    let extinction = trans*(1.-exp(-tau));
+    centre += extinction*t;
+    scatter += extinction*clamp(.444+.435*puff+.171*f+.188*dot(offset*invW,sun.xz),.23,1.);
+    trans -= extinction;
   }
-  float alpha=1.-trans;
-  if(alpha*pulse.w<.0028)discard;
-  float mean=centre/alpha;
-#ifdef WEBGL2
-  vec4 anchor=viewProjection*vec4(ray*mean,0.)+projection[3];
-#ifdef IS_NDC_HALF_ZRANGE
-  gl_FragDepth=anchor.z/anchor.w;
-#else
-  gl_FragDepth=.5+.5*anchor.z/anchor.w;
-#endif
-#endif
-  float day=smoothstep(-.148,.232,sun.y);
-  float forward=pow(clamp(dot(ray,sun),0.,1.),9.)*(1.-.76*airDose.z);
-  vec3 colour=ash?mix(vec3(.079,.073,.069),vec3(.313,.276,.252),day):
-    mix(vec3(.162,.198,.219),vec3(.787,.825,.865)+vec3(.225,.216,.131)*forward,day);
-  colour*=(.434+.771*scatter/alpha)*(1.-.163*airDose.z);
-  float air=exp(-mean*airDose.w);
-  gl_FragColor=vec4(mix(mist,colour,air),pulse.w*alpha*(.544+.281*air));
+  let alpha = 1.-trans;
+  if (alpha*pulse.w<.0028) { discard; }
+  let mean = centre/alpha;
+  let anchor = uniforms.viewProjection*vec4f(ray*mean,0.)+uniforms.projection[3];
+  fragmentOutputs.fragDepth = anchor.z/anchor.w;
+  let day = smoothstep(-.148,.232,sun.y);
+  let forward = pow(saturate(dot(ray,sun)),9.)*(1.-.76*dose.z);
+  let colour = select(mix(vec3f(.162,.198,.219),vec3f(.787,.825,.865)+vec3f(.225,.216,.131)*forward,day),
+    mix(vec3f(.079,.073,.069),vec3f(.313,.276,.252),day),ash);
+  let lit = colour*(.434+.771*scatter/alpha)*(1.-.163*dose.z);
+  let air = exp(-mean*dose.w);
+  fragmentOutputs.color = vec4f(mix(uniforms.mist,lit,air),pulse.w*alpha*(.544+.281*air));
 }
 `

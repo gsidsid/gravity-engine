@@ -199,7 +199,11 @@ test('translation and torque leave their own footprints alongside lift', () => {
   t.actuators.trim = [0.38, 0.21, 0]
   t.pose.jets = [0.73, 0, -0.79]
   const impacts = impingement(t, 5, 0)
-  assert.equal(impacts.length, 8)
+  // The four trim ports share a direction but strike different points.
+  const trim = impacts.filter(hit => hit.kind === 'jet' && hit.u < -.8)
+  assert.equal(new Set(trim.map(hit => [hit.east, hit.south].join())).size, 4)
+  assert.equal(impacts.filter(hit => hit.kind === 'lift').length, 4)
+  assert.equal(impacts.filter(hit => hit.kind === 'jet').length, 7)
   const mixed = dustField('dune')
   const lift = dustField('dune')
   assert.ok(mixed.update(t, 0, 0))

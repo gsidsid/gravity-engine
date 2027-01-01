@@ -1,3 +1,4 @@
+import { streetInstance, yaw } from './instance.wgsl.ts'
 import type { District } from '../simulation/sites'
 import {
   Shell,
@@ -304,82 +305,94 @@ export function model(d: District) {
   return g
 }
 
-export const projectionVertex = `
-precision highp float;
-attribute vec3 position,normal;
-attribute vec2 uv,uv2;
-attribute vec4 duty,color;
-uniform vec3 cameraPosition;
-uniform float seconds;
-uniform mat4 viewProjection,projection;
-varying vec3 eye,n,p,ink;
-varying float part;
-varying vec2 lens;
-#include<instancesDeclaration>
-void main(){
- #include<instancesVertex>
- vec3 centre=vec3(4.5195,2.1555,-.796);
- mat3 f=mat3(finalWorld);
- p=position-centre;
- part=uv2.y;
- float t=seconds+duty.x*10.;
- float rot=0.;
- if((part>4.5&&part<9.5)||part>11.5){
-   rot=.41+.973*sin(.206*t)+.223*sin(.376*t);
-   p.y+=.041*sin(.83*t);
- }else if(part<3.5){
-   rot=.126*sin(.089*t);
- }
- float c=cos(rot),s=sin(rot);
- mat3 m=mat3(c,0.,-s,0.,1.,0.,s,0.,c);
- n=f*(m*normal);
- lens=(uv*vec2(1.,8.)-vec2(.005,.01))/vec2(.99,.98);
- if(part>8.5)p.xy-=(lens-.5)*uv2.x;
- eye=(cameraPosition-finalWorld[3].xyz)-f*(centre+m*p);
- gl_Position=viewProjection*vec4(-eye,0.)+projection[3];
- if(part>8.5){
-   vec3 axis=normalize(eye),right=normalize(cross(vec3(0.,1.,.00001),axis));
-   eye-=(right*(lens.x-.5)+cross(axis,right)*(lens.y-.5))*uv2.x;
-   gl_Position=viewProjection*vec4(-eye,0.)+projection[3];
- }
- ink=color.rgb;
-}`
+const guide = /* wgsl */ `
+varying eye: vec3f;
+varying n: vec3f;
+varying p: vec3f;
+varying ink: vec3f;
+varying part: f32;
+varying lens: vec2f;
+uniform seconds: f32;
+`
 
-export const projectionFragment = `
-precision highp float;
-varying vec3 eye,n,p,ink;
-varying float part;
-varying vec2 lens;
-uniform vec3 sun;
-uniform float seconds,density;
-void main(){
- float dist=length(eye);
- float rim=pow(max(0.,1.-abs(dot(normalize(eye),normalize(n)))),2.);
- float pulse=abs(fract(.473*p.y-.164*seconds)-.5);
- float sweep=exp(-32.*pulse);
- float scale=1.-smoothstep(.003,.008,fwidth(p.y));
- float raster=1.+.263*scale*cos(p.y*478.-seconds*1.62);
- float opacity=.074+.31*rim;
- if(part<1.5)opacity=.058+.122*rim;
- else if(part<2.5)opacity=.224;
- else if(part<3.5)opacity=.327+.111*sin(seconds*2.41);
- else if(part<4.5){
-   float spread=sin(3.14159*lens.x);
-   opacity=.35*spread*pow(max(0.,1.-lens.y),3.)*(.77+.23*sin(107.*lens.x+seconds));
- }else if(part>8.5){
-   vec2 q=lens-.5;
-   float d=length(q);
-   if(part>11.5)d=length(q*vec2(1.,1.91));
-   if(part<9.5)opacity=.66*exp(-9.*d)+.213*exp(-71.*abs(q.y));
-   else if(part<10.5)opacity=.72*exp(-10.*d)+.319*exp(-58.*abs(q.y));
-   else opacity=.173*exp(-3.8*d);
-   opacity*=1.-smoothstep(.361,.49,d);
-   raster=1.;
- }else if(part>7.5)opacity=.675;
- else if(part>6.5)opacity=.41;
- else if(part>5.5)opacity=.135+.08*rim;
- opacity*=raster*(1.+.831*sweep);
- opacity*=.79+.184*smoothstep(-.16,.26,sun.y);
- opacity*=exp(-dist*density)*(1.-smoothstep(52.,81.,dist));
- gl_FragColor=vec4(ink*opacity*(1.+.263*clamp(density*1157.,0.,1.)),1.);
-}`
+export const projectionVertex = /* wgsl */ `
+${streetInstance}
+${guide}
+${yaw}
+attribute normal: vec3f;
+attribute color: vec4f;
+attribute uv: vec2f;
+attribute uv2: vec2f;
+@vertex
+fn main(input: VertexInputs) -> FragmentInputs {
+  let world = streetWorld(input);
+  let f = streetAxes(world);
+  let centre = vec3f(4.5195,2.1555,-.796);
+  var p = input.position-centre;
+  let part = input.uv2.y;
+  let t = uniforms.seconds+input.duty.x*10.;
+  var rot = 0.;
+  if ((part>4.5 && part<9.5) || part>11.5) {
+    rot = .41+.973*sin(.206*t)+.223*sin(.376*t);
+    p.y += .041*sin(.83*t);
+  } else if (part<3.5) {
+    rot = .126*sin(.089*t);
+  }
+  let m = yaw(rot);
+  let lens = (input.uv*vec2f(1.,8.)-vec2f(.005,.01))/vec2f(.99,.98);
+  if (part>8.5) { p -= vec3f((lens-.5)*input.uv2.x,0.); }
+  var eye = (uniforms.cameraPosition-world[3].xyz)-f*(centre+m*p);
+  if (part>8.5) {
+    let axis = normalize(eye);
+    let right = normalize(cross(vec3f(0.,1.,.00001),axis));
+    eye -= (right*(lens.x-.5)+cross(axis,right)*(lens.y-.5))*input.uv2.x;
+  }
+  vertexOutputs.position = streetClip(eye);
+  vertexOutputs.eye = eye;
+  vertexOutputs.n = f*(m*input.normal);
+  vertexOutputs.p = p;
+  vertexOutputs.part = part;
+  vertexOutputs.lens = lens;
+  vertexOutputs.ink = input.color.rgb;
+}
+`
+
+export const projectionFragment = /* wgsl */ `
+${guide}
+uniform sun: vec3f;
+uniform density: f32;
+@fragment
+fn main(input: FragmentInputs) -> FragmentOutputs {
+  let t = uniforms.seconds;
+  let part = input.part;
+  let lens = input.lens;
+  let dist = length(input.eye);
+  let rim = pow(max(0.,1.-abs(dot(normalize(input.eye),normalize(input.n)))),2.);
+  let pulse = abs(fract(.473*input.p.y-.164*t)-.5);
+  let sweep = exp(-32.*pulse);
+  let scale = 1.-smoothstep(.003,.008,fwidth(input.p.y));
+  var raster = 1.+.263*scale*cos(input.p.y*478.-t*1.62);
+  var opacity = .074+.31*rim;
+  if (part<1.5) { opacity = .058+.122*rim; }
+  else if (part<2.5) { opacity = .224; }
+  else if (part<3.5) { opacity = .327+.111*sin(t*2.41); }
+  else if (part<4.5) {
+    let spread = sin(3.14159*lens.x);
+    opacity = .35*spread*pow(max(0.,1.-lens.y),3.)*(.77+.23*sin(107.*lens.x+t));
+  } else if (part>8.5) {
+    let q = lens-.5;
+    let d = length(select(q,q*vec2f(1.,1.91),part>11.5));
+    if (part<9.5) { opacity = .66*exp(-9.*d)+.213*exp(-71.*abs(q.y)); }
+    else if (part<10.5) { opacity = .72*exp(-10.*d)+.319*exp(-58.*abs(q.y)); }
+    else { opacity = .173*exp(-3.8*d); }
+    opacity *= 1.-smoothstep(.361,.49,d);
+    raster = 1.;
+  } else if (part>7.5) { opacity = .675; }
+  else if (part>6.5) { opacity = .41; }
+  else if (part>5.5) { opacity = .135+.08*rim; }
+  opacity *= raster*(1.+.831*sweep);
+  opacity *= .79+.184*smoothstep(-.16,.26,uniforms.sun.y);
+  opacity *= exp(-dist*uniforms.density)*(1.-smoothstep(52.,81.,dist));
+  fragmentOutputs.color = vec4f(input.ink*opacity*(1.+.263*saturate(uniforms.density*1157.)),1.);
+}
+`

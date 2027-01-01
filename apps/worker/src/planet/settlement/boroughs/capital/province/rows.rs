@@ -191,8 +191,7 @@ pub(super) fn purchase(
         }
         let plan = plans[row.reach];
         let bank = plan.seed ^ row.group.wrapping_mul(0x3fbe6ac7);
-        let mut dice =
-            Stream(bank ^ (row.offset.round() as i32 as u32).wrapping_mul(0x2b58651d));
+        let mut dice = Stream(bank ^ (row.offset.round() as i32 as u32).wrapping_mul(0x2b58651d));
         let broad = row.group == 0;
         for (i, (q, radial, edge)) in row.plots(plan).enumerate() {
             // Shared by the two banks and their back streets up to the

@@ -10,9 +10,9 @@ export const tall: Record<Piece, number> = { garden: 7.2, porch: 3.8, bar: 7.2 }
 
 /** A form of the chain after the first. Its cells are two pixels wide where it
  * takes over, by the default setting. */
-export function reduce(parts: Parts, form: number): Parts {
+export function selection(parts: Parts, form: number) {
   const cell = (2 * tall[parts.venue]) / (3 * furniture.forms[form - 1].until)
-  const { pos, norm, color, uv, uv2, idx } = parts
+  const { pos, norm, color, uv2, idx } = parts
   const soup = topped(pos, norm, lump(pos, norm, idx, cell), cell)
   // The kind of a surface and its colour go together.
   const paint = finish(
@@ -20,14 +20,20 @@ export function reduce(parts: Parts, form: number): Parts {
       [uv2[v * 2 + 1], ...[0, 1, 2].map((k) => Math.round(color[v * 4 + k] * 16))].join(),
     ),
   )
+  return { place: soup.place, source: soup.source, paint, index: soup.index }
+}
+
+export function reduce(parts: Parts, form: number, selected = selection(parts, form)): Parts {
+  const { pos, norm, color, uv, uv2 } = parts
+  const { place, source, paint, index } = selected
   return {
     venue: parts.venue,
-    pos: gather(pos, 3, soup.place),
-    norm: gather(norm, 3, soup.source),
+    pos: gather(pos, 3, place),
+    norm: gather(norm, 3, source),
     color: gather(color, 4, paint),
     uv: gather(uv, 2, paint),
     uv2: gather(uv2, 2, paint),
-    idx: new Uint32Array(soup.index),
+    idx: new Uint32Array(index),
   }
 }
 /** Roof and deck are thinner than a cell, so their undersides may end up in the

@@ -25,10 +25,7 @@ await runBrowser(
       )
       times.push(performance.now() - t)
     }
-    const device = await canvas.evaluate((c) => {
-      const gl = c.getContext('webgl2')
-      return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)
-    })
+    const device = await page.evaluate(() => window.gpuProbe.info())
     await contextRecovery(page)
     await canvas.screenshot({ path: 'artifacts/compat.png' })
     const r = {

@@ -71,6 +71,3 @@ export const liquids = {
 export function packDeposit(d: Deposit) {
   return [...d.fresh, d.rough, ...d.worn, d.sparkle, d.holds, d.varies, d.grain, d.drifts, d.lip, 0, 0, 0]
 }
-export const depositGLSL = `
-uniform vec4 deposit[4]; // fresh rough, worn sparkle, holds varies grain drifts, lip
-`

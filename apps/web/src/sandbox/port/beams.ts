@@ -1,8 +1,9 @@
+import { Constants } from '@babylonjs/core/Engines/constants'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Constants } from '@babylonjs/core/Engines/constants'
+import { overlay } from '../renderer/overlay.ts'
+import { dipped } from './contact.wgsl.ts'
 import type { Motion } from './fabrication'
 import { thicknessOf } from '../light/haze'
 import { frames, belted, offset as rollingOffset } from '../motorpool/chassis'
@@ -13,71 +14,13 @@ const bend = Math.PI * 0.5
 // A short-range projector for contact, tail lamps and low-beam spill.
 // The same analytic track drives the geometry, optics and diffuse footprint.
 export function contact(scene: Scene, root: TransformNode, trucks: Motion[]) {
-  const mat = new ShaderMaterial(
-    'Surface • tyre contact and dipped beams',
-    scene,
-    {
-      vertexSource: String.raw`
-      precision highp float;
-      attribute vec3 position;
-      attribute vec2 uv;
-      attribute vec3 chassis;
-      attribute vec4 axle;
-      attribute vec4 cone;
-      varying vec4 lowBeam;
-      varying vec4 centers;
-      uniform mat4 worldViewProjection;
-      varying vec2 local;
-      varying vec3 body;
-      varying float away;
-      void main(){
-        local=uv;
-        body=chassis;
-        centers=axle;
-        lowBeam=cone;
-        gl_Position=worldViewProjection*vec4(position,1.);
-        away=gl_Position.w;
-      }`,
-      fragmentSource: String.raw`
-      precision highp float;
-      uniform float air;
-      varying vec2 local;
-      varying vec3 body;
-      varying float away;
-      varying vec4 centers;
-      varying vec4 lowBeam;
-      void main(){
-        float x=abs(local.x),z=local.y;
-        float width=body.x, nose=body.y, tail=body.z;
-        vec2 d=vec2(.93*x/width,(2.*z-nose-tail)/(nose-tail));
-        float occlusion=.77*exp(-.49*dot(d,d))*(1.-smoothstep(.87,1.24,abs(d.y)));
-        vec4 stations=abs(centers-vec4(z));
-        float gap=min(min(stations.x,stations.y),min(stations.z,stations.w));
-        if(centers.w > 95.) gap=max(0.,max(centers.x-z,z-centers.y));
-        vec2 patchDist=vec2(x-lowBeam.w,gap);
-        float hard=1.-smoothstep(.154,.34,length(patchDist*vec2(1.,1.19)));
-        float penumbra=exp(-3.5*dot(patchDist,patchDist));
-        occlusion=1.-(1.-occlusion)*(1.-hard*.94)*(1.-penumbra*.674);
-        float k=clamp(z-nose+.07,0.,18.);
-        float u=(x-width+.387-.083*k)/(.516+.271*k);
-        float head=exp(-u*u)*smoothstep(-.6,1.23,z-nose)*(1.-smoothstep(2.1,17.,k));
-        vec2 rear=vec2(x-width+.349,z-tail+.023);
-        float stop=exp(-1.1*rear.x*rear.x-.572*rear.y*rear.y);
-        vec3 spill=head*lowBeam.rgb+stop*vec3(.244,.036,.009);
-        gl_FragColor=vec4(spill,occlusion)*exp(-air*away);
-      }`,
-    },
-    {
-      attributes: ['position', 'uv', 'chassis', 'axle', 'cone'],
-      uniforms: ['worldViewProjection', 'air'],
-      needAlphaBlending: true,
-    },
-  )
+  if (!trucks.length) return { update() {}, dispose() {} }
+  const mat = overlay('Surface • tyre contact and dipped beams', scene, dipped, {
+    attributes: ['position', 'uv', 'chassis', 'axle', 'cone'],
+    uniforms: ['worldViewProjection', 'air'],
+  }, Constants.ALPHA_PREMULTIPLIED_PORTERDUFF)
   const haze = thicknessOf(scene)
   mat.onBindObservable.add(() => mat.getEffect()?.setFloat('air', haze.value))
-  mat.alphaMode = Constants.ALPHA_PREMULTIPLIED_PORTERDUFF
-  mat.backFaceCulling = false
-  mat.disableDepthWrite = true
   mat.zOffset = -1.74
   mat.zOffsetUnits = -2.1
   const mesh = new Mesh('Surface • moving light pools', scene)

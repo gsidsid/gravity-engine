@@ -1,11 +1,14 @@
-// From apps/web, against an existing production build. Observes real draw calls
+// From apps/web, against a flight-proof production build. Observes real draw calls
 // and saves screenshots. Uniform reads make this unsuitable for timing runs.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
-import { preview } from 'vite'
+import { tmpdir } from 'node:os'
+import { build, preview } from 'vite'
+import { observeGPU } from './flight-controls.mjs'
 import { flightObserver } from './flight-response.mjs'
 import { siteFor } from '../src/sandbox/simulation/worlds.ts'
 
@@ -63,10 +66,16 @@ for (const n of [width, height, timeout]) assert(Number.isSafeInteger(n) && n > 
 mkdirSync(out, { recursive: true })
 
 const report = []
+const temporary = values.dist ? undefined : mkdtempSync(join(tmpdir(), 'gravity-proof-'))
+const dist = resolve(values.dist ?? temporary)
+if (temporary) {
+  process.on('exit', () => rmSync(temporary, { recursive: true, force: true }))
+  await build({ mode: 'flight-proof', build: { outDir: temporary, emptyOutDir: true } })
+}
 const server = await preview({
   configFile: false,
   logLevel: 'error',
-  build: { outDir: resolve(values.dist ?? 'dist') },
+  build: { outDir: dist },
   preview: { host: '127.0.0.1', port: 0 },
 })
 const url = 'http://127.0.0.1:' + server.httpServer.address().port + '/sandbox.html?flight='
@@ -87,7 +96,7 @@ async function run(id) {
   }
   page.on('pageerror', fault)
   page.on('console', (msg) => {
-    if (msg.type() === 'error' || /INVALID_|feedback loop|CONTEXT_LOST_WEBGL/i.test(msg.text()))
+    if (msg.type() === 'error' || /GPUValidationError|device lost|shader module is invalid/i.test(msg.text()))
       fault(msg.text())
   })
   async function capture(label, ...required) {
@@ -110,9 +119,12 @@ async function run(id) {
     result.images.push(image)
   }
   try {
+    await page.addInitScript(observeGPU)
     await page.addInitScript(flightObserver(values.pixels))
     await page.goto(url + flights[id], { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('#space[data-state=ready]')
+    assert(await page.evaluate(() => !!window.__scene), 'Use vite build --mode flight-proof or omit --dist')
+    await page.waitForFunction(() => window.flightObserverReady === true)
     console.log(id, 'ready')
     if (id === 'station' || id === 'landing') {
       if (id === 'station') {
@@ -154,6 +166,9 @@ async function run(id) {
     await page.screenshot({ path: join(out, image), timeout: 5000 })
       .then(() => result.images.push(image)).catch(fault)
   } finally {
+    result.gpu = await page.evaluate(() => window.__flightGPU).catch(() => null)
+    for (const error of result.gpu?.errors ?? []) fault(error)
+    for (const loss of result.gpu?.losses ?? []) fault('WebGPU device lost ' + loss.message)
     result.end = await stage().catch(() => null)
     result.draws = await page.evaluate(() => window.particleDraws).catch(() => null)
     if (values.pixels) {
@@ -176,7 +191,7 @@ async function run(id) {
 try {
   browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER ?? 'chrome',
-    args: ['--mute-audio'],
+    args: ['--mute-audio', ...webGPUArgs()],
   })
   for (const id of selected) await run(id)
 } finally {

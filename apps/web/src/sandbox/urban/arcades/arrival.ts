@@ -27,8 +27,8 @@ export function arrival(g: Works, theme: PortTheme, hall: Hall, roads: readonly 
   const footing = (a: V): V => [a[0], depth, a[2]]
   const curbwall = (a: V, b: V, out: V, m = rib) => slab(m, a, b, footing(b), footing(a), out)
   const lift = (a: V, h: number): V => [a[0], a[1] + h, a[2]]
-  const rail = (a: V, b: V) => t.beam(frame, lift(a, 0.934), lift(b, 0.934), 0.094, 0.118)
-  const post = (a: V) => t.beam(frame, lift(a, -0.07), lift(a, 0.957), 0.147, 0.139)
+  const rail = (a: V, b: V) => g.fitting(frame, lift(a, 0.934), lift(b, 0.934), 0.094, 0.118)
+  const post = (a: V) => g.fitting(frame, lift(a, -0.07), lift(a, 0.957), 0.147, 0.139)
   // One footway and two single-file drives. The mouths of both drives
   // fan out to meet the edge calculated from the adjoining road pieces.
   const contact = (u: number) => {

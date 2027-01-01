@@ -1,0 +1,5 @@
+{
+  "alpine":   {"edge":38, "threshold":764,  "shoulder":74, "overrun":1040},
+  "badlands": {"edge":43, "threshold":1340, "shoulder":47, "overrun":1490},
+  "ice":      {"edge":40, "threshold":1481, "shoulder":49, "overrun":1550}
+}

@@ -29,7 +29,7 @@ import { vines } from './vines.ts'
 
 // Any grown plant as few quads. Each stem is a tube with as many sides as its
 // size deserves, each leaf, flower and cushion of spines one or a few cards.
-// `spray.ts` cuts leaflets, lobes and petals out of the cards from formulas,
+// `bracts.wgsl.ts` cuts leaflets, lobes and petals out of the cards from formulas,
 // with the key of that very leaf. When the room given is too small, some
 // leaves go and the rest grow wider, so the plant keeps its cover.
 
@@ -506,7 +506,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     }
     const show = (divided ? shows.frond : shows.strap) + aged(l.age)
     for (const q of folds ? [-1, 1] : [0])
-      // `spray.ts` asks which half of a folded blade a card is.
+      // `bracts.wgsl.ts` asks which half of a folded blade a card is.
       ribbon(rows, show, own, q ? 1.5 + 0.5 * q : count, (2 * half) / l.length, (t) => row(t, q))
   }
   /** A leaf with spreading veins or leaflets: one square, its veins meet in it. */

@@ -23,6 +23,15 @@ export const skirt = 4.5
 export const corners = side * side + ring
 
 export type TileKey = { level: number; x: number; z: number }
+export type Lookup<T extends TileKey = TileKey> = (x: number, z: number) => T | undefined
+
+// Even the 2 m corners of a port fit in [-1024, 1024]. A prediction
+// outside this chart must never alias a point back inside it.
+export function tileAddress(level: number, x: number, z: number) {
+  return x >= -2048 && x < 2048 && z >= -2048 && z < 2048
+    ? (level * 4096 + x) * 4096 + z
+    : `${level}:${x}:${z}`
+}
 /** Surface channels of one tile, ready for the graphics card. */
 type TileFields = {
   /** Normal x, y, z and how far a vertex stands above its neighbours. */
@@ -31,7 +40,7 @@ type TileFields = {
    * vertex of the grid, for whatever is placed on the ground. */
   crest: Int8Array
   /** Per vertex: share of the range's full height, how much this is a cliff,
-   * share of the ground under fallen rock, and one unused byte. */
+   * share of the ground under fallen rock, and signed still-water depth. */
   shape: Uint8Array
   /** Meadow, forest, riparian, steppe. */
   pasture: Uint8Array
@@ -152,25 +161,12 @@ export function tileIndices() {
 /** Regular tiles split at this many tile widths from the eye. */
 export const detail = 1.9
 
-/** The corners of tiles, and whether a coarser tile from `others` touches each
- * one, as "level:x:z", counted in tiles of that level. During a retreat the
- * target cover can be coarser than every tile still being drawn. */
-export function besideCoarser(tiles: Iterable<TileKey>, others = tiles, limit = top) {
-  const { at } = coverage(others, limit)
-  const seen = new Map<string, boolean>()
-  const level = (x: number, z: number) => at(x, z)?.level ?? finest
-  for (const t of tiles) {
-    const size = 2 ** t.level
-    for (let k = 0; k < 4; k++) {
-      const i = t.x + (k & 1), j = t.z + (k >> 1), name = `${t.level}:${i}:${j}`
-      if (seen.has(name)) continue
-      const x = i * size, z = j * size
-      const coarse = Math.max(level(x, z), level(x - fraction, z),
-        level(x, z - fraction), level(x - fraction, z - fraction))
-      seen.set(name, coarse > t.level)
-    }
-  }
-  return seen
+/** A retiring tile can be finer than the target at every corner. */
+export function touchesCoarser(at: Lookup, level: number, x: number, z: number) {
+  return (at(x, z)?.level ?? finest) > level ||
+    (at(x - fraction, z)?.level ?? finest) > level ||
+    (at(x, z - fraction)?.level ?? finest) > level ||
+    (at(x - fraction, z - fraction)?.level ?? finest) > level
 }
 /** Two-level address table in contact-tile coordinates. A city has 512²
  * possible cells, but only a few small areas have fine children. The large
@@ -231,9 +227,10 @@ export function stepped<T extends TileKey>(
   limit = top,
   arriving = false,
   sprint = false,
+  chart = coverage(tiles, limit),
 ): T[] {
   if (!tiles.length) return tiles
-  const { at, draw } = coverage(tiles, limit)
+  const { at, draw } = chart
   // Dyadic alignment means a coarser neighbour on a side also reaches
   // its first corner. Include the four diagonals explicitly.
   function steep(t: T) {

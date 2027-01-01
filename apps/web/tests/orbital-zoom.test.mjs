@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {registerHooks} from 'node:module'
 import {Vector3 as V, Quaternion as Q} from '@babylonjs/core/Maths/math.vector.js'
-import {createHandover,horizonWeight,reachOf} from '../src/sandbox/view/handover.ts'
+import {createHandover,horizonWeight,reachOf,trackingClarity} from '../src/sandbox/view/handover.ts'
 import {navigation,lenses,smooth} from '../src/sandbox/view/navigation.ts'
 import {local} from '../src/sandbox/simulation/frames.ts'
 import {globe,goTo} from '../src/sandbox/simulation/body.ts'
@@ -17,7 +17,7 @@ const hooks=registerHooks({
     return next(name,context)
   }
 })
-const {dolly,mapLens,daylitLens}=await import('../src/sandbox/view/dolly.ts')
+const {dolly,mapLens,planetLens}=await import('../src/sandbox/view/dolly.ts')
 const {orbitArc}=await import('../src/sandbox/view/orbitalZoom.ts')
 hooks.deregister()
 goTo({globe:true})
@@ -29,9 +29,9 @@ const horizon=local([home+133,0,0])
 function picture(level,globe,track=island,altitude=133,ground=()=>-133,aspect=16/9){
   return dolly(level,track,globe,horizon,pose,altitude,133,zero,aspect,false,ground)
 }
-function travel(hz,az){
+function travel(hz,az,planet){
   const route=navigation(),step=createHandover(),dt=1/hz
-  const target=daylitLens(horizon,new V(Math.sin(az),Math.cos(az),-.25).normalize())
+  const target=planet?planetLens(az,1.2):mapLens(az)
   let aperture,previous
   step({height:133,range:52,standing:true,mapped:true,seconds:dt,preparing:true})
   const stats={turn:0,step:0,centre:0,rise:0,fall:0,duration:0}
@@ -42,7 +42,7 @@ function travel(hz,az){
     assert(aperture)
     for(let i=1;i<=5*hz;i++){
       const {level}=route.step(dt)
-      const {view,range,height}=picture(level,aperture)
+      const {view,range,height}=picture(level,aperture,planet?island:{...island,alpha:az})
       const hand=step({height:133,range,standing:true,mapped:true,seconds:dt})
       const [start,end]=hand.reach??reachOf(hand.share)
       assert(end>start)
@@ -66,10 +66,10 @@ function travel(hz,az){
   return stats
 }
 test('the first trip to orbit and back retains depth and never looks through the planet',()=>{
-  for(const hz of [10,15,30,60,120]){
+  for(const hz of [10,15,30,60,120])for(const planet of [false,true]){
     for(const az of [0,.85,1.2,2.5,3.1,3.9,4.8,5.8]){
-      const s=travel(hz,az)
-      const why=JSON.stringify({hz,az,...s})
+      const s=travel(hz,az,planet)
+      const why=JSON.stringify({hz,az,planet,...s})
       assert(s.rise>=hz*.5&&s.fall>=hz*.5,why)
       assert(s.step<=1.8/hz&&s.centre<=6/hz&&s.turn<=330/hz,why)
       assert(s.duration<3.4,why)
@@ -130,17 +130,18 @@ test('an opposite wheel gesture reverses a pending map even while its first char
     const r=navigation(3)
     const step=()=>r.step(1/60,false,charted)
     for(let i=0;i<4;i++)r.scroll(170)
-    assert.equal(r.destination,4)
+    const beforeGoal=r.destination
+    assert(beforeGoal>lenses.map&&beforeGoal<4)
     for(let i=0;i<24;i++)step()
     const before=r.level
     assert.equal(r.band,'ship')
     assert(r.wantsMap)
     r.scroll(170)
-    assert.equal(r.destination,4)
+    assert(r.destination>beforeGoal)
     r.scroll(-170)
-    assert.equal(r.destination,3)
+    assert(r.destination<before)
     assert(step().level<=before)
-    for(let i=0;i<12;i++){r.scroll(-120);step()}
+    for(let i=0;i<8;i++){r.scroll(-120);step()}
     for(let i=0;i<180;i++)step()
     assert(!r.wantsMap&&r.band==='ship'&&r.level<3)
   }
@@ -158,7 +159,7 @@ test('a half-degree drag or drift through the half-turn never reverses the runni
       const {level}=r.step(1/60)
       const longitude=i*speed/(rad*60)
       const frame=local([rad*Math.cos(longitude),rad*Math.sin(longitude),0])
-      const map={...mapLens(),beta:.76}
+      const map=planetLens(1.025,.76)
       const track={...island}
       if(speed)map.alpha=base
       else if(motion==='map')map.alpha=base+(level>3.56?Math.PI/360:0)
@@ -181,7 +182,7 @@ test('reversing a rapid swipe while still in an adjustable view immediately foll
       r.step(1/60,false,charted)
     }
     const before=r.level
-    assert.equal(r.destination,out===1?4:3)
+    assert(out===1?r.destination>3:r.destination<3.74)
     r.scroll(-174*out)
     assert(out*(r.step(1/60,false,charted).level-before)<0)
   }
@@ -239,4 +240,23 @@ test('the same visible ground point never loses its full light when the lens cro
       }
     }
   }
+})
+
+test('only the lifted external camera can see through a low cloud deck',()=>{
+  for(const high of [0,120,7900]){
+    for(const level of [1,1.72,2,3]){
+      const {view}=picture(level,mapLens(),island,high)
+      const lift=view.eye.y
+      assert.equal(trackingClarity(lift,true),0)
+      if(level<=2) assert.equal(trackingClarity(lift,false),0)
+      if(level===3&&high===120) assert.ok(trackingClarity(lift,false)>.8)
+    }
+  }
+  let last=0
+  for(let h=-100;h<4000;h+=10){
+    const next=trackingClarity(h,false)
+    assert.ok(next>=last&&next-last<.01)
+    last=next
+  }
+  assert.equal(last,1)
 })

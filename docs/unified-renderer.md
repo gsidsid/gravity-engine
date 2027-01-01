@@ -1,6 +1,6 @@
 # Flight renderer and motion checks
 
-Run [client setup](../CONTRIBUTING.md), then `./gravity sandbox --open` from the repository root. Use a fresh production build to compare revisions. The sandbox has one WebGL 2 renderer. Old lighting query strings and saved preferences cannot select a different path. The separate lab has its own graphics controls.
+For current architecture and validation, see [WebGPU flight rendering](webgpu.md). Run [client setup](../CONTRIBUTING.md), then `./gravity sandbox --open` from the repository root. The sandbox and orbital lab both use [WebGPU](../apps/web/README.md#graphics-requirements). Use fresh production builds on the same adapter for comparisons. The studies below retain the renderer, revisions and hardware used for each original capture.
 
 ## What changed at the marsh
 
@@ -22,7 +22,7 @@ These are native pixels from matched draws at the two reported poses. The left i
 
 * [Standing vegetation](../apps/web/src/sandbox/land/standing.ts) carries existing 384 m stands across overlapping surveys of the same chart. Previously unresolved roots join them in stable seed order. Their per-rank coverage survives interrupted transitions. A jump to another chart starts a new population.
 * [Woods](../apps/web/src/sandbox/genesis/woods.ts) keeps the existing trunk and branch texture rows during the replacement. Keeping the positions alone still caused detailed branches to revert to silhouettes.
-* [Temporal reconstruction](../apps/web/src/sandbox/light/passes.ts) computes continuous quadratic weights for the mean and variance of its existing nine samples. It rejects nonfinite input and guards the zero-weight case. Turning history off in a diagnostic removed square trails but caused shimmer.
+* [Temporal reconstruction](../apps/web/src/sandbox/light/temporal.wgsl.ts) computes continuous quadratic weights for the mean and variance of its existing nine samples. It rejects nonfinite input and guards the zero-weight case. Turning history off in a diagnostic removed square trails but caused shimmer.
 * [The survey comparison](../apps/web/scripts/flight-paths.mjs) checks full-resolution RGB, the worst of 32 by 18 blocks, and new right angles aligned to the internal sampling grid. The corner check uses overlapping groups of four blocks. A straight edge or a stationary window does not by itself add new corners. This is a review signal. It can also flag legitimate newly exposed geometry.
 
 The full output was 2436 × 1370 from a 1504 × 846 scene. The counts below use the larger 650 × 400 measurement regions. The images above are smaller lossless excerpts. A changed pixel has a mean absolute difference across RGB of at least 32 on a 0–255 scale. The corner column gives the highest **new** corner count in a region of the whole image.
@@ -78,7 +78,7 @@ The spike measure counts one-frame excursions across 30 triples at the first fix
 
 ### Changes to the production filter
 
-The [resolve](../apps/web/src/sandbox/light/passes.ts) takes nine colour and depth samples. It issues independent reads together and excludes invalid half-float pixels from both colour and depth. Once the reprojected history has earned trust, it uses a narrower combination of those same samples. Camera speed, swaying foliage, sky, water and invalid history limit that change. Noise and false disocclusions made the cheaper sparse filters unacceptable on grass.
+The [resolve](../apps/web/src/sandbox/light/temporal.wgsl.ts) takes nine colour and depth samples. It issues independent reads together and excludes invalid half-float pixels from both colour and depth. Once the reprojected history has earned trust, it uses a narrower combination of those same samples. Camera speed, swaying foliage, sky, water and invalid history limit that change. Noise and false disocclusions made the cheaper sparse filters unacceptable on grass.
 
 The [measurement file](../evidence/sandbox/unified/continuity.json) separates the earlier FXAA experiment from the integrated test. The latter used `1b2380111` for both sides. The control substituted only `light/passes.ts` from `fb3e3566e`. Nine routes each had 140 consecutive samples for the control, revision and supersample. Two initial attempts lost a graphics context before the first waypoint. Both failures were retained separately and both routes ran again in full.
 
@@ -105,12 +105,13 @@ From a prepared `apps/web` directory, build separate diagnostic bundles. Run the
 
 ```sh
 export GRAVITY_BROWSER=chromium GRAVITY_PACKAGE_ROADS=1
+export WIDTH=1280 DPR=1
 trial="$(mktemp -d)"
-for method in temporal fxaa ssaa
+for method in temporal fxaa linear ssaa
 do
   node scripts/renderer-fixture.mjs --root . --sample "$method" --out "$trial/test-$method"
 done
-ARMS=temporal,fxaa,ssaa node scripts/flight-aliasing.mjs "$trial" "$trial/pictures" \
+ARMS=temporal,fxaa,linear,ssaa node scripts/flight-aliasing.mjs "$trial" "$trial/pictures" \
   meadow pilot wind sea reeds copper snow forest ridge
 ARMS=temporal,fxaa COST=1 node scripts/flight-aliasing.mjs "$trial" "$trial/costA" meadow pilot wind sea copper
 ARMS=fxaa,temporal COST=1 node scripts/flight-aliasing.mjs "$trial" "$trial/costB" copper sea wind pilot meadow
@@ -120,7 +121,11 @@ node scripts/renderer-motion.mjs --bank --dist "$trial/bank" --out "$trial/fast"
   --profile sweep --steps 240 --camera chase '?start=air&at=-16.905920,154.863015,3643&day=70'
 ```
 
-For the slower cloud run use `--speed 535`, change the starting altitude to `4165` and use a separate output folder. Inspect `frames.json` for clouds or `controls.json` for antialiasing, together with both neighbours of flagged frames. The [AA recorder](../apps/web/scripts/flight-aliasing.mjs) rejects missing coverage and unmatched controls, apart from near-zero horizontal view translation below 10⁻¹² m. The animated routes advance time every frame. Every non-spatial run uses all 32 sample positions. Readbacks affect timing. Keep the timing and picture runs separate, on an otherwise idle GPU.
+RaySynapse sampling fixtures hold the camera at the display resolution and start a fresh shot on a fixed 60 Hz renderer clock. `temporal` uses the native jittered history. The three spatial controls use the SDK's single-frame view with jitter off. `linear` samples the pixel centre, `fxaa` uses Babylon's WGSL filter and `ssaa` averages a 2 × 2 block of material colours in linear light. Only the SSAA material targets double in each dimension. Forward lamps, the weather maps, film and HUD keep their own resolutions. The SSAA pictures provide a spatial reference for the scene, with no claim to supersample every overlay or predict adaptive gameplay performance.
+
+On RaySynapse, `COST=1` times the native camera pass through the end of the resolve because the spatial filter runs inside that camera pass. This interval includes native forward objects. It excludes the earlier material rendering, including the extra cost of drawing the larger SSAA targets. Older checkouts time only the separate resolve dispatch. Check the `scope` in `times.json` before comparing results. Readbacks affect timing. Keep timing and picture runs separate on an otherwise idle GPU.
+
+For the slower cloud run use `--speed 535`, change the starting altitude to `4165` and use a separate output folder. Inspect `frames.json` for clouds or `controls.json` for antialiasing, together with both neighbours of flagged frames. The [AA recorder](../apps/web/scripts/flight-aliasing.mjs) rejects missing coverage and unmatched controls, apart from near-zero horizontal view translation below 10⁻¹² m. The animated routes advance time every frame. The recorder checks all 32 sample positions on temporal runs and verifies that spatial views never accumulate native history.
 
 ## Earlier measured flight delivery
 
@@ -165,7 +170,7 @@ For an offline replay, call `goTo(world)` from [body.ts](../apps/web/src/sandbox
 
 ## Reproduce
 
-Use the repository root and a client with a release worker and prepared ports. Install Chromium for the pinned Playwright if needed. Keep the output directories distinct across builds. The checks are manual.
+Use the repository root and a client with a release worker and prepared ports. Install Chromium for the pinned Playwright if needed. Keep the output directories distinct across builds. These manual checks now use WebGPU. For a single scene, the [startup probe](../apps/web/README.md#flight-checks) records device limits, pipeline counts and shader failures.
 
 ```sh
 GRAVITY_WASM_PROFILE=release tools/wasm.sh
@@ -213,3 +218,19 @@ record_flight --speed 2140 --steps 390 --out .local/rush forest marsh
 ```
 
 Open each output's `index.html` and inspect the affected interval and both neighbours. The preview is 256 × 144. Use the original PNGs for clarity. A strict run exits nonzero if any required interval fails. Keep its `frames.json` and review the missed probes even when the average rate looks good. Change `--seed` and add `--roam 4` for seeded locations, or use `--profile entry`, `--profile cloud` or `--profile orbit` to cross altitude bands. Verify clock time and distance for each path before comparing speeds.
+
+To isolate capture overhead, repeat a real-time pass with `--telemetry` in place of `--buffered --strict`. This omits pixel readback. A strict run needs the pictures to validate delivery. For a zoom reversal add `--zoom ship,distant,ship,close,ship` to both commands and compare actual lens and camera positions as well as the requested stops. Keep the adapter, output size, path, speed and seed fixed.
+
+For low flight, a sweep only sets a minimum clearance and can stay high above the landscape. A contour pass descends from the actual arrival and follows the surveyed surface, including mapped roof obstacles. The requested clearance can differ from actual ground clearance near a building, at launch or when the local survey changes.
+
+```sh
+node apps/web/scripts/renderer-motion.mjs --dist .local/survey-probe \
+  --profile contour --speed 535 --margin 45 --steps 300 --seed 68341 \
+  --width 1280 --camera chase --zoom ship,distant,close,ship \
+  --telemetry --realtime --out .local/low forest \
+  '?start=air&at=25.8012,36.3046,500&heading=205&time=12:45&weather=15&stand=C4' dune
+```
+
+Compare the recorded path, actual clearance, view changes and render sizes before comparing rates. In telemetry mode `summary.canvas` counts distinct game canvas submissions per wall second from the last ready picture, including any wait for the first moving frame. A missing submission invalidates the run. The operating system can present fewer pictures. Check `summary.zoom` for skipped or unfinished stops and use a separate picture run to check image quality.
+
+The telemetry replay also records whole-guest CPU use. `baselineCpuPercent` covers half a second before navigation. `flightCpuPercent` uses only samples inside the moving interval and stays null when no complete sample fits. Treat either as context for a repeat on a busy runner. Multiplying the observed FPS by an idle fraction cannot recover time spent waiting on the GPU or another guest.

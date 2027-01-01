@@ -6,7 +6,7 @@
 //! integers, + - * / sqrt floor, no search over more than eight cells. Lattices
 //! finer than 20 cm have whole numbers of cells per metre, so a shader may take
 //! whole metres off the position and add them back as integers.
-//! `apps/web/src/sandbox/genesis/skin.ts` and `skin.glsl.ts` hold the same
+//! `apps/web/src/sandbox/genesis/skin.ts` and `skin.wgsl.ts` hold the same
 //! formulas.
 
 pub type P = [f64; 3];

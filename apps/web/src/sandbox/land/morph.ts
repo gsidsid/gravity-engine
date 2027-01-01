@@ -1,6 +1,6 @@
 import { fitPreview, type Focus } from './preview.ts'
 import { fall } from './curve.ts'
-import { cell, corners, coverage, finest, fraction, quads, spacing, skirt, top, type TileKey } from './tile.ts'
+import { cell, corners, coverage, finest, fraction, quads, spacing, skirt, top, type Lookup, type TileKey } from './tile.ts'
 
 const side = quads + 1,
   count = side * side
@@ -18,7 +18,7 @@ function coarseFirst(a: Block, b: Block) {
   return b.level - a.level || Number(!!a.provisional) - Number(!!b.provisional)
 }
 type Range = { low: number; high: number }
-type Surface = Range & { heights: Float32Array }
+type Surface = Range & { heights: Float32Array; spring?: Spring }
 type Lattice<T> = ReadonlyMap<T, Surface>
 const frequency = 19
 
@@ -35,8 +35,37 @@ type Patch<T extends Block> = Range & {
   start?: Float32Array
   velocity?: Float32Array
   sparse?: Uint16Array
+  spring?: Spring
   age: number
 }
+
+/** Dense moving grids share immutable endpoints with the GPU. Contacts,
+ * interrupted springs and chart changes can still read the exact previous
+ * JS result without waiting for a device copy. */
+export function spring(start: Float32Array, end: Float32Array, velocity: Float32Array | undefined, output: Float32Array) {
+  let pending = false
+  return {
+    start, end, velocity, output, a: 1, b: 0,
+    step(a: number, b: number) {
+      this.a = a
+      this.b = velocity ? b : 0
+      pending = true
+    },
+    at(i: number) {
+      const y = end[i] + this.a * (start[i] - end[i])
+      return Math.fround(velocity ? y + this.b * velocity[i] : y)
+    },
+    read() {
+      if (pending) {
+        for (let i = 0; i < count; i++) output[i] = this.at(i)
+        pending = false
+      }
+      return output
+    },
+  }
+}
+export type Spring = ReturnType<typeof spring>
+const current = (p: Surface) => p.spring?.read() ?? p.heights
 
 // A new neighbour can move only a thin seam. Record at most a perimeter
 // of changing vertices once, including any velocity carried by a turn.
@@ -242,7 +271,7 @@ function velocity<T extends Block>(p: Patch<T>) {
 /** Keep the source mesh for a retreat, or subdivide the exact triangles
  * already visible on approach. Only topology changes allocate new grids.
  * Worker heights remain immutable and authoritative for contact. */
-export function transitions<T extends Block>(limit = top) {
+export function transitions<T extends Block>(limit = top, animate?: (tile: T) => boolean) {
   let goals = new Map<T, Goal<T>>()
   let shown = new Map<T, Patch<T>>()
   let moving = new Set<Patch<T>>()
@@ -250,12 +279,12 @@ export function transitions<T extends Block>(limit = top) {
   const changed = new Set<T>()
   const fit=fitPreview<T,Goal<T>>()
   let anchor:Focus<T>|undefined
-  function choose(tiles: T[], focus?: Focus<T>, preparing = false) {
+  function choose(tiles: T[], focus?: Focus<T>, preparing = false, chart?: Lookup<T>) {
     if (!fold && focus===anchor && goals.size === tiles.length && tiles.every((t) => goals.has(t))) return
     fold = false
     anchor=focus
     const base = new Map<T, Goal<T>>()
-    const target = coverage(tiles, limit).at
+    const target = chart ?? coverage(tiles, limit).at
     for (const t of tiles.slice().sort(coarseFirst))
       base.set(t, stitch(t, target, limit, base, goals.get(t)))
     const next=fit(base,focus)
@@ -289,7 +318,7 @@ export function transitions<T extends Block>(limit = top) {
           return
         }
         const source = old && (p ?? from)
-        const h = source ? project(t, source.tile, source.heights) : end
+        const h = source ? project(t, source.tile, current(source)) : end
         let v: Float32Array | undefined
         if (source?.start) {
           if (!derivatives.has(source)) derivatives.set(source, velocity(source))
@@ -323,6 +352,7 @@ export function transitions<T extends Block>(limit = top) {
     shown = visible
     moving = active
     goals = base
+    return { target, old }
   }
   /** A replacement scan may be centred kilometres ahead on the same chart.
    * Never throw away a finer triangle under the pilot or its immediate rim.
@@ -360,9 +390,10 @@ export function transitions<T extends Block>(limit = top) {
       out.high = Math.max(out.high, old.high)
       const stride = 1 << (n.level - t.level)
       const a = (t.x - n.x * stride) * quads, b = (t.z - n.z * stride) * quads
+      const surface = current(old)
       for (let j = Math.ceil(b / stride); j * stride <= b + quads; j++)
         for (let i = Math.ceil(a / stride); i * stride <= a + quads; i++)
-          out.heights[j * side + i] = old.heights[(j * stride - b) * side + i * stride - a]
+          out.heights[j * side + i] = surface[(j * stride - b) * side + i * stride - a]
     }
     const done = new Map<T, Goal<T>>()
     for (const [t, p] of [...shown].sort(([a], [b]) => coarseFirst(a,b))) {
@@ -370,7 +401,7 @@ export function transitions<T extends Block>(limit = top) {
       if (!n) continue
       const old = previous.get(n)!
       const source = coarse.get(t) ?? {
-        low: old.low, high: old.high, heights: project(t, n, old.heights),
+        low: old.low, high: old.high, heights: project(t, n, current(old)),
       }
       // The old shoulders are already drawn. Only stitch the new edges.
       const start = stitch(t, here, t.level, done, undefined, source)
@@ -378,6 +409,7 @@ export function transitions<T extends Block>(limit = top) {
       const displaced = differs(start.heights, p.end)
       if (!p.start && !displaced) continue
       p.age = 0
+      p.spring = undefined
       p.velocity = undefined
       p.sparse = undefined
       if (displaced) {
@@ -425,7 +457,7 @@ export function transitions<T extends Block>(limit = top) {
         for (let i = i0; i <= i1; i++) {
           const k = j * side + i
           const y = end[k] + a * (start[k] - end[k]) + (v ? b * v[k] : 0)
-          peak = Math.max(peak, Math.abs(y - heights[k]))
+          peak = Math.max(peak, Math.abs(y - (p.spring?.at(k) ?? heights[k])))
         }
     }
     return peak > metresPerFrame ? dt * Math.max(0.03, metresPerFrame / peak) : dt
@@ -463,6 +495,7 @@ export function transitions<T extends Block>(limit = top) {
       p.age += dt
       if (p.age >= 0.8) {
         changed.add(p.tile)
+        p.spring = undefined
         p.heights = end
         p.start = undefined
         p.low = p.goal.low
@@ -489,6 +522,12 @@ export function transitions<T extends Block>(limit = top) {
           dirty ||= !Object.is(before, h[i])
         }
         if (dirty) changed.add(p.tile)
+        continue
+      }
+      if (p.spring || animate?.(p.tile)) {
+        p.spring ??= spring(start, end, v, h)
+        p.spring.step(a, b)
+        changed.add(p.tile)
         continue
       }
       // The clock can still move after the whole grid has stopped

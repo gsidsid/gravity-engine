@@ -1,7 +1,7 @@
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Part } from '../simulation/airframe'
-import type { Triple } from '../simulation/schema'
-import { finStump, wingStump } from './cuts'
+import type { Level, Triple } from '../simulation/schema'
+import { finStump, wingSpring } from './shape.ts'
 
 // Wings and fins that bend: a little and evenly under every load, and for good close
 // to the root when they are overloaded. The skin follows in the vertex shader, so a
@@ -9,24 +9,35 @@ import { finStump, wingStump } from './cuts'
 
 const limit = 4
 export const foldUniforms = ['foldRoot', 'foldOut', 'foldUp']
-export const foldVertex = `
-// Root with the length that bends, way to the tip with the reach across, and the way
-// it bends with the angle.
-uniform vec4 foldRoot[${limit}],foldOut[${limit}],foldUp[${limit}];
-void fold(inout vec3 at,inout vec3 face){
-  for(int i=0;i<${limit};i++){
-    float a=foldUp[i].w;
-    if(a<=0.)continue;
-    vec3 o=foldOut[i].xyz,u=foldUp[i].xyz,q=at-foldRoot[i].xyz;
-    float s=dot(q,o),h=dot(q,u),w=foldRoot[i].w;
-    if(s<=0.||abs(h)>foldOut[i].w)continue;
-    float t=min(s,w),b=a*t/w,d=s-t;
-    float go=t-a*a*t*t*t/(6.*w*w)+d*cos(a),rise=a*t*t/(2.*w)+d*sin(a);
-    at+=o*(go-sin(b)*h-s)+u*(rise+cos(b)*h-h);
-    float x=dot(face,o),y=dot(face,u);
-    face+=o*(x*cos(b)-y*sin(b)-x)+u*(y*cos(b)+x*sin(b)-y);
+export const foldVertex = /* wgsl */ `
+uniform foldRoot: array<vec4f,${limit}>;
+uniform foldOut: array<vec4f,${limit}>;
+uniform foldUp: array<vec4f,${limit}>;
+
+// Mirror move() for the flexible part of the wing and the rigid tip.
+fn fold(at: vec3f, face: vec3f) -> Skin {
+  for (var i=0; i<${limit}; i++) {
+    let a = uniforms.foldUp[i].w;
+    if (a<=0.) { continue; }
+    let o = uniforms.foldOut[i].xyz;
+    let u = uniforms.foldUp[i].xyz;
+    let q = at-uniforms.foldRoot[i].xyz;
+    let s = dot(q,o);
+    let h = dot(q,u);
+    if (s<=0. || abs(h)>uniforms.foldOut[i].w) { continue; }
+    let w = uniforms.foldRoot[i].w;
+    let t = min(s,w);
+    let b = a*t/w;
+    let go = t-b*b*t/6.+(s-t)*cos(a)-sin(b)*h-s;
+    let rise = .5*b*t+(s-t)*sin(a)+(cos(b)-1.)*h;
+    let x = dot(face,o);
+    let y = dot(face,u);
+    let normal = face+o*((cos(b)-1.)*x-y*sin(b))+u*(y*(cos(b)-1.)+x*sin(b));
+    return Skin(at+o*go+u*rise,normal);
   }
-}`
+  return Skin(at,face);
+}
+`
 
 type Fold = {
   part: number
@@ -68,7 +79,7 @@ export function createFolds(material: ShaderMaterial) {
         const wing = span(2) > span(1)
         const foot = Math.min(...p.points_m.map((v) => Math.abs(v[2])))
         const root: Triple = wing
-          ? [0, mean[1], side * (wingStump - 0.25)]
+          ? [0, mean[1], side * wingSpring]
           : [0, finStump - 0.1, side * (foot + 0.5)]
         const out: Triple = wing ? [0, 0, side] : [0, 1, 0]
         return [
@@ -85,21 +96,22 @@ export function createFolds(material: ShaderMaterial) {
       })
       send()
     },
-    /** `bends` in the order of the parts, `flex` the angle of the wings under load. */
-    update(bends: (part: number) => Triple | undefined, flex: number) {
+    /** Keep permanent bends after separation. Only an attached wing
+     * responds to changes in the aircraft's lift. */
+    update(parts: readonly Level[] | undefined, flex: number) {
       let changed = false
       for (const f of list) {
         const wing = f.out[1] === 0
-        const bend = bends(f.part)
+        const state = parts?.[f.part]
         const axis = wing ? 1 : 2
-        const lasting = bend?.[axis] ?? 0
-        const all = lasting + (wing ? flex : 0)
+        const lasting = state?.bend?.[axis] ?? 0
+        const all = lasting + (wing && !state?.away ? flex : 0)
         const angle = Math.abs(all) < 1e-4 ? 0 : Math.abs(all)
         const up: Triple = [0, 0, 0]
         up[axis] = all < 0 ? -1 : 1
         // The lasting bend is a kink, the springy one runs along the whole span.
         const width = 1.1 + 1.9 * (1 - Math.min(1, Math.abs(lasting) / Math.max(angle, 1e-4)))
-        if (angle === f.angle && up[axis] === f.up[axis]) continue
+        if (angle === f.angle && up[axis] === f.up[axis] && width === f.width) continue
         Object.assign(f, { angle, up, width })
         changed = true
       }

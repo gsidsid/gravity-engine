@@ -119,7 +119,6 @@ struct Plot {
     high: f64,
     program: usize,
     seed: u32,
-    suspended: bool,
     main: bool,
     monument: Option<usize>,
 }
@@ -345,12 +344,12 @@ impl Works<'_, '_> {
                 lot: q,
                 level,
                 depth: level - bottom,
+                suspended,
             },
             min: bottom,
             high: hi,
             program: purpose,
             seed: dice.word(),
-            suspended,
             main: depth == 0,
             monument: None,
         });
@@ -386,7 +385,7 @@ impl Works<'_, '_> {
                 if a + length + 180 > half {
                     length = half - a
                 }
-                let gap = if key.word() % 7 == 0 { 18 } else { 5 };
+                let gap = if key.word().is_multiple_of(7) { 18 } else { 5 };
                 let u = (length / 2 - gap).min(334);
                 if u >= 68 {
                     let run = Rect {
@@ -613,9 +612,9 @@ struct Elevation {
 }
 
 fn elevations(lib: &Library) -> &'static [Elevation] {
-    use std::sync::OnceLock;
     use Finish::*;
     use Outline::{Bar, Cascade, Court, Split};
+    use std::sync::OnceLock;
     static DRAWINGS: OnceLock<Vec<Elevation>> = OnceLock::new();
     DRAWINGS.get_or_init(|| {
         let mut book = vec![Elevation::default(); 124];
@@ -632,10 +631,22 @@ fn elevations(lib: &Library) -> &'static [Elevation] {
         // The stacked addresses use a split, stepped, courtyard or slab
         // section with a communal walk, cargo lift, atrium or lobby.
         for (i, (plan, line)) in [
-            (Cascade, Terrace), (Split, Glass), (Split, Iron), (Bar, Iron),
-            (Court, Portico), (Bar, Terrace), (Split, Iron), (Cascade, Glass),
-            (Court, Portico), (Split, Terrace), (Court, Portico), (Bar, Glass),
-            (Cascade, Iron), (Split, Iron), (Split, Portico), (Split, Terrace),
+            (Cascade, Terrace),
+            (Split, Glass),
+            (Split, Iron),
+            (Bar, Iron),
+            (Court, Portico),
+            (Bar, Terrace),
+            (Split, Iron),
+            (Cascade, Glass),
+            (Court, Portico),
+            (Split, Terrace),
+            (Court, Portico),
+            (Bar, Glass),
+            (Cascade, Iron),
+            (Split, Iron),
+            (Split, Portico),
+            (Split, Terrace),
         ]
         .into_iter()
         .enumerate()
@@ -685,38 +696,68 @@ impl Street {
     pub(super) fn new(t: &Town, fit: SiteFit, lib: &Library, district: u32) -> Self {
         let mut street = Self {
             lots: Vec::with_capacity(24),
-            palette: [Finish::Portico, Finish::Terrace, Finish::Iron, Finish::Greenhouse, Finish::Glass]
-                [district as usize % 5],
+            palette: [
+                Finish::Portico,
+                Finish::Terrace,
+                Finish::Iron,
+                Finish::Greenhouse,
+                Finish::Glass,
+            ][district as usize % 5],
             stock: elevations(lib),
         };
         // Retain the actual neighbours at the last street joint. A change
         // of bearing or an isolated upper terrace breaks the sight line.
         let q = fit.lot;
         if let Some(&[x, z, u, v, y, _, c, s, start, count, purpose, _]) = t.capital.wards.last()
-            && purpose != 12. && q.c == c && q.s == s && (fit.level - y).abs() < 100.
+            && purpose != 12.
+            && q.c == c
+            && q.s == s
+            && (fit.level - y).abs() < 100.
         {
             let dx = (x - q.x) * c - (z - q.z) * s;
             let dz = (x - q.x) * s + (z - q.z) * c;
             if dx.abs() < u + q.u + 62. && dz.abs() < v + q.v + 62. {
                 for i in start as usize..start as usize + count as usize {
-                    let [a, b, u, v, h, family, variant, turn] = if let Some(&house) = t.capital.houses.get(i) {
-                        house
-                    } else {
-                        let word = t.capital.frontage[i - t.capital.houses.len()];
-                        let id = (word >> 21) as usize;
-                        let model = frontage_home(lib, id).unwrap_or_else(|| StockPlan {
-                            size: street.stock[id].size, family: id as i32, variant: 0,
-                        });
-                        let [u, v, h] = model.size;
-                        if u == 0 {
-                            continue;
-                        }
-                        [((word >> 9) & 1023) as i32 - 512, (word & 511) as i32 - 256,
-                            u, v, h, model.family, model.variant, ((word >> 19) & 3) as i32]
-                    };
+                    let [a, b, u, v, h, family, variant, turn] =
+                        if let Some(&house) = t.capital.houses.get(i) {
+                            house
+                        } else {
+                            let word = t.capital.frontage[i - t.capital.houses.len()];
+                            let id = (word >> 21) as usize;
+                            let model = frontage_home(lib, id).unwrap_or_else(|| StockPlan {
+                                size: street.stock[id].size,
+                                family: id as i32,
+                                variant: 0,
+                            });
+                            let [u, v, h] = model.size;
+                            if u == 0 {
+                                continue;
+                            }
+                            [
+                                ((word >> 9) & 1023) as i32 - 512,
+                                (word & 511) as i32 - 256,
+                                u,
+                                v,
+                                h,
+                                model.family,
+                                model.variant,
+                                ((word >> 19) & 3) as i32,
+                            ]
+                        };
                     let (a, b) = (a + dx.round() as i32, b + dz.round() as i32);
-                    if a.abs() <= q.u as i32 + u.max(v) + 62 && b.abs() <= q.v as i32 + u.max(v) + 62 {
-                        street.record(StockPlan { size: [u, v, h], family, variant }, a, b, turn)
+                    if a.abs() <= q.u as i32 + u.max(v) + 62
+                        && b.abs() <= q.v as i32 + u.max(v) + 62
+                    {
+                        street.record(
+                            StockPlan {
+                                size: [u, v, h],
+                                family,
+                                variant,
+                            },
+                            a,
+                            b,
+                            turn,
+                        )
                     }
                 }
             }
@@ -729,7 +770,15 @@ impl Street {
         if turn % 2 == 1 {
             std::mem::swap(&mut u, &mut v)
         }
-        self.lots.push(Neighbour { x, z, u, v, h, family: model.family, turn })
+        self.lots.push(Neighbour {
+            x,
+            z,
+            u,
+            v,
+            h,
+            family: model.family,
+            turn,
+        })
     }
 
     // Place the origin at the near corner of the next bid. Both local
@@ -750,7 +799,10 @@ impl Street {
             p.x = p.x * hand - along;
             p.z = p.z * bank - lane;
             // Avoid diagonal neighbours that share only a corner.
-            if p.x + p.u < -62 || p.z + p.v < -62 || p.x - p.u > 318 || p.z - p.v > 212
+            if p.x + p.u < -62
+                || p.z + p.v < -62
+                || p.x - p.u > 318
+                || p.z - p.v > 212
                 || p.x + p.u <= 0 && p.z + p.v <= 0
             {
                 continue;
@@ -786,7 +838,13 @@ impl View {
                 continue;
             }
             let face = dx < 0 && (p.turn + 2) % 4 == self.turn;
-            let weight = if face { 1.23 } else if dx.max(dz) > 38 { 0.72 } else { 1. };
+            let weight = if face {
+                1.23
+            } else if dx.max(dz) > 38 {
+                0.72
+            } else {
+                1.
+            };
             let other = self.stock[p.family as usize];
             let level = (h - p.h).abs() <= 4.max(h.max(p.h) / 6);
             let same_span = (u - p.u).abs() * 5 <= u.max(p.u);
@@ -803,6 +861,44 @@ impl View {
             worst = worst.max(weight * repeat);
         }
         bid - worst
+    }
+}
+
+// The upper street hangs from its own slab. Its buildings share the
+// slab datum, never the ground below the street. Reuse the dimensions
+// of the occupied vaults, plinths and narrow cores in urban/soffit.ts
+// and urban/undercroft/survey.ts.
+const SOFFIT: f64 = 36.55;
+fn bearings(t: &mut Town, plots: &[Plot]) {
+    let mut bottom = vec![0.; t.capital.bearings.len()];
+    let seat = |tower: [i32; 3], turn: i32, u: f64, v: f64| {
+        let [id, x, z] = tower;
+        let plot = plots[id as usize].fit;
+        let (u, v) = if turn % 2 == 0 { (u, v) } else { (v, u) };
+        (
+            Rect {
+                u,
+                v,
+                ..plot.lot.shift(x as f64, z as f64)
+            },
+            plot.level - SOFFIT,
+        )
+    };
+    for (id, tower) in t.capital.bearings.iter().copied().enumerate() {
+        let (r, y) = seat(tower, 0, 11., 11.);
+        bottom[id] = y;
+        t.bins.add(r, y);
+    }
+    for &[id, tiers, _, turn] in &t.capital.vaults {
+        let i = id as usize;
+        let (r, y) = seat(t.capital.bearings[i], turn, 42., 29.);
+        bottom[i] = y - 64. * tiers as f64;
+        t.bins.span(r, bottom[i], y);
+    }
+    for &[id, _, turn, cm] in &t.capital.plinths {
+        let i = id as usize;
+        let (r, _) = seat(t.capital.bearings[i], turn, 31., 23.);
+        t.bins.span(r, bottom[i] - cm as f64 * 0.01, bottom[i]);
     }
 }
 
@@ -835,15 +931,16 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
         let (s, c) = plan.angle.sin_cos();
         let avenue = ((q.x * c - q.z * s) / 1536.).floor() as i32;
         let bank = ((q.z * c + q.x * s) / 974.).floor() as i32;
-        let district = plan.seed ^ (avenue as u32).wrapping_mul(0x9e37_79b9)
+        let district = plan.seed
+            ^ (avenue as u32).wrapping_mul(0x9e37_79b9)
             ^ (bank as u32).wrapping_mul(0x55b3_2787);
         let mut street = Street::new(t, p.fit, lib, district);
         // One large commission can replace several courses of leases.
         // Keep the opposite three corners and both through streets intact.
         let mut fund = Stream(p.seed ^ 0xa8a84246);
         let funded = (p.main || core > 0.3) && fund.word() % 5 < 2;
-        let corner = if fund.word() % 2 == 0 { -1 } else { 1 };
-        let bank = if fund.word() % 2 == 0 { -1 } else { 1 };
+        let corner = if fund.word().is_multiple_of(2) { -1 } else { 1 };
+        let bank = if fund.word().is_multiple_of(2) { -1 } else { 1 };
         let campus = funded
             .then(|| {
                 lib.campus(
@@ -896,14 +993,7 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
                     {
                         let [u, v, _] = asset.size;
                         if course == 0 {
-                            add(
-                                t,
-                                p.fit,
-                                asset,
-                                (along + u) * h,
-                                side * (lane + v),
-                                turn,
-                            );
+                            add(t, p.fit, asset, (along + u) * h, side * (lane + v), turn);
                             street.record(asset, (along + u) * h, side * (lane + v), turn);
                             fronts.record(asset, arm);
                         }
@@ -1022,7 +1112,7 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
                             if rest > 0 && rest < 32 {
                                 score -= rest as f64 * 0.058;
                             }
-                            if core > 0.12 && rest >= 32 && rest < 54 && depth >= 32 {
+                            if core > 0.12 && (32..54).contains(&rest) && depth >= 32 {
                                 score -= 1.;
                             }
                             score -= f64::from((depth - 2 * v).max(0)) * 0.09;
@@ -1084,13 +1174,17 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
             }
         }
     }
-    t.add(q, p.fit.level);
+    if p.fit.suspended {
+        t.span(q, p.fit.level - SOFFIT, p.fit.level);
+    } else {
+        t.add(q, p.fit.level);
+    }
     let use_code = if p.monument.is_some() {
         12
     } else {
         4 + p.program
     };
-    let mask = if p.suspended { 1 } else { 0 } + if p.main { 2 } else { 0 };
+    let mask = if p.fit.suspended { 1 } else { 0 } + if p.main { 2 } else { 0 };
     t.capital.wards.push([
         q.x,
         q.z,
@@ -1111,7 +1205,8 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
 // the two site levels. Each face accepts at most one crossing. The centre of
 // a public road and the joint on its opposite side meet at the same point.
 pub(super) fn link(plots: &[Option<SiteFit>], t: &mut Town, sky: &Grid) {
-    let mut ends: HashMap<(i32, i32), Vec<(usize, usize, Point)>> = HashMap::new();
+    type Abutment = (usize, usize, Point);
+    let mut ends: HashMap<(i32, i32), Vec<Abutment>> = HashMap::new();
     let mut pairs = vec![];
     for (i, p) in plots.iter().enumerate() {
         let Some(p) = p else {
@@ -1193,7 +1288,11 @@ pub(super) fn link(plots: &[Option<SiteFit>], t: &mut Town, sky: &Grid) {
         };
         junctions.add(rect, 1.);
         t.capital.walks.push([x, y, z, a, h, b, u, kind as f64]);
-        t.add(rect, y.max(h) + if kind == 0 { 1.4 } else { 6.4 });
+        t.span(
+            rect,
+            y.min(h) - 4.,
+            y.max(h) + if kind == 0 { 1.4 } else { 6.4 },
+        );
         open[i][d] = false;
         open[j][e] = false;
     }
@@ -1252,6 +1351,7 @@ pub(super) fn build(
         .map(|p| p.monument.is_none().then_some(p.fit))
         .collect();
     link(&fronts, t, &permit);
+    bearings(t, &plots);
     for p in plots {
         grid.add(p.fit.lot.expanded(2.), 1.);
         let_plot(t, p, plan, lib);
@@ -1267,7 +1367,7 @@ fn occupy(plots: &[Plot], towers: &mut [[i32; 3]], site: &Site, street: &Grid) -
     let mut leases = Vec::new();
     let mut start = 0;
     for (index, plot) in plots.iter().enumerate() {
-        if !plot.suspended {
+        if !plot.fit.suspended {
             continue;
         }
         let mut end = start;
@@ -1285,7 +1385,7 @@ fn occupy(plots: &[Plot], towers: &mut [[i32; 3]], site: &Site, street: &Grid) -
             _ => 1,
         };
         let mut dice = Stream(plot.seed ^ 0xbb3e1981);
-        let ceiling = plot.fit.level - 36.55;
+        let ceiling = plot.fit.level - SOFFIT;
         for i in start..end {
             let [_, a, b] = towers[i];
             let side = if a.abs() * 2 > q.u as i32 && b.abs() * 2 < q.v as i32 {
@@ -1376,7 +1476,7 @@ fn ground_floors(
     let mut bases = Vec::new();
     let mut start = 0;
     for (index, plot) in plots.iter().enumerate() {
-        if !plot.suspended {
+        if !plot.fit.suspended {
             continue;
         }
         let mut end = start;
@@ -1406,7 +1506,7 @@ fn ground_floors(
                     },
                 )
             });
-            let ceiling = plot.fit.level - 36.55 - f64::from(64 * tiers);
+            let ceiling = plot.fit.level - SOFFIT - f64::from(64 * tiers);
             for turn in [rot, (rot + 1) % 4] {
                 if turn != rot && tiers > 0 {
                     break;
@@ -1445,7 +1545,7 @@ fn ground_floors(
                     }
                 }
                 let length = ceiling - foot + 9.;
-                if length < 55. || length > 912. {
+                if !length.is_nan() && !(55. ..=912.).contains(&length) {
                     continue;
                 }
                 towers[i] = [index as i32, x, z];

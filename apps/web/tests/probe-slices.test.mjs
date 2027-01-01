@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { registerHooks } from 'node:module'
+import { flightRadiance } from './probe-light.mjs'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
@@ -11,21 +11,42 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { installIllumination } from '../src/sandbox/illumination/index.ts'
 
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    if (context.parentURL?.includes('/src/sandbox/')) {
-      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+test('a fast dolly or orbit does not teleport the probe, but changing the tracked subject does', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const camera = scene.activeCamera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  const ground = new TransformNode('terrain', scene)
+  const sky = new Mesh('sky', scene)
+  sky.isReady = () => true
+  const radiance = flightRadiance(scene, new TransformNode('terminal', scene))
+  t.after(() => { radiance.dispose(); scene.dispose(); engine.dispose() })
+  const x = new Vector3(1, 0, 0), z = new Vector3(0, 0, 1)
+  let tick = 0
+  function frame(range, nose, expected, subject) {
+    const point = subject ?? Vector3.Zero()
+    const eye = camera.position = point.subtract(nose.scale(range))
+    const followed = subject && { eye, nose, range }
+    radiance.update(tick++ / 60, true, subject ? 'follow' : 'chase', ground, followed, 90)
+    const [target] = scene.customRenderTargets
+    assert.equal(target._shouldRender(), expected)
+    if (expected) {
+      assert.equal(target.metadata.observation.instant, true)
+      target.onBeforeBindObservable.notifyObservers(target)
+      target.onAfterUnbindObservable.notifyObservers(target)
     }
-    return next(name, context)
-  },
+    assert.ok(scene.metadata.gravityRadianceOrigin.equals(point))
+    assert.ok(eye.equals(point.subtract(nose.scale(range))))
+  }
+  frame(50, x, true)
+  for (const distance of [96, 196, 379, 599, 196, 18]) frame(distance, z, false)
+  const bus = new Vector3(141, 2, 17)
+  frame(12, x, true, bus)
+  frame(180, z, false, bus)
+  frame(26, x, true, bus.add(z.scale(170)))
+  frame(300, x, true)
 })
-const { createRadiance } = await import('../src/sandbox/view/radiance.ts')
-hooks.deregister()
 
 test('survey handoffs keep a complete front cube and cannot starve the next publication', t => {
   const engine = new NullEngine()
-  Object.defineProperty(engine, 'version', { value: 2 })
   const scene = new Scene(engine)
   scene.useRightHandedSystem = true
   const camera = scene.activeCamera = new FreeCamera('pilot', Vector3.Zero(), scene)
@@ -34,16 +55,17 @@ test('survey handoffs keep a complete front cube and cannot starve the next publ
   sky.material = new StandardMaterial('sky light', scene)
   sky.isReady = () => true
   const illumination = installIllumination(scene, camera)
-  const radiance = createRadiance(scene, port)
+  const radiance = flightRadiance(scene, port)
   t.after(() => {
     illumination.dispose()
     radiance.dispose()
     assert.equal(scene.customRenderTargets.length, 0)
+    assert.equal(scene.metadata.light.frame.sky, undefined)
     scene.dispose()
     engine.dispose()
   })
 
-  const material = new StandardMaterial('hill', scene)
+  const material = new ShaderMaterial('hill', scene, 'ground', { uniforms: ['glimpse'] })
   const tiles = Array.from({length: 48}, () => {
     const mesh = new Mesh('tile', scene)
     mesh.material = material
@@ -81,6 +103,7 @@ test('survey handoffs keep a complete front cube and cannot starve the next publ
     if (expected) {
       assert.notEqual(target, before)
       target.onBeforeBindObservable.notifyObservers(target)
+      assert.equal(material._vectors4.glimpse.w, .25)
       assert.equal(field.origin.x + x, anchor)
       for (let face = 0; face < 6; ++face) {
         const list = target.getCustomRenderList(face, target.renderList, target.renderList.length)
@@ -92,10 +115,27 @@ test('survey handoffs keep a complete front cube and cannot starve the next publ
         target.onAfterRenderObservable.notifyObservers(face)
       }
       target.onAfterUnbindObservable.notifyObservers(target)
+      assert.equal(material._vectors4.glimpse.w, 0)
       assert.equal(field.origin.x, 0)
       assert.equal(field.pending, expected === 3 || expected === 48)
       assert.equal(scene.metadata.gravityRadiance, field.pending ? before : target)
+      assert.equal(scene.metadata.light.frame.sky, scene.metadata.gravityRadiance)
       if (!field.pending) assert.equal(scene.metadata.gravityRadianceOrigin.x + x, anchor)
+      if (field.pending) {
+        // Babylon may inspect this cube again before the scene's end-of-frame
+        // observer. The readiness visit must not spend another pair of faces.
+        scene._viewHistoryIsReadOnly = true
+        try {
+          target.onBeforeBindObservable.notifyObservers(target)
+          assert.equal(target.getCustomRenderList(0, target.renderList, target.renderList.length), null)
+          target.onAfterRenderObservable.notifyObservers(5)
+          target.onAfterUnbindObservable.notifyObservers(target)
+          assert.equal(field.pending, true)
+          assert.equal(scene.metadata.gravityRadiance, before)
+        } finally {
+          scene._viewHistoryIsReadOnly = false
+        }
+      }
     } else assert.equal(scene.metadata.gravityRadiance, before)
     scene.onAfterRenderObservable.notifyObservers(scene)
   }
@@ -129,12 +169,12 @@ test('survey handoffs keep a complete front cube and cannot starve the next publ
   survey(true)
   frame(336, 3, 336, 'snow')
   engine.onContextRestoredObservable.notifyObservers(engine)
+  assert.equal(scene.metadata.light.frame.sky, undefined)
   frame(354, 63, 354, 'snow')
 })
 
 test('covered assembly leaves the first complete reflection for the finished terrain', t => {
   const engine = new NullEngine()
-  Object.defineProperty(engine, 'version', { value: 2 })
   const scene = new Scene(engine)
   const canvas = { dataset: { launch: 'preparing', scenery: 'loading' } }
   t.mock.method(engine, 'getRenderingCanvas', () => canvas)
@@ -146,8 +186,11 @@ test('covered assembly leaves the first complete reflection for the finished ter
   sky.isReady = () => true
   const wall = new Mesh('bay', scene)
   wall.parent = ground
-  wall.material = new StandardMaterial('steel', scene)
-  const radiance = createRadiance(scene, port)
+  wall.material = new ShaderMaterial('steel', scene, 'wall')
+  const reader = new Mesh('reads the cube', scene)
+  reader.parent = ground
+  reader.material = new StandardMaterial('glazing', scene)
+  const radiance = flightRadiance(scene, port)
   t.after(() => {
     radiance.dispose()
     scene.dispose()
@@ -167,6 +210,7 @@ test('covered assembly leaves the first complete reflection for the finished ter
   assert.equal(targets.length, 1)
   assert.ok(targets[0].metadata.observation.instant)
   assert.ok(targets[0].renderList.includes(wall))
+  assert.ok(!targets[0].renderList.includes(reader))
   // Later survey changes cannot take the reflection away.
   delete canvas.dataset.launch
   canvas.dataset.scenery = 'loading'
@@ -176,7 +220,6 @@ test('covered assembly leaves the first complete reflection for the finished ter
 
 test('each reflected terrain program gets a separate turn before the first complete cube', t => {
   const engine = new NullEngine()
-  Object.defineProperty(engine, 'version', { value: 2 })
   const scene = new Scene(engine)
   const canvas = { dataset: { launch: 'preparing', scenery: 'whole' } }
   t.mock.method(engine, 'getRenderingCanvas', () => canvas)
@@ -186,7 +229,7 @@ test('each reflected terrain program gets a separate turn before the first compl
   const sky = new Mesh('sky', scene)
   sky.material = new StandardMaterial('sky light', scene)
   sky.isReady = () => true
-  const radiance = createRadiance(scene, port)
+  const radiance = flightRadiance(scene, port)
   t.after(() => {
     radiance.dispose()
     scene.dispose()
@@ -200,7 +243,7 @@ test('each reflected terrain program gets a separate turn before the first compl
   })
   const lamp = new Mesh('beacon', scene)
   lamp.parent = ground
-  lamp.material = new StandardMaterial('beacon', scene)
+  lamp.material = new ShaderMaterial('beacon', scene, 'lamp')
   function step() {
     radiance.update(0, true, 'fixed', ground)
     const [target] = scene.customRenderTargets
@@ -216,6 +259,7 @@ test('each reflected terrain program gets a separate turn before the first compl
     assert.equal(typeof scene.metadata.gravityRadiance, 'undefined')
   }
   const complete = step()
+  assert.ok(!lamp.material.options.uniforms.includes('glimpse'))
   assert.equal(radiance.staging, false)
   assert.ok(scene.metadata.gravityRadiance === complete)
   for (const m of [...layers, lamp]) assert.ok(complete.renderList.includes(m))

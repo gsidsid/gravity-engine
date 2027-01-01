@@ -9,7 +9,7 @@ from unittest.mock import patch
 from urllib.request import urlopen
 
 from tools import sandbox
-from tools.preview import launch, play
+from tools.preview import play
 
 
 class SandboxTest(unittest.TestCase):
@@ -18,12 +18,14 @@ class SandboxTest(unittest.TestCase):
         sandbox.register(parser.add_subparsers())
         return parser.parse_args(["sandbox", *flags])
 
-    def test_preview_never_builds_in_the_active_checkout(self):
+    def test_desktop_and_webgpu_serve_the_same_local_renderer(self):
         for flags in [("--webgpu", "--open"), ("--desktop",), ("--webgpu", "--desktop")]:
-            with patch.object(launch, "prepare") as prepare, patch.object(play, "serve") as serve:
+            with patch("tools.commands.deps"), patch("tools.commands.call") as command, \
+                    patch.object(play, "serve") as serve:
                 sandbox.run(self.arguments(*flags, "--port", "5191"))
-                prepare.assert_called_once_with(Path.cwd())
-                serve.assert_called_once_with(prepare.return_value, 5191, "--desktop" in flags, "--open" in flags)
+                self.assertEqual(command.call_args_list[0].args, ("tools/wasm.sh",))
+                self.assertEqual(command.call_args.args, ("npm", "run", "build", "--prefix", "apps/web"))
+                serve.assert_called_once_with(Path("apps/web/dist"), 5191, "--desktop" in flags, "--open" in flags)
 
     def test_regular_launch_is_unchanged(self):
         with patch("tools.commands.deps") as deps, patch("subprocess.run") as run:
@@ -37,20 +39,24 @@ class SandboxTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sandbox.run(self.arguments(*flags))
 
-    def test_failed_build_does_not_publish_a_cache(self):
-        with TemporaryDirectory() as folder:
-            root = Path(folder)
-            probe = subprocess.CompletedProcess([], 1)
-            stop = subprocess.CalledProcessError(1, ["git", "fetch"])
-            with patch("subprocess.run", side_effect=[probe, None, stop]):
-                with self.assertRaises(subprocess.CalledProcessError):
-                    launch.prepare(root)
-            self.assertEqual(list((root / ".local/webgpu" / launch.REVISION).iterdir()), [])
+    def test_failed_local_build_cannot_serve_a_stale_release(self):
+        with patch("tools.commands.deps"), patch.object(play, "serve") as serve, \
+                patch("tools.commands.call", side_effect=subprocess.CalledProcessError(1, ["tools/wasm.sh"])):
+            with self.assertRaises(subprocess.CalledProcessError):
+                sandbox.run(self.arguments("--webgpu"))
+            serve.assert_not_called()
 
-    def test_cached_preview_is_offline_and_loopback_only(self):
+    def test_upgrade_from_webgl_installs_renderer_dependencies_before_building(self):
+        with patch("tools.commands.deps"), patch("tools.commands.call") as command, \
+                patch.object(Path, "is_dir", return_value=True), patch.object(Path, "is_file", return_value=False), \
+                patch.object(play, "serve"):
+            sandbox.run(self.arguments("--webgpu"))
+        self.assertEqual(command.call_args_list[0].args, ("npm", "ci", "--prefix", "apps/web", "--no-audit", "--no-fund"))
+        self.assertEqual(command.call_args_list[1].args, ("tools/wasm.sh",))
+
+    def test_checkout_server_is_offline_and_loopback_only(self):
         with TemporaryDirectory() as folder:
-            root = Path(folder)
-            site = root / ".local/webgpu" / launch.REVISION / "dist"
+            site = Path(folder) / "apps/web/dist"
             site.mkdir(parents=True)
             (site / "sandbox.html").write_text("flight")
             (site / "worker.wasm").write_bytes(b"worker")
@@ -63,7 +69,7 @@ class SandboxTest(unittest.TestCase):
                     self.assertEqual(response.headers.get_content_type(), "application/wasm")
 
             with patch("subprocess.run") as process, patch.object(play, "desktop", side_effect=check):
-                play.serve(launch.prepare(root), 0, True, False)
+                play.serve(site, 0, True, False)
                 process.assert_not_called()
 
 

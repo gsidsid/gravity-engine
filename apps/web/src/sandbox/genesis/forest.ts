@@ -1,5 +1,5 @@
-import { at, child, draw, root, smooth, type P } from './exact.ts'
-import { fallGLSL, falls } from './fall.ts'
+import { at, child, clamp, draw, mix, rise, root, smooth, type P } from './exact.ts'
+import { falls } from './fall.ts'
 import { grown, natives, organs } from './natives.ts'
 import { palette } from './grow.ts'
 import { heightOf, rivals } from './settle.ts'
@@ -95,6 +95,43 @@ function foliage(species: number): P {
   const gray = 0.25 * c[0] + 0.6 * c[1] + 0.15 * c[2]
   return c.map((v) => 0.8 * (gray + 0.86 * (v - gray))) as P
 }
+/** Linear mean colour and remaining crown cover for the orbital survey.
+ * Use forestLight's seasonal rows at up to 512 knots once per survey.
+ * The woodland map still places each stand and masks the open ground. */
+export function surveyTint(
+  { climate, state }: { climate: Float32Array; state: Float32Array },
+  table: Uint8Array,
+  summer: number,
+): [number, number, number, number] {
+  const step = Math.max(1, Math.ceil(climate.length / (4 * 512)))
+  const colour: P = [0, 0, 0]
+  let trees = 0, live = 0
+  const cell = (v: number) => clamp(Math.floor(tints * v), 0, tints - 1)
+  const row = 4 * tints
+  const linear = (i: number) => (table[i] / 255) ** 2
+  for (let k = 4 * Math.floor(step / 2); k < climate.length; k += 4 * step) {
+    const woods = climate[k + 3]
+    if (woods <= .008) continue
+    const warm = climate[k + 2], year = state[k + 3] < .004 ? warm : 200 + 127.5 * state[k + 3]
+    const mild = warm - .5 * Math.max(0, warm - year - 8)
+    const now = mix(year, warm, summer)
+    const autumn = rise(282 - now, 0, 9) * rise(warm - now, 0, 6)
+    const falling = rise(autumn, .02, .48), bare = rise(autumn, .37, .94)
+    const start = 4 * cell(climate[k]) + 2 * seasons * row * cell((mild - cold) / (hot - cold))
+    for (let i = start; i <= start + row; i += row) {
+      const weight = woods * mix(1, table[i + 4 * row + 3] / 255, bare)
+      trees += woods
+      live += weight
+      for (let c = 0; c < 3; c++) {
+        const j = i + c
+        const leaf = mix(linear(j), linear(j + 2 * row), falling)
+        colour[c] += weight * mix(leaf, linear(j + 4 * row), bare)
+      }
+    }
+  }
+  return live ? [.75 * colour[0] / live, .88 * colour[1] / live, .81 * colour[2] / live, live / trees] : [0, 0, 0, 0]
+}
+
 /** What grows where: the kind that does best on the left half, all others by
  * how well they do on the right. Colour as its root, alpha as metres of
  * height over 40. The same again in the colours of autumn, and then for trees
@@ -142,96 +179,3 @@ export function climates() {
     }
   return out
 }
-
-/** Needs `sat`. */
-export const forestGLSL = `${fallGLSL}
-uniform sampler2D forest,forestKinds;
-struct Roof{float cover;vec3 hue;vec3 slope;float depth;float shade;vec2 reach;};
-/** half_: 0 or 1, and 2 more for autumn, 4 for bare trees. */
-vec4 forestKind(vec2 climate,float half_){
-  vec2 q=clamp(vec2(climate.x,(climate.y-${cold}.)/${hot - cold}.),${(0.5 / tints).toFixed(5)},${(1 - 0.5 / tints).toFixed(5)});
-  vec4 t=textureLod(forestKinds,vec2((q.x+half_)*${(0.5 / 3).toFixed(6)},q.y),0.);
-  t.rgb*=t.rgb;
-  return t;
-}
-/** Looks from point p on ground with normal n towards the eye. The wood stands
- * on a share \`cover\` of it, and \`mottle\` is slow noise from 0 to 1. */
-Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 mottle,vec2 climate,float stage){
-  Roof o=Roof(0.,vec3(0.),vec3(0.),1.,0.,vec2(0.));
-  // Bent rows, so that the relief never repeats in step.
-  vec2 at=(p+31.*sin(p.yx*vec2(.0041,.0047)+1.3*sin(p*.0013)))/${roofSpan.toFixed(1)};
-  dx/=${roofSpan.toFixed(1)};dy/=${roofSpan.toFixed(1)};
-  // Stands of one age, and glades between them.
-  const mat2 across=mat2(.8,.6,-.6,.8);
-  vec4 stand=textureGrad(forest,across*at*.107,across*dx*.107,across*dy*.107);
-  cover=sat(cover*1.3+.75*(stand.r-.42)*smoothstep(0.,.3,cover)+.45*(mottle.z-.5)*(1.-.5*cover)-.05);
-  if(cover<.02)return o;
-  vec4 most=forestKind(climate,0.),rest=forestKind(climate,1.);
-  most.a*=40.;rest.a*=40.;
-  float other=smoothstep(.35,.75,stand.a+.7*(mottle.x-.5));
-  float top=mix(most.a,rest.a,other)*(.62+.8*stand.r)*(.6+.4*cover);
-  // Height gained over the slope for every metre towards the eye and the sun.
-  vec2 lean=v.xz*top/max(.24,dot(n,v)/n.y),beam=sun.xz*top/max(.2,dot(n,sun)/n.y);
-  // A pixel over several crowns holds the share of them that stand.
-  float far=max(dot(dx,dx),dot(dy,dy)),low=min(dot(dx,dx),dot(dy,dy));
-  float wide=sqrt(sqrt(far*low))*${roofSpan.toFixed(1)};
-  float lod=max(0.,.5*log2(min(far,9.*low)+1e-14)+${Math.log2(roofSize).toFixed(1)});
-  float blur=mix(.03,.5,smoothstep(1.2,7.,wide));
-#define FOREST(q) vec4 t=textureLod(forest,q,lod);float there=smoothstep(t.a-blur,t.a+blur,cover),h=t.r*there;
-  // Short steps along a flat line of sight, or it jumps over whole crowns.
-  // Every pixel starts a little apart, and the frames average that.
-  float pace=clamp(mix(2.6,9.,blur*2.)/length(lean),.06,.34);
-  float z=1.-.5*pace*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),last=1.,over=0.,hit=0.;
-  lean/=${roofSpan.toFixed(1)};beam/=${roofSpan.toFixed(1)};
-  vec4 seen=vec4(0.);
-  for(int i=0;i<17&&z>-.02;i++){
-    FOREST(at+lean*z)
-    if(h>=z){
-      float a=h-z;
-      z=mix(z,last,a/max(1e-4,a+over));
-      hit=there;seen=t;break;
-    }
-    over=z-h;last=z;z-=pace;
-  }
-  vec2 foot=at;
-  if(hit>0.){
-    foot=at+lean*z;
-    // Displacement from the ground towards the crown, in chart metres.
-    // The pattern warp in 'at' belongs to the crown relief alone.
-    o.reach=lean*max(z,0.)*${roofSpan.toFixed(1)};
-    o.cover=hit;
-    o.slope=vec3(seen.g-.5,0.,seen.b-.5)*6.*top/${tall}.;
-    o.depth=mix(z,.55,smoothstep(.1,.5,blur));
-    // Light falls to the foot of a tree that stands alone.
-    o.depth=mix(o.depth,max(o.depth,.3+.6*sat(z/max(.05,seen.r))),1.-smoothstep(.2,.8,cover));
-    float own=fract(seen.a*37.3),shift=fract(seen.a*11.9);
-    vec3 a=most.rgb,b=rest.rgb;
-    float kind=smoothstep(.42,.58,other+.6*(own-.5)*(1.-blur));
-    if(stage>0.){
-      // As single trees turn and drop their leaves, or the mean of many.
-      float turn=mix(fallAt(stage,own),sat(1.3*stage-.15),blur),gold=smoothstep(0.,.4,turn),gone=fallBare(turn);
-      vec4 a2=forestKind(climate,4.),b2=forestKind(climate,5.);
-      a=mix(mix(a,forestKind(climate,2.).rgb,gold),a2.rgb,gone);
-      b=mix(mix(b,forestKind(climate,3.).rgb,gold),b2.rgb,gone);
-      // Through bare crowns the floor of the wood shows.
-      o.cover*=mix(1.,mix(a2.a,b2.a,kind),gone);
-    }
-    o.hue=mix(a,b,kind)*mix(.76+.48*own,1.,2.*blur)*mix(vec3(1.),vec3(1.1,1.03,.86),shift*(1.-blur)+.5*blur);
-    o.hue*=.84+.32*stand.a;
-    // From high up no crown shows, and the groups they stand in make the relief.
-    float group=smoothstep(.08,.45,blur);
-    o.hue*=mix(1.,.82+.5*stand.r,group);
-    o.slope.xz=mix(o.slope.xz,((stand.gb-.5)*across)*1.6,group);
-  }else z=0.;
-  // Crowns towards the sun shade this place, near ones more sharply.
-  for(int i=1;i<3&&blur<.4;i++){
-    float up=float(i*i)*.09+.03;
-    FOREST(foot+beam*up)
-    o.shade=max(o.shade,smoothstep(0.,.1+.18*float(i),h-z-up));
-  }
-  // Crowns below a pixel still shade each other. Light that passes through
-  // their leaves makes up for part of it, as it does in the single trees.
-  o.shade=max(o.shade,.42*hit*smoothstep(.03,.25,blur));
-  return o;
-}
-`

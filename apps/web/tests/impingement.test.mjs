@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { trimPorts } from '../src/sandbox/simulation/installation.ts'
 import { impingement } from '../src/sandbox/optics/impingement.ts'
 import { exitPoint, layout } from '../src/sandbox/thrusters/layout.ts'
 import { driftAt, shutterWake } from '../src/sandbox/optics/aerosol.ts'
@@ -42,6 +43,25 @@ test('a level VTOL fans four jets from the motor exits and follows the live vane
   })
 })
 
+test('the ventral motor differential changes pressure without moving the four outlets',()=>{
+  const t=craft()
+  t.actuators.ventral=.5
+  t.actuators.vanes=[-.17,.08]
+  const same=impingement(t,6,0)
+  t.actuators.balance=[-.3,.2]
+  const tilted=impingement(t,6,0)
+  assert.equal(tilted.length,4)
+  tilted.forEach((hit,i)=>{
+    close(hit.force,same[i].force*[.9,.5,1.5,1.1][i])
+    close(hit.east,same[i].east)
+    close(hit.south,same[i].south)
+  })
+  t.actuators.balance=[1,0]
+  const pair=impingement(t,6,0)
+  assert.equal(pair.length,2)
+  pair.forEach((hit,i)=>close(hit.force,2*same[i].force))
+})
+
 test('all sixteen torque nozzles kick only where their exhaust reaches the ground',()=>{
   const fired=new Set()
   const ports=layout()
@@ -76,8 +96,15 @@ test('translation and attitude commands can coexist with the four lift jets',()=
   t.actuators.trim=[.25,.5,0]
   t.pose.jets=[.63,0,-.79]
   const all=impingement(t,5,0)
-  assert.equal(all.length,8)
-  close(all.at(-1).east,2.5)
+  assert.equal(all.length,4+3+4)
+  const pods=all.slice(-4)
+  for (const [i,hit] of pods.entries()) {
+    const [x,,z]=trimPorts[i].at_m
+    close(hit.east,2.5-x)
+    close(hit.south,-z)
+    assert.equal(hit.kind,'jet')
+  }
+  close(pods.reduce((sum,hit)=>sum+hit.east,0)/4,2.5)
   assert.ok(all.slice(4).every(p=>p.force<all[0].force*.2))
   t.systems.switches.rcs=false
   assert.deepEqual(impingement(t,5,0),all.slice(0,4))
@@ -194,4 +221,23 @@ test('outside the cockpit, concurrent surface observations keep their own delive
   assert.equal(observedAt([0,0,0],3.25),undefined)
   assert.equal(observedAt(a.air.environment.wind_m_s,1),undefined)
   assert.deepEqual(a,before)
+})
+
+test('submerged lift pushes up above each motor on departure without projecting through a dry bank',()=>{
+  const t=craft()
+  t.actuators.ventral=.8
+  t.actuators.vanes=[.2,-.14]
+  t.air.environment={water:true}
+  t.air.ditching={draft_m:1.4}
+  const immersed=impingement(t,1.3,0)
+  const exits=impingement(t,2.65,0)
+  assert.equal(immersed.length,4)
+  for(const [i,hit] of immersed.entries()){
+    close(hit.east,exits[i].east)
+    close(hit.south,exits[i].south)
+    close(hit.force/exits[i].force,10.3/(10.3+1.35))
+    assert.ok(hit.radius>exits[i].radius)
+  }
+  t.air.environment.water=false
+  assert.deepEqual(impingement(t,1.3,0),[])
 })

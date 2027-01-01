@@ -16,7 +16,7 @@ const silver = metal.turned(0x98b1b7)
 
 /** Open-ended constant sections. A single transverse cut shared by
  * neighbouring slices keeps all the edges watertight in a skew bend. */
-export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair = 0, profile = 0, event?: Trace) {
+export function deck(g: Works, theme: PortTheme, lod: number | 'outline', open = 0, repair = 0, profile = 0, event?: Trace) {
   const t = stock[theme],
     b = g.g
   const curve = bend(profile), first=b.pos.length, flat=b.flats.length
@@ -65,7 +65,8 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
     ribbon(t.rib, a * 9.24, -11.76, a * 9.24, -12.39, a, 0)
     ribbon(t.frame, a * 9.24, -12.39, a * 7.416, -12.62, a, -1)
     ribbon(t.frame, a * 9.24, -11.76, a * 7.575, -11.82, a, 1)
-    for (const y of [-4, -5.03]) serviceTube(g,y,a*8.51,rail,curve)
+    for (const y of [-4, -5.03]) serviceTube(g,y,a*8.51,rail,curve,lod === 'outline' ? 4 : 14)
+    if (lod === 'outline') continue
     if (!lod) {
       b.box(t.frame,[0,-4.457,8.372*a],[.54,1.672,.757])
       continue
@@ -121,5 +122,5 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
     lip(t.dark,.219,1.002,.175,.958,1,-1)
     lip(t.dark,.175,.958,.082,.958,0,-1)
   }
-  if(lod)zincChart(g,theme,false,first/3,flat)
+  if(lod && lod !== 'outline')zincChart(g,theme,false,first/3,flat)
 }

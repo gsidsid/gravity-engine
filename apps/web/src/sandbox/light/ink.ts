@@ -692,8 +692,10 @@ export function letters(text: string, [cx, cz]: Point, right: Point, up: Point):
   const heavy = 0.19
   let natural = -gap
   for (const [size] of signs) natural += size + heavy * 0.9 + gap
+  // A long station name can squeeze each letter to a fraction of its
+  // height. Bound the stem by its fitted width so counters stay open.
   const fit = W / (natural * H),
-    t = H * heavy * Math.min(1.1, Math.max(0.55, fit))
+    t = H * heavy * Math.min(1.1, 1.55 * fit, Math.max(0.55, fit))
   const r = unit(...right),
     u = unit(...up)
   const out: (Bar | Arc)[] = []
@@ -766,124 +768,3 @@ export function letters(text: string, [cx, cz]: Point, right: Point, up: Point):
   }
   return out
 }
-
-export const inkGLSL = String.raw`
-vec4 inkTexel(int i){return texelFetch(inkMap,ivec2(i%1024,i/1024),0);}
-// Share of a pixel w wide, x from the middle of a stripe 2h wide, that it covers.
-float inkBox(float x,float h,float w){
-  w=max(w,1e-4);return clamp((clamp(x+.5*w,-h,h)-clamp(x-.5*w,-h,h))/w,0.,1.);
-}
-float inkHash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
-float inkNoise(vec2 p){
-  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  return mix(mix(inkHash(i),inkHash(i+vec2(1.,0.)),f.x),mix(inkHash(i+vec2(0.,1.)),inkHash(i+1.),f.x),f.y);
-}
-// Integrate the winding of a stamped letter over the pixel footprint.
-// At each height a rising edge contributes the ink to its left, a falling
-// edge removes it. Horizontal edges have zero height. This also resolves
-// the narrow counter of a numeral without internal triangle boundaries.
-float inkArea(float x){float t=clamp(x,0.,1.);return max(x-1.,0.)+.5*t*t;}
-float inkOutline(int slot,vec2 p,vec2 w){
-  if(any(greaterThan(abs(p),1.+.5*w)))return 0.;
-  float offset=inkTexel(slot).x;
-  p.y*=sign(offset);
-  int first=int(abs(offset));
-  w=max(w,vec2(.00001));
-  vec2 low=p-.5*w,high=p+.5*w;
-  ivec2 band=ivec2(clamp((vec2(low.y,high.y)+1.)*4.,0.,7.));
-  int a=band.x,b=band.y+1;
-  int begin=first+int(inkTexel(first+(a>>2))[a&3]);
-  int end=first+int(inkTexel(first+(b>>2))[b&3]);
-  float sum=0.;
-  for(int j=begin;j<end;j++){
-    vec4 e=inkTexel(j);
-    float y0=max(low.y,min(e.y,e.w)),y1=min(high.y,max(e.y,e.w));
-    if(y1<=y0)continue;
-    vec2 x=(e.x-low.x+(vec2(y0,y1)-e.y)*((e.z-e.x)/(e.w-e.y)))/w.x;
-    float area=0.;
-    if(min(x.x,x.y)>=1.)area=1.;
-    else if(max(x.x,x.y)>0.){
-      area=abs(x.y-x.x)<.0001?clamp(.5*(x.x+x.y),0.,1.):(inkArea(x.y)-inkArea(x.x))/(x.y-x.x);
-    }
-    sum+=area*(y1-y0)*sign(e.w-e.y);
-  }
-  return clamp(sum/w.y,0.,1.);
-}
-// Paint over p, in linear light and already multiplied by its cover.
-vec4 inkSample(vec2 p,vec2 dx,vec2 dy){
-  vec4 acc=vec4(0.);
-  ivec2 size=ivec2(inkGrid.zw),c=ivec2(floor((p-inkGrid.xy)/inkPlace.z));
-  if(c.x<0||c.y<0||c.x>=size.x||c.y>=size.y)return acc;
-  int i=c.y*size.x+c.x;float head=inkTexel(i>>2)[i&3];
-  if(head<.5)return acc;
-  int n=int(mod(head,32.)),at=int(inkPlace.x)+int(head/32.);
-  vec4 ids=vec4(0.);
-  for(int k=0;k<n;k++){
-    if((k&3)==0)ids=inkTexel(at+(k>>2));
-    int s=int(inkPlace.y)+int(ids[k&3])*3;
-    vec4 a=inkTexel(s),b=inkTexel(s+1);
-    int flags=int(b.w+.5),kind=flags&3;
-    vec2 q=p-a.xy;float cover;
-    if(kind==1){
-      float r=length(q),half_=inkTexel(s+2).x;vec2 o=q/max(r,1e-4);
-      cover=inkBox(r-b.x,b.y,length(vec2(dot(dx,o),dot(dy,o))));
-      if(half_<3.1415){
-        vec2 t=vec2(-o.y,o.x);
-        cover*=inkBox(atan(a.z*q.y-a.w*q.x,dot(a.zw,q))*b.x,half_*b.x,length(vec2(dot(dx,t),dot(dy,t))));
-      }
-    }else{
-      vec2 t=vec2(-a.w,a.z),l=vec2(dot(q,a.zw),dot(q,t));
-      vec2 u=vec2(dot(dx,a.zw),dot(dy,a.zw)),v=vec2(dot(dx,t),dot(dy,t));
-      if(kind==2){float lean=inkTexel(s+2).x;l.x-=lean*l.y;u-=lean*v;}
-      if(kind==3)cover=inkOutline(s+2,l/b.xy,vec2(length(u),length(v))/b.xy);
-      else cover=inkBox(l.x,b.x,length(u))*inkBox(l.y,b.y,length(v));
-    }
-    cover*=float(flags>>2)/255.;
-    acc*=1.-cover;
-    if(b.z>=0.){
-      int rgb=int(b.z);
-      acc+=cover*vec4(pow(vec3(rgb>>16,(rgb>>8)&255,rgb&255)/255.,vec3(2.2)),1.);
-    }
-  }
-  return acc;
-}
-// Long pixels near the horizon take several samples along their length. The
-// small picture takes over once a pixel is wider than most lines.
-vec4 inkFor(vec2 p,vec2 uv,bool painted){
-  vec2 dx=dFdx(p),dy=dFdy(p);
-  #ifdef CITY_COVER
-    // A street draw mixes glazing, explicit stock and printed artwork.
-    // Keep the footprint in uniform flow, including the far mip gradient.
-    vec2 ux=dFdx(uv),uy=dFdy(uv);
-    if(!painted)return vec4(0.);
-  #endif
-  float lx=length(dx),ly=length(dy),longer=max(lx,ly),area=abs(dx.x*dy.y-dx.y*dy.x);
-  float slim=area/max(longer,1e-5);
-  float away=max(smoothstep(.7,1.4,slim),smoothstep(24.,32.,longer));
-  vec4 near=vec4(0.),far=vec4(0.);
-  if(away>0.){
-    #ifdef CITY_COVER
-      far=textureGrad(inkFar,uv,ux,uy);
-    #else
-      far=texture2D(inkFar,uv);
-    #endif
-    far.rgb=far.a*pow(far.rgb/max(far.a,.004),vec3(2.2));
-  }
-  if(away<1.){
-    float n=clamp(ceil(longer/(2.*inkPlace.w)),1.,8.);
-    vec2 step_=lx>ly?dx:dy;
-    vec2 sx=lx>ly?dx/n:dx,sy=lx>ly?dy:dy/n;
-    for(float k=0.;k<n;k++)near+=inkSample(p+step_*((k+.5)/n-.5),sx,sy);
-    near/=n;
-  }
-  return mix(near,far,away);
-}
-vec4 inkPaint(vec2 p,vec2 uv){return inkFor(p,uv,true);}
-// Traffic and frost take flakes out of a coat, with hard edges.
-float inkWear(vec2 p,float px){
-  float broad=inkNoise(p*.21+3.7),fine=.6*inkNoise(p*9.3)+.4*inkNoise(p*29.);
-  float limit=.17+.2*broad*broad;
-  float keep=clamp((fine-limit)/max(.02,px*6.)+.5,0.,1.);
-  return mix(keep,.95-.12*broad*broad,smoothstep(.02,.09,px));
-}
-`

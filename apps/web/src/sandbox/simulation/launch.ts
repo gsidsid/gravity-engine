@@ -128,6 +128,14 @@ export function checkpointSetup(saved:Save):Setup{
  return setup
 }
 
+/** A restored flight can be many charts away from its assigned berth.
+ * Reset there only when the original port actually owns the assignment. */
+export function restartSetup(setup:Setup):Setup{
+ if(!setup.stand||worldFor(setup)?.port)return setup
+ const home={...setup,place:setup.globe?siteFor(setup.mission)?.place:undefined}
+ return selectedStand(home)?home:setup
+}
+
 export function nextSetup(previous:Setup,mission:Mission,seed?:number):Setup{
  const setup=preset(mission)
  if(previous.vehicle)setup.vehicle=previous.vehicle

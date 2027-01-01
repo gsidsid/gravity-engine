@@ -99,7 +99,7 @@ export function fabrication(site: Drawing, plot: Yard, y: number) {
 
 // One plant on the measured crown, with subordinate rooms or terraces
 // where a setback actually leaves a usable plot.
-export function roof(site: Drawing, wing: Wing) {
+export function roof(site: Drawing, wing: Wing, landingLevel = site.lod) {
   const { g, lease, lod, height } = site
   const { crown, y, rise } = roofline(site, wing)
   const k = corner(wing, lod)
@@ -112,14 +112,17 @@ export function roof(site: Drawing, wing: Wing) {
   } else parapet(site, wing, k, y, coping(site, wing))
   if (crown) {
     const f = site.index === estateIndex(36) ? 36 : site.index === estateIndex(157) ? 157 : 0
-    if (f && executive(g, site.theme, lod, f, y)) return
+    if (f && executive(g, site.theme, landingLevel, f, y, height)) return
   }
   const plot = clear(site, wing, k, y)
   if (!plot) return
   const frame = fabrication(site, plot, y)
   if (!crown) {
-    if (staffed(site, wing) && industrialTerrace(site, wing, frame, height - y)) return
-    return setback(site, wing, frame, height - y)
+    // The largest blocks have several service courts. Keep each deck,
+    // parapet and assignment but use its skyline fittings between towers.
+    const deck = lod === 1 && site.u >= 48 ? { ...site, lod: 0 } : site
+    if (staffed(site, wing) && industrialTerrace(deck, wing, frame, height - y)) return
+    return setback(deck, wing, frame, height - y)
   }
   const kind = crowns[lease.name]
   // A single-span winter garden needs enough height for the covered

@@ -1,0 +1,39 @@
+[
+  ["alpine", [
+    ["heavy lift bay", [-823,-320], [155,5], [80,94], false],
+    ["feed carriage brace", [-767,-293], [3,3], [74,79], true],
+    ["cold test rack", [-802,-226], [4,3], [49,52], true],
+    ["inclined pier", [-823,-130], [6,54], [78,95], true],
+    ["trolley lip", [-823,-320], [5,5], [236.5,237], true],
+    ["west stack apron", [-819,511.53], [126,3], [100,120], false],
+    ["east stack light post", [991,-411.2], [136,3], [100,120], true],
+    ["above the east stack light", [991,-411.2], [136,3], [118,132], false],
+    ["between rail piers", [-297,-266], [21,4], [42,54], false],
+    ["rail tray", [-297,-266], [2,2], [54,55], true],
+    ["rail pier", [-297,-219], [8,20], [7,20], true],
+    ["under the high crossing", [1603,8], [2,58], [51,65], false],
+    ["north station road", [1620,61], [39,2], [2,5], false],
+    ["south station road", [1618,839], [42,2], [2,5], false],
+    ["assembly hall road", [-457,-1099], [3,42], [2,5], false],
+    ["tower beside the lift", [-1053,-406], [1,62], [66,78], true],
+    ["lift core gap", [1084,626], [1,52], [35,56], false]
+  ]],
+  ["badlands", [
+    ["maintenance slip", [-203,-648], [8,150], [46,63], false],
+    ["under the keel", [-203,-648], [114,6], [60,65], false],
+    ["gantry guide beam", [-131,-648], [1,1], [34,36], true],
+    ["above the guide beam", [-131,-648], [1,12], [38,45], false],
+    ["cradle lock", [-203,-690], [5,3], [72,81], true],
+    ["salvage ring", [-414,847], [6,195], [138,144], false],
+    ["salvage rim", [-414,847], [6,20], [188,195], true],
+    ["salvage cable", [-392,751], [2,6], [136,145], true],
+    ["propellant stand", [1410,652], [152,3], [100,120], false],
+    ["return flume", [617,-812], [10,30], [5,14], false]
+  ]],
+  ["ice", [
+    ["insertion arch", [-1296,-499], [40,85], [190,235], false],
+    ["insertion chord", [-1296,-499], [6,8], [480,535], true],
+    ["capture arch", [-849,584.5], [40,85], [190,235], false],
+    ["capture chord", [-849,584.5], [6,8], [311,355], true]
+  ]]
+]

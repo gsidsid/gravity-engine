@@ -8,6 +8,7 @@ import {preset} from '../src/sandbox/simulation/schema.ts'
 import {roadSite} from '../src/sandbox/simulation/roadPlan.ts'
 import {scale} from '../src/sandbox/simulation/frames.ts'
 import {selectedStand} from '../src/sandbox/berths/operations.ts'
+import {restartSetup} from '../src/sandbox/simulation/launch.ts'
 
 const incoming=preset('entry')
 goTo(incoming)
@@ -43,6 +44,27 @@ for(const city of ['spaceport','snowport','dustport']){
    }
    const far=reseat(s,state(port.place,196000),4000)
    assert(!worldFor(far).town&&!worldFor(far).port)
+ })
+ test(city+' releases a visiting assignment on departure and preserves a home assignment',()=>{
+   const start=state(port.place,2000),end=state(port.place,127000)
+   for(const mission of ['meadow','entry','dustport','spaceport','snowport']){
+     const assigned={...reseat(preset(mission),start,4000),stand:'P1'}
+     assert(selectedStand(assigned))
+     const away=reseat(assigned,end,4000)
+     assert.equal(away.stand,mission===city?'P1':undefined)
+     assert.equal(reseat(away,start,4000).stand,away.stand)
+     assert.deepEqual(restartSetup(away),mission===city?assigned:away)
+     assert.equal(assigned.stand,'P1')
+   }
+ })
+ test(city+' acquires solid outer wards on a low approach without changing support at the first edge',()=>{
+   const origin=shipLocation(state(port.place,117100))
+   const town={...preset('meadow'),place:origin}
+   assert(worldFor(town).town)
+   assert.equal(reseat(town,state(port.place,116000),500,4),town)
+   const solid=reseat(town,state(port.place,113900),500,4)
+   assert.deepEqual(worldFor(solid),expected)
+   assert.equal(reseat(solid,state(port.place,116000),500,4),solid)
  })
 }
 test('coordinate lookup is independent of the flight name and does not create more planets',()=>{

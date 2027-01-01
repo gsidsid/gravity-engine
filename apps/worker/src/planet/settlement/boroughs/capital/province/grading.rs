@@ -157,6 +157,7 @@ mod tests {
                 lot: frame(x, z, 217., 124., 0.),
                 level: y,
                 depth: 180.,
+                suspended: false,
             },
             seed: 0,
             district: 0,

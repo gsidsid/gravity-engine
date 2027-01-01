@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import { launchMaterial } from './launch-material.mjs'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
@@ -36,10 +36,7 @@ function setup(t) {
     const mesh = new Mesh(name, scene)
     mesh.parent = root
     mesh.setEnabled(false)
-    mesh.material = new ShaderMaterial(name, scene, {
-      vertexSource: 'precision highp float;void main(){gl_Position=vec4(0.);}',
-      fragmentSource: 'precision highp float;void main(){gl_FragColor=vec4(1.);}',
-    }, { attributes: ['position'], defines: ['#define ' + name] })
+    mesh.material = launchMaterial(name, scene, { defines: ['#define ' + name] })
     return mesh
   }
   const sources = { timber: tree('timber'), trees: tree('trees'), herbs: tree('herbs') }
@@ -93,10 +90,10 @@ test('the three grove trials keep exact buffer formats, no triangle area and pre
     assert.deepEqual(mesh.getIndices(), shared ? new Uint16Array(3) : new Uint32Array(3))
     const layout = shared ? {
       position: [3, 12, 0, 5126, false, 0], treeNormal: [3, 12, 0, 5126, false, 0],
-      trait: [4, 16, 0, 5126, false, 0], origin: [4, 32, 0, 5126, false, 1], detail: [4, 32, 16, 5126, false, 1],
+      profile: [4, 16, 0, 5126, false, 0], origin: [4, 32, 0, 5126, false, 1], detail: [4, 32, 16, 5126, false, 1],
     } : {
       position: [3, 28, 0, 5126, false, 0], treeNormal: [3, 28, 16, 5120, true, 0],
-      trait: [4, 28, 12, 5121, true, 0], own: [4, 28, 20, 5123, true, 0],
+      profile: [4, 28, 12, 5121, true, 0], own: [4, 28, 20, 5123, true, 0],
     }
     for (const [field, expected] of Object.entries(layout)) {
       const v = mesh.getVertexBuffer(field)

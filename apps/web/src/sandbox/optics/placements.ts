@@ -2,22 +2,6 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Scene } from '@babylonjs/core/scene'
 
-// A shadow outline created by cloning a live, culled batch can inherit
-// the same Geometry. Babylon stores the world0..3 attributes on Geometry,
-// so the outline's static matrices displace the live ones. That also
-// leaves the original buffer out of context restoration. Isolate only
-// batches which have actually lost their binding.
-function isolateOutline(mesh: Mesh) {
-  const { matrixBuffer, matrixData } = mesh._thinInstanceDataStorage
-  if (!matrixBuffer?.isUpdatable() || !matrixData ||
-      mesh.getVertexBuffer('world0')?.getWrapperBuffer() === matrixBuffer ||
-      !mesh.geometry?.meshes.some(m => m !== mesh && m.metadata?.shadowOnly)) return
-  const count = mesh.thinInstanceCount
-  mesh.makeGeometryUnique()
-  mesh.thinInstanceSetBuffer('matrix', matrixData, 16, false)
-  mesh.thinInstanceCount = count
-}
-
 // When the world rebases under the ship, Babylon normally walks the eight
 // corners of every thin instance again, even for immutable placements.
 // The cluster's local AABB is unchanged. Transform only that AABB, which
@@ -25,11 +9,7 @@ function isolateOutline(mesh: Mesh) {
 export function fixedPlacements(scene: Scene) {
   const tracked = new Map<AbstractMesh, () => void>()
   function add(mesh: AbstractMesh) {
-    if (!(mesh instanceof Mesh) || mesh.isDisposed() || tracked.has(mesh))return
-    if(mesh.metadata?.gravityMobile){
-      if(!mesh.metadata.movingRoof && mesh.name.endsWith(' • launch facilities') && scene.meshes.includes(mesh))isolateOutline(mesh)
-      return
-    }
+    if (!(mesh instanceof Mesh) || mesh.isDisposed() || tracked.has(mesh) || mesh.metadata?.gravityMobile) return
     if (mesh.doNotSyncBoundingInfo || mesh.skeleton || mesh.morphTargetManager ||
         mesh.bakedVertexAnimationManager || mesh.thinInstanceCount < 6 ||
         !mesh.rawBoundingInfo || !scene.meshes.includes(mesh))return

@@ -31,6 +31,16 @@ export function orbitArc(){
 }
 export type OrbitArc=ReturnType<typeof orbitArc>
 
+// Match the exponential distance on either side of the full-map shortcut.
+// Ease its logarithmic speed to the deep-space rate over the last quarter.
+export function followRange(level:number,far:number,full:number){
+ const pull=4.1
+ if(level>=4)return full*Math.exp(pull*(level-4))
+ const rise=Math.log(full/far)
+ const t=Math.max(0,4*level-15)
+ return far*Math.exp((level-3)*rise+.25*(rise-pull)*t*t*(1-t))
+}
+
 /** A landmark's scale depends on height above the surface. Interpolate
  * log height from rest at closest orbit to the speed of the distant map.
  * A parked map must not follow the altitude of the ship underneath it. */

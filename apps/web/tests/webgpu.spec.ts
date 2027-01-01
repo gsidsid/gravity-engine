@@ -1,31 +1,41 @@
 import { test, expect, type Page } from 'playwright/test'
 
-// The orbit page draws with WebGL 2 unless the address asks for WebGPU. Both must show the same
-// picture, and a browser that cannot start WebGPU must still get the WebGL 2 one.
+import { observeGPU } from '../scripts/gpu-observer.mjs'
+
+test.beforeEach(({ page }) => page.addInitScript(observeGPU))
+
 const URL = 'http://127.0.0.1:5195/'
 
-async function open(page: Page, query: string, mode = 'Orbit') {
+async function open(page: Page, mode: string) {
   const problems: string[] = []
+  page.on('request', (request) => {
+    if (/glslang|twgsl/i.test(request.url())) problems.push('Unexpected shader compiler request')
+  })
   page.on('pageerror', (error) => problems.push(String(error)))
   page.on('console', (m) => {
-    if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text())
+    if (m.type() === 'error' || /uncaptured error|validation error/i.test(m.text())) problems.push(m.text())
   })
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(URL + query)
+  await page.goto(URL)
   const canvas = page.locator('canvas')
   await expect(canvas).toHaveAttribute('data-status', 'ready', { timeout: 15000 })
   await page.evaluate(() => document.fonts.ready)
   if (mode !== 'Orbit') await page.getByRole('button', { name: mode, exact: true }).click()
   await expect(canvas).toHaveAttribute('data-mode', mode)
+  // A reset on restore would be invisible if we only tested the default view.
+  const initial = (await canvas.screenshot()).toString('base64')
+  await page.getByTitle('Zoom in', { exact: true }).click()
   const from = Number(await canvas.getAttribute('data-frame'))
   await page.waitForFunction(
     (n) => Number(document.querySelector('canvas')!.dataset.frame) > n,
     from + 10,
   )
+  const image = (await canvas.screenshot()).toString('base64')
+  expect((await compare(page, initial, image)).over2).toBeGreaterThan(0.006)
   return {
     problems,
     graphics: await canvas.getAttribute('data-graphics'),
-    image: (await canvas.screenshot()).toString('base64'),
+    image,
   }
 }
 /** Share of pixels where a channel differs by more than 2, 30 and 64 of 255, and the mean difference.
@@ -71,23 +81,24 @@ function compare(page: Page, a: string, b: string) {
 }
 
 for (const mode of ['Orbit', 'Vehicle'])
-  test(`WebGPU draws the same ${mode.toLowerCase()} view as WebGL 2`, async ({
-    page,
-    context,
-  }, info) => {
-    const gpu = await context.newPage()
-    const offered = await gpu
-      .goto(URL)
-      .then(() => gpu.evaluate(async () => !!(await navigator.gpu?.requestAdapter())))
-    test.skip(!offered, 'This browser offers no WebGPU adapter.')
-    const a = await open(page, '', mode)
-    const b = await open(gpu, '?graphics=webgpu', mode)
-    expect([a.graphics, b.graphics]).toEqual(['webgl2', 'webgpu'])
-    expect([...a.problems, ...b.problems]).toEqual([])
-    const result = await compare(page, a.image, b.image)
+  test('WebGPU restores the same ' + mode.toLowerCase() + ' view after device loss', async ({ page }, info) => {
+    const a = await open(page, mode)
+    expect(a.graphics).toBe('webgpu')
+    expect(a.problems).toEqual([])
+    const canvas = page.locator('canvas')
+    await page.evaluate(() => window.gpuProbe.interrupt())
+    await expect(page.getByText('Graphics interrupted')).toBeVisible()
+    await page.evaluate(() => window.gpuProbe.resume())
+    await expect(canvas).toHaveAttribute('data-status', 'restored', { timeout: 15000 })
+    const frame = Number(await canvas.getAttribute('data-frame'))
+    await page.waitForFunction(
+      (n) => Number(document.querySelector('canvas')!.dataset.frame) > n,
+      frame + 10,
+    )
+    await expect(canvas).toHaveAttribute('data-mode', mode)
+    const result = await compare(page, a.image, (await canvas.screenshot()).toString('base64'))
     info.annotations.push({ type: 'difference', description: JSON.stringify(result) })
-    console.log(mode, JSON.stringify(result))
-    // The two smooth edges a little differently. Nothing else may change.
+    expect(a.problems).toEqual([])
     expect(result.lit).toBeGreaterThan(0.02)
     expect(result.over2).toBeLessThan(0.006)
     expect(result.over30).toBeLessThan(0.0025)
@@ -114,30 +125,17 @@ const faults: Record<string, () => void> = {
   },
 }
 for (const [name, fault] of Object.entries(faults))
-  test(`WebGL 2 takes over with ${name}`, async ({ page, context }) => {
-    const normal = await open(page, '')
-    const broken = await context.newPage()
-    await broken.addInitScript(fault)
-    const fallback = await open(broken, '?graphics=webgpu')
-    expect(fallback.graphics).toBe('webgl2')
-    const result = await compare(page, normal.image, fallback.image)
-    expect(result.lit).toBeGreaterThan(0.02)
-    expect(result.over2).toBeLessThan(0.0001)
-    // The replaced canvas still takes input.
-    await broken.getByTitle('View layers').click()
-    await expect(broken.getByTitle('View layers')).toHaveAttribute('aria-expanded', 'true')
-    await broken.locator('canvas').click({ position: { x: 40, y: 300 } })
-    await expect(broken.getByTitle('View layers')).toHaveAttribute('aria-expanded', 'false')
+  test('telemetry stays available with ' + name, async ({ page }) => {
+    test.setTimeout(60000)
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.addInitScript(fault)
+    await page.goto(URL)
+    await expect(page.getByText('WebGPU unavailable · telemetry only')).toBeVisible({ timeout: 40000 })
+    await expect(page.locator('canvas')).not.toHaveAttribute('data-graphics', /.+/)
+    const readings = page.locator('aside')
+    const before = await readings.innerText()
+    await page.getByRole('button', { name: 'Play', exact: true }).click()
+    await expect.poll(() => readings.innerText()).not.toBe(before)
+    expect(errors).toEqual([])
   })
-
-test('WebGPU is not touched unless the address asks for it', async ({ page }) => {
-  await page.addInitScript(() => {
-    if (!navigator.gpu) return
-    navigator.gpu.requestAdapter = async () => {
-      document.documentElement.dataset.asked = 'yes'
-      return null
-    }
-  })
-  expect((await open(page, '')).graphics).toBe('webgl2')
-  expect(await page.evaluate(() => document.documentElement.dataset.asked)).toBeUndefined()
-})

@@ -78,13 +78,14 @@ export class Works {
     return this.geometry
   }
   readonly lamps: Lamp[] = []
+  fittings?: { first: number; end: number; area: number }[]
   readonly faces: Elevation[] = []
   readonly uniforms: [number, number, number, number][] = []
   heated?: [number, number][]
   /** Optional secondary mapping for ordinary stock. Called once with the
    * finished vertex positions in metres and the four portFace channels.
    * The first two channels of raw material have no sheet coordinates. */
-  chartStock?: (positions: ArrayLike<number>, faces: Float32Array) => void
+  chartStock?: (positions: ArrayLike<number>, faces: Float32Array, paint?: Float32Array) => void
   /** Local to the lift or landing inlay, so motion and instancing carry the
    * melt system along with the paving, its paint and inset guidance lamps. */
   heatedFloor(create: () => void) {
@@ -109,6 +110,17 @@ export class Works {
   }
   beam(color: number, a: V, b: V, w: number, h = w) {
     this.g.beam(coat(color), a, b, w, h)
+  }
+  /** A solid, non-luminous accessory over a complete surface. As with a
+   * welded island, bound its projected area and protect long, fine lines. */
+  fitting(paint: Coating, a: V, b: V, h: number, w = h) {
+    const first = this.g.idx.length
+    this.g.beam(paint, a, b, h, w)
+    // Optical stock and translucent glass always keep their full draw.
+    if (paint[2] === 70 || paint[2] === 75) return
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    const area = Math.max(d * (h + w) + h * w, (d * d + h * h + w * w) / 9)
+    if (area < 6) (this.fittings ??= []).push({ first, end: this.g.idx.length, area })
   }
   pipe(color: number, a: V, b: V, r: number, n = 8, tip = r) {
     this.g.pipe(coat(color), a, b, r, n, tip)
@@ -195,6 +207,7 @@ export class Works {
   /** Let go of the shapes and keep the lamps. */
   clear() {
     this.geometry = new Fabric(true)
+    this.fittings = undefined
     this.heated = undefined
     this.chartStock = undefined
     this.fitted = undefined

@@ -15,13 +15,12 @@ import { seaCover, submerged } from '../src/sandbox/visibility/seabed.ts'
 
 function water(t) {
   const engine = new NullEngine()
-  engine.getCaps().vertexArrayObject = true
-  Object.defineProperty(engine, 'version', { value: 2 })
+  Object.defineProperty(engine, 'isNDCHalfZRange', { value: true })
   const scene = new Scene(engine)
   scene.useRightHandedSystem = true
   const eye = new FreeCamera('ship', new Vector3(0, 8, 20), scene)
   engine.currentRenderPassId = eye.renderPassId
-  const projection = Matrix.PerspectiveFovRH(.8, 16 / 9, .12, 50000)
+  const projection = Matrix.PerspectiveFovRH(.8, 16 / 9, .12, 50000, true)
   projection.addAtIndex(8, .001)
   const root = new TransformNode('land', scene)
   root.position.y = -60
@@ -229,7 +228,7 @@ test('the extended trough requires every tilted near-plane corner to clear the c
   f.update()
   assert.equal(f.draw(), 0)
   // The centre still clears the crest, but the near-plane corners may not.
-  f.projection.copyFrom(Matrix.PerspectiveFovRH(2.04, 1, .97, 50000))
+  f.projection.copyFrom(Matrix.PerspectiveFovRH(2.04, 1, .97, 50000, true))
   f.projection.addAtIndex(8, .033)
   f.projection.addAtIndex(9, -.036)
   f.update()

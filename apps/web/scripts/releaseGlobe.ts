@@ -4,6 +4,7 @@ import {dirname, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import type {Plugin} from 'vite'
 import {firstWidth, weatherWidth} from '../src/sandbox/aloft/first.ts'
+import {chartBytes} from '../src/sandbox/aloft/chartBytes.ts'
 import {grain} from '../src/sandbox/aloft/tiles.ts'
 import {homeSeed} from '../src/sandbox/simulation/home.ts'
 
@@ -27,7 +28,7 @@ export function releaseGlobe(): Plugin {
       if (!existsSync(js) || !existsSync(wasm)) return
       const module = readFileSync(wasm)
       const key = JSON.stringify({theme:'meadow', seed:homeSeed, port:false, globe:true})
-      const revision = createHash('sha256').update(key).update([firstWidth, weatherWidth].join(','))
+      const revision = createHash('sha256').update('chart-delta-v1').update(key).update([firstWidth, weatherWidth].join(','))
         .update(readFileSync(js)).update(module).digest('hex')
       const dir = resolve(root, 'artifacts/globe')
       const file = resolve(dir, 'first.bin'), sky = resolve(dir, 'weather.bin'), book = resolve(dir, 'first.json')
@@ -47,8 +48,8 @@ export function releaseGlobe(): Plugin {
         if (!build) return
         const api = await import(pathToFileURL(js).href + '?' + revision) as typeof import('../src/pkg/gravity.js')
         api.initSync({module})
-        pixels ??= api.planet_rows(key, firstWidth, 0, firstWidth / 2)
-        weather ??= api.planet_sky(key, weatherWidth, 0, weatherWidth / 2, 0)
+        pixels ??= chartBytes(api.planet_rows(key, firstWidth, 0, firstWidth / 2), firstWidth, grain, true)
+        weather ??= chartBytes(api.planet_sky(key, weatherWidth, 0, weatherWidth / 2, 0), weatherWidth, 4, true)
         if (pixels.length !== landBytes || weather.length !== skyBytes) throw Error('Incomplete home planet chart')
         try {
           mkdirSync(dir, {recursive:true})

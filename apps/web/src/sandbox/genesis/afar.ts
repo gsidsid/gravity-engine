@@ -1,6 +1,6 @@
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { BladeBatch } from './bladeBatch.ts'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -9,19 +9,23 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { inSight, type sight } from '../land/footprint'
+import type { PlotPriority } from '../land/motionDetail'
+import type { DetailTier } from '../renderer/motionDetail.ts'
 import { canopyOf } from '../light/canopy'
 import { airflowOf } from '../particles/airflow'
 import { grain, reach as projects, seen } from '../view/detail'
 import { forms } from '../view/forms'
 import { plotCache } from '../renderer/plotCache'
-import type { GrassFlight } from '../renderer/grassFlight'
+import { grassArrivalMs, type GrassFlight } from '../renderer/grassFlight'
 import { plotWrap, type GrassSweep } from '../renderer/grassSweep'
 import {
   bladeBytes,
   channels,
+  emptyField,
   fieldCount,
   lawnReach,
   longest,
+  pairedRings,
   ringEnd,
   ringStart,
   rings,
@@ -38,24 +42,6 @@ import {
  * milliseconds of it. */
 const patience = 0.05,
   most = 1.5
-/** Low turf hides its ground with a second blade for each record, up to this
- * ring. Tall grass does without. */
-const dense = 2
-/** What of a plot's blades decides how much is drawn: the height of the tallest,
- * and how much its turf needs second blades, 0 to 1. */
-function stature(blades: ArrayBuffer, count: number) {
-  const bytes = new Uint8Array(blades),
-    many = new Uint32Array(256)
-  // The root of the height is the fifth byte, see `turn` in lawn.ts.
-  for (let k = 0; k < count; k++) many[bytes[k * bladeBytes + 4]]++
-  const size = (v: number) => (v / 255) ** 2 * longest
-  let tall = 255,
-    upper = 255
-  while (tall && !many[tall]) tall--
-  for (let above = many[upper]; upper && above < count / 4; ) above += many[--upper]
-  const t = Math.min(1, Math.max(0, (0.32 - size(upper)) / 0.14))
-  return { tallest: size(tall), thin: t * t * (3 - 2 * t) }
-}
 /** Metres to a road below which the space between samples is read more finely. */
 const finer = 4
 
@@ -73,7 +59,7 @@ type Field = {
   tallest: number
   each: number
   mesh?: Mesh
-  buffer?: Buffer
+  blades?: BladeBatch
   /** Borrowed bounds and count for drawing only. The current survey can
    * already be sampling p.low and p.high. Its count stays unset until its
    * own answer, even if that answer will be an empty field. */
@@ -87,7 +73,7 @@ type Land = {
   material: (ring: number) => ShaderMaterial
   world: number
   /** What it is like at a place, see `habitat` in lawn.ts. */
-  sample: (x: number, z: number, out: Float32Array, at: number) => void
+  sample: (x: number, z: number, out: Float32Array, at: number) => number
   height: (x: number, z: number) => number
   /** Metres to the next road or pad. */
   room: (x: number, z: number) => number
@@ -103,7 +89,7 @@ const samples = (side: number) => Math.min(16, Math.max(4, side / 8))
 
 export function afar({ root, material, world, sample, height, room, grid, chart }: Land) {
   const scene = root.getScene(),
-    engine = scene.getEngine()
+    engine = scene.getEngine() as WebGPUEngine
   const entries = 2048
   const [east, south] = grid.map((axis) => [axis[0], axis[axis.length - 1]])
   const lines = new Float32Array(entries * 4)
@@ -132,11 +118,11 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   const next = rings.map(({ from }, k) => new Vector2(rings[k + 1]?.from ?? 2 * from, ringEnd(k)))
   const reaches = rings.map(({ side, from, full }) => new Vector4(side, from, full, 1))
   const fields = new Map<string, Field>()
-  const stats = { plots: 0, blades: 0, draws: 0, bytes: 0, dormantBytes: 0, whole: false }
+  const stats = { plots: 0, blades: 0, draws: 0, bytes: 0, dormantBytes: 0, whole: false, settled: false }
   const clear = (p: Field) => {
     p.mesh?.dispose()
-    p.buffer?.dispose()
-    p.mesh = p.buffer = p.previous = undefined
+    p.blades?.buffer.dispose()
+    p.mesh = p.blades = p.previous = undefined
   }
   // Move an already visible buffer exactly once. The incoming field keeps
   // its queue identity, samples and reply. Reparent before disposing the old
@@ -153,7 +139,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
       p.sight = old.sight
       p.tallest = old.tallest
       p.each = old.each
-      p.buffer = old.buffer
+      p.blades = old.blades
       p.mesh = old.mesh
       p.mesh.setEnabled(false)
       p.mesh.parent = parent
@@ -166,12 +152,11 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     clear(p)
     p.count = plot.count
     p.sight = plot.sight
-    if (!plot.count) return
-    const { tallest, thin } = stature(plot.blades, plot.count)
+    if (!plot.count || !plot.sight) return
+    const { tallest, thin } = plot.sight
     p.tallest = tallest
-    p.each = thin > 0.02 && p.ring < dense ? 2 : 1
+    p.each = thin > 0.02 && p.ring < pairedRings ? 2 : 1
     // The last number is the blade's own, and behind its point `thin`.
-    const mates = p.each > 1 ? [0, 1 + 0.9 * thin] : [0]
     const { side } = rings[p.ring]
     const mesh = (p.mesh = new Mesh('Lawn field', scene))
     // A reply may arrive between update and draw. The current lens and
@@ -182,41 +167,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     mesh.position.set(p.i * side, 0, p.j * side)
     mesh.material = materials[p.ring]
     mesh.metadata = { skipRadiance: true }
-    mesh.setVerticesData(
-      'position',
-      mates.flatMap((z) => [-1, 0, z, 1, 0, z, 0, 1, z]),
-    )
-    mesh.setIndices(mates.flatMap((_, k) => [3 * k, 3 * k + 1, 3 * k + 2]))
-    const buffer = (p.buffer = new Buffer(
-      engine,
-      new Uint8Array(plot.blades),
-      false,
-      bladeBytes,
-      false,
-      true,
-      true,
-    ))
-    const part = (kind: string, offset: number, count: number, type: number) =>
-      mesh.setVerticesBuffer(
-        // Shares `buffer`, which clear() frees.
-        new VertexBuffer(
-          engine,
-          buffer,
-          kind,
-          false,
-          false,
-          bladeBytes,
-          true,
-          offset,
-          count,
-          type,
-          true,
-          true,
-        ),
-      )
-    part('place', 0, 2, VertexBuffer.UNSIGNED_SHORT)
-    for (const [k, kind] of ['turn', 'form', 'rest'].entries())
-      part(kind, 4 + 4 * k, 4, VertexBuffer.UNSIGNED_BYTE)
+    p.blades = new BladeBatch(mesh, plot, 0, p.each > 1 ? 1 + 0.9 * thin : 0)
     // The drawn tile can lie some way from the survey on far steep land.
     const spare = 2 * longest + 0.15 * side
     mesh.setBoundingInfo(
@@ -225,10 +176,11 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
         new Vector3(side + 1, p.high + spare, side + 1),
       ),
     )
+    mesh.subMeshes[0].setBoundingInfo(mesh.getBoundingInfo())
   }
 
   /** Reads the land for one plot, some of it at a time. */
-  function* survey(p: Field): Generator<void, Omit<Expanse, 'id'>> {
+  function* survey(p: Field): Generator<void, Omit<Expanse, 'id'> | undefined> {
     const { side } = rings[p.ring],
       n = samples(side),
       x0 = p.i * side,
@@ -244,13 +196,17 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
         const q = j * (n + 1) + i,
           x = x0 + i * step,
           z = z0 + j * step
-        sample(x, z, ground, q * channels)
-        gaps[q] = room(x, z)
+        const gap = sample(x, z, ground, q * channels)
+        // The habitat clamps the chart edge. Roads continue across it.
+        gaps[q] = x < east[0] || x > east[1] || z < south[0] || z > south[1] ? room(x, z) : gap
         least = Math.min(least, gaps[q])
         p.low = Math.min(p.low, ground[q * channels])
         p.high = Math.max(p.high, ground[q * channels])
-        yield
+        if ((q & 7) === 7) yield
       }
+    // An empty square has no road edge to resolve and no blades to
+    // transfer. Keep its completed state until it leaves the footprint.
+    if (emptyField(world, ground)) return
     const minimum = forms.grass.forms[1].until * grain()
     const task = { world, i: p.i, j: p.j, ring: p.ring, n, ground, minimum }
     if (least > finer + step) return task
@@ -261,9 +217,10 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     for (let j = 0; j <= m; j++)
       for (let i = 0; i <= m; i++) {
         const q = Math.min(n, Math.round(j / each)) * (n + 1) + Math.min(n, Math.round(i / each))
-        const far = gaps[q] > finer + step
-        metres[j * (m + 1) + i] = far ? gaps[q] : room(x0 + (i * step) / each, z0 + (j * step) / each)
-        if (!far) yield
+        const known = gaps[q] > finer + step || i % each === 0 && j % each === 0
+        const at = j * (m + 1) + i
+        metres[at] = known ? gaps[q] : room(x0 + (i * step) / each, z0 + (j * step) / each)
+        if ((at & 31) === 31) yield
       }
     return { ...task, room: { m, metres } }
   }
@@ -283,17 +240,21 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     cone: ReturnType<typeof sight> | undefined,
     send: Send,
     resting = false,
+    priority?: PlotPriority,
     flight?: GrassFlight,
     sweep?: GrassSweep,
+    tier: DetailTier = 0,
   ) {
     if (!resting && dormant.size) dormant.trim(8)
     const camera = scene.activeCamera
     const texture = sweep && table.getInternalTexture()
     if (texture && sweep) {
       for (let k = 0; k < sweep.ready.length; k++) nearLines[4 * k + 2] = sweep.ready[k]
-      ;(engine as Engine).updateTextureData(texture, nearLines, 0, 0, sweep.ready.length, 1)
+      engine.updateTextureData(texture, nearLines, 0, 0, sweep.ready.length, 1)
     }
-    materials[0].setFloat('fillLawn', texture && sweep ? sweep.weight : 0)
+    // A negative value covers the entire inner field without reading or
+    // uploading a blade-readiness table. No individual blades can be drawn.
+    materials[0].setFloat('fillLawn', tier ? -1 : texture && sweep ? sweep.weight : 0)
     // Heights use the same lens as other forms. Minimum blade width uses
     // real output pixels, independent of intermediate render targets.
     const { pixel } = seen()
@@ -302,8 +263,9 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     const above = growing ? Math.max(0, y - height(x, z)) : Infinity
     const air = airflowOf(scene),
       snow = canopyOf(scene)
+    stats.settled = false
     stats.blades = stats.draws = stats.bytes = 0
-    const missing: Field[] = []
+    const missing: Field[] = [], later: Field[] = []
     let arriving = false
     const kept = new Set<string>()
     reaches[0].y = ringStart(0, stretch)
@@ -311,16 +273,19 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     next[0].x = reaches[1].y = ringStart(1, stretch)
     rings.forEach(({ side }, ring) => {
       const from = reaches[ring].y
-      const fill = !ring && sweep
+      const fill = !ring && (tier || sweep)
       const reach = Math.min(ringEnd(ring), far)
       if (above > reach || from > far) return
+      const profile = priority && {
+        height: tallestTuft, pixel, fadeFrom: next[ring].x, fadeEnd: ringEnd(ring), rampMs: grassArrivalMs,
+      }
       const m = materials[ring]
       m.setVector3('site', root.position)
       reaches[ring].w = pixel
       m.setVector4('ring', reaches[ring]).setVector2('ringNext', next[ring]).setFloat('detailGrain', grain())
       snow.bind(m)
       air.bind(m)
-      const margin = 0.5 + (ring < dense ? side / 128 : 0)
+      const margin = 0.5 + (ring < pairedRings ? side / 128 : 0)
       const wide = Math.sqrt(Math.max(0, reach * reach - above * above)) + margin
       // Only the two middle rings travel ahead. The inner one turns over
       // too fast and the outer rings already span the whole forecast.
@@ -352,7 +317,6 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
             if (Math.hypot(du, dv) > wide) continue
           }
           const key = ring + ' ' + i + ' ' + j
-          kept.add(key)
           let p = fields.get(key)
           if (!p && dormant.size) {
             p = dormant.take(key)
@@ -369,12 +333,18 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
               const a = u - lead.leadX, b = v - lead.leadZ
               if (!inSight(cone, a * gaze.x + b * gaze.z - above * gaze.y, a * a + b * b + above * above, side + 2)) continue
             }
+          }
+          const spare = 2 * longest + 0.15 * side
+          const rank = p?.count === undefined && priority
+            ? priority(i, j, side, 1 + tallestTuft, spare, reach, profile) : 2
+          if (!rank) continue
+          kept.add(key)
+          if (!p) {
             p = { ring, i, j, near: 0, rank: 0, low: 0, high: 0, asked: false, arrived: 0, tallest: longest, each: 1 }
             fields.set(key, p)
           }
           // The drawn terrain can differ from the survey. Use the same
           // vertical allowance as the mesh bounds before clipping its blades.
-          const spare = 2 * longest + 0.15 * side
           const bounds = p.previous ?? p
           p.near = p.sight
             ? Math.hypot(dx, dz, Math.max(y - bounds.high - spare, bounds.low - spare - y, 0))
@@ -382,13 +352,20 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           if (p.count === undefined) p.rank = flight
             ? flight.field((i + .5) * side - x - flight.leadX, (j + .5) * side - z - flight.leadZ, side, reach)
             : p.near / rings[ring].from
-          if (fill && p.count === undefined)
-            p.rank = fill.rank((i + .5) * side - x, (j + .5) * side - z, side, p.rank)
-          if (!p.asked) missing.push(p)
+          if (fill && sweep && p.count === undefined)
+            p.rank = sweep.rank((i + .5) * side - x, (j + .5) * side - z, side, p.rank)
+          // A newly sown plot can leave the lens before the blades arrive.
+          // Rank the whole sweep at arrival, even ahead of the current ring.
+          if (!p.asked && (!priority || !flight || Number.isFinite(p.rank)))
+            (rank === 2 || flight ? missing : later).push(p)
           const total = p.count ?? p.previous?.count
-          if (!p.mesh || !p.sight || !total) continue
+          if (!p.mesh || !p.blades || !p.sight || !total) continue
+          if (tier === 2) {
+            p.mesh.setEnabled(false)
+            continue
+          }
           // Introduce scattered stalks over several frames, longest sight first.
-          const t = (p.arrived = Math.min(1, p.arrived + (fill ? Math.max(fill.advance, advance) : advance)))
+          const t = (p.arrived = Math.min(1, p.arrived + (fill && sweep ? Math.max(sweep.advance, advance) : advance)))
           if (t < 1) arriving = true
           const part = t * t * (3 - 2 * t)
           const count = aheadOnly || p.near > Math.min(reach, (far * p.tallest) / longest) ? 0
@@ -398,10 +375,11 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           p.mesh.setEnabled(count > 0)
           stats.bytes += total * bladeBytes
           if (!count) continue
-          p.mesh.forcedInstanceCount = count
+          p.blades.count = count
           if (camera?.isInFrustum(p.mesh)) {
             stats.draws++
             stats.blades += count * p.each
+            if (t === 1) stats.settled = true
           }
         }
     })
@@ -419,10 +397,14 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
         } else clear(p)
       }
     stats.dormantBytes = dormant.bytes
-    // Nearest first as a share of ring reach, or by useful arrival in flight.
-    missing.sort((a, b) => a.rank - b.rank || a.ring - b.ring)
+    // Outside a confirmed flight serve the live footprint first.
+    const arrival = (a: Field, b: Field) => a.rank - b.rank || a.ring - b.ring
+    missing.sort(arrival)
+    if (later.length) missing.push(...later.sort(arrival))
     const now = performance.now()
-    const until = now + Math.min(most, patience * (now - last))
+    // A confirmed pass can move past a field within its reveal. Keep
+    // the full refill budget on turns, on approach and at rest.
+    const until = now + Math.min(priority && flight ? 1 : most, patience * (now - last))
     last = now
     const held = (p: Field) => fields.get(p.ring + ' ' + p.i + ' ' + p.j) === p
     // Do not let the eight sampled but unsent jobs fill with plots we
@@ -442,17 +424,20 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
         p.asked = true
         reading = { p, steps: survey(p) }
       }
-      const { value } = reading.steps.next()
-      if (value) {
-        ready.push({ p: reading.p, task: value })
+      const { value, done } = reading.steps.next()
+      if (done) {
+        if (value) ready.push({ p: reading.p, task: value })
+        else {
+          // A dry survey can retire a borrowed mesh without a worker reply.
+          if (reading.p.previous) clear(reading.p)
+          reading.p.count = 0
+        }
         reading = undefined
       }
     }
     stats.plots = fields.size
     stats.whole = !missing.length && !reading && !ready.length && !arriving
-    // Batches of colour squares can occupy the entire queue for several
-    // consecutive frames. Allow one imminent field through after broad
-    // coverage, before finer squares. Never promote an out-of-view field.
+    // Give the most imminent field a slot ahead of fine, close work.
     let first: Field | undefined
     if (flight)
       for (const { p } of ready) if (p.rank < (first?.rank ?? Infinity)) first = p

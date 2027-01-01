@@ -355,6 +355,9 @@ export function outfit(yard: Yard, site: Terminal, placements: readonly Station[
           contact(side * 2.199, d * 2.59, 0.591, 0.58, 0.593)
         }
     yard.order(name, (g) => furnish(g, site, role, k, false), [x, y, z, turn])
-    yard.detail(name, (g) => furnish(g, site, role, k, true), role === 'crew' ? 74 : 127)
+    yard.detail(name, {
+      model: { bay: role, site, variant: k },
+      create: (g) => furnish(g, site, role, k, true),
+    }, role === 'crew' ? 74 : 127)
   }
 }

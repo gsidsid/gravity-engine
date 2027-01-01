@@ -1,5 +1,6 @@
 import {clamp} from '../simulation/frames.ts'
 import {spread} from '../orbital/layout.ts'
+import {displayRatio,outputPreference} from '../renderer/presentation.ts'
 export type Point={x:number,y:number,z:number}
 export type Axis={x:number,y:number}
 export const axisColors=['#c1f79a','#65dcfa','#e3acfa']
@@ -29,8 +30,7 @@ export function fitCanvas(canvas:HTMLCanvasElement,limit=2){
  // The projected plate has an upload budget. At full focus the pilot sees
  // this canvas directly, at the same pixel budget as the flight camera.
  const focused=canvas.dataset.focus!==undefined
- const ceiling=focused?Math.min(2,Math.sqrt(3340000/Math.max(1,w*h))):limit
- const d=Math.min(devicePixelRatio||1,ceiling)
+ const d=focused?displayRatio(w,h,devicePixelRatio,outputPreference.preferRate):Math.min(devicePixelRatio||1,limit)
  const round=focused?Math.floor:Math.round
  const width=round(w*d),height=round(h*d)
  if(canvas.width!==width)canvas.width=width

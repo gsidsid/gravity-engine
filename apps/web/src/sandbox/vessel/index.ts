@@ -1,7 +1,8 @@
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
+import { DetailMesh } from '../../raysynapse/detailMesh.ts'
 import { pipelineOf } from '../light/pipeline'
 import { webOf, type Painter } from '../light/web'
-import { registerReveal, setReveal } from './reveal'
+import { driveLevels, hinges, registerReveal, setReveal, visibility } from './reveal'
 import { attachCoating } from './environment'
 import { resolveHull, type HullShape } from './shape'
 export { defaultHull, resolveHull, type HullSection, type HullShape } from './shape'
@@ -11,10 +12,11 @@ import { signal } from './navigation'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { Shell, tau } from './geometry'
-import { uploadShell } from './upload'
+import { Shell } from './geometry'
+import { uploadPlate } from './upload'
 import { finish } from './finish'
-import { chassis } from './hull'
+import { flightHull, hullParts } from './hull'
+import { stock } from './stock.ts'
 import { exhaust } from './plume'
 import { driveHeat, drivePower, registerDrive } from './driveHeat.ts'
 import { type Pod, moduleShell } from './pods'
@@ -49,20 +51,22 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   // Left and right elevon, then left and right rudder, as the flight reports
   // them. A mesh keeps the axes of the ship and turns about its hinge line.
   let surfaces: { mesh: Mesh; pivot: Vector3; axis: Vector3; angle: number; at?: Triple }[] = []
+  let intact = true
   function createChassis() {
-    const body = new Shell(true)
-    const side = () => ({ elevon: new Shell(true), rudder: new Shell(true) })
-    const [left, right] = [side(), side()]
-    chassis(body, shape, [left, right])
+    const packed = stock.group(hullParts, shape)
+    const [body, ...moving] = packed ?? flightHull(shape)
+    const canvas = scene.getEngine().getRenderingCanvas()
+    if (canvas?.dataset) canvas.dataset.kestrel = packed ? 'stock' : 'generated'
     const lines = hingeLines(shape)
-    surfaces = [left.elevon, right.elevon, left.rudder, right.rudder].map((shell, i) => {
-      const name = (i % 2 ? 'right ' : 'left ') + (i < 2 ? 'elevon' : 'rudder')
-      const mesh = uploadShell(shell, 'Kestrel • ' + name, root, scene, coat.material, true)
+    const flaps = partsOf(shape).flatMap((part, i) => part.hinge ? [i] : [])
+    surfaces = moving.map((shell, i) => {
+      const mesh = uploadPlate(shell, hullParts[i + 1], root, scene, coat.material)
+      hinges.set(mesh, flaps[i] + 1)
       const [from, to] = lines[i].map((p) => Vector3.FromArray(p))
       expose(mesh)
       return { mesh, pivot: from, axis: to.subtract(from).normalize(), angle: 0 }
     })
-    const mesh = uploadShell(body, 'Kestrel • flight chassis', root, scene, coat.material, true)
+    const mesh = uploadPlate(body, hullParts[0], root, scene, coat.material, DetailMesh)
     expose(mesh)
     return mesh
   }
@@ -83,6 +87,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     }
   }
   function expose(mesh: Mesh) {
+    if (mesh instanceof DetailMesh) mesh.prepareDetail(false, () => intact && visibility(root) > 0)
     const web = webOf(scene)
     if (!web) return
     const color = mesh.getVerticesData('color')!,
@@ -104,7 +109,9 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   }
   let reshaped = false
   const place = scene.onBeforeRenderObservable.add(() => {
-    if (reshaped) pipelineOf(scene)?.shape([...solids.keys()].filter((m) => m.isEnabled()))
+    // An initial map or cockpit camera hides the parent, not the hull.
+    // Keep the gas volume for the first exterior frame after that view.
+    if (reshaped) pipelineOf(scene)?.shape([...solids.keys()].filter((m) => m.isEnabled(false)))
     reshaped = false
     const site = pipelineOf(scene)?.toSolids
     if (!solids.size || !site) return
@@ -134,7 +141,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       bin.forEach((index, chunk) => {
         if (!index.length) return
         const s: Split = { part, chunk, pose: new Float32Array(16), drop: () => {} }
-        s.drop = web.follow(body, s.pose, () => (s.node ? 1 : 0), paint, { position: cuts.data.position, index })
+        s.drop = web.follow(body, s.pose, () => (s.node?.isEnabled() ? 1 : 0), paint, { position: cuts.data.position, index })
         splits.push(s)
       }),
     )
@@ -199,23 +206,23 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   let plume = exhaust(scene, root, shape)
   const modules = new Map<Pod, Mesh>()
   const pieces = createPieces(scene, root, coat.material, () => body, () => {
-    // The flaps come last in the air model, in the same order. The load sits in the middle.
-    const list = partsOf(shape),
-      first = list.length - surfaces.length
+    // Hinge order follows the air model. The load sits in the middle.
+    const list = partsOf(shape)
     const bay = list.findIndex((p) => Math.max(...p.points_m.map((v) => v[0])) > 0)
     return [
-      ...surfaces.map(({ mesh }, i) => ({ part: first + i, mesh })),
+      ...surfaces.map(({ mesh }) => ({ part: hinges.get(mesh)! - 1, mesh })),
       ...[...modules].flatMap(([id, mesh]) => (id === active ? [{ part: bay, mesh }] : [])),
     ]
   })
   pieces.place(partsOf(shape))
 
   function fit(pod: Pod) {
+    reshaped ||= active !== pod
     active = pod
     if (!modules.has(pod)) {
-      const shell = new Shell(true)
-      moduleShell(shell, pod, shape)
-      const mesh = uploadShell(shell, 'Kestrel • ' + pod, root, scene, coat.material, true)
+      const shell = stock.part(pod, shape) ?? new Shell(true)
+      if (shell instanceof Shell) moduleShell(shell, pod, shape)
+      const mesh = uploadPlate(shell, pod, root, scene, coat.material, DetailMesh)
       modules.set(pod, mesh)
       expose(mesh)
     }
@@ -243,24 +250,30 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   ) {
     const dt = seconds - elapsed
     const hardware = wounds?.hardware
-    scars.update(frame, wounds)
+    scars.update(wounds)
     flex += ((around?.flex ?? 0) - flex) * Math.min(1, 6 * frame)
-    const moved = folds.update((i) => hardware?.parts?.[i]?.bend, Math.abs(flex) < 1e-4 ? 0 : flex)
+    // Elastic wing triangles are pinned at every detail level. Permanent
+    // bends or torn parts still need the complete authored geometry.
+    intact = !hardware?.parts?.some(p => p.away || p.bend?.some(a => a !== 0))
+    const moved = folds.update(hardware?.parts, Math.abs(flex) < 1e-4 ? 0 : flex)
     if (around) pieces.prepare(frame, hardware)
     const broke = pieces.update(hardware, around, shed)
     if (broke) for (const s of surfaces) s.at = undefined
     if (moved || broke) {
       const at = partAt(partsOf(shape))
-      const away = (p: Triple) => !!hardware?.parts?.[at(...p)]?.away
+      const away = (p: readonly [number,number,number]) => !!hardware?.parts?.[at(...p)]?.away
       if (broke) strip(root, (p) => !away(p))
       plume.light((p) => (away(p) ? undefined : folds.move(p, [1, 0, 0])[0]))
     }
-    if (hardware?.parts) divide()
+    if (!intact) divide()
     sort(hardware)
     steer(dt > 0 && dt < 1 ? dt : 1, angles)
     elapsed = seconds
-    // The drives sit in the first part, at the stern. Without it nothing burns.
-    adrift = !!hardware?.parts?.[0]?.away
+    // Legacy ships share the stern. Current ships carry per-mount openings.
+    const levels = around?.mainOutlets
+    if (levels) driveLevels.set(root, levels)
+    else driveLevels.delete(root)
+    adrift = !levels && !!hardware?.parts?.[0]?.away
     const power = drivePower(adrift ? 0 : throttle)
     thrust = power
     retained =
@@ -269,12 +282,8 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
         : Number.isFinite(heat)
           ? Math.min(1, Math.max(0, heat))
           : 0
-    // The classic shaders use integer multiples of this phase. Wrap in double
-    // precision before the GPU loses sub-frame steps at large time values.
-    const t = Number.isFinite(seconds) ? seconds % tau : 0
-    const flash = signal(seconds)
-    coat.update(t, power, flash, retained)
-    plume.update(t, power, flash, seconds)
+    coat.update(seconds, power, signal(seconds), retained)
+    plume.update(seconds, power, seconds, levels)
   }
 
   registerDrive(root, (seconds, power, heat) => {
@@ -288,7 +297,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     if (power === thrust && (!power || seconds === elapsed)) return
     thrust = power
     coat.material.setFloat('power', power)
-    plume.update(seconds % tau, power, signal(elapsed), seconds)
+    plume.update(seconds, power, elapsed, driveLevels.get(root))
   })
 
   fit('freight')

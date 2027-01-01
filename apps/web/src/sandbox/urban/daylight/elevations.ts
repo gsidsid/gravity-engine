@@ -9,6 +9,7 @@ import { measuredWindows, glazing, transmission, ground } from './panes'
 // South and north share an axis, east and west share the other. A single
 // projection can keep the front AND rear surface by testing both depths.
 const nx = 32, ny = 64, inset = 2, short = nx - inset*2, long = ny - inset*2
+export { short as faceColumns, long as faceRows }
 const columns = 16
 export const size = columns * nx * 2, pages = 4
 const left = (slot:number, face:number) => slot%columns * nx*2 + (face&1)*nx
@@ -99,7 +100,7 @@ export function elevations(paper:Uint8Array, model:Works, study:Study) {
 
 // The coordinates are measured in the signed plot, not per reduced box.
 // This keeps the same lintel continuous over a stepped or split façade.
-function project(face:number, study:Study) {
+function projection(face:number, study:Study) {
   const {slot,width,depth,height}=study
   const ox=left(slot,face)+inset, oy=top(slot,face)+inset
   const along=face%2?2:0, extent=along?depth:width, turn=landscape(extent,height)
@@ -107,6 +108,14 @@ function project(face:number, study:Study) {
     const a=Math.min(1,Math.max(0,.5+.5*(along?z:x)/extent))
     const b=Math.min(1,Math.max(0,y/height))
     const u=(ox+(turn?b:a)*short)/size, v=(oy+(turn?a:b)*long)/(size*pages)
+    return [u,v]
+  }
+}
+
+function project(face:number, study:Study) {
+  const at = projection(face,study)
+  return (x:number,y:number,z:number):[number,number]=>{
+    const [u,v] = at(x,y,z)
     return [-1.46+.43*u,-34-v]
   }
 }
@@ -142,4 +151,41 @@ export function mapElevations(works: Works, study:Study) {
       uv[i*2]=u;uv[i*2+1]=v
     }
   }
+}
+
+/** The profile and street drawings keep their own glazing, UVs and stock.
+ * Record the corresponding point on the distant wall on the same vertices.
+ * After baking, opaque alpha is free. Two 12-bit coordinates fit exactly in
+ * one float, to a quarter texel horizontally and a half vertically, with
+ * the elevation pages starting at v=.25. A negative value identifies them. */
+export function chartWalls(works:Works, study:Study, pos:ArrayLike<number>, stock:Float32Array, paint:Float32Array) {
+  const { norm, uv } = works.g.content()
+  const views = [0,1,2,3].map(face=>projection(face,study))
+  function wall(first:number, length:number, sheet:boolean){
+    const n = first*3
+    const face = norm[n+2]<-.999 ? 0 : norm[n]>.999 ? 1 : norm[n+2]>.999 ? 2 : norm[n]<-.999 ? 3 : -1
+    if(face<0)return
+    const axis = face%2 ? 0 : 2, span = axis ? study.depth : study.width
+    if(pos[n+axis]*norm[n+axis]<.32*span)return
+    let left=Infinity, right=-Infinity, bottom=Infinity, top=-Infinity
+    for(let i=first;i<first+length;i++){
+      const x=pos[i*3+2-axis], y=pos[i*3+1]
+      if(paint[4*i+3]!==1 || norm[3*i+axis]*norm[n+axis]<.998)return
+      left=Math.min(left,x);right=Math.max(right,x);bottom=Math.min(bottom,y);top=Math.max(top,y)
+    }
+    if(!sheet && (right-left<2.6 || top-bottom<1.8))return
+    for(let i=first;i<first+length;i++){
+      const [u,v] = views[face](pos[3*i],pos[3*i+1],pos[3*i+2])
+      paint[4*i+3] = -(Math.round(u*4096)+4096*Math.round((v-.25)*8192))
+    }
+  }
+  for(const [at,length] of works.g.flats){
+    const m=stock[4*at+2]
+    // Leave signs, glass displays, old mapped walls, heated faces and
+    // custom manufacturing charts to their own shaders.
+    if(m && (m<64 || m>74 || m===67 || m===70 || m===71 || m===73))continue
+    if(stock[4*at] || stock[4*at+1] || uv[2*at]>=0 || uv[2*at+1]<-1.87)continue
+    wall(at,length,false)
+  }
+  for(const { at } of works.faces)wall(at,4,true)
 }

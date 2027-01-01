@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { initSync } from '../src/pkg/gravity.js'
+import { offsetOn, shipLocation } from '../src/sandbox/simulation/stations.ts'
 import {
   AIM,
   MISSIONS,
@@ -254,11 +255,18 @@ test('A flight from orbit gets land under it before it meets the air', async () 
   const pilot = (dt) => request({ kind: 'pilot', dt, axes: [0, 0, 0], assist: true, throttle: 0, samples: false })
   let low = high
   for (let i = 0; i < 6; i++) low = await pilot(1)
-  const [lat, lon] = low.setup.place.map((v) => (v / 1e6) * (Math.PI / 180))
-  assert.ok(Math.abs(lat - 0.7) < 0.02 && Math.abs(lon - 2) < 0.02, `${low.setup.place}`)
+  // The ship descends inside the expanded Range 04 province. Its chart
+  // must be centred on the port while the craft stays on its own track.
+  assert.deepEqual(low.setup.place, preset('spaceport').place)
+  const position = shipLocation(low.craft.state)
+  const [lat, lon] = position.map((v) => (v / 1e6) * (Math.PI / 180))
+  assert.ok(Math.abs(lat - 0.7) < 0.02 && Math.abs(lon - 2) < 0.02, `${position}`)
   for (let i = 0; i < 110; i++) low = await pilot(1)
   assert.ok(low.craft.altitude_m < 118000 && Number.isFinite(low.air.ground_m))
   assert.ok(low.air.environment)
+  const [east, south] = offsetOn(low.setup.place, low.craft.state)
+  const [x, z] = low.air.environment.offset_m
+  assert.ok(Math.hypot(east - x, south - z) < 1e-5)
   assert.deepEqual(saveFrame(await request({ kind: 'restore', save: saveFrame(low) })), saveFrame(low))
 })
 

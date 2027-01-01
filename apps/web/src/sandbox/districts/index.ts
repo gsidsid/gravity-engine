@@ -9,9 +9,8 @@ import type { LandData } from '../land/field'
 import { registerRoadbed } from './roadbed'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Meshes/thinInstanceMesh'
-import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration'
-import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { industrialMaterial } from './material.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -25,16 +24,16 @@ import { orders, platformMap, place, tileSize, type Lot, type Batch } from './su
 import { catalog, radius, shape, region } from './works'
 import { routeMapName } from './streets'
 import { chartedPad } from './routes'
-import { vertex, fragment } from './cladding'
 import { pipelineOf } from '../light/pipeline'
-import { bend } from '../land/curve'
-import { settlements } from '../light/settlements'
 import { finish, inAdvance, type Slices } from '../view/slices'
 import { wallsOf } from '../light/facades'
 import { grain, reach, fading } from '../view/detail'
 import { forms } from '../view/forms'
 import { stampCoverage, coverage } from './coverage'
-import { distant } from './distant'
+import { districtRows } from './instances'
+import { instanceBounds } from '../port/instanceBounds'
+import { writeRows } from '../port/instanceRows'
+import { distant, wallStreams } from './distant'
 
 type Position = [east: number, altitude: number, south: number]
 /** Installed fan throat in the land chart, before camera rebasing.
@@ -179,11 +178,7 @@ function* assemble(
     root.getScene(),
     material,
   )
-  if (pipelineOf(root.getScene())) {
-    const walls = wallsOf(shell, radius / 10)
-    mesh.setVerticesData('wallSpan', walls.span, false, 3)
-    mesh.setVerticesData('wallAt', walls.at, false, 2)
-  }
+  wallStreams(mesh, wallsOf(shell, radius / 10))
   if (treatment?.edges || family === 'yards') markReturns(mesh)
   mesh.isPickable = false
   mesh.metadata = { skipRadiance: true }
@@ -207,12 +202,14 @@ function* assemble(
   mesh.thinInstanceSetBuffer('stamp', marks, 4, !fine)
   if (mobile && !fine) {
     mesh.alwaysSelectAsActiveMesh = true
+    const bounds = instanceBounds(mesh)
     let previous = 0
     return (time) => {
       if (time === previous) return
       previous = time
       for (let i = 0; i < lots.length; i++) place(matrices, i * 16, lots[i], family, time)
-      mesh.thinInstanceBufferUpdated('matrix')
+      writeRows(mesh, 'world0', matrices, 0, lots.length)
+      bounds(true)
     }
   }
   if (!fine) return
@@ -260,6 +257,7 @@ function* assemble(
     span: (lot: Lot) => [from: number, to: number],
   ): Refresh {
     const matrices = mesh._thinInstanceDataStorage.matrixData as Float32Array,
+      stamps = mesh._userThinInstanceBuffersStorage.data.stamp as Float32Array<ArrayBuffer>,
       visible = new Uint32Array(lots.length),
       bounds = new Float32Array(2),
       from = new Float64Array(lots.length),
@@ -267,8 +265,7 @@ function* assemble(
     const until = chain.forms[level].until
     const upper = level === chain.forms.length - 1 ? fading.to / fading.from : 1 / 1.5
     // Never submit all detailed vehicles before the first camera update.
-    mesh.setEnabled(false)
-    mesh.thinInstanceCount = 0
+    const publish = districtRows(mesh, matrices, stamps)
     // Only currently visible rotors require new transforms. Restore
     // their phase from absolute time, even after a long orbit or pause.
     const moving = mobile ? new Uint32Array(lots.length) : undefined
@@ -279,7 +276,7 @@ function* assemble(
       if (!n) return
       lastTime = time
       for (let i = 0; i < n; i++) place(matrices, i * 16, lots[moving[i]], family, time)
-      mesh.thinInstanceBufferUpdated('matrix')
+      publish(n, 0, Infinity)
     }
     let lastX = 0,
       lastY = 0,
@@ -292,14 +289,14 @@ function* assemble(
         lens = grain()
         clearance = 0
         for (let i = 0; i < lots.length; i++) [from[i], to[i]] = span(lots[i])
-      }
+      } else if (lastX === eye[0] && lastY === eye[1] && lastZ === eye[2]) return advance(time)
       if ((lastX - eye[0]) ** 2 + (lastY - eye[1]) ** 2 + (lastZ - eye[2]) ** 2 < clearance)
         return advance(time)
       lastX = eye[0]
       lastY = eye[1]
       lastZ = eye[2]
-      let changed = false,
-        margin = Infinity
+      let margin = Infinity, count = 0
+      let poseFrom = moving && time !== lastTime ? 0 : Infinity, stampFrom = Infinity
       for (let i = 0; i < lots.length; i++) {
         const {
           block: [x, z, , , h],
@@ -317,32 +314,25 @@ function* assemble(
           else margin = Math.min(margin, end * upper - distance, first ? distance - first * 1.5 : Infinity)
         } else margin = Math.min(margin, Math.abs(distance - (distance < first ? first : end)))
         if (visible[i] !== share) {
+          if (!visible[i] || !share) poseFrom = Math.min(poseFrom, count)
+          stampFrom = Math.min(stampFrom, count)
           visible[i] = share
-          changed = true
         }
+        if (!share) continue
+        if (count >= poseFrom) {
+          if (moving) moving[count] = i
+          place(matrices, count * 16, lots[i], moving ? family : undefined, time)
+        }
+        if (count >= stampFrom) {
+          stamp(i, count, stamps)
+          stampCoverage(stamps, count, share)
+        }
+        count++
       }
       // No camera closer than this margin can change a single assignment.
       clearance = Math.max(0, margin) ** 2
-      if (!changed) return advance(time)
       lastTime = time
-      let j = 0
-      for (let i = 0; i < lots.length; i++)
-        if (visible[i]) {
-          if (moving) moving[j] = i
-          const k = j * 16
-          place(matrices, k, lots[i], moving ? family : undefined, time)
-          const stamps = mesh._userThinInstanceBuffersStorage.data.stamp as Float32Array<ArrayBuffer>
-          stamp(i, j, stamps)
-          stampCoverage(stamps, j++, visible[i])
-        }
-      mesh.setEnabled(j > 0)
-      mesh.thinInstanceCount = j
-      if (j) {
-        mesh.thinInstanceBufferUpdated('matrix')
-        mesh.thinInstanceBufferUpdated('stamp')
-        // Or the new places are left out as outside the view, until the root moves.
-        mesh.thinInstanceRefreshBoundingInfo()
-      }
+      publish(count, poseFrom, stampFrom)
     }
   }
 }
@@ -409,46 +399,9 @@ export function* buildDistricts(
   // Borrow the route survey bound to this chart only. The land renderer
   // retains ownership and the district still works as a standalone module.
   const guide = scene.textures.find((t) => t.name === routeMapName && t.metadata?.districts === plan)
-  const material = new ShaderMaterial(
-    'Industrial finishes',
-    scene,
-    pipelineOf(scene)
-      ? settlements({ vertexSource: vertex, fragmentSource: fragment })
-      : { vertexSource: vertex, fragmentSource: fragment },
-    {
-      defines: [
-        bend(),
-        '#define PROTOTYPE_RADIUS ' + radius.toFixed(4),
-        ...(guide ? ['#define STREETS'] : []),
-      ],
-      attributes: [
-        'position',
-        'normal',
-        'color',
-        'uv',
-        'uv2',
-        'stamp',
-        ...(pipelineOf(scene) ? ['wallSpan', 'wallAt'] : []),
-      ],
-      uniforms: [
-        'world',
-        'viewProjection',
-        'projection',
-        'cameraPosition',
-        'mist',
-        'visibility',
-        'sun',
-        'clockSeconds',
-        'portShare',
-        'signalPaint',
-        'season',
-      ],
-      samplers: ['contact', ...(guide ? ['guideways'] : [])],
-    },
-  )
   const light = pipelineOf(scene)
-  if (light) material.onBindObservable.add(() => material.getEffect()?.setFloat('portShare', light.portShare))
-  const finishMaterials = districtFinish(scene, material, plan, region(world))
+  const material = industrialMaterial(scene, light, !!guide)
+  const finishMaterials = districtFinish(scene, material, plan, !!light, region(world))
   const relight = castBuildings(guide, plan)
   const unregister =
     guide && data?.districts === plan && data.theme === world.theme
@@ -484,7 +437,6 @@ export function* buildDistricts(
         // the fallback plate as well causes severe flicker from the cockpit.
         if (
           guide &&
-          scene.getEngine().version > 1 &&
           batch.family === 'equipment' &&
           parts[batch.alt] === fittings.pad
         ) {
@@ -531,14 +483,14 @@ export function* buildDistricts(
           material.setVector3('sun', sun)
         }
       }
-      finishMaterials.update(position)
+      finishMaterials.update?.(position)
       relight.focus(position)
       finish?.update(position)
       rails?.update(time, position)
       material
         .setFloat('clockSeconds', time)
         .setColor3('mist', scene.fogColor)
-        .setFloat('visibility', Math.min(0.85, Math.max(0.04, scene.fogDensity * 964)))
+      if (!light) material.setFloat('visibility', Math.min(0.85, Math.max(0.04, scene.fogDensity * 964)))
       for (const step of refresh) step(time, position)
     },
     dispose() {

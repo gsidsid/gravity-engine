@@ -18,20 +18,27 @@ export function frameBudget() {
   let last = 0
   let previous = 0
   let pressure = 0
+  let missed = 0
   let cooldown = 0
+  let strained = false, adaptive = true
 
-  function reset() {
+  function cooldownWindow() {
     window.length = 0
     stable = 0
-    pressure = 0
+    missed = 0
     cooldown = 6
+  }
+
+  function reset() {
+    cooldownWindow()
+    pressure = 0
   }
 
   // One slow survey, compilation or capture should not destroy detail.
   // Average the central samples of real presentation intervals. On a 60 Hz
   // panel 16/33/16 is 45 fps even though the median alone looks perfect.
   function feedback(ms: number, min: number, max: number) {
-    if (ms <= 0 || ms > 240 || !Number.isFinite(ms)) {
+    if (ms <= 0 || !Number.isFinite(ms)) {
       reset()
       return
     }
@@ -39,26 +46,42 @@ export function frameBudget() {
       cooldown--
       return
     }
-    window.push(ms)
+    // A blocked presentation still consumed the display interval. Bound
+    // its influence so occasional stalls are trimmed without restarting the
+    // 25-frame window on every slow WebGPU submission.
+    window.push(Math.min(ms, 100))
     if (window.length < 25) return
     // Do not lower detail at the end of a transient burst when the last
     // few presents have already recovered to the panel cadence.
     const recovered = window.slice(-6).every((sample) => sample < 18)
     window.sort((a, b) => a - b)
-    let mean = 0
-    for (let i = 2; i < 23; i++) mean += window[i] / 21
+    let total = 0
+    for (let i = 2; i < 23; i++) total += window[i]
+    const mean = total / 21
     window.length = 0
-    if (mean > 21 && !recovered) {
-      pressure++
+    if (mean >= 18.5 && !recovered) {
+      // At 60 Hz a missed present every fourth frame averages 48 FPS.
+      // Trimming the two slowest samples can put that cadence below
+      // 21 ms. Require a third window before reacting to lighter misses.
+      missed++
+      pressure = mean >= 21 ? pressure + 1 : 0
       stable = 0
-      if (level > min && (mean > 25 || pressure >= 2)) {
+      // A native 720p viewport can still saturate a GPU. Signal that
+      // separately so a camera with true reconstruction can respond
+      // without lowering the input floor of any spatial-only filter.
+      if (mean >= 25 || pressure >= 2 || missed >= 3) strained = true
+      if (level > min && strained) {
         level = Math.max(min, level - (mean > 36 ? 2 : 1))
-        reset()
+        // The spatial budget can move several times without changing
+        // the native viewport. The camera resets pressure on a real
+        // grid change, so count consecutive misses through these steps.
+        cooldownWindow()
       }
     } else {
-      pressure = 0
+      pressure = missed = 0
       if (mean < 17.4) stable++
       else stable = 0
+      if (stable >= 5) strained = false
       if (stable >= 5 && level < max) {
         level++
         reset()
@@ -76,10 +99,12 @@ export function frameBudget() {
     const area = width * height
     const min = levels.findIndex((n) => n >= area * .36)
     const max = Math.max(min, levels.findIndex((n) => n >= area))
-    const demand = dynamic
+    const demand = adaptive = dynamic
+    if (!adaptive) strained = false
     if (last !== width || previous !== height) {
       last = width
       previous = height
+      strained = false
       reset()
     }
     level = Math.max(min, Math.min(max, level))
@@ -98,5 +123,11 @@ export function frameBudget() {
     down(eighth, .125)
     return true
   }
-  return { size, light, half, quarter, eighth, reset, update }
+  return { size, light, half, quarter, eighth, reset, update,
+    get strained() { return strained },
+    // Two consecutive trimmed windows below 48 fps on the *current*
+    // grid. Unlike strained, this resets on the first normal window.
+    get saturated() { return pressure >= 2 },
+    get adaptive() { return adaptive },
+  }
 }

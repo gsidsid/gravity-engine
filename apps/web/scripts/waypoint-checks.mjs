@@ -23,7 +23,12 @@ export async function checkWaypoints(page,url,shot) {
     await page.locator('.waypoint-invite').waitFor()
     assert.equal(await page.locator('#node button,.orbital-editor').count(),0)
     const before=await state()
-    await page.mouse.click(45,425)
+    await page.locator('.coast-guide').waitFor()
+    // The map now opens over the vessel. A global overview must be
+    // deliberately selected before measuring a different direction.
+    await button('Orbital overview').click()
+    await frames()
+    await page.mouse.click(1260,425)
     await frames()
     assert.equal(await page.locator('.waypoint-bearing').count(),0,'sky click')
     await page.mouse.click(660,405)

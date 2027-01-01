@@ -27,15 +27,15 @@ function fixture(t) {
   t.after(() => { scene.dispose(); engine.dispose() })
   const texture = () => RawTexture.CreateRGBATexture(new Uint8Array(16), 2, 2, scene, false)
   const terrain = texture()
-  function survey({ globe = true, seed = 7, atlas = terrain } = {}) {
+  function survey({ globe = true, woodland = true, seed = 7, atlas = terrain } = {}) {
     const root = new TransformNode('Basin', scene)
     const data = { theme: 'alpine', seed, axis: new Float64Array([-4096, 4096]), vertices: new Float32Array(16) }
     const common = {
-      defines: ['#define BEND 5.000000e-7', ...(globe ? ['#define GLOBE'] : []), '#define WOODLAND'],
-      uniforms: ['world', 'worldViewProjection', 'cameraPosition'],
+      defines: [...(globe ? ['#define GLOBE'] : []), ...(woodland ? ['#define WOODLAND'] : [])],
+      uniforms: ['curvature', 'world', 'worldViewProjection', 'cameraPosition'],
       samplers: [],
     }
-    const grass = lawn(root, data, new Float32Array(16), common, texture(), new Vector3(0, 0, 128), atlas, true)
+    const grass = lawn(root, data, new Float32Array(16), common, texture(), new Vector3(0, 0, 128), atlas)
     return { root, grass, dispose() { root.dispose(); grass.dispose() } }
   }
 
@@ -77,10 +77,12 @@ test('the next field uses the same shader after bare ground and survey replaceme
   assert.notEqual(near, litter)
   assert.equal(await gap(incoming, 'Litter'), litter)
   const flat = survey({ globe: false })
-  const other = await gap(flat)
+  assert.equal(await gap(flat), field, 'unrelated terrain switches no longer split the program')
+  const open = survey({ woodland: false }), other = await gap(open)
   assert.notEqual(field, other)
-  assert.match(field.defines, /#define GLOBE/)
-  assert.doesNotMatch(other.defines, /#define GLOBE/)
+  assert.match(field.defines, /#define WOODLAND/)
+  assert.doesNotMatch(other.defines, /#define WOODLAND/)
+  open.dispose()
   flat.dispose()
   assert.equal(await gap(incoming), field)
   incoming.dispose()
