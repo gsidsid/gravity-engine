@@ -19,7 +19,8 @@ import { expand, type Engine } from './nozzle'
 
 export type Nozzle = {
   at: V
-  /** Unit direction of the gas, in the parent's axes. */
+  /** Unit direction of the gas in the parent's axes, or zero for
+   * ports whose common direction is supplied with each command. */
   direction: V
   radius: number
   /** Signed command that opens this jet. Engines leave it out. */
@@ -92,7 +93,7 @@ export function createExhaust(
   mesh.setEnabled(false)
   prepareIgnition(mesh, material)
   const box = new Vector4(), gas = new Vector4(), air = new Vector4(), command = new Vector3()
-  const exits = new Array<number>(16).fill(0)
+  const exits = new Array<number>(20).fill(0)
   let frame = 0
   return {
     mesh,

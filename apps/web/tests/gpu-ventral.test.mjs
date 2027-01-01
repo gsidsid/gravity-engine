@@ -134,3 +134,62 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
       })
     }
   })
+
+if (process.argv.includes('--gpu'))
+  test('the translation manifolds vector in the shared RCS draw and retract on cutoff', async () => {
+    const result = await withGPU(async () => {
+      const { scene, RawTexture, Constants, Vector3 } = window.fixture
+      const { stage } = await import('/tests/gpu-flight-overlay.mjs')
+      const { createThrusters } = await import('/src/sandbox/thrusters/index.ts')
+      const { propulsionFor } = await import('/src/sandbox/optics/propulsion.ts')
+      const { trimPorts } = await import('/src/sandbox/simulation/installation.ts')
+      const { root, shot, finish } = stage(window.fixture)
+      const guide = new RawTexture(new Float32Array(4),1,1,Constants.TEXTUREFORMAT_RGBA,
+        scene,false,false,Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
+      const jets = createThrusters(scene,root)
+      const gas = scene.getMeshByName('Kestrel • attitude jets, gas')
+      gas.material.setVector3('sunward',new Vector3(0,1,0)).setVector3('sunLight',new Vector3(1,1,1))
+        .setTexture('surfaceGuide',guide)
+      const k = trimPorts.length-1
+      const [x,,z] = trimPorts[k].at_m
+      const tick = {
+        setup:{mission:'meadow'}, craft:{altitude_m:20,state:{fuel_kg:20,time_s:.25}},
+        air:{ground_m:0}, pose:{jets:[0,0,0],rcs_kg:25},
+        actuators:{main:0,ventral:0,trim:[0,0,0],outlets:{main:[],lift:[],jets:[],trim:trimPorts.map((_,i)=>Number(i===k))}},
+      }
+      const controller = propulsionFor(scene)
+      const counts = [gas.subMeshes[0].indexCount]
+      const focus = [x,0,z], eye = [x+4,.1,z+4]
+      for (const sign of [-1,1]) {
+        scene.activeCamera.position.set(...eye)
+        scene.activeCamera.setTarget(new Vector3(...focus))
+        scene.activeCamera.getViewMatrix(true)
+        tick.actuators.trim[1] = sign*.25
+        controller.observe(tick)
+        counts.push(gas.subMeshes[0].indexCount)
+        await shot(String(sign),gas,eye,focus,.92)
+      }
+      tick.pose.rcs_kg = 0
+      controller.observe(tick)
+      const dark = !gas.isEnabled()
+      counts.push(gas.subMeshes[0].indexCount)
+      jets.dispose()
+      guide.dispose()
+      const frames = finish(), centres = []
+      for (const sign of [-1,1]) {
+        const pixels = new Float32Array(Uint8Array.from(atob(frames[String(sign)].data),c=>c.charCodeAt(0)).buffer)
+        let sum = 0, y = 0
+        for (let i=0; i<pixels.length; i+=4) {
+          const power = Math.abs(pixels[i+2]-.125)
+          sum += power
+          y += power*(Math.floor(i/512)-63.5)
+        }
+        centres.push([sum,y/sum])
+      }
+      return {counts,dark,centres}
+    })
+    assert.deepEqual(result.counts,[16,20,20,16].map(n=>36*n))
+    assert.ok(result.dark)
+    const [a,b] = result.centres
+    assert.ok(a[0]>.01 && b[0]>.01 && a[1]*b[1]<-4,JSON.stringify(result))
+  })

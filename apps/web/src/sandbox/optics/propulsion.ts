@@ -7,12 +7,12 @@ import { dockTime } from '../berths/operations.ts'
 import type { Tick } from '../simulation/schema.ts'
 import { zero, clamp } from '../simulation/frames.ts'
 import { driveHeat, driveAt } from '../vessel/driveHeat.ts'
-import { burning, delivered, type Delivery, type Emit } from './nozzles.ts'
+import { burning, delivered, translation, type Delivery, type Emit, type Translation } from './nozzles.ts'
 
 // Three drive bells, four lift motors and at most half the sixteen signed
-// valves fire together. The light stage selects the eight most important
-// nearby sources for its BRDF. Heat refraction retains every active exit.
-export const maxExhaust = 15
+// valves fire alongside four parallel translation ports. Lighting selects
+// the eight most important nearby sources. Refraction retains every exit.
+export const maxExhaust = 19
 export const exhaustUniforms = ['jetStart', 'jetSpan', 'jetInfo', 'jetWind']
 const byScene = new WeakMap<Scene, ReturnType<typeof make>>()
 export const propulsionFor = (scene: Scene) => byScene.get(scene)
@@ -20,7 +20,7 @@ export const propulsionFor = (scene: Scene) => byScene.get(scene)
 function make(
   root: TransformNode,
   lamps: Set<Lamp> | undefined,
-  show?: (t: number, jets: readonly number[], exits?: readonly number[]) => void,
+  show?: (t: number, jets: readonly number[], exits?: readonly number[], pods?: Translation) => void,
 ) {
   const origins = new Float32Array(4 * maxExhaust)
   const paths = new Float32Array(4 * maxExhaust)
@@ -100,11 +100,11 @@ function make(
     while (count > used) sources.delete(lights[--count])
     count = used
   }
-  function place(state: Delivery) {
+  function place(state: Delivery, pods?: Translation) {
     used = 0
-    if (root.isEnabled() && (state.main || state.lift || state.jets.some(Boolean) || state.outlets?.jets.some(Boolean) || heat >= 0.04)) {
+    if (root.isEnabled() && (state.main || state.lift || state.jets.some(Boolean) || state.outlets?.jets.some(Boolean) || pods || heat >= 0.04)) {
       root.computeWorldMatrix()
-      burning(state, emit, heat >= 0.04)
+      burning(state, emit, heat >= 0.04, pods)
     }
     clearUnused()
   }
@@ -125,8 +125,9 @@ function make(
     gust = clamp((env?.turbulence_m_s ?? 0) * 0.16)
     pending = undefined
     driveAt(root, time, state.main, heat)
-    show?.(time, state.jets, state.outlets?.jets)
-    place(state)
+    const pods = translation(state)
+    show?.(time, state.jets, state.outlets?.jets, pods)
+    place(state,pods)
     return state
   }
   return {
@@ -174,7 +175,7 @@ export function installPropulsion(
   scene: Scene,
   root: TransformNode,
   lamps: Set<Lamp> | undefined,
-  show?: (t: number, jets: readonly number[], exits?: readonly number[]) => void,
+  show?: (t: number, jets: readonly number[], exits?: readonly number[], pods?: Translation) => void,
 ) {
   const engine = make(root, lamps, show)
   byScene.set(scene, engine)

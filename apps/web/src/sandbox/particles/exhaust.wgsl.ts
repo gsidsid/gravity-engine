@@ -24,14 +24,14 @@ uniform world: mat4x4f;
 uniform viewProjection: mat4x4f;
 uniform eyePosition: vec3f;
 uniform command: vec3f;
-uniform outletPower: array<vec4f,4>;
+uniform outletPower: array<vec4f,5>;
 
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
   let box = uniforms.box;
   var power = select(box.z,saturate(dot(uniforms.command,input.tangent.xyz)),box.w > .5);
-  // Each indexed exit has six four-vertex faces. Only separated or
-  // damaged banks supply independent levels, in the same mount order.
+  // Each indexed exit has six four-vertex faces. A damaged or
+  // vectoring bank supplies independent levels in mount order.
   if (box.w>1.5) {
     let exit = input.vertexIndex/24u;
     power = uniforms.outletPower[exit>>2u][exit&3u];
@@ -43,7 +43,9 @@ fn main(input: VertexInputs) -> FragmentInputs {
   // A small command is a short full pulse.
   vertexOutputs.emission = select(1.,sqrt(power/max(.001,box.z)),box.w>1.5);
   if (box.w==1. || box.w==3.) { power = .3+.7*pow(power,.36); }
-  let d = input.heading;
+  // A vectorable port uses the common gas direction. Its opening is
+  // already metered in outletPower, independently of the signed valves.
+  let d = select(input.heading,uniforms.command,all(input.heading==vec3f(0.)));
   let u = normalize(cross(d,select(vec3f(0.,1.,0.),vec3f(0.,0.,1.),abs(d.y) > .9)));
   let basis = mat3x3f(d,u,cross(d,u));
   let q = vec3f(mix(-uniforms.recess,box.x,input.position.x),input.position.yz*box.y);

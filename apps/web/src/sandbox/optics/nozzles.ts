@@ -1,7 +1,7 @@
-import { kestrel } from '../simulation/installation.ts'
+import { kestrel, trimPorts } from '../simulation/installation.ts'
 import type { Tick, Triple } from '../simulation/schema.ts'
-import { clamp, dot, unit, zero } from '../simulation/frames.ts'
-import { liftN, mainN, type Nozzles } from '../flightdeck/regulation.ts'
+import { clamp, dot, mag, scale, unit, zero } from '../simulation/frames.ts'
+import { liftN, mainN, trimN, type Nozzles } from '../flightdeck/regulation.ts'
 import { drives, exitPoint, layout } from '../thrusters/layout.ts'
 import { landingGeometry, liftBalance, liftFactor, type LiftBalance } from '../undercarriage/layout.ts'
 
@@ -43,18 +43,22 @@ export function delivered(t: Tick, fallback = 0): Delivery {
     (Number.isFinite(thrust) ? thrust / mainN : fallback * (hardware?.thrust_fraction ?? 1))
   const lift = actuators?.ventral ?? (air?.ventral_n ?? 0) / liftN
   const exits = actuators?.outlets
+  const trim = gas ? (actuators?.trim ?? zero) : zero
   const parts = hardware?.parts
   // Contact is resolved after this tick's thrust. A separated outlet can
   // still appear in the previous allocation or in a legacy collective.
   // Its plume belongs to the released assembly as soon as it separates.
   const outlets = parts?.some(p => p.away) ? {
+    trim: trim.some(Boolean) ? trimPorts.map((m,i) => parts[m.part]?.away ? 0 :
+      exits?.trim?.[i] ?? fraction(mag(trim))) : undefined,
     main: fuel ? kestrel.main.map((m,i) => parts[m.part]?.away ? 0 : exits?.main[i] ?? fraction(main)) : [],
     lift: fuel ? kestrel.lift.map((m,i) => parts[m.part]?.away ? 0 :
       exits?.lift[i] ?? fraction(lift*liftFactor(m.at_m,actuators?.balance))) : [],
     jets: gas ? kestrel.attitude.map((m,i) => parts[m.part]?.away ? 0 :
       exits?.jets[i] ?? fraction(dot(m.command,pose.jets))) : [],
   } : exits && {
-    main: fuel ? exits.main : [], lift: fuel ? exits.lift : [], jets: gas ? exits.jets : [],
+    main: fuel ? exits.main : [], lift: fuel ? exits.lift : [],
+    jets: gas ? exits.jets : [], trim: gas ? exits.trim : undefined,
   }
   return {
     main: outlets
@@ -67,7 +71,7 @@ export function delivered(t: Tick, fallback = 0): Delivery {
     balance: liftBalance(outlets?.lift,actuators?.balance),
     ...(outlets ? { outlets } : {}),
     jets: gas ? pose.jets : zero,
-    trim: gas ? (actuators?.trim ?? zero) : zero,
+    trim,
   }
 }
 
@@ -81,8 +85,21 @@ export type Emit = (
   share: number,
 ) => void
 
+export type Translation = { direction: Triple; levels: readonly number[] }
+/** The measured vector gives the common gas direction. Each port
+ * already includes its own damage and remaining gas duty. */
+export function translation({trim, outlets}: Delivery): Translation | undefined {
+  if (!(trim[0] || trim[1] || trim[2])) return
+  const size = mag(trim)
+  if (!(size>1e-8 && Number.isFinite(size))) return
+  return {
+    direction: scale(trim,-1/size),
+    levels: outlets?.trim ?? trimPorts.map(() => fraction(size)),
+  }
+}
+
 /** One placement and signed valve mask for light, heat and surface impact. */
-export function burning(state: Delivery, emit: Emit, cooling = false) {
+export function burning(state: Delivery, emit: Emit, cooling = false, pods = translation(state)) {
   if (state.main > 0 || cooling)
     for (let i = 0; i < drives.length; i++) {
       const [exit, radius] = drives[i]
@@ -107,4 +124,8 @@ export function burning(state: Delivery, emit: Emit, cooling = false) {
       const level = state.outlets ? fraction(state.outlets.jets[i]) : fraction(jets[0] * command[0] + jets[1] * command[1] + jets[2] * command[2])
       if (level >= 0.0001) emit('jet', valve.exit, valve.direction, level, 0.169, state.outlets ? valve.share : .032)
     }
+  if (pods) for (let i=0; i<trimPorts.length; i++) {
+    const power = fraction(pods.levels[i])
+    if (power) emit('jet',trimPorts[i].at_m,pods.direction,power,.19,trimN/(mainN*trimPorts.length))
+  }
 }

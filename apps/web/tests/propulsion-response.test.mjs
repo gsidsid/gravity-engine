@@ -7,6 +7,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { trimPorts } from '../src/sandbox/simulation/installation.ts'
 import { vehicles } from '../src/sandbox/avionics/vehicle.ts'
 import { airColumn, Airflow, airflowOf, jetLimit } from '../src/sandbox/particles/airflow.ts'
 import { streams } from '../src/sandbox/particles/streams.ts'
@@ -90,7 +91,14 @@ test('the CPU keeps all active nozzles while wind shaders retain four bounded so
   const flow = streams(s, Matrix.Identity().m)
   const air = new Airflow()
   air.update({ ...s, ...flow, movers: [] })
-  assert.equal(flow.outlets.length, 3 + 4 + 8 + 1)
+  assert.equal(flow.outlets.length, 3 + 4 + 8 + 4)
+  const pods=flow.outlets.slice(-4)
+  close(pods.reduce((sum,pod)=>sum+pod.thrust_n,0),engines.trimN*.4)
+  pods.forEach((pod,i)=>{
+    assert.deepEqual(pod.at,trimPorts[i].at_m)
+    close(pod.along[1],-1)
+    close(pod.thrust_n,engines.trimN*.4/4)
+  })
   assert.equal(air.burning.length, flow.outlets.length)
   assert.equal(flow.jets.length, jetLimit)
   assert.equal(air.jets.length, jetLimit * 12)

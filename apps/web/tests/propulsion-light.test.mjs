@@ -8,6 +8,7 @@ import {
   removePropulsion,
 } from '../src/sandbox/optics/propulsion.ts'
 import { registerDrive } from '../src/sandbox/vessel/driveHeat.ts'
+import { trimPorts } from '../src/sandbox/simulation/installation.ts'
 import { delivered } from '../src/sandbox/optics/nozzles.ts'
 
 function fixture() {
@@ -124,6 +125,8 @@ test('vanes light the deck above the plane, torque illuminates only signed exits
   assert.equal(step(0.1).length, 8)
   tick.actuators.main = 1
   tick.actuators.ventral = 1
+  assert.equal(step(0.15).length, maxExhaust - 4)
+  tick.actuators.trim = [0, .5, 0]
   assert.equal(step(0.2).length, maxExhaust)
   const fields = {}
   system.bind({
@@ -194,4 +197,33 @@ test('contact transfers flame immediately even with the previous tick’s alloca
   assert.equal(split.outlets.jets[0],0)
   assert.ok(split.outlets.jets.includes(1))
   assert.deepEqual(tick.actuators.outlets.main,[.4,.5,.6])
+})
+
+test('translation follows the physical openings, with no glow left on a separated manifold', () => {
+  const {tick,step} = fixture()
+  tick.actuators.trim = [0,.25,0]
+  const all = step(1)
+  assert.equal(all.length,4)
+  for (const [i,lamp] of all.entries()) {
+    const [x,,z] = trimPorts[i].at_m
+    assert.equal(lamp.from.x,x)
+    assert.equal(lamp.from.z,z)
+    assert.ok(lamp.to.y<lamp.from.y && lamp.from.y<0)
+  }
+  // The same net demand is now carried by exactly one surviving outlet.
+  // Applying it again as a throttle would reduce its power by four.
+  const k = trimPorts.findIndex(m=>m.part===17)
+  assert.ok(k>=0)
+  const faint = all[k].color[2]
+  tick.actuators.outlets = {main:[],lift:[],jets:[],trim:trimPorts.map((_,i)=>Number(k===i))}
+  const single = step(1)
+  assert.equal(single.length,1)
+  assert.ok(Math.abs(single[0].color[2]/faint-4)<1e-6)
+  assert.equal(single[0].from.z,trimPorts[k].at_m[2])
+  tick.hardware = {parts:Array.from({length:19},(_,i)=>({away:Number(i===17)}))}
+  assert.equal(step(1).length,0)
+  delete tick.actuators.outlets
+  assert.equal(step(1).length,3)
+  tick.pose.rcs_kg = 0
+  assert.equal(step(1).length,0)
 })

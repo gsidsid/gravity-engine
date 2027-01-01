@@ -129,22 +129,6 @@ export function streams(s: Input, m: ArrayLike<number>) {
     outlets.push(source)
     if (kind === 'jet' && source.ground_m > -1e5) controls.push(source)
   })
-  // Translation is a force through the centre, without a visible extra bell.
-  const [a, b, c] = s.delivery.trim,
-    trim = Math.hypot(a, b, c)
-  if (trim > 0.001) {
-    const level = Math.min(1, trim)
-    const source = jet(
-      [0, 0, 0],
-      [-a / trim, -b / trim, -c / trim],
-      pack.trimN * level,
-      pack.trimExhaust,
-      0.38,
-      level,
-    )
-    outlets.push(source)
-    if (source.ground_m > -1e5) controls.push(source)
-  }
   controls.sort((a, b) => b.thrust_n - a.thrust_n)
   for (const control of controls) {
     if (jets.length >= jetLimit) break

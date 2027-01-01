@@ -1,3 +1,5 @@
+import { zero } from '../simulation/frames.ts'
+import { trimPorts } from '../simulation/installation.ts'
 import { mount } from '../vessel/fittings'
 import { installPropulsion, removePropulsion } from '../optics/propulsion'
 import { visibility } from '../vessel/reveal'
@@ -99,11 +101,29 @@ export function createThrusters(scene: Scene, root: TransformNode) {
     ? uploadPlate(stock.part('attitude jets') ?? jetShell(valves), 'attitude jets', root, scene, casing)
     : uploadShell(jetShell(valves), 'Kestrel • attitude jets', root, scene, casing)
   mount(root, ports, 'position', nozzles.map(n => n.at))
-  const puffs = createExhaust(scene, root, 'Kestrel • attitude jets, gas', attitudeJet, nozzles, { recess: .2, small: true })
+  // The four translation manifolds share the signed valves' draw.
+  // The extra boxes are indexed only while translation is active.
+  const pods = trimPorts.map(m => ({ at:m.at_m, direction:zero, radius:.19 }))
+  const puffs = createExhaust(scene, root, 'Kestrel • attitude jets, gas', attitudeJet, [...nozzles,...pods], { recess: .2, small: true })
   mount(root, puffs.mesh, 'color')
   const output = [0, 0, 0]
-  const lights = installPropulsion(scene, root, pipelineOf(scene)?.lamps, (t, jets, exits) => {
+  const opened = new Array<number>(valves.length+pods.length).fill(0)
+  const noTrim = nozzles.length * 36
+  puffs.mesh.subMeshes[0].indexCount = noTrim
+  const lights = installPropulsion(scene, root, pipelineOf(scene)?.lamps, (t, jets, exits, translation) => {
     for (let i = 0; i < 3; i++) output[i] = value(jets[i])
+    const part = puffs.mesh.subMeshes[0]
+    if (translation) {
+      for (let i=0; i<valves.length; i++) {
+        const [x,y,z] = valves[i].command
+        opened[i] = exits?.[i] ?? Math.max(0,x*output[0]+y*output[1]+z*output[2])
+      }
+      for (let i=0; i<pods.length; i++) opened[valves.length+i] = translation.levels[i] ?? 0
+      part.indexCount = puffs.mesh.getTotalIndices()
+      puffs.update(t, translation.direction, airflowOf(scene), opened)
+      return
+    }
+    if (part.indexCount !== noTrim) part.indexCount = noTrim
     puffs.update(t, output, airflowOf(scene), exits)
     // A valve pulse covers only a fraction of the shutter interval.
     const peak = exits ? Math.max(0, ...exits) : Math.max(Math.abs(output[0]), Math.abs(output[1]), Math.abs(output[2]))

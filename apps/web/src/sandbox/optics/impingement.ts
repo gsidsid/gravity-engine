@@ -1,6 +1,5 @@
 import type { Tick, Triple } from '../simulation/schema.ts'
-import { body, clamp, local, mag, scale, zero } from '../simulation/frames.ts'
-import { mainN, trimN } from '../flightdeck/regulation.ts'
+import { body, local, mag } from '../simulation/frames.ts'
 import { burning, delivered } from './nozzles.ts'
 
 /** A footprint on the tangent plane beneath the craft, in site metres.
@@ -43,25 +42,28 @@ export function impingement(t: Tick, clearanceM: number, power: number): Impact[
     if (!(share>0)) return
     const down = -project(dir,1)
     if (!(down>.015)) return
-    const travel = (height+project(origin,1))/down
-    if (!(travel>=-.12 && travel<reach)) return
+    const gap = height+project(origin,1)
+    const travel = gap/down
+    // During a gear-up water departure the belly can already be below
+    // the free surface. Its expanding gas rises over the motor instead
+    // of following a negative projection back through the hull.
+    const immersed = kind==='lift' && t.air?.environment?.water && t.air.ditching
+      ? Math.max(0,-gap) : 0
+    if (!(travel<reach && (travel>=-.12 || immersed>0))) return
     const distance = Math.max(0,travel)
     const a = distance/reach
     // The plume spreads with travel. The component delivering momentum
     // normal to the surface, and its concentration, both fall at grazing.
-    const force=share*down*(1-a*a)**2/(1+10*a*a)
+    // About 10.3 m of water adds one atmosphere of hydrostatic pressure.
+    const force=share*down*(1-a*a)**2/((1+10*a*a)*(1+immersed/10.3))
     if (!(force>0.00006)) return
     const u=project(dir,0),w=project(dir,2)
     hits.push({ east:project(origin,0)+u*distance, south:project(origin,2)+w*distance,
-      force, radius:(radius+distance*.139)/Math.sqrt(Math.max(.23,down)),kind,u,w })
+      force, radius:(radius+(distance+immersed)*.139)/Math.sqrt(Math.max(.23,down)),kind,u,w })
   }
 
   burning(state, (kind,origin,dir,level,radius,share)=>{
     emit(kind,origin,dir,level*share,radius,kind==='drive'?84:kind==='lift'?52:17)
   })
-  // The controller also supplies translation as a resultant through the
-  // centre of mass. It disturbs loose material without a fictional nozzle.
-  const strength=mag(trim)
-  if(strength>0)emit('jet',zero,scale(trim,-1/strength),clamp(strength)*trimN/mainN,.38,25)
   return hits
 }
