@@ -18,6 +18,7 @@ import type {LensPath} from '../land/lensPath'
 import {canReplace,chartVelocity,nextSurvey,surveyMotion,surveyTurn} from '../land/prediction'
 import {contactReach,nextContact,usefulContact} from '../land/route'
 import {groundOf as groundData,type Groundwork} from '../land/groundwork'
+import {carryPool,type PoolFrame} from '../land/poolFrame'
 import type {Rocks} from '../land/rockface'
 import {surveyReach,type TileData,type TileKey} from '../land/tile'
 import type {buildDistricts} from '../districts'
@@ -230,12 +231,24 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    sketch?.root.setEnabled(near)
  }
  /** From now on the flight is over the ground that was coming. */
- function change(next:NonNullable<typeof coming>,d:Region){
+ function change(next:NonNullable<typeof coming>,d:Region,waves?:PoolFrame){
    data=d;middle=next.at;current=next.id;coming=undefined
-   if(next.world===chart){if(sounding)sounding.base=d;return}
+   if(next.world===chart){
+     if(waves)land?.setWaves(waves)
+     if(sounding)sounding.base=d
+     return
+   }
    if(state){
      const from=offsetOn(chart.place,state),to=offsetOn(next.world.place,state)
-     slip[0]+=to[0]-from[0];slip[1]+=to[1]-from[1]
+     // Align only when the incoming ground is actually revealed. Preparation
+     // can begin kilometres earlier and can be cancelled by a turn. Above
+     // the horizon one or both offsets can be infinite, with no common
+     // surface. Let the new land keep its own origin on that descent.
+     if(Math.hypot(...from)<gone(chart)&&Math.hypot(...to)<gone(next.world)){
+       slip[0]+=to[0]-from[0];slip[1]+=to[1]-from[1]
+       if(waves&&chart.place&&next.world.place)
+         land?.setWaves(carryPool(waves,chart.place,next.world.place,from,to))
+     }else slip[0]=slip[1]=0
    }
    pools?.restart(land)
    chart=next.world;turns++
@@ -465,7 +478,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(grass)fresh.grass?.inherit(grass.offer)
      if(shared)fresh.takeTerrain()
      else tileRoute=next.id
-     land=fresh;change(next,data)
+     land=fresh;change(next,data,old.waves)
      if(next.settlement||world.port&&!chart.port&&!chart.town){
        // Swap the city only after the incoming chart has actual ground.
        // Reuse the live workers, air, ocean and tile handoff above.
@@ -805,6 +818,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     fallout?.restart()
     ocean?.restart()
     pools?.restart(land)
+    if(land?.waves)land.setWaves()
     issued=t.craft.state.time_s;turnaround=priorDelay=0
     const offset=t.air?.environment?.offset_m
     // The camera reads sounding before the next update. A patch at the

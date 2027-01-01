@@ -13,9 +13,10 @@ import { globe, goTo } from '../src/sandbox/simulation/body.ts'
 import { ports } from '../src/sandbox/simulation/home.ts'
 import { placeShip } from '../src/sandbox/simulation/destinations.ts'
 import { startOffset } from '../src/sandbox/simulation/chartTransfer.ts'
+import { poolFrame } from '../src/sandbox/land/poolFrame.ts'
 import { launchContact } from '../src/sandbox/simulation/launch.ts'
 import { prepareTerrain } from '../src/sandbox/view/reseat.ts'
-import { directionOn, offsetOn, reseat } from '../src/sandbox/simulation/stations.ts'
+import { directionOn, offsetOn, reseat, sameChart } from '../src/sandbox/simulation/stations.ts'
 import { emptySeat, seating } from '../src/sandbox/simulation/survey.ts'
 import { worldFor } from '../src/sandbox/simulation/worlds.ts'
 
@@ -85,6 +86,8 @@ export function createLand(scene, data, ask, rubble, digs, gravel, work, settlem
     terrain: previous ?? { gravel }, takeTerrain: noop,
     receiveGravel(x,z,pixels) { this.gravel = {x,z,pixels} },
     hasPool: () => false,
+    waves: poolFrame(data.wind),
+    setWaves(frame = poolFrame(data.wind)) { this.waves = frame },
     setPoolWake(map) { assert.equal(map, undefined, 'dry terrain received a wake') },
     data, root, paint: work.paint, tiles: { shown: 20, focused: false, settled: true, covered: true },
     plants: [], *plant(seat) { this.grid = seat }, unveil: noop, follow: noop, update: noop, fell: noop, receiveRocks: noop,
@@ -223,7 +226,7 @@ test('carry live ground into Copper, operate its bay and release the whole city 
     assert.fail('stalled on ' + JSON.stringify(surface.world))
   }
   async function transfer(...position) {
-    const old = frame.ground
+    const old = frame.ground, prior = surface.world.place
     sample = fly(...position)
     await draw()
     await setImmediate()
@@ -232,6 +235,7 @@ test('carry live ground into Copper, operate its bay and release the whole city 
     for (let n = 0; n < 3; n++) {
       await draw()
       assert.equal(frame.ground, old)
+      assert.deepEqual(fresh.waves.origin,[0,0],'hidden survey committed an early wave phase')
       assert(old.isEnabled() && !fresh.root.isEnabled())
       // A second chart can have a completely different origin. City
       // visibility must use the same camera as its visible street grid.
@@ -243,13 +247,15 @@ test('carry live ground into Copper, operate its bay and release the whole city 
     }
     fresh.tiles.focused = true
     await until(() => frame.ground === fresh.root)
+    if (!sameChart(prior, fresh.data.place))
+      assert.deepEqual(fresh.waves.origin,offsetOn(fresh.data.place,sample.craft.state),'wave frame missed handoff')
     assert(old.isDisposed())
   }
 
   await until(() => frame.whole)
   // Turn back through the outer threshold before the port survey has
   // enough visible tiles. A late reply must never take over the screen.
-  const first = frame.ground, meadow = nextLand.paint
+  const first = frame.ground, original = nextLand, meadow = nextLand.paint
   sample = fly(116000)
   await draw()
   await setImmediate()
@@ -261,6 +267,7 @@ test('carry live ground into Copper, operate its bay and release the whole city 
   sample = fly(132000)
   await draw()
   assert(frame.ground === first && aborted.isDisposed())
+  assert.deepEqual(original.waves.origin,[0,0],'aborted survey disturbed active waves')
   assert.deepEqual([...equipment.keys()], [])
 
   await transfer(116000)
@@ -327,6 +334,42 @@ test('re-entry warms the landing chart while the globe still hides the old, dist
   for (let n = 0; n < 4; n++) await over(falling)
   assert(nextLand !== old && nextLand.data.port, 'destination survey deferred until low flight')
   assert(Math.abs(nextLand.warmed.x - 116000) < .001, 'preparing tiles on the wrong chart')
+})
+
+test('a hidden handoff beyond the horizon preserves finite weather and restarts local waves', async t => {
+  const { renderer, scene, fly } = await flight(t)
+  const initial = fly(132000, 0, 39000, -2000)
+  const surface = renderer.set(initial)
+  async function over(sample) {
+    assert.equal(renderer.set(sample),surface,'test restarted the renderer')
+    await setImmediate()
+    const frame = surface.update(sample, 0, Vector3.Up(), 0, false, 1200, 0, .04, Vector3.Zero(), 0)
+    scene.onAfterRenderObservable.notifyObservers(scene)
+    return frame
+  }
+  for (let n = 0; !(await over(initial)).whole; n++) assert(n < 60)
+  const old = nextLand
+  old.tiles.focused = true
+  const falling = fly(116000, 0, 39000, -2000)
+  for (let n = 0; nextLand === old; n++) {
+    assert(n < 60,'missing overlapping survey')
+    await over(falling)
+  }
+  assert(!old.root.isDisposed())
+  // An accelerated flight can crest the horizon before the hidden chart
+  // finishes. The support worker retains its last chart aloft. Neither
+  // tangent plane can represent the antipode as a finite coordinate.
+  const position_m = falling.craft.state.position_m.map(x => -x * (globe.radius_m+90000)/(globe.radius_m+39000))
+  const far = {...falling,craft:{altitude_m:90000,state:{...falling.craft.state,position_m}}}
+  assert.equal(offsetOn(old.data.place,far.craft.state)[0],Infinity)
+  nextLand.tiles.focused = true
+  for (let n = 0; !old.root.isDisposed(); n++) {
+    assert(n < 60,'hidden chart did not complete')
+    await over(far)
+  }
+  const landing = await over(falling)
+  assert.deepEqual(landing.weather.transport_m,landing.weather.aloft_m,'inaccessible origin contaminated weather')
+  assert.deepEqual(nextLand.waves.origin,[0,0])
 })
 
 test('weather and a nearby pad reuse Copper, a remote berth and a return seat the new contact', async t => {

@@ -1,4 +1,5 @@
 import { meadowFrame } from '../src/sandbox/land/meadow.ts'
+import { poolFrame } from '../src/sandbox/land/poolFrame.ts'
 import { relief, skin } from '../src/sandbox/land/relief.ts'
 import { reliefSize } from '../src/sandbox/land/groundwork.ts'
 import { homeSeed } from '../src/sandbox/simulation/home.ts'
@@ -123,7 +124,10 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
         effect.setFloat3('sun',.6,.8,0)
         effect.setFloat2('season',...(settings.season ?? [0,1]))
         for (const [name,v] of Object.entries(meadowFrame(settings.place,settings.northSummer))) effect.setFloat4(name,...v)
-        if (settings.wind) effect.setFloat4('prevailing',...settings.wind)
+        const waves = settings.waves ?? poolFrame([1,0])
+        effect.setFloat4('poolAxis',...waves.axis,...waves.origin)
+        effect.setFloat4('poolPhase',...waves.swell,...waves.chop)
+        effect.setFloat4('prevailing',...waves.grain,settings.wind?.[2] ?? 0,settings.wind?.[3] ?? 0)
         if (settings.field) effect.setTexture('skin',detail)
         if (pool) {
           effect.setTexture('terrain',pool.terrain)

@@ -1,9 +1,13 @@
+import { chop, grain, skew, swell } from './poolFrame.ts'
+
 // Flooded ground already stores the free-surface elevation. Only its
 // material changes, preserving banks, stumps, shadows and the contact grid.
 export const waterPeriod = 2048
 
 export const inland = /* wgsl */ `
-uniform prevailing: vec4f;
+uniform prevailing: vec4f; // fine wave phase, clock and wind speed
+uniform poolAxis: vec4f; // east/south bearing, chart-local origin
+uniform poolPhase: vec4f; // swell and chop phase in turns
 #ifdef POOL_WASH
 uniform poolBlast: vec4f; // centre, radius and force of exhaust on this pool
 uniform poolAtlas: vec3f; // centre on the chart, reciprocal width
@@ -34,21 +38,23 @@ fn flooded(p: vec2f, depth: f32, lake: f32, visible: f32, view: vec3f,
   // Fixed prevailing direction keeps passing gusts from rotating the
   // entire wave field. Three crossing bands reuse the tiled gradient map.
   // Each octave filters in its own coordinates before perturbing the normal.
-  let a = select(vec2f(1.,0.),uniforms.lay,dot(uniforms.lay,uniforms.lay)>.5);
+  let a = uniforms.poolAxis.xy;
   let axis = mat2x2f(a,vec2f(-a.y,a.x));
-  let x = p * axis;
+  let x = (p-uniforms.poolAxis.zw) * axis;
   let ux = dx * axis;
   let uy = dy * axis;
-  let swell = vec2f(1./319.,1./675.);
-  let ripple = vec2f(1./68.,1./146.);
-  let fineScale = vec2f(1./14.,1./33.);
-  let skew = mat2x2f(.84,.54,-.54,.84);
+  let swell = 1. / vec2f(${swell});
+  let ripple = 1. / vec2f(${chop});
+  let fineScale = 1. / vec2f(${grain});
+  let skew = mat2x2f(${skew},-${skew[1]},${skew[0]});
   // Approximate gravity-wave dispersion by halving speed at a quarter
   // wavelength. Wrap the phase before adding it to map coordinates so
   // the texel footprint stays precise near the end of a long flight.
-  let first = textureSampleGrad(skin,skinSampler,x*swell - fract(cycle*vec2f(14.,1.)),ux*swell,uy*swell);
-  let chop = textureSampleGrad(skin,skinSampler,skew*x*ripple - fract(cycle*vec2f(31.,1.)),skew*ux*ripple,skew*uy*ripple);
-  let grain = textureSampleGrad(skin,skinSampler,(x+2.*(mid.wz-.5))*fineScale - fract(cycle*vec2f(72.,2.)),ux*fineScale,uy*fineScale);
+  let first = textureSampleGrad(skin,skinSampler,x*swell - fract(cycle*vec2f(14.,1.)-uniforms.poolPhase.xy),ux*swell,uy*swell);
+  let chop = textureSampleGrad(skin,skinSampler,skew*x*ripple - fract(cycle*vec2f(31.,1.)-uniforms.poolPhase.zw),skew*ux*ripple,skew*uy*ripple);
+  // The swell bends the ripples. Using chart-local soil here would
+  // scramble the finest band even when its own phase is continuous.
+  let grain = textureSampleGrad(skin,skinSampler,(x+2.*(first.wz-.5))*fineScale - fract(cycle*vec2f(72.,2.)-wind.xy),ux*fineScale,uy*fineScale);
   var slope = (first.xy-.502)*vec2f(.49,.24) + ((chop.xy-.502)*vec2f(.54,.3))*skew;
   slope = axis * (slope + (grain.xy-.502)*vec2f(.34,.21)) * band;
   var bubbles = 0.;

@@ -53,6 +53,7 @@ import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { vertexSource } from './surface.wgsl.ts'
 import { fragmentSource } from './appearance.wgsl.ts'
 import { waterPeriod } from './inland.wgsl.ts'
+import { poolFrame, type PoolFrame } from './poolFrame.ts'
 import { pipelineOf } from '../light/pipeline'
 
 export type { LandDetail } from './detail'
@@ -251,6 +252,17 @@ export function createLand(
   let lastClearance: number | undefined
   const aperture = new Vector4()
   const inland = !!(data.globe && ledger)
+  const localWaves = poolFrame(prevailing(data))
+  let waves = localWaves
+  const poolAxis = new Vector4(), poolPhase = new Vector4(), surfaceWind = new Vector4()
+  function setWaves(frame: PoolFrame = localWaves) {
+    waves = frame
+    poolAxis.set(...frame.axis,...frame.origin)
+    poolPhase.set(...frame.swell,...frame.chop)
+    surfaceWind.x = frame.grain[0]
+    surfaceWind.y = frame.grain[1]
+  }
+  setWaves()
   const poolAtlas = new Vector3(), poolBlast = new Vector4()
   let poolWake: RawTexture | undefined
   // The lit ocean has the full survey, even when its wide outer strips
@@ -273,6 +285,8 @@ export function createLand(
       ...(inland ? ['poolAtlas','poolBlast'] : []),
       'shelterAt',
       'lay',
+      'poolAxis',
+      'poolPhase',
       'season',
       'fieldNorthPole',
       'fieldSouthPole',
@@ -344,6 +358,7 @@ export function createLand(
     if (tiled && axis) slopes.setVector3('surveyGrid', new Vector3(axis.x, axis.z, axis.extent))
     slopes.backFaceCulling = false
     slopes.setVector2('lay', new Vector2(...prevailing(data)))
+    slopes.setVector4('poolAxis',poolAxis).setVector4('poolPhase',poolPhase)
     slopes.setVector2('season', new Vector2(...seasonOf(data)))
     for (const [name, value] of Object.entries(meadowFrame(data.place, data.northSummer)))
       slopes.setVector4(name, Vector4.FromArray(value))
@@ -554,7 +569,6 @@ export function createLand(
   const sky = Vector3.FromArray(colors[data.theme]),
     air = new Vector3(),
     wind = new Vector4(),
-    surfaceWind = new Vector4(),
     direction = new Vector2()
   const materials: ShaderMaterial[] = []
   const curvature = fall(1, bodyOf(data).radius_m)
@@ -750,7 +764,8 @@ export function createLand(
     )
     // Fold the scrolling phase before converting to 32-bit shader time.
     // Leaves and blowing snow use their original, continuous clock.
-    surfaceWind.set(0,0,time % waterPeriod,wind.w)
+    surfaceWind.z = time % waterPeriod
+    surfaceWind.w = wind.w
     direction.set(east, south).normalize()
     air.set(weather.cloud, weather.precipitation, weather.visibility_m * 0.001)
     for (const material of materials)
@@ -823,6 +838,8 @@ export function createLand(
     heights: ledger?.texture,
     hasPool: ledger?.hasPool,
     liquidAt: ledger?.liquidAt,
+    get waves() { return inland ? waves : undefined },
+    setWaves,
     setPoolWake,
     // Start the orbital fade only after the atlas has a displayed grid.
     get basin() { return terrain?.owner === root && terrain.tiles.handoff.shown.size ? basin : undefined },

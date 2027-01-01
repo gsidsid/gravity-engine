@@ -65,6 +65,7 @@ if (process.argv.includes('--gpu')) test('both terrain grids carry moving, refra
     const { scene, Vector3, RawTexture } = window.fixture
     const { exercise } = await import('/tests/gpu-terrain-browser.mjs')
     const { waterPeriod } = await import('/src/sandbox/land/inland.wgsl.ts')
+    const { carryPool, poolFrame } = await import('/src/sandbox/land/poolFrame.ts')
     const { footings } = await import('/src/sandbox/land/footings.ts')
     const { inlandWater } = await import('/src/sandbox/ocean/inland.ts')
     const { inlandEmitters } = await import('/src/sandbox/ocean/wash.ts')
@@ -101,6 +102,13 @@ if (process.argv.includes('--gpu')) test('both terrain grids carry moving, refra
     const source = inlandEmitters({tick,offset:[64,64],clearance:7,power:0},bank.liquidAt)[0]
     const east = 64+source.east, along = 64+source.south
     const patch = {field:true,east,along,depth:bank.liquidAt(east,along),wind:[0,0,0,8]}
+    // Shift by whole pages so the terrain fixture shows the very same
+    // physical depth on both surveys. Along the equator the bearings agree.
+    const flow = poolFrame([4,-3])
+    const from = [east,along], to = [east-8192,along]
+    const carried = carryPool(flow,[0,0],[0,469356],from,to)
+    const before = {...patch,waves:flow}
+    const after = {...patch,waves:carried,east:to[0]}
     const pool = {terrain:bank.texture,wake}
     const foam = {...patch,atlas,blast}
     const ring = {...foam,east:76,along:64}
@@ -114,6 +122,8 @@ if (process.argv.includes('--gpu')) test('both terrain grids carry moving, refra
     const clear = !mist()?.isEnabled() && !wake && !blast
     const rows = await exercise(window.fixture,false,{
       still:patch, moved:{...patch,wind:[0,0,.33,8]}, held:patch,
+      before, after, newChart:{...after,waves:flow},
+      late:{...before,wind:[0,0,2047.351,8]}, lateCarry:{...after,wind:[0,0,2047.351,8]},
       wrapped:{...patch,wind:[0,0,waterPeriod,8]},
       ice:{...patch,cold:true}, icy:{...foam,cold:true,wind:[0,0,.33,8]},
       centre, shifted:{...centre,atlas:[76,64,1/256]},
@@ -135,6 +145,10 @@ if (process.argv.includes('--gpu')) test('both terrain grids carry moving, refra
     assert.deepEqual(at('still'),at('held'))
     assert.deepEqual(high(at('still')),high(at('wrapped')))
     assert.notDeepEqual(high(at('still')),high(at('moved')))
+    const distance = (a,b) => Math.max(...high(at(a)).map((v,i) => Math.abs(v-at(b).slope[i])))
+    assert.ok(distance('before','after') < 1.1/255,grid+' wave crest jumped')
+    assert.ok(distance('late','lateCarry') < 1.1/255,grid+' wave crest lost precision near the period')
+    assert.ok(distance('before','newChart') > 1.1/255,grid+' fixture missed the station change')
     assert.deepEqual(at('ice'),at('icy'))
     assert.deepEqual(at('still'),at('clear'))
     assert.deepEqual(at('shoal'),at('shore'))
