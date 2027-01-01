@@ -20,6 +20,7 @@ import { settling } from '../maneuver/path.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood,relativeFrame} from './neighborhood.ts'
 import {airframeOf} from './airModel.ts'
+import {clearAirStart} from './airStart.ts'
 import {treesNear,treesOf,type Trees} from './trees.ts'
 import {unpack,unseat,grain,soilBytes,seating} from './survey.ts'
 import {decodeSite} from './sites.ts'
@@ -342,7 +343,12 @@ async function startAt(setup:Setup,station:Flight):Promise<Tick>{
    const found=await dryGround(world,site.ground,east,south)
    site=point(...found.offset_m)
  }
- const air=site.read(site.at(site.ground+(park?site.gear:height)))
+ let start=site.ground+(park?site.gear:height)
+ if(world.port&&!park&&!stand){
+   const frame=airframeOf(setup.hull)
+   start=clearAirStart(world,east,south,start,site.at(start).position_m,site.pose,systems.gear===1,frame,reachOf(frame)+1)
+ }
+ const air=site.read(site.at(start))
  if(!air.environment||air.failed||air.crashed||air.landed!==park||
     park&&(air.environment.water||air.environment.obstruction||stand&&!air.on_pad))
    throw Error('Unsafe starting position. Choose another site or a higher air start.')

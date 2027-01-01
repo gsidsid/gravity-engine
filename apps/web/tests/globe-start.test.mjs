@@ -332,3 +332,23 @@ test('the same globe area reacts to clear and extreme weather in the actual work
     assert.deepEqual(clearAgain.ground,clear.ground)
   }
 })
+
+test('a low Copper gallery start clears the neighbouring ward under the wing without moving the requested location', async () => {
+  const initial = launchParameters('?start=air&at=24.89,34.31,11&heading=110&time=09:00&weather=10','kestrel').setup
+  const flight = await reset(initial)
+  const [east, south] = flight.air.environment.offset_m
+  near(east, -31592.12930093124, 1e-5)
+  near(south, 15673.288727715257, 1e-5)
+  near(flight.air.ground_m, 295)
+  // The aft wheel projects onto the adjacent 313 m slab. The centre
+  // stays over the lower gallery and the requested heading is unchanged.
+  near(flight.craft.altitude_m, 313 + 4.1 + .3)
+  near(mag(surfaceVelocity(flight.craft.state)), 0)
+  assert.equal(flight.setup.heading, 110)
+  assert.equal(flight.setup.height, 11)
+  assert.deepEqual((await restore(flight)).craft.state, flight.craft.state)
+  const next = await fly(.1)
+  assert.ok(!next.air.crashed && !next.air.failed && !next.hardware.failed)
+  const high = await reset({ ...initial, height: 100 })
+  near(high.craft.altitude_m, 295 + 100)
+})
