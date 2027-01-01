@@ -84,6 +84,8 @@ export function createLand(scene, data, ask, rubble, digs, gravel, work, settlem
   nextLand = {
     terrain: previous ?? { gravel }, takeTerrain: noop,
     receiveGravel(x,z,pixels) { this.gravel = {x,z,pixels} },
+    hasPool: () => false,
+    setPoolWake(map) { assert.equal(map, undefined, 'dry terrain received a wake') },
     data, root, paint: work.paint, tiles: { shown: 20, focused: false, settled: true, covered: true },
     plants: [], *plant(seat) { this.grid = seat }, unveil: noop, follow: noop, update: noop, fell: noop, receiveRocks: noop,
     setDetail(d) { this.patch = d },
