@@ -7,7 +7,14 @@ import type { Triple } from '../simulation/schema'
 // kind is one mesh for the whole ship, so what sat on a lost part is folded away.
 
 type Mounts = readonly (readonly [number,number,number])[]
-type Fitting = { mesh: Mesh; places: string; index?: Uint32Array; mounts?: Mounts; ids?: Uint8Array }
+type Fitting = {
+  mesh: Mesh
+  places: string
+  index?: Uint32Array
+  mounts?: Mounts
+  ids?: Uint8Array
+  kept?: boolean[]
+}
 const fitted = new WeakMap<TransformNode, Fitting[]>()
 
 /** `places` names the vertices that say where a triangle is mounted. */
@@ -18,42 +25,56 @@ export function mount(root: TransformNode, mesh: AbstractMesh, places = 'positio
   list.push(fitting)
   mesh.onDisposeObservable.addOnce(() => list.splice(list.indexOf(fitting), 1))
 }
-// Do not saw through a valve or a wheel where it straddles an axial
-// station. Its fixture follows the part holding the actual socket.
-// Allocate the ownership table only if something ever breaks.
-function attachments(f: Fitting, at: ArrayLike<number>, index: ArrayLike<number>) {
-  const { mounts } = f
+
+// A valve or a wheel can straddle a hull station. It goes with its
+// socket. Only compute triangle ownership on an actual break of this
+// batch, then keep one byte per triangle for subsequent separations.
+function selected(f: Fitting, index: ArrayLike<number>, sockets: boolean[] | undefined,
+                  loose: (p: Triple) => boolean) {
+  const mounts = f.mounts
+  if (sockets && mounts) {
+    if (!f.ids) {
+      const at = f.mesh.getVerticesData(f.places)!
+      const ids = f.ids = new Uint8Array(index.length/3)
+      for (let t=0; t<index.length; t+=3) {
+        const a = index[t]*3, b = index[t+1]*3, c = index[t+2]*3
+        const x = (at[a]+at[b]+at[c])/3
+        const y = (at[a+1]+at[b+1]+at[c+1])/3
+        const z = (at[a+2]+at[b+2]+at[c+2])/3
+        let best = Infinity, id = 0
+        for (let j=0; j<mounts.length; j++) {
+          const q = mounts[j]
+          const d = (x-q[0])**2+(y-q[1])**2+(z-q[2])**2
+          if (d<best) { best = d; id = j }
+        }
+        ids[t/3] = id
+      }
+    }
+    const ids = f.ids
+    return (i:number) => sockets[ids[i/3]]
+  }
+  const at = f.mesh.getVerticesData(f.places)!
   const stride = f.mesh.getVertexBuffer(f.places)?.getSize() ?? 3
   const out: Triple = [0,0,0]
-  if (mounts?.length && !f.ids) f.ids = new Uint8Array(index.length/3)
   return (i:number) => {
-    const which = f.ids?.[i/3]
-    if (which && mounts) return mounts[which-1]
     const a = index[i]*stride, b = index[i+1]*stride, c = index[i+2]*stride
     for (let j=0; j<3; j++) out[j] = (at[a+j]+at[b+j]+at[c+j])/3
-    if (!mounts?.length) return out
-    let best = Infinity, id = 0
-    for (let j=0; j<mounts.length; j++) {
-      const q = mounts[j]
-      const d = (out[0]-q[0])**2+(out[1]-q[1])**2+(out[2]-q[2])**2
-      if (d<best) { best = d; id = j }
-    }
-    f.ids![i/3] = id+1
-    return mounts[id]
+    return loose(out)
   }
 }
 
 /** Show only what is mounted where `held` is true. The number of triangles stays. */
 export function strip(root: TransformNode, held: (at: readonly [number,number,number]) => boolean) {
   for (const f of fitted.get(root) ?? []) {
-    const at = f.mesh.getVerticesData(f.places)
+    const keep = f.mounts?.map(held)
+    if (keep?.every((value,i) => value === (f.kept?.[i] ?? true))) continue
+    f.kept = keep
     const first = !f.index
     f.index ??= Uint32Array.from(f.mesh.getIndices() ?? [])
-    if (!at) continue
     const index = f.index.slice()
-    const socket = attachments(f,at,f.index)
+    const visible = selected(f,f.index,keep,held)
     for (let t=0; t<index.length; t+=3)
-      if (!held(socket(t))) index[t+1] = index[t+2] = index[t]
+      if (!visible(t)) index[t+1] = index[t+2] = index[t]
     if (!first) f.mesh.updateIndices(index)
     else {
       const count = f.mesh.subMeshes[0].indexCount
@@ -62,7 +83,6 @@ export function strip(root: TransformNode, held: (at: readonly [number,number,nu
     }
   }
 }
-
 
 /** Copy just the corners on a departing assembly, once. Valves and
  * wheels keep the last physical pose, including a compressed strut.
@@ -75,31 +95,45 @@ export function takeFittings(
   for (const f of fitted.get(root) ?? []) {
     const { mesh, places, index } = f
     if (places !== 'position') continue
-    const at = mesh.getVerticesData(places)
+    const sockets = f.mounts?.map(p => owns(...p))
+    if (sockets && !sockets.some(Boolean)) continue
     const all = index ?? mesh.getIndices()
-    if (!at || !all) continue
-    const chosen: number[] = []
-    const keys = new Map<number, number>()
-    const socket = attachments(f,at,all)
+    if (!all) continue
+    const include = selected(f,all,sockets,p => owns(...p))
+    // A direct remap avoids a hash lookup for every index of a truck.
+    const chosen = new Uint32Array(all.length)
+    const keys = new Uint32Array(mesh.getTotalVertices())
+    let corners = 0, vertices = 0
     for (let i=0; i<all.length; i+=3) {
-      if (!owns(...socket(i))) continue
+      if (!include(i)) continue
       for (let v=i; v<i+3; v++) {
-        const k = all[v]
-        let mapped = keys.get(k)
-        if (mapped===undefined) keys.set(k, mapped=keys.size)
-        chosen.push(mapped)
+        keys[all[v]] = 1
+        chosen[corners++] = all[v]
       }
     }
-    if (!chosen.length) continue
+    if (!corners) continue
+    // Truck hardware is constructed joint by joint. Copy contiguous
+    // sections in bulk, preserving the exact local order and pose.
+    const runs: number[] = []
+    for (let i=0; i<keys.length;) {
+      if (!keys[i]) { i++; continue }
+      runs.push(i,vertices)
+      while (keys[i]) keys[i++] = vertices++
+      runs.push(i)
+    }
+    for (let i=0; i<corners; i++) chosen[i] = keys[chosen[i]]
     const shell = new Mesh(mesh.name + ' • released', node.getScene())
     for (const kind of mesh.getVerticesDataKinds()) {
       const src = mesh.getVerticesData(kind)!
       const width = mesh.getVertexBuffer(kind)!.getSize()
-      const data = new Float32Array(keys.size*width)
-      for (const [i,k] of keys) for (let j=0; j<width; j++) data[k*width+j] = src[i*width+j]
+      const data = new Float32Array(vertices*width)
+      for (let j=0; j<runs.length; j+=3) {
+        const lo = runs[j]*width, to = runs[j+1]*width, hi = runs[j+2]*width
+        data.set(Array.isArray(src) ? src.slice(lo,hi) : src.subarray(lo,hi),to)
+      }
       shell.setVerticesData(kind,data,false,width)
     }
-    shell.setIndices(chosen)
+    shell.setIndices(chosen.slice(0,corners))
     shell.parent = node
     shell.material = mesh.material
     shell.isPickable = false

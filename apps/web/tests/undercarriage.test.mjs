@@ -37,6 +37,7 @@ const hooks = registerHooks({
   },
 })
 const { createUndercarriage } = await import('../src/sandbox/undercarriage/index.ts')
+const { strip, takeFittings } = await import('../src/sandbox/vessel/fittings.ts')
 const { setReveal } = await import('../src/sandbox/vessel/reveal.ts')
 const { layout, exitPoint } = await import('../src/sandbox/thrusters/index.ts')
 const { floods } = await import('../src/sandbox/undercarriage/fittings.ts')
@@ -334,3 +335,39 @@ function checkRolling(t, profile) {
   assert.ok(moving.getVerticesData('normal').every((v, i) => v === normals[i]))
   near(deck.material._vectors3.fore.x, landingGeometry.feet[0][0])
 }
+
+
+test('a snapped truck keeps exactly its own compressed corners, plate and pose through a reset', t => {
+  const {root,moving,update} = fixture(t)
+  update(1,{rollout:{stroke_m:.17,speed_m_s:8},rolloutTime_s:1})
+  const full = Array.from(moving.getIndices())
+  const count = moving.subMeshes[0].indexCount
+  const node = new TransformNode('released',root.getScene())
+  const owns = (x,y,z) => x<0 && z<0
+  strip(root,p=>!owns(...p))
+  takeFittings(root,node,owns)
+  const mesh = node.getChildMeshes().find(m=>m.name.includes('trucks'))
+  const socket = moving.getIndices()
+  const original = full.filter((_,i) => {
+    const t = i-i%3
+    return socket[t+1] !== full[t+1] || socket[t+2] !== full[t+2]
+  })
+  const copy = mesh.getIndices()
+  assert.equal(copy.length,full.length/4)
+  assert.equal(original.length,copy.length)
+  for (const kind of moving.getVerticesDataKinds()) {
+    const before = moving.getVerticesData(kind), after = mesh.getVerticesData(kind)
+    const stride = moving.getVertexBuffer(kind).getSize()
+    for (let i=0; i<copy.length; i++) for (let j=0; j<stride; j++) {
+      if (before[original[i]*stride+j] !== after[copy[i]*stride+j]) assert.fail(kind+' index '+i)
+    }
+  }
+  const frozen = mesh.getVerticesData('position').slice()
+  update(0)
+  assert.deepEqual(mesh.getVerticesData('position'),frozen)
+  update(1)
+  strip(root,()=>true)
+  assert.deepEqual(Array.from(moving.getIndices()),full)
+  assert.equal(moving.subMeshes[0].indexCount,count)
+  node.dispose()
+})
