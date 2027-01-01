@@ -225,25 +225,76 @@ export function sow(o: Order): Plot {
   if (bareGround(turf, o.ground, false))
     return { id: o.id, level: o.level, ...pack([], x0, z0, span, share) }
   const n = Math.round(span / sward.tuft)
-  const list = [
-    ...sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
-      share,
-      cell: o.level < 2 ? 0.125 : 0.25,
-      // Most dead blades lie hidden. The chart has their colour.
-      thatch: 0.2,
-    }),
-  ].sort((a, b) => a.rank - b.rank)
+  const list = sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
+    share,
+    cell: o.level < 2 ? 0.125 : 0.25,
+    // Most dead blades lie hidden. The chart has their colour.
+    thatch: 0.2,
+  }, 'card')
   return { id: o.id, level: o.level, ...pack(list, x0, z0, span, share) }
 }
-/** Blades as the card reads them, sorted by rank already. */
-function pack(list: readonly sward.Card[], x0: number, z0: number, side: number, share: number) {
-  const blades = new ArrayBuffer(list.length * bladeBytes)
-  const u16 = new Uint16Array(blades),
-    u8 = new Uint8Array(blades)
+
+// A dry plot can have tens of thousands of blades. Keep just the packed
+// record and its full rank while sowing. Partition once before comparing
+// ranks to avoid a large comparison sort and restore the exact draw order.
+function rankedBlades(records: ArrayBuffer, ranks: Float64Array, n: number, share: number) {
+  const counts = new Uint32Array(n)
+  const scale = n / share
+  const key = (i: number) => Math.min(n - 1, Math.floor(ranks[i] * scale))
+  let largest = 0
+  for (let i = 0; i < n; i++) largest = Math.max(largest, ++counts[key(i)])
+  const order = new Uint32Array(n)
+  if (largest > 64) {
+    // Prevent a quadratic tail if a plant gives many blades the same rank.
+    for (let i = 0; i < n; i++) order[i] = i
+    order.sort((a, b) => ranks[a] - ranks[b])
+  } else {
+    for (let i = 1; i < n; i++) counts[i] += counts[i - 1]
+    for (let i = n - 1; i >= 0; i--) order[--counts[key(i)]] = i
+    for (let i = 1; i < n; i++) {
+      const current = order[i]
+      let j = i
+      while (j && ranks[order[j - 1]] > ranks[current]) {
+        order[j] = order[j - 1]
+        j--
+      }
+      order[j] = current
+    }
+  }
+  const words = bladeBytes / Uint32Array.BYTES_PER_ELEMENT
+  const packed = new Uint32Array(records), sorted = new Uint32Array(n * words)
+  for (let i = 0; i < n; i++)
+    for (let k = 0; k < words; k++) sorted[i * words + k] = packed[words * order[i] + k]
+  return sorted.buffer
+}
+
+/** A list of distant blades already has the required order. Pack near
+ * blades directly from their generator before sorting by rank. */
+function pack(list: sward.Card[] | Generator<sward.Card>, x0: number, z0: number, side: number, share: number) {
+  // Start with one plot of full tufts (up to 34 stems each), scaled
+  // by the requested share. Last year's thatch can take it beyond this.
+  const capacity = Array.isArray(list) ? list.length : Math.ceil((span / sward.tuft) ** 2 * 34 * share)
+  let exactRanks = Array.isArray(list) ? undefined : new Float64Array(capacity)
+  let blades = new ArrayBuffer(capacity * bladeBytes)
+  let u16 = new Uint16Array(blades), u8 = new Uint8Array(blades)
   const ranks = new Uint32Array(33)
   const half = (v: number) => Math.round(clamp(v) * 15)
-  for (let i = 0; i < list.length; i++) {
-    const b = list[i]
+  let count = 0
+  for (const b of list) {
+    const i = count++
+    if (exactRanks) {
+      if (i === exactRanks.length) {
+        const more = new Float64Array(i * 2)
+        more.set(exactRanks)
+        exactRanks = more
+        blades = new ArrayBuffer(i * 2 * bladeBytes)
+        u16 = new Uint16Array(blades)
+        const bytes = new Uint8Array(blades)
+        bytes.set(u8)
+        u8 = bytes
+      }
+      exactRanks[i] = b.rank
+    }
     const q = i * bladeBytes
     u16[q / 2] = place(b.x - x0, side)
     u16[q / 2 + 1] = place(b.z - z0, side)
@@ -269,7 +320,7 @@ function pack(list: readonly sward.Card[], x0: number, z0: number, side: number,
     ranks[Math.min(32, Math.floor((u8[q + 12] / 255) * 32) + 1)]++
   }
   for (let k = 1; k <= 32; k++) ranks[k] += ranks[k - 1]
-  return { blades, count: list.length, ranks }
+  return { blades: exactRanks ? rankedBlades(blades, exactRanks, count, share) : blades, count, ranks }
 }
 
 /** Grass past the plots above. Each ring starts where the one before it ends,

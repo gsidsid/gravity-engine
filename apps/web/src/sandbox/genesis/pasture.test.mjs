@@ -64,6 +64,20 @@ test('a plot is the same whatever was sown before it', () => {
   assert.notDeepEqual(bytes(a.blades), bytes(sow(order({ i: 4 })).blades))
 })
 
+test('a dense dry plot preserves the full leaf sort and every fade prefix when packed storage grows', () => {
+  const data = ground({ moist:.68, soil:.92, stone:.03, kelvin:290, sand:.15, sere:.98 })
+  for (let i = 0; i < (steps + 1) ** 2; i++) data[i * channels] = .01 * i
+  const hash = createHash('sha256')
+  for (const level of levels.keys()) {
+    const plot = sow(order({ world:72, i:-4, j:1, level, ground:data }))
+    if (!level) assert.equal(plot.count,37960)
+    assert.equal(plot.blades.byteLength, plot.count * bladeBytes)
+    hash.update(bytes(plot.blades)).update(plot.ranks)
+  }
+  // Original stable full-precision rank sort at ea2b1221a.
+  assert.equal(hash.digest('hex'),'f2384ca1ac4bb78ccf91aa275d694fdfa0ceb4b91b08b8d2f0cb31e34251f010')
+})
+
 test('blades leave from the end of the list, and no nearer than a plot was sown for', () => {
   for (const level of [1, 2, 3]) {
     const p = sow(order({ level }))
