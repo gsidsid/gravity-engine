@@ -283,7 +283,9 @@ export function tanker(r: Rig) {
           [s * 0.569, v + 0.146, 1.238],
         ],
         0.047,
-        9,
+        // Keep every bend. At road distance the 47 mm return hose on
+        // the twin Frost tanks needs only six sides (6.3 mm sagitta).
+        r.frost && dual && !r.near ? 6 : 9,
       )
       if (r.near)
         for (const z of [-2.772, -1.421, -0.419])

@@ -1,7 +1,7 @@
 import { frames, type Frame } from './chassis'
 // Metres, right-handed, +Z is the forward road tangent. Vehicles are issued
 // into Works batches and use the terminal's existing material and optics.
-import { add, along, cross, dot, mul, sub, unit, type V } from '../vessel/geometry'
+import { add, along, cross, dot, mul, sub, unit, type Axes, type V } from '../vessel/geometry'
 import { coat, type Works } from '../port/kit'
 import type { MotorOptions, MotorRole, Terminal } from './index'
 
@@ -102,11 +102,41 @@ export class Rig {
   beam(m: number, a: V, b: V, w: number, d = w) {
     this.g.beam(m, a, b, w, d)
   }
+  // Frost's ten-wheel plow and tanker also carry heated service lines.
+  // Triangulate planar ends from a rim vertex to save two triangles per
+  // cap. Keep the same perimeter, sharp edge normals and tapered walls.
+  private get compactCaps() {
+    return !this.near && this.frost && (this.role === 'plow' || this.role === 'tanker')
+  }
+  private cappedTurn(m: number, at: V, profile: XY[], n: number, axes: Axes) {
+    const [axis, u, v] = axes
+    const cap = ([x, r]: XY, sign: number) => {
+      const ring = Array.from({ length: n }, (_, i) => {
+        const a = (Math.PI * 2 * i) / n
+        const radial = add(mul(u, Math.cos(a)), mul(v, Math.sin(a)))
+        return add(at, add(mul(axis, x), mul(radial, r)))
+      })
+      this.flat(m, ring, mul(axis, sign))
+    }
+    const last = profile.length - 1
+    const start = profile[0][1] === 0 && profile[0][0] === profile[1][0] ? 1 : 0
+    const end = profile[last][1] === 0 && profile[last][0] === profile[last - 1][0] ? last : last + 1
+    if (start) cap(profile[start], -1)
+    if (end === last) cap(profile[end - 1], 1)
+    this.g.g.turn(coat(m), at, profile.slice(start, end), n, axes)
+  }
   pipe(m: number, a: V, b: V, r: number, n = 9, tip = r) {
-    this.g.pipe(m, a, b, r, this.near ? n : Math.min(7, n), tip)
+    const steps = this.near ? n : Math.min(7, n)
+    if (this.compactCaps) {
+      const length = Math.hypot(...sub(b, a))
+      this.cappedTurn(m, a, [[0, 0], [0, r], [length, tip], [length, 0]], steps, along(a, b))
+    } else this.g.pipe(m, a, b, r, steps, tip)
   }
   disc(m: number, at: V, axis: V, profile: [number, number][], n = 18) {
-    this.g.g.turn(coat(m), at, profile, this.near ? n : Math.min(n, 12), along([0, 0, 0], axis))
+    const steps = this.near ? n : Math.min(n, 12)
+    const axes = along([0, 0, 0], axis)
+    if (this.compactCaps) this.cappedTurn(m, at, profile, steps, axes)
+    else this.g.g.turn(coat(m), at, profile, steps, axes)
   }
   end(id: number, m: number, x: number, y: number, z: number, w: number, h: number, sign = 1) {
     const d = w * 0.5 * sign,
