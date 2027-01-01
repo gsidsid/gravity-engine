@@ -66,8 +66,36 @@ struct Summary {
 // gain of this particular hull without six extra reads per flight step.
 const MACH: [f64; 11] = [1.2, 1.5, 1.8, 2.1, 2.4, 2.7, 3., 4., 6., 10., 25.];
 
+// Half the difference between opposing stick commands per unit pressure.
+// Cache about a fixed datum. Fuel use shifts the centre of mass, so the
+// control computer translates the response to the current centre below.
+struct Response {
+    moment: Vec3,
+    force: [Vec3; 3],
+}
+impl Response {
+    fn about(&self, center: Vec3) -> Vec3 {
+        let mut result = self.moment;
+        for (axis, force) in self.force.iter().enumerate() {
+            result[axis] -= center.cross(force)[axis];
+        }
+        result
+    }
+}
+
+type Controls = [OnceCell<Response>; MACH.len()];
+
+struct Remaining {
+    loss: Option<Rc<Loss>>,
+    servo: Vec<f64>,
+    control: Controls,
+}
+
 pub(crate) struct Design {
-    control: [OnceCell<Vec3>; MACH.len()],
+    control: Controls,
+    // One alternate table per design. A sequence of fractures or changes
+    // in actuator health cannot accumulate an unbounded history.
+    remaining: RefCell<Option<Remaining>>,
     hull: Hull,
     pub frame: Frame,
     hinges: Vec<Hinge>,
@@ -194,6 +222,9 @@ impl Design {
             .map(|(p, id)| p.block(id))
             .collect::<Result<_, _>>()?;
         let mut hinges: Vec<Hinge> = blocks.iter().filter_map(|b| b.hinge).collect();
+        if hinges.len() > HINGES {
+            return Err("too many control surfaces".into());
+        }
         let hull = Hull::compile(blocks)?;
         for (h, mix) in hinges.iter_mut().zip(hull.mixes(Vec3::zeros())?) {
             h.mix = Some(mix);
@@ -205,7 +236,8 @@ impl Design {
             Vec3::new(middle.x, middle.y, out * far.fold(f64::MIN, f64::max))
         };
         let mut made = Self {
-            control: std::array::from_fn(|_| OnceCell::new()),
+            control: Default::default(),
+            remaining: Default::default(),
             probes: [rear, middle, front, side(-1.), side(1.)],
             hinges,
             frame: Frame::new(&hull, shapes),
@@ -292,13 +324,47 @@ impl Design {
     /// Full-stick moment per Pa, nose first. This is used for control
     /// allocation only. The actual moment always comes from the moving
     /// parts in the local flow, including any loss or damage.
-    fn reach(&self, mach: f64) -> Result<Vec3, String> {
+    fn reach(
+        &self,
+        mach: f64,
+        loss: Option<&Rc<Loss>>,
+        servo: &[f64],
+        center: Vec3,
+    ) -> Result<Vec3, String> {
+        let altered = loss.is_some() || servo.iter().any(|&x| x < 1.) || center != Vec3::zeros();
+        if !altered && mach <= MACH[0] {
+            return Ok(self.summary.reach_m3);
+        }
+        if !servo.is_empty() && servo.iter().all(|&x| x == 0.) {
+            return Ok(Vec3::zeros());
+        }
+        let mut cache = self.remaining.borrow_mut();
+        let table = if altered {
+            let same = cache.as_ref().is_some_and(|row| {
+                let same_parts = match (loss, &row.loss) {
+                    (Some(current), Some(old)) => Rc::ptr_eq(current, old),
+                    (None, None) => true,
+                    _ => false,
+                };
+                same_parts && row.servo == servo
+            });
+            if !same {
+                *cache = Some(Remaining {
+                    loss: loss.cloned(),
+                    servo: servo.to_vec(),
+                    control: Default::default(),
+                });
+            }
+            &cache.as_ref().unwrap().control
+        } else {
+            &self.control
+        };
         let node = |i: usize| {
-            if i == 0 {
+            if i == 0 && !altered {
                 return Ok::<_, String>(self.summary.reach_m3);
             }
-            if let Some(&reach) = self.control[i].get() {
-                return Ok(reach);
+            if let Some(r) = table[i].get() {
+                return Ok(r.about(center));
             }
             let air = Air {
                 density_kg_m3: 1.2,
@@ -307,22 +373,45 @@ impl Design {
                 velocity_m_s: Vec3::zeros(),
                 until_us: i64::MAX,
             };
-            let moment = |stick: Vec3| {
-                let turns: Vec<_> = self.hinges.iter().map(|h| h.target(stick)).collect();
-                let speed = Vec3::x() * (air.sound_m_s * MACH[i]);
-                let r = self.read([air; 5], speed, Vec3::zeros(), &turns, None, Vec3::zeros())?;
-                Ok::<_, String>(r.load.torque_nm / r.dynamic_pressure_pa)
+            let sample = |stick: Vec3| {
+                let mut turns = [0.; HINGES];
+                for (k, h) in self.hinges.iter().enumerate() {
+                    turns[k] = h.target(stick) * servo.get(k).copied().unwrap_or(1.);
+                }
+                let speed = Vec3::x()
+                    * if i == 0 {
+                        100.
+                    } else {
+                        air.sound_m_s * MACH[i]
+                    };
+                let r = self.read(
+                    [air; 5],
+                    speed,
+                    Vec3::zeros(),
+                    &turns[..self.hinges.len()],
+                    loss.map(|r| r.as_ref()),
+                    Vec3::zeros(),
+                )?;
+                Ok::<_, String>((
+                    r.load.torque_nm / r.dynamic_pressure_pa,
+                    r.load.force_n / r.dynamic_pressure_pa,
+                ))
             };
-            let mut reach = Vec3::zeros();
-            for i in 0..3 {
+            let mut response = Response {
+                moment: Vec3::zeros(),
+                force: [Vec3::zeros(); 3],
+            };
+            for axis in 0..3 {
                 let mut stick = Vec3::zeros();
-                stick[i] = 1.;
-                reach[i] = 0.5 * (moment(stick)? - moment(-stick)?)[i];
+                stick[axis] = 1.;
+                let (plus, minus) = (sample(stick)?, sample(-stick)?);
+                response.moment[axis] = 0.5 * (plus.0 - minus.0)[axis];
+                response.force[axis] = 0.5 * (plus.1 - minus.1);
             }
-            Ok(*self.control[i].get_or_init(|| reach))
+            Ok(table[i].get_or_init(|| response).about(center))
         };
         if mach <= MACH[0] {
-            return Ok(self.summary.reach_m3);
+            return node(0);
         }
         let i = MACH.partition_point(|&m| m < mach).min(MACH.len() - 1);
         let fraction = ((mach - MACH[i - 1]) / (MACH[i] - MACH[i - 1])).min(1.);
@@ -451,7 +540,7 @@ pub(crate) struct Input {
 #[derive(Serialize)]
 pub(crate) struct Loads {
     flaps_rad: Vec<f64>,
-    /// Nominal full-stick torque per Pa at the measured Mach number.
+    /// Available full-stick torque per Pa at the measured Mach number.
     reach_m3: Vec3,
     /// Mean over the step, body axes. Pass it to `steer`.
     air_rad_s2: [f64; 3],
@@ -494,7 +583,14 @@ impl Airframe {
             return Err("invalid mass centre or hinge reserve".into());
         }
         let stick = Vec3::from(q.stick);
-        let targets = || design.hinges.iter().map(|h| h.target(stick)).collect();
+        let targets = || {
+            design
+                .hinges
+                .iter()
+                .enumerate()
+                .map(|(k, h)| h.target(stick) * q.servo.get(k).copied().unwrap_or(1.))
+                .collect()
+        };
         let flaps_rad: Vec<f64> = q.flaps_rad.unwrap_or_else(targets);
         if flaps_rad.len() != design.hinges.len() || flaps_rad.len() > HINGES {
             return Err("one angle is needed for each hinged part".into());
@@ -539,7 +635,7 @@ impl Airframe {
     /// flight.
     pub fn probes(&self, elapsed: f64) -> [Vec3; 5] {
         let turn = self.attitude(elapsed);
-        self.design.probes.map(|p| turn * p)
+        self.design.probes.map(|p| turn * (p - self.center_m))
     }
 
     /// Force in the axes of the flight and torque in body axes.
@@ -606,7 +702,12 @@ impl Airframe {
         let drag = -force.dot(&along);
         let v = self.attitude(elapsed).inverse_transform_vector(&flow);
         Ok(Loads {
-            reach_m3: self.design.reach(flow.norm() / sound_m_s)?,
+            reach_m3: self.design.reach(
+                flow.norm() / sound_m_s,
+                self.loss.as_ref(),
+                &self.servo,
+                self.center_m,
+            )?,
             flaps_rad: self.flaps(elapsed),
             air_rad_s2: (torque / self.inertia).into(),
             angle_rad: [(-v.y).atan2(v.x), v.z.atan2(v.x)],

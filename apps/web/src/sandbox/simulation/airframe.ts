@@ -135,7 +135,7 @@ export function flightStep(frame:Airframe,pressure:number,mass:number){
 /** Stick for the control surfaces. With assist it asks for a rate and corrects
  * itself by the push that the air gave in the last step, so it also trims.
  * Without assist the pilot moves the surfaces directly. */
-export function surfaces(frame:Airframe,axes:Triple,assist:boolean,pose:Pose,pressure:number,mass:number,dt:number,last?:Loads):Triple{
+export function surfaces(frame:Airframe,axes:Triple,assist:boolean,pose:Pose,pressure:number,mass:number,dt:number,last?:Loads,rotational?:Triple):Triple{
   if(!assist)return axes
   // Tail first the surfaces push the other way, and across the flow they stall.
   const along=headway(last)
@@ -149,7 +149,7 @@ export function surfaces(frame:Airframe,axes:Triple,assist:boolean,pose:Pose,pre
   // it does not begin with a jolt.
   const share=-Math.expm1(-dt/TRIM)
   return axes.map((axis,i)=>{
-    const power=pressure*reach[i]*along/inertia(mass)
+    const power=pressure*reach[i]*along/(rotational?.[i]??inertia(mass))
     const gain=clamp(Math.abs(power)/.02)
     const wanted=(axis*RATE-pose.omega_rad_s[i])/SETTLE
     const direct=axis*Math.sign(along)
@@ -177,9 +177,11 @@ function headway(last?:Loads){
 }
 
 /** Jets hand over to the surfaces in thick air, as long as the nose leads. */
-export function jetShare(frame:Airframe,pressure:number,mass:number,last?:Loads){
+export function jetShare(frame:Airframe,pressure:number,mass:number,last?:Loads,rotational?:Triple){
   // Match the full jet acceleration in sandbox.rs (100 degrees/s²).
-  const authority=pressure*Math.min(...(last?.reach_m3??frame.reach_m3))/inertia(mass)
+  const reach=last?.reach_m3??frame.reach_m3
+  const authority=rotational?pressure*Math.min(...reach.map((moment,i)=>moment/rotational[i])):
+    pressure*Math.min(...reach)/inertia(mass)
   return 1-clamp(authority/(100*Math.PI/180))*clamp((headway(last)-.7)/.2)
 }
 

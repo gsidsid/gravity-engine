@@ -7,7 +7,9 @@ import { after, test } from 'node:test'
 import { initSync, hardware, steer, airframe } from '../src/pkg/gravity.js'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { airframeOf } from '../src/sandbox/simulation/airModel.ts'
-import { mag, sub, dot, body, scale, zero } from '../src/sandbox/simulation/frames.ts'
+import { mag, sub, dot, body, scale, zero, initialPose } from '../src/sandbox/simulation/frames.ts'
+import { globe } from '../src/sandbox/simulation/body.ts'
+import { jetShare } from '../src/sandbox/simulation/airframe.ts'
 import { dryOf, PODS, preset, saveFrame, validSave, canDepart } from '../src/sandbox/simulation/schema.ts'
 import { installation, powered, valvePowers, wrench, kestrel, separation, translate, trimPorts } from '../src/sandbox/simulation/installation.ts'
 import { damageReport } from '../src/sandbox/avionics/damage.ts'
@@ -192,6 +194,48 @@ test('a missing jet partner changes trajectory and consumes only available gas',
   near(damaged.rcs_kg,1-q.step_s*profile.couples[0].flow)
   const empty=JSON.parse(steer(JSON.stringify({...q,couples:profile.couples,rcs_kg:.001})))
   near(empty.rcs_kg,0);near(mag(empty.jet_force_n)*q.step_s,mag(profile.couples[0].force)*.001/profile.couples[0].flow)
+})
+
+test('the assist measures control travel on the actual remaining assembly from the first stick command',async()=>{
+  const original=await request({kind:'reset',setup:{...preset('entry'),vehicle:'kestrel'}})
+  const at=async(speed,hardware,axes,assist=false,rcs=false)=>{
+    const save=saveFrame(structuredClone(original))
+    const r=globe.radius_m+4500
+    save.craft.position_m=[r,0,0]
+    save.craft.velocity_m_s=[0,speed+globe.spin_rad_s*r,0]
+    save.pose=initialPose(save.craft,false,true)
+    Object.assign(save.systems.switches,{rcs,mode:'off',level:false,hold:false,brake:false})
+    if(hardware)save.hardware=hardware
+    await request({kind:'restore',save})
+    return fire(1/60,axes,0,assist)
+  }
+  const worn=harm(17,1e7)
+  const without=harm(18,1e7,worn)
+  const reduced={...original.hardware,parts:pristine()}
+  reduced.parts[13].damage=.5
+  for(const speed of [180,790]){
+    const up=[0,0,1]
+    const healthy=await at(speed,undefined,up)
+    const partial=await at(speed,reduced,up)
+    const left=await at(speed,worn,up)
+    const bare=await at(speed,without,up)
+    const a=healthy.air.airframe,b=partial.air.airframe,c=left.air.airframe,d=bare.air.airframe
+    assert.ok(Math.abs(a.flaps_rad[0])>.2)
+    near(b.flaps_rad[0],a.flaps_rad[0]*.5,.001)
+    assert.ok(c.reach_m3[2]>0&&c.reach_m3[2]<a.reach_m3[2]*.95)
+    assert.ok(b.reach_m3[2]>c.reach_m3[2]&&b.reach_m3[2]<a.reach_m3[2])
+    assert.equal(c.flaps_rad[0],0)
+    assert.deepEqual(d.reach_m3,zero)
+    const pressure=healthy.air.dynamic_pressure_pa
+    assert.equal(jetShare(frame,pressure,dry,d),1)
+    const down=await at(speed,without,[0,0,-1])
+    near(mag(sub(bare.pose.omega_rad_s,down.pose.omega_rad_s)),0)
+    const counter=await at(speed,without,up,true,true)
+    assert.ok(counter.pose.rcs_kg<original.pose.rcs_kg)
+    assert.ok(mag(sub(counter.pose.omega_rad_s,bare.pose.omega_rad_s))>1e-4)
+    const recovered=await at(speed,undefined,up)
+    assert.deepEqual(recovered.air.airframe.reach_m3,a.reach_m3)
+  }
 })
 
 test('loss of either nacelle reverses yaw under power in the actual pilot loop, while countersteering still works',async()=>{

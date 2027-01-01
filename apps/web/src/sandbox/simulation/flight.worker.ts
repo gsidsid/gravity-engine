@@ -686,10 +686,10 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   const begins=flying&&!air?.airframe
   let loads=flying?air?.airframe:undefined
   if(begins&&q.assist&&!trialNose)for(let i=0;i<2;i++){
-   const stick:Triple=loads?surfaces(frame,q.axes,true,previous,pressure,mass,Infinity,loads):zero
+   const stick:Triple=loads?surfaces(frame,q.axes,true,previous,pressure,mass,Infinity,loads,profile?.rotational):zero
    loads={...atmosphere(setup,initial,body(previous).nose,0,q.throttle,air,{pose:previous,stick,profile},undefined,parts).airframe!,stick}
   }
-  const authority=Number(enabled)*(parts?.rcs_fraction??1)*(flying&&q.assist?jetShare(frame,pressure,mass,loads):1)
+  const authority=Number(enabled)*(parts?.rcs_fraction??1)*(flying&&q.assist?jetShare(frame,pressure,mass,loads,profile?.rotational):1)
   let turning=!trialNose&&(flying||mag(q.axes)>0||mag(previous.omega_rad_s)>1e-9||!!profile&&q.throttle>0)
   const limit=flying&&!trialNose?Math.min(mag(q.axes)>0||mag(previous.omega_rad_s)>.02?.025:.25,flightStep(frame,pressure,mass)):turning?(q.throttle>0||column?.025:.125):column?.25:q.throttle>0&&(parts?.drive.heat??0)>.7?1:q.throttle>0?15:120
   // Choose one physical interval before issuing ANY actuator command.
@@ -772,7 +772,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   if(column){
    const before=next.state
    // A forecast holds its heading with the surfaces at rest.
-   const stick=!flying?undefined:trialNose?zero:surfaces(frame,q.axes,q.assist,previous,pressure,mass,begins?Infinity:dt,loads)
+   const stick=!flying?undefined:trialNose?zero:surfaces(frame,q.axes,q.assist,previous,pressure,mass,begins?Infinity:dt,loads,profile?.rotational)
    // A flight that begins in the air begins with its surfaces already trimmed.
    const flaps_rad=begins?undefined:loads?.flaps_rad
    const prior=wheels&&air?.landed?{...air,rollout:wheels}:air
