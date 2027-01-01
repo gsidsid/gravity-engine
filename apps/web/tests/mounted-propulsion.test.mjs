@@ -7,7 +7,8 @@ import { after, test } from 'node:test'
 import { initSync, hardware, steer, airframe } from '../src/pkg/gravity.js'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { airframeOf } from '../src/sandbox/simulation/airModel.ts'
-import { mag, sub, dot, body, scale, zero, initialPose } from '../src/sandbox/simulation/frames.ts'
+import { add, cross, mag, rotate, sub, dot, body, scale, zero, initialPose } from '../src/sandbox/simulation/frames.ts'
+import { detached } from '../src/sandbox/simulation/fragments.ts'
 import { globe } from '../src/sandbox/simulation/body.ts'
 import { jetShare } from '../src/sandbox/simulation/airframe.ts'
 import { dryOf, PODS, preset, saveFrame, validSave, canDepart } from '../src/sandbox/simulation/schema.ts'
@@ -46,6 +47,39 @@ function harm(part,energy_j,prior,step_s=0){
 const fire=(dt,axes=zero,throttle=1,assist=false)=>request({kind:'pilot',dt,axes,throttle,assist,samples:false})
 const reset=()=>request({kind:'reset',setup:{...preset('station'),vehicle:'kestrel'}})
 const restore=t=>request({kind:'restore',save:saveFrame(t)})
+
+test('separation without an impulse preserves the flight of the combined mass centre through a turn',async()=>{
+  const base=await reset(),h=harm(17,150000)
+  const valves={main:kestrel.main.map(()=>0),lift:kestrel.lift.map(()=>0)}
+  for(const fuel_kg of [0,3100]){
+    const state={...base.craft.state,fuel_kg}
+    const whole=dry+fuel_kg
+    const intact={...base,craft:{...base.craft,state}}
+    await restore(intact)
+    const reference=await fire(1.5,zero,0)
+    const {retained,outlets}=separation(kestrel,undefined,h.parts,fuel_kg,valves,[0,0])
+    near(fuel_kg-retained,.005*fuel_kg)
+    for(const omega_rad_s of [[0,1,0],[1,0,0],[0,0,1]]){
+      const pose={...base.pose,omega_rad_s}
+      const {debris}=detached(base.setup,JSON.stringify(frameParts),state,state,pose,pose,whole,h.parts,undefined,{outlets})
+      assert.equal(debris.length,1)
+      const split=await restore({...base,pose,hardware:h,debris,craft:{...base.craft,state:{...state,fuel_kg:retained}}})
+      const advanced=await fire(1.5,zero,0)
+      for(const [ship,expected] of [[split,intact],[advanced,reference]]){
+        const s=ship.craft.state,r=expected.craft.state,d=ship.debris[0]
+        const kg=dryOf(ship.setup,ship.hardware)+s.fuel_kg
+        const loose=dry*d.parts.reduce((m,i)=>m+frameParts[i].mass_share,0)/100+
+          (d.outlets??[]).reduce((m,o)=>m+o.fuel_kg,0)
+        near(kg+loose,whole)
+        const a=ship.pose.attitude_xyzw,c=installation(frame,h,dry,kg).center
+        const error=(current,local,free,want)=>mag(add(
+          scale(add(sub(current,want),rotate(a,local)),kg/whole),scale(sub(free,want),loose/whole)))
+        near(error(s.position_m,c,d.at_m,r.position_m),0,1e-6)
+        near(error(s.velocity_m_s,cross(ship.pose.omega_rad_s,c),d.velocity_m_s,r.velocity_m_s),0,1e-6)
+      }
+    }
+  }
+})
 
 test('the flight deck distinguishes newly lost hardware from a silenced earlier strike',async()=>{
   const t=await reset(),monitor=flightMonitor()

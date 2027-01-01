@@ -5,10 +5,10 @@ import { drives, exitPoint, layout } from '../thrusters/layout.ts'
 import { landingGeometry, liftFactor } from '../undercarriage/layout.ts'
 import { vehicles } from '../avionics/vehicle.ts'
 import type { Nozzles } from '../flightdeck/regulation.ts'
-import { add, clamp, cross, dot, mag, scale, sub, unit, zero } from './frames.ts'
+import { add, clamp, cross, dot, mag, rotate, scale, sub, unit, zero } from './frames.ts'
 import { inertia, nacelleIds, type Airframe } from './airframe.ts'
 import type { Outlet } from './debris.ts'
-import type { Hardware, Level, Triple } from './schema.ts'
+import type { Hardware, Level, Pose, State, Triple } from './schema.ts'
 
 export type Mount = {
   part:number
@@ -90,10 +90,44 @@ export function wrench(mounts:Mount[],power:number[],center:Triple,direction?:Tr
 
 const squaredDistance=([x,y,z]:Triple):Triple=>[y*y+z*z,x*x+z*z,x*x+y*y]
 export type Geometry={center:Triple,rotational:Triple}
+
+/** Checkpoints, seats and collision hulls follow the original design origin.
+ * Free flight advances the surviving centre of mass. A spinning aircraft
+ * needs both terms, including the velocity of one point about the other. */
+export type Offset={arm_m:Triple,drift_m_s:Triple}
+export function massOffset(pose:Pose,center:Triple):Offset{
+  return {arm_m:rotate(pose.attitude_xyzw,center),
+    drift_m_s:rotate(pose.attitude_xyzw,cross(pose.omega_rad_s,center))}
+}
+export function shiftOrigin(s:State,offset:Offset,sign:1|-1):State{
+  const move=sign===1?add:sub
+  return {...s,position_m:move(s.position_m,offset.arm_m),velocity_m_s:move(s.velocity_m_s,offset.drift_m_s)}
+}
+
+const component=(levels:Level[],part:number)=>levels[part].away===255?-(part+1):levels[part].away
+/** Released fuel travels with the group's centroid, just like its dry
+ * mass in the loose-body solver. Feed shares equalize while connected.
+ * Reconstruct that first moment from a checkpoint without a release log. */
+function lostStores(frame:Airframe,levels:Level[],fuel:number,design:Installation){
+  const connected=design.fuel.reduce((s,t)=>s+(levels[t.part]?.away?0:t.share),0)
+  let moment=zero
+  if(connected>0)for(const t of design.fuel){
+    if(!levels[t.part]?.away)continue
+    const id=component(levels,t.part)
+    let sum=zero,total=0
+    for(let i=0;i<frame.parts.length;i++)if(levels[i]?.away&&component(levels,i)===id){
+      const mass=frame.parts[i].mass_share??1
+      sum=add(sum,scale(frame.centers_m[i],mass))
+      total+=mass
+    }
+    if(total)moment=add(moment,scale(sum,fuel*t.share/(connected*total)))
+  }
+  return moment
+}
 /** The flight datum includes the balanced payload. Subtract the exact
  * convex dry mass and parallel-axis moments of every missing part.
  * Ratios preserve the vehicle's calibrated moments when undamaged. */
-export function geometry(frame:Airframe,levels:Level[],dry:number,wet:number):Geometry{
+export function geometry(frame:Airframe,levels:Level[],dry:number,wet:number,design=kestrel,fuel?:number):Geometry{
   let shift=zero,whole=zero,lost=zero
   const total=frame.parts.reduce((s,p)=>s+(p.mass_share??1),0)
   let removed=0
@@ -107,6 +141,8 @@ export function geometry(frame:Airframe,levels:Level[],dry:number,wet:number):Ge
     lost=add(lost,about)
     removed+=mass
   }
+  const propellant=fuel??Math.max(0,wet+removed-dry)
+  if(removed&&propellant)shift=sub(shift,lostStores(frame,levels,propellant,design))
   const center=scale(shift,1/wet)
   const parallel=scale(squaredDistance(center),wet)
   const rotational=whole.map((value,i)=>{
@@ -131,10 +167,10 @@ const mean=(mounts:Mount[],powers:number[])=>{
 
 /** Independent channels +X, -X, +Y, -Y, +Z, -Z. The controller requests
  * valve openings; the worker integrates these measured response vectors. */
-export function installation(frame:Airframe,hardware:Hardware|undefined,dry:number,wet:number,design=kestrel):Damage|undefined{
+export function installation(frame:Airframe,hardware:Hardware|undefined,dry:number,wet:number,design=kestrel,fuel?:number):Damage|undefined{
   const levels=hardware?.parts
   if(!levels?.some(p=>p.away||p.damage>0))return
-  const mass=geometry(frame,levels,dry,wet)
+  const mass=geometry(frame,levels,dry,wet,design,fuel)
   const own=(m:Mount)=>strength(levels,m.part)
   const main=design.main.map(own)
   const jets=design.attitude.map(own)
@@ -189,7 +225,7 @@ export function powered(profile:Damage,main:number,lift:number,vanes:readonly [n
 export function separation(design:Installation,before:Level[]|undefined,after:Level[],fuel:number,
   commanded:Pick<Allocation,'main'|'lift'>,vanes:readonly [number,number]){
   const disconnected=(i:number)=>!before?.[i]?.away&&!!after[i]?.away
-  const group=(i:number)=>after[i].away===255?-(i+1):after[i].away
+  const group=(i:number)=>component(after,i)
   const connected=design.fuel.filter(t=>!before?.[t.part]?.away)
   const capacity=connected.reduce((s,t)=>s+t.share,0)
   const stores=new Map<number|undefined,number>()

@@ -90,6 +90,9 @@ struct Input {
     /// individual structures. Only decks and terrain support the feet.
     #[serde(default)]
     structures: bool,
+    /// Inertial offsets of the surviving mass centre from the design
+    /// origin at both ends of an unconstrained, rotating flight step.
+    motion: Option<[Offset; 2]>,
     step_s: f64,
     #[serde(default)]
     pad: Option<[f64; 3]>,
@@ -329,7 +332,75 @@ impl Snapshot {
     }
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Offset {
+    arm_m: Vec3,
+    drift_m_s: Vec3,
+}
+
+/// The integrator advances the mass centre. Sweeps, gear, sensors and
+/// checkpoints use the design origin. Sample the same cubic at both
+/// ends of every trial, including a bisected first contact or cutoff.
+struct Pivot {
+    duration: f64,
+    from: Offset,
+    to: Offset,
+    quadratic: Vec3,
+    cubic: Vec3,
+}
+impl Pivot {
+    fn new([from, to]: [Offset; 2], dt: f64) -> Result<Self, String> {
+        let delta = to.arm_m - from.arm_m;
+        if !(1e-9..=5.).contains(&dt)
+            || from.arm_m.norm().max(to.arm_m.norm()) > 100.
+            || (from.arm_m.norm() - to.arm_m.norm()).abs() > 1e-5
+            || from
+                .drift_m_s
+                .norm()
+                .max(to.drift_m_s.norm())
+                .max(delta.norm() / dt)
+                > 5000.
+        {
+            return Err("invalid mass centre path".into());
+        }
+        Ok(Self {
+            duration: dt,
+            from,
+            to,
+            quadratic: 3. * delta - (2. * from.drift_m_s + to.drift_m_s) * dt,
+            cubic: (from.drift_m_s + to.drift_m_s) * dt - 2. * delta,
+        })
+    }
+    fn at(&self, t: f64) -> Offset {
+        if t <= 0. {
+            return self.from;
+        }
+        if t >= self.duration {
+            return self.to;
+        }
+        let u = t / self.duration;
+        Offset {
+            arm_m: self.from.arm_m
+                + t * self.from.drift_m_s
+                + u * u * (self.quadratic + u * self.cubic),
+            drift_m_s: self.from.drift_m_s
+                + (u / self.duration) * (2. * self.quadratic + 3. * u * self.cubic),
+        }
+    }
+    fn acceleration(&self) -> f64 {
+        // The second derivative is linear, so the largest norm occurs
+        // at an endpoint. Include this in the grazing-contact bound.
+        2. * self
+            .quadratic
+            .norm()
+            .max((self.quadratic + 3. * self.cubic).norm())
+            / self.duration.powi(2)
+    }
+}
+
 struct Descent<'a> {
+    pivot: Option<Pivot>,
     pull: Pull,
     air: Stratified<'a>,
     nose: Vec3,
@@ -364,6 +435,14 @@ fn between([a, b]: &[Air; 2], share: f64) -> Air {
 }
 
 impl Descent<'_> {
+    fn shifted(&self, mut body: Body, elapsed: f64, sign: f64) -> Body {
+        if let Some(path) = &self.pivot {
+            let p = path.at(elapsed);
+            body.r_m += sign * p.arm_m;
+            body.v_m_s += sign * p.drift_m_s;
+        }
+        body
+    }
     /// Speed over the turning ground.
     fn relative(&self, body: Body) -> Vec3 {
         body.v_m_s - self.pull.turn().cross(&body.r_m)
@@ -600,7 +679,8 @@ impl Descent<'_> {
             0.
         };
         let mass = |t: f64| (s.body.mass_kg - (flow + loss) * t).max(self.dry);
-        let load = self.load(s, dt, |t| jets / mass(t))?;
+        let center = self.shifted(s.body, s.elapsed, 1.);
+        let load = self.load(Snapshot { body: center, ..s }, dt, |t| jets / mass(t))?;
         let gusts = [
             self.air(s.body.r_m, s.elapsed)?,
             self.air(s.body.r_m + s.body.v_m_s * dt, s.elapsed + dt)?,
@@ -626,11 +706,11 @@ impl Descent<'_> {
             };
             gravity + (air.load.force_n + jets) / mass(t)
         };
-        let integrated = integrate(s.body, &field, dt, None, 60);
+        let integrated = integrate(center, &field, dt, None, 60);
         if let Some(reason) = invalid.into_inner() {
             return Err(format!("outside aerodynamic envelope: {reason}"));
         }
-        let mut body = integrated?;
+        let mut body = self.shifted(integrated?, s.elapsed + dt, -1.);
         let (end, final_coverage) = self.exchange(body, s.elapsed + dt)?;
         let thermal = advance_heat(
             s.thermal,
@@ -748,7 +828,7 @@ impl Descent<'_> {
         // Before surface contact, drag does no positive work in the rotating
         // frame. Bound airspeed by thrust and gravity, and radial curvature
         // by the largest projected area, drag coefficient and air density.
-        let accel = force / self.dry;
+        let accel = force / self.dry + self.pivot.as_ref().map_or(0., Pivot::acceleration);
         let speed = self.relative(s.body).norm() + (12. + accel) * dt;
         let push = match &self.frame {
             // A panel replaces the neutral load, so the triangle bound
@@ -894,14 +974,15 @@ impl Descent<'_> {
             .frame
             .as_ref()
             .map(|f| {
-                let (force, torque) = self.push(f, s.body, s.elapsed)?;
+                let center = self.shifted(s.body, s.elapsed, 1.);
+                let (force, torque) = self.push(f, center, s.elapsed)?;
                 let mean = if s.elapsed > 0. {
                     s.twist / s.elapsed
                 } else {
                     torque
                 };
-                let air = self.air(s.body.r_m, s.elapsed)?;
-                let flow = s.body.v_m_s - air.velocity_m_s;
+                let air = self.air(center.r_m, s.elapsed)?;
+                let flow = center.v_m_s - air.velocity_m_s;
                 f.loads(s.elapsed, flow, air.sound_m_s, force, mean)
             })
             .transpose()?;
@@ -1040,6 +1121,10 @@ pub(super) fn run(input: &str) -> Result<String, String> {
         return Err("slender drag coefficient outside limits".into());
     }
     Descent {
+        pivot: q
+            .motion
+            .map(|ends| Pivot::new(ends, q.step_s))
+            .transpose()?,
         pull,
         frame,
         structures: q.structures && q.world.is_some_and(|w| w.port),
@@ -1083,6 +1168,44 @@ mod tests {
         q["state"] = reply["state"].clone();
         q["thermal"] = reply["thermal"].clone();
         reply
+    }
+
+    #[test]
+    fn offset_hull_rotates_around_the_integrated_center_including_partial_steps() {
+        let dt = 0.125;
+        let mut free = request(130000., [0., 7500., 2.], 0., 0., [0., 1., 0.]);
+        let mut hull = request(130000., [0., 7500., 0.], 0., 0., [0., 1., 0.]);
+        free["state"]["position_m"][1] = json!(1.);
+        let (s, c) = f64::sin_cos(dt * 2.);
+        hull["motion"] = json!([
+            {"arm_m":[0.,1.,0.],"drift_m_s":[0.,0.,2.]},
+            {"arm_m":[0.,c,s],"drift_m_s":[0.,-2.*s,2.*c]}
+        ]);
+        // The 50 ms maximum integrator step forces interpolation.
+        let a = tick(&mut free, dt, 0.);
+        let b = tick(&mut hull, dt, 0.);
+        for (k, offset) in [
+            ("position_m", Vec3::new(0., c, s)),
+            ("velocity_m_s", Vec3::new(0., -2. * s, 2. * c)),
+        ] {
+            let read = |v: &Value| serde_json::from_value::<Vec3>(v["state"][k].clone()).unwrap();
+            assert!((read(&a) - read(&b) - offset).norm() < 1e-7);
+        }
+        hull["motion"][1]["arm_m"][1] = json!(13.);
+        assert!(run(&hull.to_string()).unwrap_err().contains("mass centre"));
+    }
+
+    #[test]
+    fn first_ground_contact_tracks_the_hull_instead_of_its_offset_center() {
+        let mut q = request(0.25, [-10., SPIN * R, 0.], 0., 0., [1., 0., 0.]);
+        let p = json!({"arm_m":[0.8,0.,0.],"drift_m_s":[0.,0.,0.]});
+        q["motion"] = json!([p, p]);
+        let hit = tick(&mut q, 0.1, 0.);
+        let time = hit["state"]["time_s"].as_f64().unwrap();
+        let at: Vec3 = serde_json::from_value(hit["state"]["position_m"].clone()).unwrap();
+        assert!((0.024..0.026).contains(&time));
+        assert!((at.norm() - R).abs() < 1e-6);
+        assert_eq!(hit["crashed"], true);
     }
 
     fn level(height: f64, fuel: f64) -> Value {

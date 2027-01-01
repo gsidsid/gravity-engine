@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {detached} from './fragments.ts'
 import {ditchCommand,ditchControls,ditchPose} from './ditching.ts'
-import {installation,kestrel,powered,separation,translate,valvePowers,type Damage,type Couple} from './installation.ts'
+import {installation,kestrel,massOffset,powered,separation,shiftOrigin,translate,valvePowers,type Damage,type Couple,type Offset} from './installation.ts'
 import {upgradeHardware,type Debris} from './debris.ts'
 import {surfaceHit} from './surfaceImpact.ts'
 import {contactPose,wheelControls,wheelPose,wheelCommand,runwayStart} from './rollout.ts'
@@ -56,10 +56,10 @@ type Rig={pose:Pose,stick:Triple,flaps_rad?:number[],profile?:Damage}
 const gone=(parts?:Hardware)=>parts?.parts?.flatMap((p,i)=>p.away?[i]:[])??[]
 // Longest piece of flight that the assist answers at once, in seconds.
 const ASSIST=1/60
-type ContactStep={brake?:boolean,structures?:boolean}
+type ContactStep={brake?:boolean,structures?:boolean,motion?:[Offset,Offset]}
 function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,prior?:Air,rig?:Rig,kit?:Propulsion,worn?:Hardware,contact?:ContactStep){
  return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
-  ditching:ditchCommand(setup,kit,prior),wheels:wheelCommand(setup,kit,prior,contact?.brake,worn),structures:contact?.structures,
+  ditching:ditchCommand(setup,kit,prior),wheels:wheelCommand(setup,kit,prior,contact?.brake,worn),structures:contact?.structures,motion:contact?.motion,
   airframe:rig?{entry_panel:true,attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
    center_m:rig.profile?.center,servo:rig.profile?.servos,
    lost:gone(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
@@ -674,7 +674,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   const mass=dryOf(setup,parts)+initial.fuel_kg
   const dry=PODS[setup.pod].dry
   const wet=mass+(reading?.thermal.coating_kg??setup.shield??0)
-  const profile=setup.vehicle==='kestrel'?installation(frame,parts,dry,wet):undefined
+  const profile=setup.vehicle==='kestrel'?installation(frame,parts,dry,wet,kestrel,initial.fuel_kg):undefined
   const gone=PODS[setup.pod].dry-dryOf(setup,parts)
   const tail=!!setup.vehicle&&!fit.airControl||!setup.vehicle&&(setup.mission==='landing'||!!setup.stand)
   // The hull solver blends the neutral forebody into the entry panel by
@@ -705,7 +705,11 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   // The debris solver budgets 128 short legs per call. Don't let a long
   // orbital coast alias the turning thrust of a detached, still-lit motor.
   const hotLimit=left>3.2&&debris?.some(d=>d.outlets?.some(o=>o.fuel_kg>0&&o.force_n.some(Boolean)))?3.2:Infinity
-  const dt=Math.min(left,limit,piece,metering,hotLimit,column?Infinity:safe,iced&&left>0?ringStep(initial,left):Infinity)
+  // The aerodynamic model holds its starting attitude over a short leg.
+  // Keep the mid-step thrust axis within its angular sampling interval,
+  // even just after a violent strike at an irregular display cadence.
+  const spinLimit=flying&&profile&&!trialNose?.25/Math.max(.01,mag(previous.omega_rad_s)):Infinity
+  const dt=Math.min(left,limit,piece,metering,hotLimit,spinLimit,column?Infinity:safe,iced&&left>0?ringStep(initial,left):Infinity)
   const last=left-dt<1e-9
   const afloat=trialNose?undefined:reading?.ditching
   const wheels=trialNose?undefined:reading?.rollout??(reading?.landed?takeoff:undefined)
@@ -772,6 +776,8 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   // Unload the feet by 0.003 mm for the first powered interval only.
   // Neither position nor vertical speed gets a free upward correction.
   if(departing&&kit&&kit.ventral>0){kit.extension=.999;departing=false}
+  const center=dt>0&&!trialNose&&!wheels&&!afloat&&profile&&mag(profile.center)>1e-10?profile.center:undefined
+  const motion:[Offset,Offset]|undefined=center?[massOffset(previous,center),massOffset(turn,center)]:undefined
   if(column){
    const before=next.state
    // A forecast holds its heading with the surfaces at rest.
@@ -782,7 +788,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
    // Predictions still get the inexpensive, conservative column. During
    // flight the column supplies real decks and ground while the same
    // articulated sweep handles walls, bridges, towers, rocks and trunks.
-   const contact={brake:settings?.brake,structures:!trialNose&&!preview&&setup.vehicle==='kestrel'&&worldFor(setup)?.port}
+   const contact:ContactStep={brake:settings?.brake,structures:!trialNose&&!preview&&setup.vehicle==='kestrel'&&worldFor(setup)?.port,motion}
    let measured=atmosphere(setup,before,nose,dt,q.throttle,prior,stick&&{pose:trialNose||wheels||afloat?middle:previous,stick,flaps_rad,profile},kit,parts,contact)
    const flown=stick&&measured.airframe?{...measured.airframe,stick,slope_m2:frame.slope_m2,rest_m2:frame.rest_m2}:undefined
    if(flown&&profile){
@@ -795,6 +801,12 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
     // Replacing it with a later attitude can briefly lift one foot and
     // discard the impact, repeatedly accepting zero time on the next step.
     if((terminal||measured.rollout||measured.ditching)&&kit)turn={...turn,attitude_xyzw:middle.attitude_xyzw}
+    else if(motion&&center&&flown){
+      // The accepted air loads can correct the predicted turn. Keep
+      // its integrated centre fixed and rotate the design origin.
+      const massState=shiftOrigin(measured.state,motion[1],1)
+      measured.state=shiftOrigin(massState,massOffset(turn,center),-1)
+    }
    }
    const blow=!dt||trialNose||preview||terminal&&!contact.structures?undefined:strikes(setup,parts,before,measured,previous,turn,wet,felled)
    if(blow){
@@ -805,7 +817,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
    }
    if(blow||turning&&!((terminal||measured.rollout||measured.ditching)&&kit)){
     measured=atmosphere(setup,measured.state,body(turn).nose,0,q.throttle,measured,undefined,
-      kit&&{...kit,attitude_xyzw:turn.attitude_xyzw},parts,contact)
+      kit&&{...kit,attitude_xyzw:turn.attitude_xyzw},parts,{...contact,motion:undefined})
    }
    if(flown)measured.airframe=flown
    else if(!dt&&air?.airframe)measured.airframe=air.airframe
@@ -816,17 +828,24 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   }else{
    const coating=(air?.thermal.coating_kg??setup.shield??0)-gone
    const side=kit?.jet_force_n?add(trim,kit.jet_force_n):trim
+   const origin=motion?shiftOrigin(initial,motion[0],1):initial
    if(mag(side)>1e-8){
      // Time-symmetric impulse split about the exact gravitational drift.
      // A missing partner in a jet couple can translate the vehicle even
      // during a main burn. Preserve both impulses and the actual mass loss.
      const dv=scale(side,.5*dt/wet)
-     const advanced=solve(setup,{...initial,velocity_m_s:add(initial.velocity_m_s,dv)},dt,q.throttle,{inertial:nose},0,coating)
+     const advanced=solve(setup,{...origin,velocity_m_s:add(origin.velocity_m_s,dv)},dt,q.throttle,{inertial:nose},0,coating)
      const coasted=advanced.state
      next=solve(setup,{...coasted,velocity_m_s:add(coasted.velocity_m_s,dv)},0,0,'prograde',last?samples:0,coating)
      next.thrust_n=advanced.thrust_n
      next.impact ||= advanced.impact
-   }else next=solve(setup,next.state,dt,q.throttle,{inertial:nose},last?samples:0,coating)
+   }else next=solve(setup,origin,dt,q.throttle,{inertial:nose},last?samples:0,coating)
+   if(motion){
+     // Orbit elements describe the centre trajectory. Keep the visual
+     // datum continuous for collision sweeps, saved states and sensors.
+     next.state=shiftOrigin(next.state,motion[1],-1)
+     next.altitude_m=mag(next.state.position_m)-RADIUS
+   }
    const met=iced&&dt>0?icy(setup,parts,initial,next.state,previous,turn,mass,loosened):undefined
    if(met){
      loosened=met.loosened
