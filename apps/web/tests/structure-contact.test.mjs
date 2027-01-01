@@ -29,19 +29,23 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   const site = JSON.parse(reply.roads.site)
   const [x,z,w,d,h] = site.central[138]
   assert.deepEqual([x,z,w,d,h],[1237,-989,52,51,266])
-  const pilot = () => send({kind:'pilot', dt:1/60, throttle:0, axes:[0,0,0], assist:true, samples:false})
-  async function approach(side) {
+  const pilot = (throttle=0) => send({kind:'pilot', dt:1/60, throttle, axes:[0,0,0], assist:true, samples:false})
+  async function place(side, runup=55, speed=160, slope=0) {
     const save = structuredClone(initial)
     assert.equal(save.craft.time_s,0)
-    const p = scale(directionOn(setup.place,x-w-55,z+side), RADIUS+site.base+h-66)
+    const p = scale(directionOn(setup.place,x-w-runup,z+side), RADIUS+site.base+h-66)
+    const way = scale([1,0,slope],1/Math.hypot(1,slope))
     save.craft.position_m = p
-    save.craft.velocity_m_s = add(cross([0,0,spin],p),vectorOn(setup.place,[160,0,0]))
+    save.craft.velocity_m_s = add(cross([0,0,spin],p),scale(vectorOn(setup.place,way),speed))
     save.pose = horizonPose(save.craft)
     save.air.state = save.craft
     save.air.ground_m = site.base
     save.systems.switches.brake = save.systems.switches.hold = false
     assert(validSave(save))
-    let tick = await send({kind:'restore',save})
+    return send({kind:'restore',save})
+  }
+  async function approach(side) {
+    let tick = await place(side)
     for (let i=0; i<40 && !tick.hardware.marks?.length && !tick.hardware.failed; ++i) tick = await pilot()
     return tick
   }
@@ -54,10 +58,64 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   assert.deepEqual(detached(clipped.hardware),[10,14])
   assert.equal(clipped.hardware.marks.at(-1).part,10)
   assert.equal(clipped.hardware.parts[9].damage,0)
+  assert.deepEqual(clipped.debris.map(d=>d.parts),[[10,14]])
   const restored = await send({kind:'restore',save:structuredClone(saveFrame(clipped))})
   assert.deepEqual(detached(restored.hardware),[10,14])
+  assert.deepEqual(restored.debris,clipped.debris)
   const next = await pilot()
   assert(!next.hardware.failed && next.craft.state.time_s > clipped.craft.state.time_s)
+  // The breaking root is still inside its old nacelle on this step.
+  // A second hit against a neighbouring panel here would be spurious.
+  assert.deepEqual(next.hardware.marks.map(m=>m.part),[10])
+
+  // Closer to the same edge, an outboard motor follows the wing.
+  // Verify the live engine on both sides of the broken feed, including
+  // the actual commanded thrust and the spent local propellant.
+  let powered = await place(-d-6)
+  for(let i=0;i<32 && !powered.debris?.some(d=>d.parts.includes(18));i++) powered=await pilot(.95)
+  const motor = t => t.debris.find(d=>d.parts.includes(18))
+  const released = motor(powered)
+  assert.deepEqual(released.parts,[12,16,18])
+  assert.equal(released.outlets[0].part,18)
+  assert(mag(released.outlets[0].force_n)>75000)
+  const header = released.outlets[0].fuel_kg
+  assert(header>15 && header<16)
+  for(let i=0;i<28;i++) powered=await pilot(.95)
+  assert(!powered.hardware.failed && motor(powered).armed)
+  assert.deepEqual(powered.hardware.marks.map(m=>m.part),[10,18])
+  assert.equal(motor(powered).id,released.id)
+  assert(motor(powered).outlets[0].fuel_kg<header-1)
+  assert(mag(motor(powered).spin_rad_s)>1)
+  assert.deepEqual(powered.actuators.outlets.main,[0,.95,.95])
+  assert(powered.craft.thrust_n>105000 && powered.craft.thrust_n<115000)
+  assert(Math.abs(powered.pose.omega_rad_s[1])>.05)
+
+  // A shallower pass sends the wing back across the tail after clearing
+  // its mount. Save immediately before it hits the opposite nacelle.
+  let fast = await place(-d-5.6,18,230,.01)
+  for(let i=0;i<8;i++) fast=await pilot(1)
+  assert.deepEqual(detached(fast.hardware),[10,12,14,16,18])
+  const passage = structuredClone(saveFrame(fast))
+  assert(validSave(passage))
+  const replay = async save => {
+    await send({kind:'restore',save})
+    await pilot(1)
+    return pilot(1)
+  }
+  const struck = await replay(structuredClone(passage))
+  assert(!struck.hardware.failed)
+  assert.equal(struck.hardware.marks.at(-1).part,17)
+  assert(struck.hardware.marks.at(-1).speed_m_s>30)
+  assert.deepEqual(struck.actuators.outlets.main,[0,0,1])
+  assert(struck.craft.thrust_n>30000 && struck.craft.thrust_n<35000)
+  // Remove only the free wing from the checkpoint. The same building,
+  // same damaged ship and same powered motor now pass without that hit.
+  passage.debris = passage.debris.filter(d=>!d.parts.includes(10))
+  const passed = await replay(passage)
+  assert.deepEqual(detached(passed.hardware),[10,12,14,16,18])
+  assert.deepEqual(passed.actuators.outlets.main,[0,1,1])
+  assert(passed.craft.thrust_n>struck.craft.thrust_n+80000)
+
   const direct = await approach(0)
   assert(direct.hardware.failed)
   assert(direct.hardware.marks.some(m => m.part < 9))

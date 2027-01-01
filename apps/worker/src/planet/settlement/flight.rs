@@ -256,3 +256,70 @@ fn an_initial_contact_blocks_closing_motion_only() {
     assert!(out["hits"][0]["energy_j"].as_f64().unwrap() > 0.);
     assert!(resolve(&request(&[wall], -3., 0.)).is_none());
 }
+#[test]
+fn released_wing_meets_the_pylon_during_the_remainder_of_the_step() {
+    use crate::{airframe, harm};
+    let mut q = request(&[[12., 5., 0.01, 0.3, 400.]], 160., 0.2);
+    let result = resolve(&q).unwrap();
+    let parts = q["parts"].to_string();
+    let design = airframe::design(&parts).unwrap();
+    let hit: harm::Hit = serde_json::from_value(result["hits"][0].clone()).unwrap();
+    assert!((0.33..0.36).contains(&hit.fraction.unwrap()), "{hit:?}");
+    let mut damage = harm::Harm::new(&design.frame, &[], &[], [1.; 4]).unwrap();
+    damage.hit(&design.frame, &hit, 10000.);
+    for name in ["lost", "rocks", "trunks", "structures"] {
+        q.as_object_mut().unwrap().remove(name);
+    }
+    for name in ["position_m", "velocity_m_s", "attitude_xyzw"] {
+        q["to"][name] = result[name].clone();
+    }
+    q["omega_rad_s"] = result["omega_rad_s"].clone();
+    q["wear"] = json!(damage.parts);
+    q["hits"] = result["hits"].clone();
+    q["release"] = json!(true);
+    let run = |q: &Value| -> Value {
+        let r = crate::debris::debris(&q.to_string()).unwrap();
+        serde_json::from_str(&r).unwrap()
+    };
+    let released = run(&q);
+    assert_eq!(released["debris"].as_array().unwrap().len(), 1);
+    let d = &released["debris"][0];
+    let vector = |v: &Value| serde_json::from_value::<Vec3>(v.clone()).unwrap();
+    let speed = vector(&d["velocity_m_s"]);
+    let ship = vector(&released["velocity_m_s"]);
+    assert!(ship.y - speed.y > 8., "wing passed through the pylon: {d}");
+    assert!(vector(&d["spin_rad_s"]).norm() > 0.5, "{d}");
+    assert_eq!(released["hits"], json!([]));
+    // The same collision does not happen again on restore.
+    q["debris"] = released["debris"].clone();
+    assert_eq!(run(&q)["debris"], released["debris"]);
+}
+
+#[test]
+fn moving_debris_changes_air_loads_without_querying_another_stations_landing_mesh() {
+    use crate::harm;
+    let mut q = request(&[], 160., 0.2);
+    for name in ["lost", "rocks", "trunks", "structures"] {
+        q.as_object_mut().unwrap().remove(name);
+    }
+    let mut levels = [harm::Level::default(); 4];
+    levels[2].away = 1;
+    levels[3].away = 1;
+    q["wear"] = json!(levels);
+    q["release"] = json!(true);
+    let run = |q: &Value| -> Value {
+        let r = crate::debris::debris(&q.to_string()).unwrap();
+        serde_json::from_str(&r).unwrap()
+    };
+    q["debris"] = run(&q)["debris"].clone();
+    q["release"] = json!(false);
+    let p = Vec3::x() * -(6_371_000. + 4000.);
+    let speed = -Vec3::x() * 160. + crate::pull::Pull::OLDER.turn().cross(&p);
+    q["debris"][0]["at_m"] = json!(p);
+    q["debris"][0]["velocity_m_s"] = json!(speed);
+    let with_air = run(&q);
+    q.as_object_mut().unwrap().remove("world");
+    let vacuum = run(&q);
+    let radial = |r: &Value| r["debris"][0]["velocity_m_s"][0].as_f64().unwrap();
+    assert!(radial(&with_air) > radial(&vacuum) + 0.5, "{with_air}");
+}

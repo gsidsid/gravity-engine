@@ -442,6 +442,87 @@ fn structures(
     Ok(None)
 }
 
+impl World {
+    /// Detached bodies can remain over a different station. Only the local
+    /// chart owns its landing mesh and building coordinates.
+    pub(crate) fn surveyed(&self, at: Vec3, time: f64, margin_m: f64) -> bool {
+        let def = self.planet.definition();
+        let local = self.in_chart(rotate(at, -time * def.spin_rad_s));
+        let edge = super::CELL_M * f64::from(self.key.extent());
+        local.x > margin_m
+            && local.y.abs().max(local.z.abs()) * def.radius_m < local.x * (edge - margin_m)
+    }
+
+    /// Off-chart debris still falls to the rotating planet. No distant
+    /// station or city is generated as a side effect of a trajectory.
+    pub(crate) fn debris_floor(
+        &self,
+        at: Vec3,
+        time: f64,
+        crown: f64,
+    ) -> Result<super::Ground, String> {
+        if self.surveyed(at, time, 0.) {
+            return self.support_floor(at, time, crown);
+        }
+        let normal = at.normalize();
+        let local = rotate(normal, -time * self.planet.definition().spin_rad_s);
+        let floor = self.planet.surface(local)?.height_m;
+        let water = self.key.sea_level_m().filter(|level| *level > floor);
+        Ok(super::Ground {
+            height: water.unwrap_or(floor),
+            normal,
+            offset: [0.; 2],
+            water: water.is_some(),
+            obstruction: false,
+            speed: 0.,
+        })
+    }
+
+    /// Same surveyed volumes and portals as the crewed craft, returning
+    /// the contact point and normal in the body's inertial frame.
+    pub(crate) fn debris_walls(
+        &self,
+        parts: &[Part],
+        path: &Path,
+        time: f64,
+        dt: f64,
+        reach: f64,
+    ) -> Result<Option<strike::Touch>, String> {
+        let start = path.from.translation.vector;
+        let end = path.to.translation.vector;
+        let top = self.planet.definition().radius_m + self.facilities.peak() + reach;
+        if !self.key.port
+            || start.norm().min(end.norm()) > top
+            || !self.surveyed(start, time, 0.) && !self.surveyed(end, time + dt, 0.)
+        {
+            return Ok(None);
+        }
+        let chart = Chart::new(self, start, time);
+        let spin = Vec3::z() * chart.spin;
+        let turn = |later| chart.turn * Rotation::from_scaled_axis(-spin * later);
+        let leg = Path {
+            from: Isometry::from_parts(
+                chart.place(start, 0.).into(),
+                chart.turn * path.from.rotation,
+            ),
+            to: Isometry::from_parts(chart.place(end, dt).into(), turn(dt) * path.to.rotation),
+            velocity: [
+                chart.turn * (path.velocity[0] - spin.cross(&start)),
+                turn(dt) * (path.velocity[1] - spin.cross(&end)),
+            ],
+            spin: chart.turn * (path.spin - spin),
+        };
+        let Some(mut hit) = structures(self, parts, &leg, &mut vec![])? else {
+            return Ok(None);
+        };
+        let back = turn(dt * hit.fraction).inverse();
+        let arm = hit.point.coords - leg.at(hit.fraction).translation.vector;
+        hit.point = Point::from(path.at(hit.fraction).translation.vector + back * arm);
+        hit.normal = back * hit.normal;
+        Ok(Some(hit))
+    }
+}
+
 /// Limit the whole impulse, including tangential drag. Scaling the impulse
 /// by f removes energy f * (work + k) - f² * k, where k is the kinetic
 /// energy of the velocity change. Use the smaller root, avoiding subtraction

@@ -1,0 +1,435 @@
+//! Swept dynamic and fixed contacts. A cast is valid only until the
+//! earliest impulse. Recast the remaining time from the changed poses.
+use super::*;
+use strike::Touch;
+
+const BOUNCE: f64 = 0.08;
+
+#[derive(Clone, Copy)]
+struct Event {
+    a: usize,
+    b: Option<usize>,
+    hit: Touch,
+    /// For a floor, wave or building. Otherwise evaluated at the hit.
+    surface_m_s: Vec3,
+    water: bool,
+}
+impl Event {
+    fn sooner(self, best: &mut Option<Self>) {
+        if best.is_none_or(|e| self.hit.fraction < e.hit.fraction) {
+            *best = Some(self);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Arm {
+    r: Vec3,
+    inv_kg: f64,
+    inv_inertia: Matrix3<f64>,
+}
+impl Arm {
+    fn delta(self, j: Vec3) -> (Vec3, Vec3) {
+        (j * self.inv_kg, self.inv_inertia * self.r.cross(&j))
+    }
+    fn speed(self, j: Vec3) -> Vec3 {
+        let (linear, angular) = self.delta(j);
+        linear + angular.cross(&self.r)
+    }
+}
+
+impl Leg {
+    fn trim(&mut self, f: f64) {
+        self.path.from = self.path.at(f);
+        self.path.velocity[0] = self.path.velocity(f);
+    }
+    fn velocity(&self, point: Point) -> Vec3 {
+        self.path.velocity[0]
+            + self
+                .path
+                .spin
+                .cross(&(point.coords - self.path.from.translation.vector))
+    }
+    fn arm(&self, point: Point) -> Arm {
+        let r = self.path.from.rotation.to_rotation_matrix();
+        Arm {
+            r: point.coords - self.path.from.translation.vector,
+            inv_kg: self.inverse_kg,
+            inv_inertia: r * self.inverse_inertia * r.inverse(),
+        }
+    }
+    fn push(&mut self, (dv, dw): (Vec3, Vec3), shift: Vec3, dt: f64) {
+        self.path.from.translation.vector += shift;
+        self.path.velocity[0] += dv;
+        self.path.to.translation.vector += dv * dt + shift;
+        self.path.velocity[1] += dv;
+        self.path.spin += dw;
+        self.path.to.rotation = Rotation::from_scaled_axis(dw * dt) * self.path.to.rotation;
+        self.spin_end += dw;
+        self.resting = false;
+    }
+}
+
+/// Full two-body effective mass at the contact point. First remove
+/// normal motion, then oppose the remaining slip within the friction
+/// cone. Work is measured in the relative frame, including both spins.
+fn transfer(
+    a: Arm,
+    b: Option<Arm>,
+    relative: Vec3,
+    normal: Vec3,
+    bounce: f64,
+    cap: Option<f64>,
+) -> (Vec3, f64) {
+    let change = |j: Vec3| a.speed(j) + b.map_or(Vec3::zeros(), |arm| arm.speed(j));
+    let impulse = |axis: Vec3, speed: f64| speed / axis.dot(&change(axis));
+    let push = impulse(normal, (-relative.dot(&normal)).max(0.) * (1. + bounce));
+    let mut j = normal * push;
+    let moving = relative + change(j);
+    let slip = moving - normal * moving.dot(&normal);
+    if let Some(tangent) = slip.try_normalize(1e-8) {
+        j -= tangent * impulse(tangent, slip.norm()).min(FRICTION * push);
+    }
+    let work = -relative.dot(&j);
+    let kinetic = 0.5 * j.dot(&change(j));
+    let lost = (work - kinetic).max(0.);
+    if let Some(cap) = cap
+        && lost > cap
+    {
+        // Only this much work can cross a failing joint. The rest stays
+        // in relative motion, with equal and opposite changes to momentum.
+        let scale = 2. * cap / (work + (work * work - 4. * kinetic * cap).max(0.).sqrt());
+        return (j * scale, cap);
+    }
+    (j, lost)
+}
+
+fn close(a: &Path, b: &Path, radius: f64) -> bool {
+    let start = a.from.translation.vector - b.from.translation.vector;
+    let step = a.to.translation.vector - b.to.translation.vector - start;
+    let t = (-start.dot(&step) / step.norm_squared().max(1e-16)).clamp(0., 1.);
+    (start + step * t).norm_squared() <= (radius + GAP_M).powi(2)
+}
+
+/// The entire group must first clear its parent. The convex proxies
+/// for adjacent parts can overlap near a root. Charging that overlap
+/// against another nearby panel would count the same blow twice.
+fn pair(
+    a: (&[Part], &Path),
+    b: (&[Part], &Path),
+    armed: &mut bool,
+) -> Result<Option<Touch>, String> {
+    if !*armed {
+        if !strike::separated((a.0, &a.1.from), (b.0, &b.1.from), GAP_M)? {
+            return Ok(None);
+        }
+        *armed = true;
+    }
+    strike::encounter(a, b)
+}
+
+impl Ship {
+    /// Follow the actual accepted endpoints. On long coasts recover the
+    /// intervening orbital arc instead of cutting through it on a chord.
+    fn leg(&self, scene: &Scene, dt: f64, left: f64) -> Result<Leg, String> {
+        let mut path = self.path;
+        if dt < left {
+            let f = dt / left;
+            path.to = self.path.at(f);
+            path.velocity[1] = self.path.velocity(f);
+            if left > 0.5 {
+                let p = path.from.translation.vector;
+                let v = path.velocity[0];
+                let coast = |s| gravity_dynamics::coast(scene.pull.mu, p.into(), v.into(), s);
+                let (end, last) = coast(left)?;
+                let (at, velocity) = coast(dt)?;
+                path.to.translation.vector =
+                    Vec3::from(at) + (self.path.to.translation.vector - Vec3::from(end)) * f * f;
+                path.velocity[1] =
+                    Vec3::from(velocity) + (self.path.velocity[1] - Vec3::from(last)) * f;
+            }
+        }
+        Ok(Leg {
+            path,
+            spin_end: path.spin,
+            inverse_kg: 1. / scene.q.mass_kg,
+            inverse_inertia: Matrix3::identity() / scene.q.inertia_kg_m2,
+            resting: false,
+            supported: false,
+        })
+    }
+}
+
+impl Scene<'_> {
+    fn first(
+        &self,
+        ship: Option<&Ship>,
+        groups: &mut [Group],
+        legs: &[Leg],
+        time: f64,
+        dt: f64,
+        done: &[u64],
+    ) -> Result<Option<Event>, String> {
+        let mut best = None;
+        let n = groups.len();
+        for i in 0..n {
+            let (before, tail) = groups.split_at_mut(i);
+            let group = &mut tail[0];
+            let leg = &legs[i];
+            let path = &leg.path;
+            let radius = group.shape.radius;
+            let b = (group.shape.parts.as_slice(), path);
+            if let Some(ship) = ship
+                && done[i] & (1 << n) == 0
+            {
+                let a = (ship.parts.as_slice(), &legs[n].path);
+                if !close(a.1, path, ship.radius + radius) {
+                    group.row.armed = true;
+                } else if let Some(hit) = pair(a, b, &mut group.row.armed)? {
+                    Event {
+                        a: n,
+                        b: Some(i),
+                        hit,
+                        surface_m_s: Vec3::zeros(),
+                        water: false,
+                    }
+                    .sooner(&mut best);
+                }
+            }
+            for (j, other) in before.iter().enumerate() {
+                if done[i] & (1 << j) != 0
+                    || leg.resting && legs[j].resting
+                    || !close(&legs[j].path, path, other.shape.radius + radius)
+                {
+                    continue;
+                }
+                let mut clear = group.row.armed && other.row.armed;
+                if let Some(hit) = pair((&other.shape.parts, &legs[j].path), b, &mut clear)? {
+                    Event {
+                        a: j,
+                        b: Some(i),
+                        hit,
+                        surface_m_s: Vec3::zeros(),
+                        water: false,
+                    }
+                    .sooner(&mut best);
+                }
+            }
+            if leg.resting || done[i] & (1 << i) != 0 {
+                continue;
+            }
+            if let Some(w) = &self.world {
+                let start = path.from.translation.vector;
+                let reach = (path.to.translation.vector - start).norm() + radius;
+                if w.clear_segment(start, time, dt, reach) {
+                    continue;
+                }
+                if let Some(hit) = w.debris_walls(b.0, path, time, dt, radius)? {
+                    let surface_m_s = self.pull.turn().cross(&hit.point.coords);
+                    Event {
+                        a: i,
+                        b: None,
+                        hit,
+                        surface_m_s,
+                        water: false,
+                    }
+                    .sooner(&mut best);
+                }
+            }
+            if let Some((hit, surface_m_s, water)) = self.floor(group, path, time, dt)? {
+                Event {
+                    a: i,
+                    b: None,
+                    hit,
+                    surface_m_s,
+                    water,
+                }
+                .sooner(&mut best);
+            }
+        }
+        Ok(best)
+    }
+
+    fn respond(
+        &self,
+        ship: Option<&mut Ship>,
+        groups: &[Group],
+        legs: &mut [Leg],
+        event: Event,
+        elapsed: f64,
+        left: f64,
+    ) {
+        let Event {
+            a,
+            b,
+            hit: t,
+            surface_m_s,
+            water,
+        } = event;
+        let n = groups.len();
+        let arm = legs[a].arm(t.point);
+        let other = b.map(|i| legs[i].arm(t.point));
+        let relative =
+            legs[a].velocity(t.point) - b.map_or(surface_m_s, |i| legs[i].velocity(t.point));
+        let body = legs[a].path.from.rotation.inverse();
+        let normal = body * t.normal;
+        let ship = ship.filter(|_| a == n);
+        let cap = ship.as_ref().and_then(|s| s.joints.limit(t.part, normal));
+        let bounce = if water || t.speed_m_s < 2. {
+            0.
+        } else {
+            BOUNCE
+        };
+        let (impulse, lost) = transfer(arm, other, relative, t.normal, bounce, cap);
+        let (dv, dw) = arm.delta(impulse);
+        let shift = if b.is_some() {
+            Vec3::zeros()
+        } else {
+            t.normal * t.depth_m.min(0.3)
+        };
+        legs[a].push((dv, dw), shift, left);
+        if let (Some(i), Some(other)) = (b, other) {
+            legs[i].push(other.delta(-impulse), Vec3::zeros(), left);
+        } else {
+            let up = t.point.coords.normalize();
+            if t.normal.dot(&up) > 0.75 {
+                legs[a].supported = true;
+            }
+        }
+        if let Some(ship) = ship {
+            let rest = (self.q.step_s - elapsed).max(0.);
+            let hit = Hit {
+                fraction: (elapsed / self.q.step_s).clamp(0., 1.),
+                part: t.part,
+                at_m: body * arm.r,
+                normal,
+                speed_m_s: t.speed_m_s,
+                energy_j: lost,
+                width_m: groups[b.unwrap()]
+                    .shape
+                    .parts
+                    .iter()
+                    .find(|p| p.id == t.obstacle)
+                    .map_or(0.1, |p| p.shape.compute_local_aabb().extents().min()),
+                kind: "debris",
+            };
+            ship.joints.apply(&hit, &mut ship.parts);
+            ship.hits.push(hit);
+            ship.path.to.translation.vector += dv * rest;
+            ship.path.velocity[1] += dv;
+            ship.path.spin += dw;
+            ship.path.to.rotation = Rotation::from_scaled_axis(dw * rest) * ship.path.to.rotation;
+        }
+    }
+
+    pub(super) fn advance(
+        &self,
+        mut ship: Option<&mut Ship>,
+        groups: &mut [Group],
+        mut elapsed: f64,
+    ) -> Result<(), String> {
+        let n = groups.len();
+        let mut legs = Vec::with_capacity(n + 1);
+        let mut done = vec![0u64; n];
+        while elapsed < self.q.step_s {
+            let time = self.q.time_s + elapsed;
+            let left = self.q.step_s - elapsed;
+            let mut limit = left;
+            // Full orbital coasts for remote bodies. Near a possible
+            // contact, resolve the intervening curvature and tumbling.
+            for (i, g) in groups.iter().enumerate() {
+                let r = &g.row;
+                let mut near = false;
+                if let Some(s) = &ship {
+                    let distance = (s.path.from.translation.vector - r.at_m).norm();
+                    near = distance
+                        <= s.radius
+                            + g.shape.radius
+                            + 1.
+                            + (s.path.velocity[0] - r.velocity_m_s).norm() * left;
+                }
+                if !near {
+                    near = groups[..i].iter().any(|other| {
+                        let d = &other.row;
+                        !(d.resting && r.resting)
+                            && (d.at_m - r.at_m).norm()
+                                <= g.shape.radius
+                                    + other.shape.radius
+                                    + 1.
+                                    + (d.velocity_m_s - r.velocity_m_s).norm() * left
+                    });
+                }
+                let force = !r.resting
+                    && (r.powered()
+                        || self.world.is_some() && r.at_m.norm() - self.pull.r < 120_000.);
+                if near || force {
+                    limit = limit
+                        .min(0.4 / r.spin_rad_s.norm().max(0.01))
+                        .min(if force { 0.025 } else { 1. });
+                }
+            }
+            let dt = limit.max(self.q.step_s / 128.).min(left);
+            legs.clear();
+            for g in groups.iter_mut() {
+                legs.push(self.predict(g, time, dt)?);
+            }
+            if let Some(s) = &ship {
+                legs.push(s.leg(self, dt, left)?);
+            }
+            let mut remaining = dt;
+            done.fill(0);
+            // One impulse per pair per short leg, an explicit cap even
+            // when many adjacent parts separate at the same instant.
+            for _ in 0..(n * 3).min(24) {
+                let Some(event) = self.first(
+                    ship.as_deref(),
+                    groups,
+                    &legs,
+                    time + dt - remaining,
+                    remaining,
+                    &done,
+                )?
+                else {
+                    break;
+                };
+                let fraction = event.hit.fraction;
+                for leg in &mut legs {
+                    leg.trim(fraction);
+                }
+                remaining *= 1. - fraction;
+                self.respond(
+                    ship.as_deref_mut(),
+                    groups,
+                    &mut legs,
+                    event,
+                    elapsed + dt - remaining,
+                    remaining,
+                );
+                let i = event.a;
+                let j = event.b.unwrap_or(i);
+                if i < n {
+                    done[i] |= 1 << j;
+                }
+                if j < n {
+                    done[j] |= 1 << i;
+                }
+                if remaining < 1e-10 {
+                    break;
+                }
+            }
+            for (g, leg) in groups.iter_mut().zip(&legs) {
+                self.finish(g, leg, time + dt, dt)?;
+            }
+            if let Some(s) = &mut ship {
+                s.path.from = legs[n].path.to;
+                s.path.velocity[0] = legs[n].path.velocity[1];
+            }
+            elapsed = if dt == left {
+                self.q.step_s
+            } else {
+                elapsed + dt
+            };
+        }
+        Ok(())
+    }
+}
