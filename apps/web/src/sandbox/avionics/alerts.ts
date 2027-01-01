@@ -3,11 +3,13 @@ import { equipment } from './vehicle.ts'
 import { clearance, fuelFraction } from './telemetry.ts'
 import { body, clamp, dot, surfaceVelocity, unit } from '../simulation/frames.ts'
 import { runwayFlight } from '../simulation/rollout.ts'
+import { damageWarning } from './damage.ts'
 
 // Severity changes have their own identity. Silencing a low fuel chime
 // cannot silence a subsequent critical fuel or pull-up warning.
 const messages = {
   terrain: 'Pull up',
+  damage: 'Airframe damage',
   dry: 'Fuel exhausted',
   critical: 'Fuel critical',
   trim: 'RCS depleted',
@@ -117,6 +119,12 @@ export function flightMonitor(policy = standardAlerts) {
 
     if (ratio <= 0) add('dry', true)
     else if (ratio <= limit('critical', policy.critical)) add('critical', true)
+    const damage = t.setup.vehicle==='kestrel' && damageWarning(t.hardware)
+    if (damage) {
+      // A second lost engine must rearm a previously silenced warning.
+      const acknowledged = !!active.find(w=>w.code==='damage' && w.title===damage.title)?.acknowledged
+      next.push({code:'damage',...damage,acknowledged,quiet:false})
+    }
     if (t.pose.rcs_kg <= 0) add('trim')
     if (advice) add(advice, false, advice === 'sea')
     if (air && !sea && h < limit('gear', policy.gearM) && fit.gear && gear < 1 && !t.systems?.switches.down)
@@ -131,7 +139,7 @@ export function flightMonitor(policy = standardAlerts) {
       add('low', false, gear === 1 && air.vertical_m_s >= -3 && air.horizontal_m_s < fit.contact.maxSpeedMps)
     }
     const same = next.length === active.length && next.every((v, i) =>
-      v.code === active[i].code && v.quiet === active[i].quiet)
+      v.code === active[i].code && v.quiet === active[i].quiet && v.title === active[i].title)
     if (!same) active = next
     return active
   }

@@ -1,4 +1,5 @@
 import { telemetry } from '../avionics/telemetry'
+import { damageReport } from '../avionics/damage'
 import { useLayoutEffect, useRef, type PointerEvent } from 'react'
 import { ChevronDown, ChevronUp, SlidersHorizontal, X } from 'lucide-react'
 import type { LandingPart } from '../undercarriage'
@@ -60,7 +61,9 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
   const {gear,lift,clearanceM,trimKg}=telemetry(t)
   const s=state.switches,inAir=clearanceM!==undefined
   const active=state.active&&!stopped, envelope=flightEnvelope(t)
-  const fault=state.limited||!t.craft.state.fuel_kg&&active||trimKg<=0||bank.brake.lamp==='wait'&&!override
+  const damaged=t.setup.vehicle==='kestrel'&&t.hardware?.parts?.some(p=>p.away||p.damage>=.005)
+  const report=damaged&&open&&damageReport(t.hardware)
+  const fault=damaged||state.limited||!t.craft.state.fuel_kg&&active||trimKg<=0||bank.brake.lamp==='wait'&&!override
   const prompt=t.air?.ditching?'AFLOAT':stopped?'PARKED':t.air?.rollout?'RUNWAY':state.limited?'LIFT LIMIT':trimKg<=0?'RCS DEPLETED':!s.rcs?'RCS OFF':
     override?'AUTO':active?(s.hold?'ALT HOLD':'FLIGHT'):inAir?'MANUAL':'ORBIT'
   const primary=target?.part==='gear'?'down':target?.part==='lights'?'lights':target?.part==='lift'?'hold':undefined
@@ -93,7 +96,7 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
     <button type="button" className="flight-systems-button" title={'Flight systems · '+prompt+' · '+envelope}  data-caution={fault} aria-label="Flight systems"
        aria-expanded={!!open} onClick={()=>setOpen(open?undefined:true)}>
        <SlidersHorizontal size={14}/>
-       <span>{prompt}</span>
+       <span>{damaged?'DAMAGE':prompt}</span>
        {active&&<span className="strip-meter">{pretty(lift*100)}%</span>}
        {latched&&<span className="engine-latched">BURN</span>}
     </button>
@@ -101,6 +104,11 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
     {open&&<div className="flight-switchboard" role="group" aria-label="Flight controls" ref={section} data-part={target?.part}>
       <header><strong>{target?partName[target.part]:'Flight systems'}</strong>
         <button aria-label="Close flight systems" onClick={close}><X size={16}/></button></header>
+      {report&&<section className="airframe-report" aria-label="Damage report">
+        <div><strong>Main thrust {report.main}%</strong><strong>RCS jets {report.jets}/{report.total}</strong></div>
+        {report.items.map(part=><div key={part.label} data-lost={part.lost}>
+          <span>{part.label}</span><b>{part.value}</b></div>)}
+      </section>}
       {primary&&row(primary)}
       <div className="flight-select" role="group" aria-label="Atmospheric flight mode">
         <span>Flight mode {keyboard('J')}</span>

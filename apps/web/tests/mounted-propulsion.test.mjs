@@ -10,6 +10,8 @@ import { airframeOf } from '../src/sandbox/simulation/airModel.ts'
 import { mag, sub, dot, body, zero } from '../src/sandbox/simulation/frames.ts'
 import { dryOf, PODS, preset, saveFrame, validSave, canDepart } from '../src/sandbox/simulation/schema.ts'
 import { installation, powered, valvePowers, wrench, kestrel, separation } from '../src/sandbox/simulation/installation.ts'
+import { damageReport } from '../src/sandbox/avionics/damage.ts'
+import { flightMonitor } from '../src/sandbox/avionics/alerts.ts'
 
 initSync({module:readFileSync(new URL('../src/pkg/gravity_bg.wasm',import.meta.url))})
 let answer
@@ -42,6 +44,27 @@ function harm(part,energy_j,prior,step_s=0){
 const fire=(dt,axes=zero,throttle=1,assist=false)=>request({kind:'pilot',dt,axes,throttle,assist,samples:false})
 const reset=()=>request({kind:'reset',setup:{...preset('station'),vehicle:'kestrel'}})
 const restore=t=>request({kind:'restore',save:saveFrame(t)})
+
+test('the flight deck distinguishes newly lost hardware from a silenced earlier strike',async()=>{
+  const t=await reset(),monitor=flightMonitor()
+  const warning=h=>monitor.sample({...t,hardware:h}).find(a=>a.code==='damage')
+  assert.equal(warning(t.hardware),undefined)
+  const left=harm(17,1e7)
+  const a=warning(left)
+  assert.match(a.title,/Left wing.*Left engine lost/)
+  assert.ok(a.urgent)
+  monitor.silence()
+  assert.equal(warning(left).acknowledged,true)
+  const both=harm(18,1e7,left)
+  const b=warning(both)
+  assert.match(b.title,/Both wings.*Outer engines lost/)
+  assert.equal(b.acknowledged,false)
+  const report=damageReport(both)
+  assert.equal(report.main,16)
+  assert.equal(report.jets,kestrel.attitude.filter(m=>!both.parts[m.part].away).length)
+  assert.equal(report.items.find(p=>p.label==='Both rudders')?.lost,true)
+  assert.ok(!report.items.some(p=>p.label==='Centre engine'))
+})
 
 test('arbitrary mount position controls both translation and moment about the actual mass centre',()=>{
   const nozzle={part:1,at_m:[0,2,0],force_n:[150,0,0],exhaust_m_s:300}
