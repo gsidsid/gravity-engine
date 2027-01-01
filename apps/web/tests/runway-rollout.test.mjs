@@ -1,0 +1,185 @@
+// Node 24, release WASM and real flight worker. No generated road packages
+// or browser fixtures required. Use the same controls as the two launchers.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { after, test } from 'node:test'
+import { initSync } from '../src/pkg/gravity.js'
+import { flightMonitor } from '../src/sandbox/avionics/alerts.ts'
+import { runwayEnd, runwayMark, thresholdFinal, thresholdStart } from '../src/sandbox/flightdeck/runway.ts'
+import { body, dot, local } from '../src/sandbox/simulation/frames.ts'
+import { ports } from '../src/sandbox/simulation/home.ts'
+import { flightAddress, launchParameters } from '../src/sandbox/simulation/launch.ts'
+import { runway, runwayStart, validRollout, wheelPose } from '../src/sandbox/simulation/rollout.ts'
+import { canDepart, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
+
+initSync({module:readFileSync(new URL('../src/pkg/gravity_bg.wasm',import.meta.url))})
+const previous = globalThis.self, replies=[]
+const worker = globalThis.self = {postMessage({kind,tick,message}) {
+  if (kind!=='landing') replies.push(structuredClone({kind,tick,message}))
+}}
+after(()=>{
+  if (previous===undefined) delete globalThis.self
+  else globalThis.self=previous
+})
+await import('../src/sandbox/simulation/flight.worker.ts')
+
+async function request(data, expected='tick') {
+  await worker.onmessage({data:structuredClone(data)})
+  assert.equal(replies.length,1)
+  const {kind,tick,message}=replies.pop()
+  assert.equal(kind,expected,message)
+  if (kind==='error') return message
+  assert.equal(tick.craft.state.time_s,tick.station.state.time_s)
+  assert.ok(validSave(saveFrame(tick)))
+  return tick
+}
+const fly=(dt,throttle=0,axes=[0,0,0],instruments={})=>
+  request({kind:'pilot',dt,throttle,axes,instruments,assist:true,samples:false})
+const restore=t=>request({kind:'restore',save:saveFrame(t)})
+const near=(measured,wanted,tolerance=1e-6)=>
+  assert.ok(Math.abs(measured-wanted)<tolerance,measured+' expected near '+wanted)
+const query=({place,start,height,heading})=>
+  '?start='+start+'&at='+place.map(v=>v/1e6).join(',')+','+height+'&heading='+heading+'&time=09:00&weather=0'
+
+function checkRunway() {
+  const monitor=flightMonitor()
+  return t=>assert.deepEqual(monitor.sample(t).map(w=>w.code).filter(c=>['terrain','low','gear'].includes(c)),
+    [],'runway warning at '+t.craft.state.time_s)
+}
+
+async function lineUp(port,south,final) {
+  const where=(final?thresholdFinal:thresholdStart)(port.layout,port.place,south)
+  const launch=launchParameters(query(where),'kestrel')
+  assert.equal(launch.problem,undefined)
+  const setup=launch.setup
+  assert.equal(setup.stand,undefined)
+  assert.deepEqual(setup.place,port.place)
+  assert.deepEqual(setup.startPlace,where.place)
+  const copied=flightAddress('https://example.org/sandbox.html',setup)
+  assert.deepEqual(launchParameters(copied.search,'kestrel').setup,setup)
+  const t=await request({kind:'reset',setup})
+  const [x,z]=t.air.environment.offset_m
+  near(x,0)
+  near(z,(south?-1:1)*(runway(port.layout).threshold+(final?40:-40)),.01)
+  near(t.craft.altitude_m,final?196:184.1,.001)
+  near(dot(body(t.pose).nose,local(t.craft.state.position_m).north),south?-1:1)
+  assert.equal(t.air.landed,!final)
+  assert.equal(t.systems.switches.brake,!final)
+  assert.equal(t.systems.gear,1)
+  return t
+}
+
+for (const port of ports) for (const south of [true,false]) {
+  const number=runwayEnd(port.layout,south)
+  test(port.name+' RWY '+number+' short final, wheel braking and complete stop',async()=>{
+    let t=await lineUp(port,south,true)
+    const clear=checkRunway()
+    clear(t)
+    near(t.air.horizontal_m_s,92)
+    near(t.air.vertical_m_s,-3)
+    for (let i=0;i<32 && !t.air.rollout;++i) {
+      t=await fly(.25,0,[0,0,0],{vertical:-1})
+      assert.ok(!t.air.crashed && !t.hardware.failed && !t.air.landed)
+      clear(t)
+    }
+    assert.ok(validRollout(t.air.rollout))
+    assert.ok(t.air.rollout.speed_m_s>55 && t.air.rollout.speed_m_s<75)
+    assert.equal(t.air.rollout.braking,false)
+    assert.match(runwayMark(t.air,t.setup),new RegExp('RWY '+number+' · ROLLING'))
+    const down=t
+    const coast=await fly(.5)
+    clear(coast)
+    const blocked=structuredClone(coast)
+    blocked.air.environment.obstruction=true
+    assert.equal(flightMonitor().sample(blocked)[0]?.code,'terrain')
+    const replay=await restore(down)
+    assert.deepEqual(replay.craft.state,down.craft.state)
+    assert.deepEqual(replay.air.rollout,down.air.rollout)
+    assert.deepEqual((await fly(.5)).craft.state,coast.craft.state)
+    const settings={...coast.systems.switches,brake:true}
+    t=await fly(1.5,0,[0,0,0],{settings})
+    clear(t)
+    assert.ok(t.air.rollout.braking)
+    assert.match(runwayMark(t.air,t.setup),/BRAKING/)
+    assert.ok(t.air.rollout.speed_m_s < coast.air.rollout.speed_m_s-5)
+    for (let i=0;i<10&&!t.air.landed;++i) {
+      t=await fly(1.5)
+      clear(t)
+    }
+    assert.ok(canDepart(t))
+    assert.equal(t.air.rollout,undefined)
+    assert.ok(t.air.environment.speed_m_s<.01)
+    assert.equal(t.craft.state.fuel_kg,down.craft.state.fuel_kg)
+    assert.equal(t.pose.rcs_kg,down.pose.rcs_kg)
+    assert.equal(t.systems.lift,0)
+    assert.ok(Math.abs(t.air.environment.offset_m[1])<runway(port.layout).threshold)
+    assert.deepEqual((await restore(t)).craft.state,t.craft.state)
+  })
+  test(port.name+' RWY '+number+' brake interlock, rolling takeoff and sustained rotation',async()=>{
+    const parked=await lineUp(port,south,false)
+    const clear=checkRunway()
+    clear(parked)
+    assert.equal(runwayStart(parked,1),undefined)
+    assert.deepEqual((await fly(.1,1)).craft.state,parked.craft.state)
+    const settings={...parked.systems.switches,brake:false}
+    assert.ok(runwayStart(parked,1,false))
+    let t=south?await fly(.18,1,[0,0,0],{settings}):
+      await request({kind:'depart',roll:{throttle:1,settings}})
+    assert.ok(t.air.rollout.speed_m_s>0)
+    clear(t)
+    const bad=saveFrame(t)
+    bad.air=structuredClone(bad.air)
+    bad.air.rollout.stroke_m=2
+    assert.equal(validSave(bad),false)
+    assert.match(await request({kind:'restore',save:bad},'error'),/checkpoint/)
+    t=await restore(t)
+    t=await fly(2,1)
+    assert.ok(t.air.rollout.speed_m_s>20 && t.air.rollout.speed_m_s<50)
+    assert.ok(t.craft.state.fuel_kg<parked.craft.state.fuel_kg)
+    assert.equal(t.pose.rcs_kg,parked.pose.rcs_kg)
+    assert.equal(t.actuators.ventral,0)
+    const steering=wheelPose(t.pose,t.craft.state,t.air.rollout,[0,1,0],.01)
+    assert.ok(steering.omega_rad_s[1]>0 && steering.omega_rad_s[1]*t.air.rollout.speed_m_s<4.5)
+    const rolling=t
+    for (let i=0;i<28 && t.craft.altitude_m<194;++i) {
+      t=await fly(.42,1,[0,0,t.air.horizontal_m_s>65?1:0])
+      clear(t)
+      assert.ok(!t.air.landed && !t.air.crashed && !t.hardware.failed)
+    }
+    assert.equal(t.air.rollout,undefined)
+    assert.ok(t.craft.altitude_m>194 && t.air.vertical_m_s>2)
+    await restore(rolling)
+    const turn=await fly(.8,1,[0,.75,0])
+    assert.ok(turn.air.rollout && !turn.air.crashed && !turn.hardware.failed)
+    assert.ok(Math.abs(turn.air.environment.offset_m[0]-rolling.air.environment.offset_m[0])>.25)
+    assert.equal(turn.pose.rcs_kg,rolling.pose.rcs_kg)
+  })
+}
+
+test('an unsafe descent, short landing, lateral departure, raised gear or obstacle still warns',async()=>{
+  const final=await lineUp(ports[0],true,true)
+  const danger=adjust=>{
+    const t=structuredClone(final)
+    t.craft.altitude_m=188
+    adjust(t)
+    return flightMonitor().sample(t).map(w=>w.code)
+  }
+  assert.deepEqual(danger(()=>{}),[])
+  assert.ok(danger(t=>{t.air.vertical_m_s=-7}).includes('terrain'))
+  assert.ok(danger(t=>{t.craft.altitude_m=184.3}).includes('terrain'))
+  assert.ok(danger(t=>{t.air.environment.offset_m[0]=42}).includes('terrain'))
+  assert.ok(danger(t=>{t.air.environment.obstruction=true}).includes('terrain'))
+  assert.ok(danger(t=>{t.air.ground_m=182}).includes('terrain'))
+  assert.ok(danger(t=>{t.systems.gear=0;t.systems.switches.down=false}).includes('gear'))
+})
+
+test('the quick links use the stencilled designators and reject an arbitrary short final',()=>{
+  const copper=ports.find(p=>p.layout==='badlands')
+  assert.equal(runwayEnd('badlands',true),'17')
+  assert.equal(runwayEnd('badlands',false),'35')
+  assert.equal(runwayEnd('ice',true),'18')
+  assert.equal(runwayEnd('alpine',false),'36')
+  const final=thresholdFinal(copper.layout,copper.place,true)
+  assert.ok(launchParameters(query({...final,place:copper.place}),'kestrel').problem)
+  assert.ok(launchParameters(query({...final,heading:0}),'kestrel').problem)
+})

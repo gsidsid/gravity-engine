@@ -1,4 +1,6 @@
 import type { Triple } from './airflow'
+import { runway } from '../simulation/rollout.ts'
+import type { Theme } from '../simulation/worlds.ts'
 
 /** What covers the ground at one place, and how it answers to moving air. */
 export type Ground = {
@@ -35,9 +37,11 @@ const beds: Record<string, Ground> = {
 
 // Runway, taxiways and pads, as in port/weathering. Kept clean, so only what
 // has blown in since then is loose.
-export function paved(east: number, south: number) {
+export function paved(east: number, south: number, theme: Theme = 'alpine') {
   const x = Math.abs(east), z = Math.abs(south)
-  return (x < 40 && z < 780) || Math.hypot(x, z) < 45 || (x < 135 && Math.min(Math.abs(z - 218), Math.abs(z - 105), z) < 11) ||
+  const {edge,overrun}=runway(theme)
+  if (x<=edge && z<=overrun) return 'runway'
+  return Math.hypot(x, z) < 45 || (x < 135 && Math.min(Math.abs(z - 218), Math.abs(z - 105), z) < 11) ||
     (Math.abs(x - 95) < 11 && z < 1048) || (Math.abs(z - 927) < 15 && x < 135)
 }
 
@@ -65,10 +69,13 @@ function settled({ bare: k, tone }: Soil): Ground {
 }
 
 /** `sea` is true over open water, `deep` the settled snow in metres. */
-export function lay(theme: string, { sea = false, deck = false, deep = 0, wet = 0, soil }: { sea?: boolean, deck?: boolean, deep?: number, wet?: number, soil?: Soil }): Ground {
+export function lay(theme: string, { sea = false, deck = false, deep = 0, wet = 0, soil }: { sea?: boolean, deck?: boolean | 'runway', deep?: number, wet?: number, soil?: Soil }): Ground {
   if (sea) return water
   // A film of water flies as mist, and the soil under it stays put.
   if (deep <= 0.02 && wet > 0.5) return deck ? puddled : drenched
+  // Swept strips have no loose soil to feed the wake. Keep spray,
+  // accumulated snow and the wind-blown dust beside the pavement.
+  if (deck === 'runway' && deep <= 0.02) return swept
   const bed = deep > 0.02 ? snow : soil ? (deck ? settled(soil) : bare(soil)) : (beds[theme] ?? beds.range)
   const clean = deck ? 0.6 : 1
   const stock = bed === snow || bed.wet ? undefined : deck ? 0.09 : 0.5 + 1.5 * bed.dust
@@ -77,3 +84,4 @@ export function lay(theme: string, { sea = false, deck = false, deep = 0, wet = 
   if (stock === undefined && clean === 1 && bound === 1) return bed
   return { ...bed, stock, dust: bed.dust * clean * bound, thick: bed.thick * (deck ? 0.75 : 1), wet: bed.wet || wet > 0.5 }
 }
+const swept: Ground = { ...beds.range, dust: 0, stock: 0 }

@@ -2,6 +2,7 @@ import { airAt, dryOf, type Tick } from '../simulation/schema.ts'
 import { equipment } from './vehicle.ts'
 import { clearance, fuelFraction } from './telemetry.ts'
 import { clamp } from '../simulation/frames.ts'
+import { runwayFlight } from '../simulation/rollout.ts'
 
 // Severity changes have their own identity. Silencing a low fuel chime
 // cannot silence a subsequent critical fuel or pull-up warning.
@@ -57,6 +58,7 @@ export function flightMonitor(policy = standardAlerts) {
     const ratio = fuelFraction(t)
     const h = clearance(t), env = air?.environment
     const gear = t.systems?.gear ?? 1
+    const runway = runwayFlight(t,h)
     if (air && !air.landed && !air.crashed && !air.failed) {
       const ground = air.ground_m ?? 0, time = t.craft.state.time_s
       const dt = time - (last?.time ?? time)
@@ -79,7 +81,7 @@ export function flightMonitor(policy = standardAlerts) {
       const urgent = (cannotLand || lateGear) && (
         closing > .3 && (timeToGo < limit('terrain', policy.terrainS) || h < stop) ||
         h < 1.5 && (speed > fit.contact.maxSpeedMps || closing > .1))
-      if (urgent) add('terrain', true)
+      if (urgent && !runway) add('terrain', true)
     } else last = undefined
 
     if (ratio <= 0) add('dry', true)
@@ -91,7 +93,7 @@ export function flightMonitor(policy = standardAlerts) {
     if (ratio > 0 && !next.some(w => w.code === 'critical') && ratio <= limit('reserve', policy.fuel))
       add('reserve')
     if (t.pose.rcs_kg > 0 && t.pose.rcs_kg <= limit('jets', policy.trimKg)) add('jets')
-    if (air && h < limit('low', policy.lowM) && !next.some(w => w.code === 'terrain' || w.code === 'gear')) {
+    if (air && !runway && h < limit('low', policy.lowM) && !next.some(w => w.code === 'terrain' || w.code === 'gear')) {
       // Keep the indication on a deliberate approach, without sounding
       // an altitude chime throughout a stable flare.
       add('low', false, gear === 1 && air.vertical_m_s >= -3 && air.horizontal_m_s < fit.contact.maxSpeedMps)
