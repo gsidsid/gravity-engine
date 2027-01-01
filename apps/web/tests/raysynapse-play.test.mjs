@@ -75,6 +75,7 @@ test('a controlled pair alternates ordering between both scenes and rounds', () 
     ['bstation1', 'cstation1', 'cforest1', 'bforest1', 'cstation2', 'bstation2', 'bforest2', 'cforest2'])
   assert.equal(schedule(run, false).length, 4)
   assert.equal(options(['--smoke']).run.checks, true)
+  assert.ok(options(['--smoke']).run.scenes.includes('ocean'))
   assert.deepEqual(options(['--checks-only']).run.scenes, [])
   for (const args of [['--checks-only', '--scenes', 'station'], ['--seconds', '0'], ['--repeat', 'NaN'],
     ['--width', '0'], ['--scenes', 'station,station'], ['--scenes', '../station'], ['--dpr', '5']])

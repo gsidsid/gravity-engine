@@ -47,17 +47,24 @@ export class BladeBatch {
   readonly each: number
   private readonly part: SubMesh
 
-  constructor(mesh: Mesh, plot: Plot, rows: number, mate = 0) {
+  constructor(mesh: Mesh, plot: Plot | 'warmup', rows: number, mate = 0) {
     const scene = mesh.getScene()
+    const warming = plot === 'warmup'
+    const records = warming ? new ArrayBuffer(bladeBytes) : plot.blades
+    const count = warming ? 1 : plot.count
     this.mesh = mesh
-    this.bytes = plot.blades.byteLength
+    this.bytes = records.byteLength
     this.form = rows || mate
     this.each = rows ? 3 * (2 * rows - 1) : mate ? 6 : 3
-    const geometry = topology(scene, this.each, plot.count)
+    // Shoreline launches exercise the live binding before reaching grass.
+    // Repeat vertex zero in a private index buffer to guarantee zero
+    // area without ever mutating the strip shared by real plots.
+    const geometry = warming ? new Geometry(Geometry.RandomId(), scene) : topology(scene, this.each, count)
+    if (warming) geometry.setIndices(new Uint16Array(this.each), 8)
     geometry.applyToMesh(mesh)
     mesh.subMeshes = []
-    this.part = new SubMesh(0, 0, geometry.getTotalVertices(), 0, this.each * plot.count, mesh, undefined, false)
-    this.buffer = new Buffer(scene.getEngine(), new Uint8Array(plot.blades), false, bladeBytes, false, false, true)
+    this.part = new SubMesh(0, 0, geometry.getTotalVertices(), 0, this.each * count, mesh, undefined, false)
+    this.buffer = new Buffer(scene.getEngine(), new Uint8Array(records), false, bladeBytes, false, false, true)
     batches.set(mesh, this)
   }
 

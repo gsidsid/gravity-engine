@@ -44,7 +44,9 @@ export function options(args) {
   const dpr = +(o.dpr ?? 1), repeat = +(o.repeat ?? 1), warm = +(o.warm ?? 2)
   const seconds = +(o.seconds ?? (o.smoke ? 2 : 8))
   const minFps = +(o['min-fps'] ?? 0), maxP95 = o['max-p95'] && +o['max-p95']
-  const scenes = o.scenes?.split(',') ?? (o.smoke ? ['station', 'forest', 'dustport'] : Object.keys(routes))
+  // The island approach prepares the land shaders over open water,
+  // before any live grass plot is available to bind its storage.
+  const scenes = o.scenes?.split(',') ?? (o.smoke ? ['station', 'forest', 'dustport', 'ocean'] : Object.keys(routes))
   assert(scenes.every(name => Object.hasOwn(routes, name)) && new Set(scenes).size === scenes.length,
     'Choose comma-separated scenes from ' + Object.keys(routes).join(','))
   assert(Object.values(viewport).every(n => Number.isSafeInteger(n) && n > 0) && dpr >= .5 && dpr <= 4 &&
@@ -568,7 +570,7 @@ if (import.meta.main) {
     'node scripts/raysynapse-play.mjs [--dist dist] [--out DIR] [--baseline MATCHED_DIST | --previous-release OLD_DIST]',
     '  [--seconds 8] [--warm 2] [--repeat 1] [--width 1280 --height 720 --dpr 1]',
     '  [--scenes station,forest] [--min-fps N] [--max-p95 MS] [--checks] [--stability]',
-    'Use --smoke for three short flights plus recovery and travel. Use --checks-only to skip timing.',
+    'Use --smoke for four short flights plus recovery and travel. Use --checks-only to skip timing.',
     'Use --baseline to isolate rendering. Use --previous-release to also measure changes to the simulation.',
     'The default run measures all scenes, without the recovery checks.',
     'Choose scenes from ' + Object.keys(routes).join(', '),
