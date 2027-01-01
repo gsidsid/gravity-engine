@@ -54,7 +54,9 @@ In the external ship view the camera applies a two-millisecond shutter to moving
 
 The [resolve cache](../apps/web/src/raysynapse/resolve.ts) reads the actual camera upload each frame. It compiles separate native and reduced-resolution versions of the physical resolve in the background so the GPU can skip the unused sampling path. Both versions keep the original pipeline layout and attachments. The general shader draws during compilation and stays available if a driver rejects a variant or the camera uses defocus or a long exposure.
 
-Sustained frame pressure can switch the material grid to RaySynapse's 67% reconstruction path. Larger displays can step down to 50% after another two slow measurement windows. Both grids need at least 360,000 pixels and a short dimension of 400 pixels. For example, a 1280×720 display can use 858×483. A 1919×1079 display can use either 1286×723 or 960×540. The renderer filters out isolated stalls and requires healthy frame intervals and queue headroom to increase resolution. Canvas aspect, controls and overlays stay at display size. Fine moving details can soften with a smaller input. Reconstruction cannot remove all geometry, CPU or simulation costs.
+Sustained frame pressure can switch the material grid to RaySynapse's 67% reconstruction path. Larger displays can step down to 50% after another two slow measurement windows. By default both grids need at least 360,000 pixels and a short dimension of 400 pixels. A 1280×720 display can use 858×483. A 1919×1079 display can use either 1286×723 or 960×540. The renderer filters out isolated stalls and requires healthy frame intervals and queue headroom to increase resolution.
+
+**World → Performance → Prefer frame rate** lowers the output limit from 3.34 to 1.45 million pixels and allows reconstruction from 230,400 pixels with a short dimension of at least 360. This makes a 640×360 input available at 1280×720. On a 1440×900 window with a device pixel ratio of two, the output changes from 2311×1444 to 1523×951. The choice takes effect on return to flight. It starts a new timing sample and clears camera history. The output lens remains fixed as the material grid adapts, so a timing spike cannot change model detail. Canvas aspect and control coordinates stay the same. Fine moving details can soften with a smaller input. Reconstruction cannot remove all geometry, CPU or simulation costs.
 
 ## Run the checks
 
@@ -79,6 +81,8 @@ npm run test:raysynapse -- --baseline ../../.local/control-latest \
   --width 1280 --height 720 --dpr 1 --seconds 8 --warm 3 --repeat 2 \
   --checks --stability --out ../../.local/evaluation
 ```
+
+To compare both display preferences on the same release, use `--baseline dist` and `--prefer-frame-rate`. Only candidate flights enable the switch. Each launch uses a fresh browser context. For a Retina check try `--width 1440 --height 900 --dpr 2`.
 
 When comparing two complete versions of the game, replace `--baseline ../../.local/control-latest` with `--previous-release ../../.local/old-dist`. This explicitly allows a change to the flight simulation. The report flags that comparison and lists the changed worker components. Input, trajectories and scene contents may diverge. Treat these figures as a measure of the whole game. Use matching simulations to attribute a gain to a renderer change.
 

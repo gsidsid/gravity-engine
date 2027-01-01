@@ -28,6 +28,14 @@ test('temporal measurement separates isolated bright and dark spikes from gradua
   assert.equal(options(['--stability']).run.stability, true)
 })
 
+test('frame rate preference is opt-in and specific to timed candidate flights', () => {
+  assert.equal(options([]).run.preferRate, false)
+  const paired = options(['--dist','dist','--baseline','dist','--prefer-frame-rate'])
+  assert.equal(paired.run.preferRate, true)
+  assert.equal(paired.dist, paired.baseline)
+  assert.throws(() => options(['--checks-only','--prefer-frame-rate']))
+})
+
 test('a worker comparison retains import names, bindings, simulation code and the original asset references', () => {
   const source = 'import{l as sa}from"./far-DV2qO0ws.js";import{x}from"./field-CLZxY-bt.js";sa(x,1)'
   const a = workerEntry(source)

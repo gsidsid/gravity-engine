@@ -201,6 +201,27 @@ test('2x reconstruction observes the same input floor and requires fresh pressur
   }
 })
 
+test('a pilot can trade fine detail for a second step at 720p, only under sustained pressure', () => {
+  const budget = frameBudget(), scale = new AdaptiveScale()
+  const tick = (rate,ms=32) => {
+    budget.update(1280,720,ms,true)
+    return scale.select(1280,720,budget,rate)
+  }
+  for (let i=0;i<240;i++) tick(false)
+  assert.equal(scale.current,'percent67')
+  for (let i=0;i<40;i++) assert.equal(tick(true),'percent67','fresh pressure required')
+  for (let i=0;i<80;i++) tick(true)
+  assert.equal(scale.current,'percent50')
+  assert.equal(tick(false),'percent67','restoring detail immediately reinstates the floor')
+  for (const [w,h] of [[1280,720],[720,1280],[1279,719]]) {
+    assert.equal(selectScale(w,h,w,'native',false,true,false,true),'native')
+    assert.equal(selectScale(w,h,w,'percent67',true,false,true,true),'percent50')
+  }
+  for (const [w,h] of [[1278,720],[1366,718],[718,1366]])
+    assert.equal(selectScale(w,h,w,'percent67',true,false,true,true),'percent67')
+  assert.equal(selectScale(600,400,600,'percent50',true,false,true,true),'native')
+})
+
 test('high DPI pressure and recovery step through both native grids with stable dwell times', async t => {
   let delay = 6
   const budget = frameBudget(), scale = new AdaptiveScale(), changes = []

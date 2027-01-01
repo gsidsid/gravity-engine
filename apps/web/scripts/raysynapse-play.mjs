@@ -12,6 +12,7 @@ import { observeCommands, report as controls } from './flight-controls.mjs'
 import { pairs, pageFor } from './raysynapse-play-report.mjs'
 import { pixelChanges, readPictures } from './raysynapse-stability.mjs'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
+import { frameRateSetting } from '../src/sandbox/renderer/presentation.ts'
 
 const root = resolve(import.meta.dirname, '..')
 export const routes = {
@@ -39,6 +40,7 @@ export function options(args) {
   const { values: o } = parseArgs({ args, options: {
     dist: str, baseline: str, 'previous-release': str, out: str, scenes: str, repeat: str, width: str, height: str, dpr: str,
     seconds: str, warm: str, 'min-fps': str, 'max-p95': str, smoke: flag, checks: flag, 'checks-only': flag, stability: flag,
+    'prefer-frame-rate': flag,
   } })
   const viewport = { width: +(o.width ?? 1280), height: +(o.height ?? 720) }
   const dpr = +(o.dpr ?? 1), repeat = +(o.repeat ?? 1), warm = +(o.warm ?? 2)
@@ -56,11 +58,11 @@ export function options(args) {
   assert(Number.isFinite(minFps) && minFps >= 0 && (maxP95 === undefined || Number.isFinite(maxP95) && maxP95 > 0))
   assert(!(o.baseline && o['previous-release']), 'Select one comparison')
   const reference = o.baseline ?? o['previous-release']
-  assert(!o['checks-only'] || !(o.scenes || reference || o.repeat || o['min-fps'] || o['max-p95']),
+  assert(!o['checks-only'] || !(o.scenes || reference || o.repeat || o['min-fps'] || o['max-p95'] || o['prefer-frame-rate']),
     'Use --checks to combine checks and timing')
   return { dist: resolve(o.dist ?? join(root, 'dist')), baseline: reference && resolve(reference), out: o.out,
     run: { scenes: o['checks-only'] ? [] : scenes, repeat, viewport, dpr, seconds, warm, minFps, maxP95, stability: !!o.stability,
-      wholeReleases: !!o['previous-release'],
+      wholeReleases: !!o['previous-release'], preferRate: !!o['prefer-frame-rate'],
       checks: !!(o.smoke || o.checks || o['checks-only']) } }
 }
 
@@ -293,6 +295,9 @@ async function fly(page, url, run, row, out, native) {
   assert.equal(start.weather, setup.weather?.toString())
   assert.equal(start.graph.devices, 1, 'Expected one shared device')
   assert.equal(start.canvas.renderer === 'raysynapse', native, 'Unexpected renderer')
+  if (run.preferRate && row.build === 'candidate')
+    assert.equal(start.canvas.outputMode, 'rate', 'Candidate did not load Prefer frame rate')
+  else assert.notEqual(start.canvas.outputMode, 'rate', 'Unexpected frame rate preference')
   if (row.scene === 'cockpit') assert.equal(start.navigation, '1.0000')
   if (row.scene === 'ocean') assert(+start.rain > 0, 'Rain was not active')
   if (row.scene === 'snowport') assert(+start.snow > 0, 'Snow was not active')
@@ -496,6 +501,8 @@ async function play({ dist, baseline, out, run }) {
     metrics: 'Submitted distinct flight canvas images across the timed window. The tanker route tracks a service vehicle. Other routes apply thrust and turn. ' +
       'No OS scanout or pixel equality is inferred. 1% low is the reciprocal mean of the slowest 1% of intervals.' }
   assert(report.assets.candidate.raysynapse, 'Build the RaySynapse candidate before testing')
+  if (run.preferRate) report.metrics += ' Candidate flights use Prefer frame rate.' +
+    (baseline ? ' Baseline flights use the default detail setting.' : '')
   if (run.stability) report.metrics += ' Paused spikes count pixels at least 12/255 brighter or darker than both adjacent pictures, including rain, wind and other effects. Readbacks precede the timed warmup.'
   if (baseline) {
     report.assets.baseline = await assets(baseline)
@@ -538,6 +545,8 @@ async function play({ dist, baseline, out, run }) {
           if (/glslang|twgsl/i.test(r.url())) problem('Unexpected shader compiler request')
         })
         for (const probe of [observeGPU, observeCanvas, observeRenderer, observeCommands]) await page.addInitScript(probe)
+        if (run.preferRate && row.build === 'candidate' && row.scene)
+          await page.addInitScript(key => localStorage.setItem(key, '1'), frameRateSetting)
         if (row.check === 'unsupported') await expectFault(page, url, row.check, row)
         else if (row.check) await exercise(page, url, row, dir)
         else await fly(page, url, run, row, dir, !!report.assets[row.build].raysynapse)
@@ -570,6 +579,7 @@ if (import.meta.main) {
     'node scripts/raysynapse-play.mjs [--dist dist] [--out DIR] [--baseline MATCHED_DIST | --previous-release OLD_DIST]',
     '  [--seconds 8] [--warm 2] [--repeat 1] [--width 1280 --height 720 --dpr 1]',
     '  [--scenes station,forest] [--min-fps N] [--max-p95 MS] [--checks] [--stability]',
+    '  [--prefer-frame-rate] enables the frame rate preference in candidate flights only.',
     'Use --smoke for four short flights plus recovery and travel. Use --checks-only to skip timing.',
     'Use --baseline to isolate rendering. Use --previous-release to also measure changes to the simulation.',
     'The default run measures all scenes, without the recovery checks.',

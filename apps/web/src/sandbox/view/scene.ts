@@ -1,5 +1,6 @@
 import {landingPending} from '../renderer/landing'
 import {flightCadence} from '../renderer/cadence'
+import {displayRatio,outputPreference} from '../renderer/presentation'
 import {launchFence} from './launch'
 import {advanceSubstances,substancesReady} from '../light/substance'
 import {localTime} from './localTime'
@@ -134,7 +135,11 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  // Only the initial opaque launch panel covers this work. Never enter
  // preparation on a change of altitude, focus, lens or surface chart.
  canvas.dataset.launch='preparing'
- const resetCadence=()=>flightCadence.reset('RaySynapse · '+engine.getInfo().renderer)
+ let preferRate=outputPreference.preferRate
+ const resetCadence=()=>{
+   canvas.dataset.outputMode=preferRate?'rate':'detail'
+   flightCadence.reset('RaySynapse · '+engine.getInfo().renderer)
+ }
  resetCadence()
  document.addEventListener('visibilitychange',flightCadence.interrupt)
  const scene=new Scene(engine)
@@ -307,7 +312,12 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const map=band==='orbit'&&inFlight,flight=inFlight&&!map
   const gas=flight?delivered(sample,ctrl.power):undefined,power=gas?.main??0
   const w=canvas.clientWidth,h=Math.max(1,canvas.clientHeight)
-  const scaling=1/Math.min(2,devicePixelRatio||1,Math.sqrt(3340000/Math.max(1,w*h)))
+  if(preferRate!==outputPreference.preferRate){
+    preferRate=outputPreference.preferRate
+    resetCadence()
+    lumen.cut()
+  }
+  const scaling=1/displayRatio(w,h,devicePixelRatio,preferRate)
   const outputHeight=Math.floor(h/scaling)
   if(inFlight&&priorBand!==band){
      priorBand=band

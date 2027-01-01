@@ -10,6 +10,7 @@ import { exterior, FlightShutter, halfStreak, shutterShader } from './shutter.ts
 import { FlightShot, SurfacePass, type Fields, type Lens } from './raster.ts'
 import { AdaptiveScale, daylightExposure, daylightMinimum, LightingHistory, readLens } from './view.ts'
 import type { frameBudget } from '../sandbox/optics/budget.ts'
+import { outputPreference } from '../sandbox/renderer/presentation.ts'
 
 type FlightRenderer = Renderer & { selectFlightView(): void }
 
@@ -146,7 +147,7 @@ export class RaySynapse {
          reset: boolean, view: number, layers: () => void) {
     const r = this.renderer!
     const previous = this.scale.current
-    const scale = this.scale.select(width, height, budget)
+    const scale = this.scale.select(width, height, budget, outputPreference.preferRate)
     if (previous !== scale) r.selectFlightView()
     r.resize(width, height)
     this.lens.foliage = scale === 'native' && !!frame.haze[0] && !!frame.ground?.isEnabled()

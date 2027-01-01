@@ -44,25 +44,26 @@ export class LightingHistory {
 
 export type Scale = 'native' | 'percent67' | 'percent50'
 
-function canReconstruct(w: number, h: number) {
-  return Math.min(w, h) >= 400 && w * h >= 800 * 450
+function canReconstruct(w: number, h: number, preferRate: boolean) {
+  return preferRate ? Math.min(w, h) >= 360 && w * h >= 640 * 360 :
+    Math.min(w, h) >= 400 && w * h >= 800 * 450
 }
 
 /** The output, optical history, cockpit instruments and HUD always retain
  * their display resolution. Only reconstruct smaller desktop inputs after
  * repeated missed presents. Tiny windows stay on the original sample grid. */
 export function selectScale(width: number, height: number, budget: number, previous: Scale,
-                            strained = false, headroom = true, saturated = false): Scale {
+                            strained = false, headroom = true, saturated = false, preferRate = false): Scale {
   // Match RaySynapse's temporalViewport rounding on each axis. A browser
   // toolbar can take the output just below 720p and still leave enough
   // input for reconstruction. Protect narrow windows in either orientation.
   const w = Math.ceil(width * 67 / 100), h = Math.ceil(height * 67 / 100)
-  if (!canReconstruct(w, h)) return 'native'
-  // Try 67% first. At high output densities only, keep RaySynapse's
-  // 2x reconstruction available if this view still misses repeatedly.
+  if (!canReconstruct(w, h, preferRate)) return 'native'
+  // Try 67% first. Only allow the smaller 2x inputs at 720p when
+  // requested, and only after repeated misses on this same display.
   // Promote one step at a time and keep probes local to each step.
   if (previous !== 'native') {
-    const half = canReconstruct(Math.ceil(width / 2), Math.ceil(height / 2))
+    const half = canReconstruct(Math.ceil(width / 2), Math.ceil(height / 2), preferRate)
     if (previous === 'percent50') return half && (strained || !headroom) ? 'percent50' : 'percent67'
     if (half && strained && saturated) return 'percent50'
   }
@@ -112,6 +113,7 @@ export class Recovery {
 export class AdaptiveScale {
   private width = 0
   private height = 0
+  private preferRate = false
   private trial = 0
   private dwell = 0
   private recovery?: Recovery
@@ -119,9 +121,11 @@ export class AdaptiveScale {
 
   get current() { return this.scale }
 
-  select(width: number, height: number, budget: ReturnType<typeof frameBudget>): Scale {
-    const resized = width !== this.width || height !== this.height
+  select(width: number, height: number, budget: ReturnType<typeof frameBudget>, preferRate = false): Scale {
+    const resized = width !== this.width || height !== this.height || preferRate !== this.preferRate
     if (resized || !budget.adaptive) {
+      if (preferRate !== this.preferRate) budget.reset()
+      this.preferRate = preferRate
       this.width = width
       this.height = height
       this.trial = this.dwell = 0
@@ -132,7 +136,7 @@ export class AdaptiveScale {
     }
     if (!budget.adaptive) return this.scale
     const next = selectScale(width, height, budget.size.width, this.scale, budget.strained,
-      this.recovery?.ready, budget.saturated)
+      this.recovery?.ready, budget.saturated, preferRate)
     if (next !== this.scale) {
       const promotion = next === 'native' || this.scale === 'percent50'
       if (promotion) {
@@ -143,7 +147,7 @@ export class AdaptiveScale {
       }
       // Never spend pressure accumulated at native size on the next
       // reduction. Preserve the normal 720p controller's timing.
-      if (next === 'percent67' && canReconstruct(Math.ceil(width / 2), Math.ceil(height / 2))) budget.reset()
+      if (next === 'percent67' && canReconstruct(Math.ceil(width / 2), Math.ceil(height / 2), preferRate)) budget.reset()
       this.recovery = next === 'native' ? undefined : new Recovery(promotion ? 0 : this.dwell)
       this.scale = next
     }

@@ -1010,7 +1010,9 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    }}
    onClickCapture={e=>{
      const button=(e.target as HTMLElement).closest('button')
-     if(e.detail>0)button?.blur()
+     // Return Space to thrust after a mouse click in flight. The World
+     // dialog owns its keyboard focus, including its performance switch.
+     if(e.detail>0&&panel!=='world')button?.blur()
      else if(button?.hasAttribute('data-contact'))sound.current?.click()
    }}>
   <canvas id="space" ref={canvas} aria-label="Flight camera" tabIndex={-1} onContextMenu={e=>{

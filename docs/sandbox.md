@@ -85,6 +85,12 @@ The old gallery has been retired. For specific exercises, the [Meridian approach
 
 Earlier recordings and compatibility tests can still address the legacy landing range, standalone water test (`flight=ocean&globe=0`) and old seeded small planets. Normal **World** launches always use the home globe. A plain `flight=ocean` link now points at Island coast.
 
+## Check frame rate
+
+Open **World** with **F2** and select **Performance**. The panel shows the most recent flight, including the output size and the resolution RaySynapse used for the scene. The 1% low uses the average time of the slowest 1% of frame intervals. A large gap between it and the draw rate can help identify stutters. These figures measure submissions to the GPU. The monitor may display fewer frames.
+
+On a high-density screen, turn on **Prefer frame rate** and return to flight to try a smaller image. On a 1280×720 screen the renderer can also use a smaller input if it keeps missing frames. The ship and distant scenery can look softer. Switch it off to restore the default detail. This preference stays in the browser when storage is available and travels separately from saves.
+
 ## Match the reader's settings
 
 The sandbox follows four settings of the browser or the operating system, also when they change while it is open.
