@@ -1,8 +1,21 @@
 import { patternSize } from './pattern.ts'
 
+// Retain the broad streaks even at grazing angles. The two fine samples
+// span 11 cm cells. Fade them into their combined mean (.14) as a cell
+// goes from four pixels across to one, before thresholding the foam.
+export const wakeStreak = /* wgsl */ `
+fn wakeStreak(q: vec2f, along: vec2f, pixel: f32) -> f32 {
+  let broad = .24*(value(q*2.1)+value((q+along*.3)*2.1)+value((q+along*.6)*2.1));
+  let blend = smoothstep(.24,.96,pixel*9.);
+  var fleck = .14;
+  if (blend<1.) { fleck = mix(.14*(value(q*9.)+value((q+along*.09)*9.)),.14,blend); }
+  return broad+fleck;
+}
+`
+
 // Foam coverage must survive a change of scale. Integrate both the
 // froth and the wind mask when individual patches no longer resolve.
-export const foam = /* wgsl */ `
+export const foam = wakeStreak + /* wgsl */ `
 fn brokenFoam(amount: f32) -> f32 {
   return max(0.,.69*min(amount,.55)-.056);
 }
@@ -109,7 +122,8 @@ fn froth(at: WaterSample, s: Shore, wind: Wind, waves: Bands, swell: Swell, wave
   if (detail>0.) {
     var streak = .5;
     let driven = max(gale,wash);
-    if (driven>.03) {
+    // Match the lower ends of the strand and streak weights below.
+    if (driven>.05) {
       // Two sets of lumps slide outwards in turns, smeared along the jet.
       let d = p-uniforms.stir.xy;
       let blow = wake.blow;
@@ -121,8 +135,7 @@ fn froth(at: WaterSample, s: Shore, wind: Wind, waves: Bands, swell: Swell, wave
         let phase = fract(t*1.3+.5*f32(k));
         let share = 1.-abs(2.*phase-1.);
         let q = chart-along*phase*4.5+f32(k)*37.;
-        streak += share*(.24*(value(q*2.1)+value((q+along*.3)*2.1)+value((q+along*.6)*2.1))
-          +.14*(value(q*9.)+value((q+along*.09)*9.)));
+        if (driven>.1) { streak += share*wakeStreak(q,along,pixel); }
         for (var j=0; j<4; j++) { strand += .25*share*value((q+along*f32(j)*.75)*1.9+61.); }
       }
       streak = .5+(streak-.5)*1.5;
@@ -146,7 +159,7 @@ fn froth(at: WaterSample, s: Shore, wind: Wind, waves: Bands, swell: Swell, wave
     let hi = brokenFoam(min(baseFoam+.683*strength,cap));
     afar = mix(afar,mix(lo,hi,.26),blendRows*(1.-smoothstep(0.,.1,foam-seaFoam)));
   }
-  if (blendRows<1.) {
+  if (plain>0. && blendRows<1.) {
     let breakup = .5*value(row*vec2f(.55,.15)+bent)+.5*value(row*vec2f(.19,.05)+7.);
     afar = mix(saturate(foam*mix(.05,1.9,smoothstep(.4,.72,breakup))-.1),afar,blendRows);
   }

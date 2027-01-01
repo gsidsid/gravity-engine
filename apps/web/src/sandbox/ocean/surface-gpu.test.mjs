@@ -46,3 +46,44 @@ if (process.argv.includes('--gpu'))
     assert.ok(result.finite && result.normal && result.base, JSON.stringify(result))
     assert.ok(result.kinds.includes(5) && result.kinds.every(k => k === 5 || k === 6), JSON.stringify(result))
   })
+
+if (process.argv.includes('--gpu'))
+  test('exhaust foam keeps resolved flecks and converges to the moving broad streaks', async () => {
+    const result = await withGPU(async () => {
+      const { fragment } = window.fixture
+      const { wakeStreak } = await import('/src/sandbox/ocean/foam.wgsl.ts')
+      const fx = await fragment({
+        name: 'Wake footprint', width: 256, outputs: ['rgba32float'],
+        // Sweep a known signal through the actual filter. The reference
+        // uses the five original samples at the same phase and direction.
+        source: `
+          fn value(p: vec2f) -> f32 { return .5+.48*sin(dot(p,vec2f(.89,-1.1))); }
+          ${wakeStreak}
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let q = vec2f(input.position.x*.037,2.1);
+            let a = vec2f(.6,.8);
+            let broad = .24*(value(q*2.1)+value((q+a*.3)*2.1)+value((q+a*.6)*2.1));
+            let fine = .14*(value(q*9.)+value((q+a*.09)*9.));
+            let near = wakeStreak(q,a,.01);
+            let mid = wakeStreak(q,a,.6/9.);
+            let far = wakeStreak(q,a,.17);
+            fragmentOutputs.color = vec4f(near-(broad+fine),mid-.5*(near+far),far-(broad+.14),far);
+          }`,
+      })
+      try {
+        fx.draw(() => {})
+        const values = await fx.read()
+        let error = 0, low = 1, high = 0
+        for (let i = 0; i < values.length; i += 4) {
+          error = Math.max(error, Math.abs(values[i]), Math.abs(values[i + 1]), Math.abs(values[i + 2]))
+          low = Math.min(low, values[i + 3])
+          high = Math.max(high, values[i + 3])
+        }
+        return { error, range: high - low }
+      } finally {
+        fx.dispose()
+      }
+    })
+    assert.ok(result.error < 1e-5 && result.range > .5, JSON.stringify(result))
+  })
