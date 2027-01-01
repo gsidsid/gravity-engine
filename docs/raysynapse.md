@@ -62,13 +62,15 @@ npm run test:raysynapse:transitions -- --dist dist --out ../../.local/raysynapse
 npm run test:raysynapse -- --smoke
 ```
 
-For a paired flight run, supply a release directory from the WebGPU port built with the same simulation and the same city packaging settings. The runner requires identical simulation Wasm and flight worker entry code, ignoring only the eight-character build hashes in JavaScript import paths. It records the original SHA-256 hashes and paths and flags differences in shared dependencies. Both builds run unmodified and alternate order. A run without `--baseline` measures only this checkout.
+For a paired flight run, supply a release directory from the WebGPU port built with the same simulation and the same city packaging settings. The runner requires identical simulation Wasm and flight worker entry code, ignoring only the eight-character build hashes in JavaScript import paths. It records the original SHA-256 hashes and paths and flags differences in shared dependencies. Both builds run unmodified and alternate order. Omitting both comparison options measures only this checkout.
 
 ```sh
 npm run test:raysynapse -- --baseline ../../.local/control-latest \
   --width 1280 --height 720 --dpr 1 --seconds 8 --warm 3 --repeat 2 \
   --checks --stability --out ../../.local/evaluation
 ```
+
+When comparing two complete versions of the game, replace `--baseline ../../.local/control-latest` with `--previous-release ../../.local/old-dist`. This explicitly allows a change to the flight simulation. The report flags that comparison and lists the changed worker components. Input, trajectories and scene contents may diverge. Treat these figures as a measure of the whole game. Use matching simulations to attribute a gain to a renderer change.
 
 Open the printed directory's `index.html` to compare HUD-free stills. The companion `report.json` includes the actual frame intervals, processing grid sizes, launch state, input response, errors and browser build. The runner counts distinct submitted canvas images. Browser animation callbacks alone do not count. A submission time does not measure display scanout. One percent low is the reciprocal of the average of the slowest one percent of frame intervals. At 60 FPS the budget is 16.67 ms. Review p95 and the counts over 25 and 50 ms alongside the mean.
 

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { flightSummary, pairs, pageFor } from '../scripts/raysynapse-play-report.mjs'
-import { cadence, options, routes, schedule, workerEntry } from '../scripts/raysynapse-play.mjs'
+import { cadence, compareAssets, options, routes, schedule, workerEntry } from '../scripts/raysynapse-play.mjs'
 import { pixelChanges } from '../scripts/raysynapse-stability.mjs'
 
 test('temporal measurement separates isolated bright and dark spikes from gradual exposure changes', () => {
@@ -39,6 +39,19 @@ test('a worker comparison retains import names, bindings, simulation code and th
   assert.notEqual(workerEntry('fetch(`./field-CLZxY-bt.js`)').code, workerEntry('fetch(`./field-BDl-CZCq.js`)').code)
   for (const change of [source.replace('far', 'other'), source.replace('l as', 'k as'), source.replace('x,1', 'x,2')])
     assert.notEqual(a.code, workerEntry(change).code)
+})
+
+test('only a labelled whole release run may change the flight calculation', () => {
+  const pair = { baseline: { gravity_bg: '1', entry: { code: 'a' } }, candidate: { gravity_bg: '2', entry: { code: 'b' } } }
+  const same = options(['--baseline', 'old'])
+  const release = options(['--previous-release', 'old'])
+  assert.equal(release.baseline, same.baseline)
+  assert.match(compareAssets(pair, release.run), /Whole release.*simulation Wasm and flight worker code/)
+  assert.throws(() => compareAssets(pair, same.run), /simulation Wasm/)
+  pair.baseline.gravity_bg = '2'
+  assert.throws(() => compareAssets(pair, same.run), /worker entry/)
+  assert.throws(() => options(['--baseline', 'a', '--previous-release', 'b']))
+  assert.throws(() => options(['--previous-release', 'old', '--checks-only']))
 })
 
 test('the production RaySynapse tour launches real flight destinations and weather', () => {

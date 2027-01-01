@@ -37,7 +37,7 @@ export const routes = {
 export function options(args) {
   const str = { type: 'string' }, flag = { type: 'boolean' }
   const { values: o } = parseArgs({ args, options: {
-    dist: str, baseline: str, out: str, scenes: str, repeat: str, width: str, height: str, dpr: str,
+    dist: str, baseline: str, 'previous-release': str, out: str, scenes: str, repeat: str, width: str, height: str, dpr: str,
     seconds: str, warm: str, 'min-fps': str, 'max-p95': str, smoke: flag, checks: flag, 'checks-only': flag, stability: flag,
   } })
   const viewport = { width: +(o.width ?? 1280), height: +(o.height ?? 720) }
@@ -52,10 +52,13 @@ export function options(args) {
   assert(Number.isSafeInteger(repeat) && repeat > 0 && warm >= 0 && warm <= 60 && seconds >= 1 && seconds <= 300,
     'Check repeat count, warmup and sample duration')
   assert(Number.isFinite(minFps) && minFps >= 0 && (maxP95 === undefined || Number.isFinite(maxP95) && maxP95 > 0))
-  assert(!o['checks-only'] || !(o.scenes || o.baseline || o.repeat || o['min-fps'] || o['max-p95']),
+  assert(!(o.baseline && o['previous-release']), 'Select one comparison')
+  const reference = o.baseline ?? o['previous-release']
+  assert(!o['checks-only'] || !(o.scenes || reference || o.repeat || o['min-fps'] || o['max-p95']),
     'Use --checks to combine checks and timing')
-  return { dist: resolve(o.dist ?? join(root, 'dist')), baseline: o.baseline && resolve(o.baseline), out: o.out,
+  return { dist: resolve(o.dist ?? join(root, 'dist')), baseline: reference && resolve(reference), out: o.out,
     run: { scenes: o['checks-only'] ? [] : scenes, repeat, viewport, dpr, seconds, warm, minFps, maxP95, stability: !!o.stability,
+      wholeReleases: !!o['previous-release'],
       checks: !!(o.smoke || o.checks || o['checks-only']) } }
 }
 
@@ -466,6 +469,21 @@ export function schedule({ scenes, repeat }, compare) {
   return plan
 }
 
+export function compareAssets({ baseline: a, candidate: b }, { wholeReleases }) {
+  if (wholeReleases) {
+    const changes = []
+    if (a.gravity_bg !== b.gravity_bg) changes.push('simulation Wasm')
+    if (a.entry.code !== b.entry.code) changes.push('flight worker code')
+    else if (a['flight.worker'] !== b['flight.worker']) changes.push('worker imports')
+    return 'Whole release comparison. Differences include gameplay, assets and rendering.' +
+      (changes.length ? ' Changed ' + changes.join(' and ') + '.' : '')
+  }
+  assert.equal(a.gravity_bg, b.gravity_bg, 'Comparison requires the same simulation Wasm')
+  assert.equal(a.entry.code, b.entry.code, 'Comparison requires the same flight worker entry code')
+  if (a['flight.worker'] !== b['flight.worker'])
+    return 'Simulation Wasm and worker entry code match. Shared dependency builds differ. See the asset hashes in report.json.'
+}
+
 async function play({ dist, baseline, out, run }) {
   const { chromium } = await import('playwright'), { preview } = await import('vite')
   const folder = resolve(out ?? join(root, '../../.local/raysynapse-play'))
@@ -479,11 +497,8 @@ async function play({ dist, baseline, out, run }) {
   if (run.stability) report.metrics += ' Paused spikes count pixels at least 12/255 brighter or darker than both adjacent pictures, including rain, wind and other effects. Readbacks precede the timed warmup.'
   if (baseline) {
     report.assets.baseline = await assets(baseline)
-    const { baseline: a, candidate: b } = report.assets
-    assert.equal(a.gravity_bg, b.gravity_bg, 'Comparison requires the same simulation Wasm')
-    assert.equal(a.entry.code, b.entry.code, 'Comparison requires the same flight worker entry code')
-    if (a['flight.worker'] !== b['flight.worker']) {
-      const note = 'Simulation Wasm and worker entry code match. Shared dependency builds differ. See the asset hashes in report.json.'
+    const note = compareAssets(report.assets, run)
+    if (note) {
       report.metrics += ' ' + note
       console.log(note)
     }
@@ -550,10 +565,11 @@ async function play({ dist, baseline, out, run }) {
 if (import.meta.main) {
   if (process.argv.includes('--help')) console.log([
     'Run a production build via loopback in Chromium, defaulting to Chrome.',
-    'node scripts/raysynapse-play.mjs [--dist dist] [--out DIR] [--baseline PREVIOUS_DIST]',
+    'node scripts/raysynapse-play.mjs [--dist dist] [--out DIR] [--baseline MATCHED_DIST | --previous-release OLD_DIST]',
     '  [--seconds 8] [--warm 2] [--repeat 1] [--width 1280 --height 720 --dpr 1]',
     '  [--scenes station,forest] [--min-fps N] [--max-p95 MS] [--checks] [--stability]',
     'Use --smoke for three short flights plus recovery and travel. Use --checks-only to skip timing.',
+    'Use --baseline to isolate rendering. Use --previous-release to also measure changes to the simulation.',
     'The default run measures all scenes, without the recovery checks.',
     'Choose scenes from ' + Object.keys(routes).join(', '),
   ].join('\n'))
