@@ -2,8 +2,33 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { flightSummary, pairs, pageFor } from '../scripts/raysynapse-play-report.mjs'
-import { cadence, compareAssets, options, routes, schedule, workerEntry } from '../scripts/raysynapse-play.mjs'
+import { cadence, compareAssets, launchSettled, options, routes, schedule, workerEntry } from '../scripts/raysynapse-play.mjs'
 import { pixelChanges } from '../scripts/raysynapse-stability.mjs'
+
+test('a device interruption keeps the runner waiting until controls recover or a real error appears', () => {
+  let role, ready = false, interactive = false
+  const root = { querySelector(selector) {
+    switch (selector) {
+      case '.fault': return role && { getAttribute: name => name === 'role' ? role : null }
+      case '#space[data-state=ready]': return ready
+      case 'main.sandbox .hud:not([inert])': return interactive
+      default: throw Error(selector)
+    }
+  } }
+  assert.equal(launchSettled(root), false)
+  role = 'status'
+  assert.equal(launchSettled(root), false)
+  ready = interactive = true
+  assert.equal(launchSettled(root), false)
+  role = undefined
+  interactive = false
+  assert.equal(launchSettled(root), false)
+  interactive = true
+  assert.equal(launchSettled(root), true)
+  ready = interactive = false
+  role = 'alert'
+  assert.equal(launchSettled(root), true)
+})
 
 test('temporal measurement separates isolated bright and dark spikes from gradual exposure changes', () => {
   const monitor = pixelChanges()

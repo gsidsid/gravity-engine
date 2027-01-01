@@ -176,10 +176,17 @@ function state() {
 
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 
+// Device restoration is asynchronous. Its status panel may still be on
+// screen when the replacement adapter is released by the test. A real
+// fault should end the wait immediately so ready() can report its text.
+export function launchSettled(root = document) {
+  const fault = root.querySelector('.fault')
+  if (fault) return fault.getAttribute('role') !== 'status'
+  return !!(root.querySelector('#space[data-state=ready]') && root.querySelector('main.sandbox .hud:not([inert])'))
+}
+
 async function ready(page) {
-  await page.waitForFunction(() => document.querySelector('.fault') ||
-    document.querySelector('#space[data-state=ready]') && document.querySelector('main.sandbox .hud:not([inert])'),
-  null, { timeout: 180000, polling: 150 })
+  await page.waitForFunction(launchSettled, undefined, { timeout: 180000, polling: 150 })
   const failure = await page.locator('.fault').allInnerTexts()
   assert(!failure.length, failure.join(' '))
   await page.waitForFunction(() => window.__canvasFrames.length > 1)
