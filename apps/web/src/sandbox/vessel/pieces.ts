@@ -14,6 +14,7 @@ import { pipelineOf } from '../light/pipelineRegistry.ts'
 import { restless } from '../light/motion.ts'
 import { looseFrames } from './reveal.ts'
 import { CHUNKS, cutHull, type Cuts, type Kind, pick, sizes, type Wreck } from './cuts'
+import { debrisVelocity, projectDebris, type DebrisView } from './debris.ts'
 import { fall, type Ground, type Loose, loose } from './fall'
 
 // What broke off the ship. `hardware.parts` says which parts left and which of them
@@ -29,6 +30,7 @@ const kinds = Object.keys(sizes) as Kind[]
 type Hardware = Pick<Condition, 'parts' | 'marks'>
 
 export type Surroundings = Ground & {
+  debris?: DebrisView
   /** Place of the ship in the metres of the ground. */
   origin_m: Triple
   velocity_m_s: Triple
@@ -48,6 +50,13 @@ export type Surroundings = Ground & {
 export type Shed = (at: Triple, velocity: Triple, size_m: number) => void
 /** A mesh of its own that belongs to a part, such as a flap. */
 export type Limb = { part: number; mesh: Mesh }
+type Assembly = {
+  node: TransformNode
+  parts: Set<number>
+  diameter: number
+  frame: number
+}
+
 type Piece = {
   node: TransformNode
   mesh?: Mesh
@@ -92,6 +101,8 @@ export function createPieces(
     settling = false
   let main: Mesh | undefined, rest: Loose | undefined
   let pieces: Piece[] = []
+  let physical = false
+  const assemblies = new Map<number, Assembly>()
   let departed: readonly { away?: number }[] | undefined
 
   function stop() {
@@ -255,7 +266,69 @@ export function createPieces(
     shed?.(away, body.speed, Math.min(2, 0.4 * size))
   }
 
+  function retire(a: Assembly) {
+    for (const l of limbs()) if (l.mesh.parent === a.node) {
+      l.mesh.parent = root
+      l.mesh.setEnabled(false)
+    }
+    if (a.frame) pipelineOf(scene)?.motion.release(a.frame)
+    a.node.dispose()
+  }
+
+  // Reconcile by assembly, independently of worker ordering. A new
+  // impact can remove one wing while an older piece is still falling.
+  function follow(view: DebrisView, shed?: Shed) {
+    const { rows } = view
+    for (const [id, a] of assemblies) {
+      const row = rows.find(p => p.id === id)
+      if (row && row.parts.length === a.parts.size && row.parts.every(i => a.parts.has(i))) continue
+      retire(a)
+      assemblies.delete(id)
+    }
+    if (!rows.length) return
+    const place = projectDebris(scene, view)
+    const motion = pipelineOf(scene)?.motion
+    for (const row of rows) {
+      let a = assemblies.get(row.id)
+      const fresh = !a
+      if (!a) {
+        const node = new TransformNode('Kestrel • debris ' + row.id, scene)
+        const set = new Set(row.parts)
+        draw('piece', node, { parts: set })
+        for (const l of limbs()) if (set.has(l.part)) {
+          l.mesh.parent = node
+          l.mesh.setEnabled(true)
+        }
+        let radius = .1
+        for (const i of set) for (const p of parts[i].points_m)
+          radius = Math.max(radius, Math.hypot(p[0]-row.center_m[0],p[1]-row.center_m[1],p[2]-row.center_m[2]))
+        a = { node, parts: set, diameter: radius*2, frame: 0 }
+        assemblies.set(row.id, a)
+      }
+      if (!place(a.node, row, row.outlets?.some(o => o.fuel_kg>0) ? Math.max(a.diameter, 64) : a.diameter)) {
+        if (a.frame) motion?.release(a.frame)
+        a.frame = 0
+        continue
+      }
+      if (!a.frame) {
+        a.frame = motion?.claim() ?? 0
+        looseFrames.set(a.node, a.frame || restless)
+      }
+      if (a.frame) motion?.move(a.frame, a.node.computeWorldMatrix(true))
+      if (fresh && shed && !row.resting) {
+        const at = view.horizon.project(plus(row.at_m,view.reference,-1))
+        shed(at, debrisVelocity(view,row), Math.min(2,.4*a.diameter))
+      }
+    }
+  }
+  function assembly(part: number) {
+    for (const a of assemblies.values()) if (a.parts.has(part) && a.node.isEnabled()) return a.node
+  }
+
   function forget() {
+    for (const a of assemblies.values()) retire(a)
+    assemblies.clear()
+    physical = false
     for (const l of limbs()) l.mesh.parent = root
     for (const p of pieces) {
       p.mesh?.dispose()
@@ -275,6 +348,7 @@ export function createPieces(
     main?.dispose()
     main = draw('what is left', root, { parts: held })
     whole().isVisible = false
+    if (s.debris) return
     const fresh = levels.flatMap((l, i) => (l.away && !old[i] ? [i] : []))
     // Pieces that left earlier in a restored flight are far behind.
     if (!seen && !s.ended) return
@@ -347,22 +421,24 @@ export function createPieces(
     },
     /** Node that carries a chunk of a part that broke off, if it is drawn. */
     nodeOf: (i: number, chunk: number) =>
-      pieces.find((p) => p.parts.has(i) && (!p.chunks || p.chunks.includes(chunk)))?.node,
+      physical ? assembly(i) : pieces.find((p) => p.parts.has(i) && (!p.chunks || p.chunks.includes(chunk)))?.node,
     /** Node that carries a part now. */
-    carrier: (i: number) => departed?.[i]?.away ? pieces.find((p) => p.parts.has(i))?.node : root,
+    carrier: (i: number) => !departed?.[i]?.away ? root : physical ? assembly(i) : pieces.find(p => p.parts.has(i))?.node,
     /** Returns true when the ship broke or was made whole. */
     update(h: Hardware | undefined, s: Surroundings | undefined, shed?: Shed) {
       if (s?.restored) seen = false
       const gone = h?.parts?.some((p) => p.away)
       const now = gone ? h!.parts!.map((p) => p.away ?? 0).join() : ''
       let changed = false
-      if ((now !== key || (now && s?.restored)) && (s || !now)) {
+      const switchMode = !!now && physical !== !!s?.debris
+      if ((now !== key || switchMode || (now && s?.restored)) && (s || !now)) {
         const more =
-          !s?.restored && key.split(',').every((v, i) => !Number(v) || v === now.split(',')[i])
+          !switchMode && !s?.restored && key.split(',').every((v, i) => !Number(v) || v === now.split(',')[i])
         if (!now || !more) forget()
         if (now) {
           part(h!, more ? key : '', s!, seen ? shed : undefined)
-          settling = !seen && s!.ended
+          physical = !!s!.debris
+          settling = !physical && !seen && s!.ended
         }
         // What left and has no piece any more would show inside the ship.
         for (const l of limbs()) l.mesh.setEnabled(l.mesh.parent !== root || !h?.parts?.[l.part].away)
@@ -370,8 +446,9 @@ export function createPieces(
         key = now
         changed = true
       }
+      if (s?.debris && now) follow(s.debris, seen && changed ? shed : undefined)
       seen = !!h
-      if (!s || !now) return changed
+      if (!s || !now || physical) return changed
       const dt = s.step_s
       const air: Ground = s.adrift
         ? // Ship and pieces fall together, and the thicker air holds the lighter ones back.

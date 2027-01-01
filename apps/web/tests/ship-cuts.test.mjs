@@ -3,6 +3,8 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { Worker as Thread } from 'node:worker_threads'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { local, rotate, add, sub } from '../src/sandbox/simulation/frames.ts'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
@@ -18,12 +20,12 @@ const hooks = registerHooks({ resolve })
 const { pipelines } = await import('../src/sandbox/light/pipelineRegistry.ts')
 const { looseFrames } = await import('../src/sandbox/vessel/reveal.ts')
 const { createPieces } = await import('../src/sandbox/vessel/pieces.ts')
-const { cutHull, pick, sizes } = await import('../src/sandbox/vessel/cuts.ts')
+const { cutHull, pick, sizes, partAt } = await import('../src/sandbox/vessel/cuts.ts')
 const { chassis } = await import('../src/sandbox/vessel/hull.ts')
 const { Shell } = await import('../src/sandbox/vessel/geometry.ts')
 const { resolveHull } = await import('../src/sandbox/vessel/shape.ts')
 const { uploadShell } = await import('../src/sandbox/vessel/upload.ts')
-const { partsOf } = await import('../src/sandbox/simulation/airframe.ts')
+const { partsOf, nacelleIds } = await import('../src/sandbox/simulation/airframe.ts')
 const { finish } = await import('../src/sandbox/view/slices.ts')
 hooks.deregister()
 
@@ -100,6 +102,27 @@ test('the Kestrel worker preserves every chassis vertex, lining, joint and chunk
   for (const field of ['skin', 'lining'])
     assert.deepEqual(actual[field].map(row => row.map(index => [...index])), expected[field])
   assert.deepEqual(actual.caps.map(cap => ({ ...cap, index: [...cap.index] })), expected.caps)
+  // Each aft bell stays on its own engine instead of crossing a
+  // nominal station or being cut apart on the way to the wing.
+  const at = partAt(parts)
+  const pos = actual.data.position
+  assert.equal(at(-10.15,0,0), 0)
+  for (const [i, id] of nacelleIds.entries()) {
+    const sign = i ? 1 : -1
+    assert.equal(at(-12,0,sign*4.55), id)
+    assert.equal(at(-7,0,sign*4.55), id)
+    assert.equal(at(5,1,sign*2.5), 4)
+    const engine = actual.skin[id].flatMap(row => Array.from(row))
+    assert.ok(engine.length > 1000)
+    assert.ok(engine.some(k => pos[3*k] < -11.99))
+    assert.ok(engine.every(k => sign*pos[3*k+2] > 2.75))
+    assert.ok(actual.caps.some(cap => cap.part === id && cap.beside === parts[id].on && cap.index.length > 0))
+    for (const [station, rows] of actual.skin.entries()) {
+      if (station === id) continue
+      for (const indices of rows)
+        assert.equal(indices.some(k => pos[3*k] < -11.9 && sign*pos[3*k+2] > 2.5), false)
+    }
+  }
   const group = { parts: new Set([0,2,4,6]) }
   assert.deepEqual(pick(actual, group), pick(expected, group))
   for (const _ of Object.keys(sizes)) pieces.prepare(1/60)
@@ -198,4 +221,82 @@ test('a released section starts on the hull, inherits velocity and spin and owns
   pieces.update(undefined, air)
   assert.deepEqual(released, [4])
   assert.equal(mesh.isVisible, true)
+})
+
+test('worker debris follows the inertial COM and local basis through chart changes, rest and replay', t => {
+  const { pieces, mesh } = pending(t)
+  const moved = [], released = []
+  let frame = 3
+  pipelines.set(mesh.getScene(), { motion: {
+    claim: () => ++frame,
+    move: (id, matrix) => moved.push([id, ...matrix.getTranslation().asArray()]),
+    release: id => released.push(id),
+  } })
+  const r = [3482931.75221, -1290085.41376, 5180022.00145]
+  const view = { rows: [], reference: r, horizon: local(r), visible: true }
+  const air = { ended: false, restored: false, step_s: .05, origin_m: [13, 24, -18], debris: view,
+    heightAt() { throw Error('An authoritative piece must not resample viewer terrain') } }
+  pieces.update({ parts: [{}, {}] }, air)
+  const cut = { parts: [{ away: 1 }, { away: 2 }] }
+  const row = { id: 1, parts:[0], at_m:add(r,[9.00016, -4.52039, 28.009]),
+    center_m:[-.982,1.93,-2.35], velocity_m_s:[15,-12,-35], spin_rad_s:[0,2,0],
+    turn: Quaternion.RotationYawPitchRoll(.82,-.34,.1).asArray() }
+  const second = { ...row, id: 2, parts:[1], resting: true }
+  const shed = []
+  const update = () => pieces.update(cut, air, (...params)=>shed.push(params))
+  view.rows = [row, second]
+  update()
+  const node = pieces.carrier(0)
+  const check = () => {
+    assert.equal(pieces.nodeOf(0,0), node)
+    const screen = node.computeWorldMatrix(true)
+    for (const p of [row.center_m, [0,0,0], [0,0,1], [.5,.9,-1.2]]) {
+      const expected = view.horizon.project(add(sub(row.at_m, view.reference), rotate(row.turn, sub(p,row.center_m))))
+      const got = Vector3.TransformCoordinates(Vector3.FromArray(p), screen)
+      assert.ok(Vector3.Distance(Vector3.FromArray(expected), got) < .00001, JSON.stringify({expected,got}))
+    }
+  }
+  check()
+  assert.deepEqual(shed[0][0],view.horizon.project(sub(row.at_m,r)))
+  assert.equal(shed.length,1)
+  assert.equal(looseFrames.get(node),4)
+  view.rows = [second, row]
+  row.at_m = add(row.at_m,[.23,.04,-.8])
+  row.turn = Quaternion.RotationYawPitchRoll(-1,.7,-.05).asArray()
+  air.origin_m = [-81725, 11000, 30235]
+  air.ended = true
+  air.step_s = 120
+  view.reference = add(r,[16,-2.4,12.9])
+  view.horizon = local(view.reference)
+  update()
+  check()
+  assert.equal(shed.length,1)
+  row.resting = true
+  view.rows = [row]
+  update()
+  check()
+  assert.deepEqual(released,[5])
+  assert.equal(pieces.carrier(1),undefined)
+  view.visible = false
+  update()
+  assert.equal(node.isEnabled(), false)
+  assert.equal(pieces.carrier(0), undefined)
+  assert.deepEqual(released,[5,4])
+  view.visible = true
+  update()
+  check()
+  assert.equal(looseFrames.get(node),6)
+  assert.equal(moved.at(-1)[0],6)
+  air.restored = true
+  update()
+  assert.ok(pieces.carrier(0) && pieces.carrier(0) !== node)
+  assert.equal(shed.length,1)
+  air.restored = false
+  view.rows = []
+  update()
+  assert.equal(pieces.carrier(0),undefined)
+  assert.deepEqual(released,[5,4,6,7])
+  assert.equal(mesh.isVisible,false)
+  pieces.update(undefined,air)
+  assert.equal(mesh.isVisible,true)
 })

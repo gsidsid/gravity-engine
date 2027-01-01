@@ -536,6 +536,8 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const breeze=import.meta.env.DEV?(window as {__weather?:{wind?:Triple}}).__weather?.wind:undefined
   const down=downed(sample),lostShip=!down&&!air?.landed&&!!(air?.failed||sample.hardware?.failed)
   const around={
+    debris:sample.debris?{rows:sample.debris,reference:craft.state.position_m,horizon,
+      visible:factor===1,time_s:animated,engines:engines(sample.setup)}:undefined,
     origin_m:[-gx,altitude+foot,-gz] as Triple,wind_m_s:breeze??env?.wind_m_s??zero,density_kg_m3:column.density_kg_m3,
     velocity_m_s:horizon.project(surfaceVelocity(craft.state)),gravity_m_s2:9.81,
     heightAt:(e:number,s:number)=>{const h=relief?soundingAt(relief,e,s):NaN;return relief?.sea===undefined?h:h>relief.sea?h:relief.sea},

@@ -102,7 +102,7 @@ test('only damaged parts occupy the scar field and a reset clears the contact co
     setArray4(name, value) { uniforms[name] = [...value]; arrays.push(name); return this },
   })
   const parts = partsOf().map(() => ({ damage: 0, soot: 0, from: [0, 0, 0] }))
-  const wing = parts.length - 8, flap = parts.length - 4
+  const wing = partsOf().findIndex(p => p.lifting), flap = partsOf().findIndex(p => p.hinge)
   const wounds = { hardware: { parts, marks: [mark(wing)] } }
   parts[wing].soot = .4
   parts[flap].damage = .8
@@ -178,7 +178,7 @@ test('a detached wing retains its bend without following changes to the intact w
   const folds = createFolds({ setArray4() {} })
   const shapes = partsOf()
   folds.place(shapes)
-  const port = shapes.length - 8
+  const port = shapes.findIndex(p => p.lifting)
   const parts = shapes.map(() => ({}))
   parts[port] = { bend: [0,.21,0], away: 1 }
   for (const load of [.08, -.06, 0]) {

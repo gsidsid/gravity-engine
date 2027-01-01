@@ -58,10 +58,10 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     const canvas = scene.getEngine().getRenderingCanvas()
     if (canvas?.dataset) canvas.dataset.kestrel = packed ? 'stock' : 'generated'
     const lines = hingeLines(shape)
-    const firstFlap = partsOf(shape).length - moving.length
+    const flaps = partsOf(shape).flatMap((part, i) => part.hinge ? [i] : [])
     surfaces = moving.map((shell, i) => {
       const mesh = uploadPlate(shell, hullParts[i + 1], root, scene, coat.material)
-      hinges.set(mesh, firstFlap + i + 1)
+      hinges.set(mesh, flaps[i] + 1)
       const [from, to] = lines[i].map((p) => Vector3.FromArray(p))
       expose(mesh)
       return { mesh, pivot: from, axis: to.subtract(from).normalize(), angle: 0 }
@@ -141,7 +141,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       bin.forEach((index, chunk) => {
         if (!index.length) return
         const s: Split = { part, chunk, pose: new Float32Array(16), drop: () => {} }
-        s.drop = web.follow(body, s.pose, () => (s.node ? 1 : 0), paint, { position: cuts.data.position, index })
+        s.drop = web.follow(body, s.pose, () => (s.node?.isEnabled() ? 1 : 0), paint, { position: cuts.data.position, index })
         splits.push(s)
       }),
     )
@@ -206,12 +206,11 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   let plume = exhaust(scene, root, shape)
   const modules = new Map<Pod, Mesh>()
   const pieces = createPieces(scene, root, coat.material, () => body, () => {
-    // The flaps come last in the air model, in the same order. The load sits in the middle.
-    const list = partsOf(shape),
-      first = list.length - surfaces.length
+    // Hinge order follows the air model. The load sits in the middle.
+    const list = partsOf(shape)
     const bay = list.findIndex((p) => Math.max(...p.points_m.map((v) => v[0])) > 0)
     return [
-      ...surfaces.map(({ mesh }, i) => ({ part: first + i, mesh })),
+      ...surfaces.map(({ mesh }) => ({ part: hinges.get(mesh)! - 1, mesh })),
       ...[...modules].flatMap(([id, mesh]) => (id === active ? [{ part: bay, mesh }] : [])),
     ]
   })
