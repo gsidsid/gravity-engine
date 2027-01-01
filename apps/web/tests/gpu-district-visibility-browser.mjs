@@ -6,6 +6,7 @@ import { Constants } from '@babylonjs/core/Engines/constants.js'
 import { surfaceMaterial, surfaceTarget } from '../src/gpu/surfaces.ts'
 import { afterDraws } from '../src/gpu/commands.ts'
 import { lightView } from '../src/sandbox/light/dispatch.ts'
+import { writeRows } from '../src/sandbox/port/instanceRows.ts'
 import { districtBatches } from '../src/sandbox/visibility/districts.ts'
 
 export async function exercise({ engine, device, scene, Matrix, Vector3, FreeCamera, read }) {
@@ -115,9 +116,32 @@ export async function exercise({ engine, device, scene, Matrix, Vector3, FreeCam
   engine.endFrame()
   await data.mapAsync(GPUMapMode.READ)
   const args = [...new Uint32Array(data.getMappedRange())]
+  data.unmap()
+  const opening = () => read(target.textures[0], { x: 40, y: 48, width: 1, height: 1 })
+  const pixel = [...await opening()]
+  // Rebuild only the facade stream between submissions. A prefix edit must
+  // keep room for the last row, and the next dispatch must read its new ID.
+  const forms = mesh.getVertexBuffer('cityDrawing')
+  const prior = forms.getBuffer().underlyingResource
+  writeRows(mesh, 'cityDrawing', rows, 0, 1)
+  forms._rebuild()
+  if (forms.getBuffer().underlyingResource === prior) throw Error('Expected a new facade buffer')
+  rows[n - 1] = 0
+  writeRows(mesh, 'cityDrawing', rows, n - 1, n)
+  engine.currentRenderPassId = camera.renderPassId
+  engine.beginFrame()
+  engine.bindFramebuffer(target)
+  engine.bindAttachments(masks.all)
+  engine.setDepthFunctionToLessOrEqual()
+  draw(Matrix.Identity(), 0)
+  engine.unBindFramebuffer(target)
+  engine.endFrame()
+  await data.mapAsync(GPUMapMode.READ)
+  const restoredArgs = [...new Uint32Array(data.getMappedRange(), 0, 5)]
   data.destroy()
-  const pixel = [...await read(target.textures[0], { x: 40, y: 48, width: 1, height: 1 })]
+  const restoredPixel = [...await opening()]
   batch.dispose()
+  prior.destroy()
   target.dispose()
-  return { checks, args, pixel }
+  return { checks, args, pixel, restoredArgs, restoredPixel }
 }

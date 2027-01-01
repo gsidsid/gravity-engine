@@ -72,7 +72,7 @@ type Batch = {
   output?: ReturnType<typeof output>
   active: boolean
   pass?: number
-  slots: DispatchSlots<GPUBindGroup>
+  slots: DispatchSlots<WeakMap<GPUBuffer, GPUBindGroup>>
 }
 
 /** One pass break for all large surveyed batches in the current primary
@@ -155,14 +155,20 @@ export function districtBatches(meshes: Mesh[], bounds: Float32Array, light: { r
         eye.toArray(data, 36)
         data[39] = air?.below ?? 0
         device.queue.writeBuffer(slot.uniforms, 0, data)
-        // Streets replaces both inputs together when the survey grows.
-        const binding = slots.find(slot, houses, pyramid, () => device.createBindGroup({ label, layout: bindings, entries: [
-          ...[slot.uniforms, houses, forms, boxes.underlyingResource].map((buffer, binding) => ({ binding, resource: { buffer } })),
-          { binding: 4, resource: lightView(depth) },
-          ...dest.buffers.map((buffer, i) => ({ binding: 5 + i, resource: { buffer } })),
-          { binding: 9, resource: pyramid.frame },
-          { binding: 10, resource: pyramid.pixels },
-        ] }))
+        // A survey normally grows both streams together. An in-place
+        // restore can replace just the drawing IDs under the same houses.
+        const byForm = slots.find(slot, houses, pyramid, () => new WeakMap())
+        let binding = byForm.get(forms)
+        if (!binding) {
+          binding = device.createBindGroup({ label, layout: bindings, entries: [
+            ...[slot.uniforms, houses, forms, boxes.underlyingResource].map((buffer, binding) => ({ binding, resource: { buffer } })),
+            { binding: 4, resource: lightView(depth) },
+            ...dest.buffers.map((buffer, i) => ({ binding: 5 + i, resource: { buffer } })),
+            { binding: 9, resource: pyramid.frame },
+            { binding: 10, resource: pyramid.pixels },
+          ] })
+          byForm.set(forms, binding)
+        }
         pass.setBindGroup(0, binding)
         for (let i = 0; i < stages.length; i++) {
           pass.setPipeline(stages[i])
