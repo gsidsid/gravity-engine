@@ -2,6 +2,7 @@ import { engines } from '../avionics/vehicle.ts'
 import { type Instruments } from '../flightdeck/regulation.ts'
 import { add, body, clamp, cross, dot, mag, scale, sub, unit } from '../simulation/frames.ts'
 import type { Tick, Triple } from '../simulation/schema.ts'
+import { liftReserve } from '../simulation/installation.ts'
 import { turnTo, type Attitude } from './attitude.ts'
 import type { deviation } from './path.ts'
 
@@ -104,7 +105,7 @@ export function hover(
     clamp(-5 * pitch - 2.1 * pitchRate, -1, 1),
   ]
   const {liftN,trimN,vaneSlope} = engines(t.setup)
-  const lift = (liftN * (t.hardware?.thrust_fraction ?? 1)) / mass
+  const lift = (liftN * liftReserve(t.hardware)) / mass
   const demand = dot(acceleration, roof)
   const ventral = lift > 0 ? clamp(demand / lift) : 0
   const across = sub(acceleration, scale(roof, demand))

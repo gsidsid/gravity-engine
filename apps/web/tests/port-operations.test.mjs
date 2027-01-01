@@ -146,6 +146,15 @@ for(const mission of airfields) {
       const setup={...preset(mission),stand,vehicle:'kestrel'},goal=selectedStand(setup)
       let t=await request({kind:'reset',setup})
       assert.ok(t.systems,'no flight systems')
+      // A loss of axial power is independent of the belly motors. A
+      // closed RCS feed must stay closed even under automatic control.
+      const systems={...t.systems,switches:{...t.systems.switches,rcs:false}}
+      const hardware={...t.hardware,thrust_fraction:.2}
+      const limited=finalApproach({...t,systems,hardware},.1)
+      assert.equal(limited?.instruments?.settings?.rcs,false)
+      assert.equal(limited.instruments.settings.down,true)
+      assert.equal(finalApproach({...t,hardware:{...t.hardware,
+        pod:{...t.hardware.pod,integrity:.2}}},.1),undefined)
       for(let i=0;i<(goal.capital?1500:900)&&!t.craft.impact&&!t.air.landed;i++){
         const action=finalApproach(t,[.125,.1,.05][i%3])
         assert.ok(action,`approach dropped at ${stand} (${kind}), height ${t.craft.altitude_m}`)

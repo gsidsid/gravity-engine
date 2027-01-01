@@ -4,6 +4,7 @@
 import { add, body, clamp, dot, initialPose, local, mag, mu, scale, sub, surfaceVelocity, unit, zero } from '../simulation/frames.ts'
 import type { Air, Hardware, Pose, State, Triple } from '../simulation/schema.ts'
 import { inertia } from '../simulation/airframe.ts'
+import { liftReserve } from '../simulation/installation.ts'
 import { balanceLift, trimVanes, type Balance } from './liftBalance.ts'
 
 import { equipment, vehicles, type Vehicle } from '../avionics/vehicle.ts'
@@ -139,7 +140,7 @@ export function dispatch(before:FlightState,p:Input){
  const h=altitude-(air?.ground_m??0)-(air?.support_m??0)
  const mass=p.mass
  const forward=craft.fuel_kg>0?hardware?.thrust_fraction??1:0
- const drive=aero&&craft.fuel_kg>0?p.liftReserve??forward:forward
+ const drive=aero&&craft.fuel_kg>0?p.liftReserve??liftReserve(hardware):forward
  const main=p.power*forward
  const out:FlightState={...before,active,switches:s,limited:false}
  const axes=[...p.axes] as Triple

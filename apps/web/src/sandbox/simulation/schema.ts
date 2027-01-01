@@ -114,6 +114,10 @@ export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:n
  /** Share of the dry mass that broke off. */shed?:number}
 /** Dry mass of what is left of the ship. */
 export const dryOf=(setup:Setup,h?:Hardware)=>PODS[setup.pod].dry*(1-(h?.shed??0))
+/** The vacuum solver carries the remaining heat shield with the attached
+ * hull. Its state already accounts for the main fuel separately. */
+export const massWithoutFuel=(setup:Setup,h?:Hardware,air?:Air)=>
+  dryOf(setup,h)+(air?.thermal?.coating_kg??setup.shield??0)
 export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin,felled?:Felled[],loosened?:Loosened,debris?:Debris[],after?:Aftermath}
 export type Knot={time:number,p:Triple,v?:Triple}
 export type Track={

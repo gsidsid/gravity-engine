@@ -207,6 +207,18 @@ const rating=(mounts:Mount[],powers:number[])=>{
   return {total,reserve:total?available/total:0}
 }
 
+// Landing guidance and radar warnings need the same available force as
+// the valves, without solving mass properties for every instrument. A
+// damaged axial motor need not affect the independently mounted lift jets.
+const liftValves=(h:Hardware|undefined,design:Installation)=>design.lift.map(
+  m=>Math.min(strength(h?.parts,m.part),h?.pod?.integrity??1))
+export function liftReserve(h?:Hardware,design=kestrel){
+  if(h?.failed||!design.lift.length)return 0
+  const supply=h?.pod?.integrity??h?.thrust_fraction??1
+  if(!h?.parts?.length||!design.lift.some(m=>strength(h.parts,m.part)<supply))return supply
+  return rating(design.lift,liftValves(h,design)).reserve
+}
+
 function checkDesign(frame:Airframe,design:Installation){
   const part=(id:number)=>Number.isInteger(id)&&id>=0&&id<frame.parts.length
   const positive=(v:number)=>Number.isFinite(v)&&v>0
@@ -236,7 +248,7 @@ export function installation(frame:Airframe,hardware:Hardware|undefined,dry:numb
   const main=design.main.map(own)
   const jets=design.attitude.map(own)
   const trim=design.trim?.map(own)??[]
-  const lift=design.lift.map(m=>Math.min(own(m),hardware?.pod?.integrity??1))
+  const lift=liftValves(hardware,design)
   const servos=frame.parts.flatMap((p,i)=>p.hinge?[Math.min(strength(levels,i),p.on===undefined?1:strength(levels,p.on))]:[])
   const regulator=design.calibration
   const correction=regulator?(wet+dry*(hardware?.shed??0))/regulator.referenceKg:1

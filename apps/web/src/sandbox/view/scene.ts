@@ -81,7 +81,7 @@ import {equipment} from './hardware'
 import {prevailing} from '../simulation/weather'
 import {engines} from '../avionics/vehicle.ts'
 import {body,clamp,local,mag,rendezvous,scale,spin,sub,surfaceVelocity,unit,zero} from '../simulation/frames'
-import {RADIUS,dryOf,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
+import {RADIUS,massWithoutFuel,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
 
 const plainAir=new Color3()
 /** Among rings, up is out of their plane and not away from the planet. */
@@ -552,7 +552,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   {
     const deep=lumen.frame.weather.snowDepth,wet=lumen.frame.weather.wet,{bare,tone}=lumen.frame.dust
     const engineSet=engines(sample.setup)
-    const mass=dryOf(sample.setup,sample.hardware)+(air?.thermal.coating_kg??sample.setup.shield??0)+craft.state.fuel_kg
+    const mass=massWithoutFuel(sample.setup,sample.hardware,air)+craft.state.fuel_kg
     const soil=bare===undefined?undefined:{bare,tone}
     effects.feed({
       time_s:animated,ended:!!air?.landed||down,origin_m:around.origin_m,

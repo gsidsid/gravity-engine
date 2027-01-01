@@ -1,6 +1,7 @@
 import { equipment } from '../avionics/vehicle.ts'
 import { telemetry } from '../avionics/telemetry.ts'
 import type { Tick } from '../simulation/schema.ts'
+import { liftReserve } from '../simulation/installation.ts'
 import type { Switches } from './regulation.ts'
 
 // The same command, label and indication drive the canopy, HUD and menu.
@@ -50,7 +51,8 @@ export function indications(t: Tick, override?: Override) {
     if (id === 'level' && t.actuators?.balance && t.actuators.ventral > 0 && fuelKg > 0)
       return lamp(true, 'Lift')
     if (id === 'hold') {
-      if (fuelKg <= 0 || t.hardware?.thrust_fraction === 0) return lamp(true, 'No lift', true)
+      const reserve=equipment(t.setup.vehicle).airControl?liftReserve(t.hardware):t.hardware?.thrust_fraction
+      if (fuelKg <= 0 || reserve === 0) return lamp(true, 'No lift', true)
       if (state.limited) return lamp(true, 'Limit', true)
       if (state.vertical) return lamp(true, state.vertical > 0 ? 'Climb' : 'Descend', true)
     }
