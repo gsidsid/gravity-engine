@@ -702,7 +702,10 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
   const activeTrim=managed&&enabled&&settings?.brake&&!instant.inhibit
   const metering=managed&&column?1/50:activeTrim&&(mag(systems!.drift)>.004||t.range<13500)?.1:Infinity
   const iced=setup.mission==='rings'&&!trialNose&&!preview
-  const dt=Math.min(left,limit,piece,metering,column?Infinity:safe,iced&&left>0?ringStep(initial,left):Infinity)
+  // The debris solver budgets 128 short legs per call. Don't let a long
+  // orbital coast alias the turning thrust of a detached, still-lit motor.
+  const hotLimit=left>3.2&&debris?.some(d=>d.outlets?.some(o=>o.fuel_kg>0&&o.force_n.some(Boolean)))?3.2:Infinity
+  const dt=Math.min(left,limit,piece,metering,hotLimit,column?Infinity:safe,iced&&left>0?ringStep(initial,left):Infinity)
   const last=left-dt<1e-9
   const afloat=trialNose?undefined:reading?.ditching
   const wheels=trialNose?undefined:reading?.rollout??(reading?.landed?takeoff:undefined)
