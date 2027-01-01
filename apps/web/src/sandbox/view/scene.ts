@@ -150,7 +150,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  const still=calm(),motion=cameraMotion(camera)
  const host=canvas.parentElement!
  const positionControls=locateControls(host)
- const head=headLook()
+ let head=headLook()
  let route=navigation(),arc=orbitArc()
  const roadside=trackside(scene,camera,canvas)
  const ribbon=trajectory(document.querySelector<HTMLCanvasElement>('#wake')??document.createElement('canvas'))
