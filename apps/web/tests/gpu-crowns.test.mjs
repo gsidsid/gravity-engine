@@ -91,6 +91,10 @@ if (process.argv.includes('--gpu')) {
   const stock = process.argv.includes('--stock')
   const grown = process.argv.includes('--grown')
   const floor = process.argv.includes('--undergrowth')
+  if (!paired) test('crown noise preserves every wrapped cell and seed across all four lanes', async () => {
+    const mismatch = await withGPU(async () => (await import('/tests/gpu-crown-noise-browser.mjs')).checkCrownNoise(window.fixture))
+    assert.equal(mismatch,-1)
+  })
   if (!paired || grown) test('individual groves keep their bark, shapes, wind and shedding', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-grown-browser.mjs')).exercise(window.fixture)))
   })

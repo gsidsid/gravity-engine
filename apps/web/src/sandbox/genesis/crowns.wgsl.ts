@@ -250,6 +250,44 @@ fn main(input: VertexInputs) -> FragmentInputs {
 }
 `
 
+export const crownLattice = /* wgsl */ `
+// Four adjacent cells share the lattice seed. Keep the original integer
+// hash and blend order, including across the azimuth seam.
+fn lattice(a: vec2i, b: vec2i) -> vec4u {
+  let v = vec2u(a)*vec2u(0x9E3779B1u,0x85EBCA77u);
+  let u = vec2u(b)*vec2u(0x9E3779B1u,0x85EBCA77u);
+  return vec4u(v.x,u.x,v.x,u.x) ^ vec4u(v.y,v.y,u.y,u.y);
+}
+fn seeds(cells: vec4u, key: u32) -> vec4f {
+  var h = cells ^ vec4u(key*0xC2B2AE3Du);
+  h ^= h >> vec4u(15u);
+  h *= 0x2C1B3C6Du;
+  h ^= h >> vec4u(12u);
+  h *= 0x297A2D39u;
+  h ^= h >> vec4u(15u);
+  return vec4f(h >> vec4u(8u))/8388607.5 - 1.;
+}
+fn around(a: vec2i, turns: i32) -> vec4u {
+  // All callers use atan2 in turns, at most half a turn to either side
+  // of zero plus the projection offset in [0,.5]. One wrap suffices.
+  let x = select(select(a.x,a.x-turns,a.x >= turns),a.x+turns,a.x < 0);
+  return lattice(vec2i(x,a.y),vec2i(select(x+1,0,x+1 == turns),a.y+1));
+}
+fn lumps(p: vec2f, turns: i32, key: u32) -> f32 {
+  let f = smoothstep(vec2f(0.),vec2f(1.),fract(p));
+  let u = seeds(around(vec2i(floor(p)),turns),key);
+  return mix(mix(u.x,u.y,f.x),mix(u.z,u.w,f.x),f.y);
+}
+fn lumps3(p: vec3f, key: u32) -> f32 {
+  let f = smoothstep(vec3f(0.),vec3f(1.),fract(p));
+  let i = vec3i(floor(p));
+  let cells = lattice(i.xz,i.xz+1);
+  let low = key + u32(i.y)*0x6C8E9CF5u;
+  let u = mix(seeds(cells,low),seeds(cells,low + 0x6C8E9CF5u),f.y);
+  return mix(mix(u.x,u.y,f.x),mix(u.z,u.w,f.x),f.z);
+}
+`
+
 // Ring noise wraps in azimuth. The 3D fields stay attached to a tree
 // through turns, and each finer octave fades before becoming subpixel.
 const crownNoise = /* wgsl */ `
@@ -263,24 +301,7 @@ fn seedAt(p: vec2i, key: u32) -> f32 {
   return f32(h >> 8u)/8388607.5 - 1.;
 }
 
-fn lumps(p: vec2f, turns: i32, key: u32) -> f32 {
-  let f = smoothstep(vec2f(0.),vec2f(1.),fract(p));
-  let i = vec2i(floor(p));
-  let a = vec2i((i.x % turns + turns) % turns,i.y);
-  let b = vec2i((a.x + 1) % turns,a.y + 1);
-  return mix(mix(seedAt(a,key),seedAt(vec2i(b.x,a.y),key),f.x),
-    mix(seedAt(vec2i(a.x,b.y),key),seedAt(b,key),f.x),f.y);
-}
-fn corners(a: vec2i, key: u32) -> vec4f {
-  return vec4f(seedAt(a,key),seedAt(a + vec2i(1,0),key),seedAt(a + vec2i(0,1),key),seedAt(a + 1,key));
-}
-fn lumps3(p: vec3f, key: u32) -> f32 {
-  let f = smoothstep(vec3f(0.),vec3f(1.),fract(p));
-  let i = vec3i(floor(p));
-  let low = key + u32(i.y)*0x6C8E9CF5u;
-  let u = mix(corners(i.xz,low),corners(i.xz,low + 0x6C8E9CF5u),f.y);
-  return mix(mix(u.x,u.y,f.x),mix(u.z,u.w,f.x),f.z);
-}
+${crownLattice}
 
 struct Detail {
   key: u32,
