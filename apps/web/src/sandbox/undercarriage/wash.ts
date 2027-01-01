@@ -70,7 +70,7 @@ export function deckWash(scene: Scene, root: TransformNode, profile = wheels) {
     .setVector4('bogie', new Vector4(profile.pitch, profile.track, profile.radius / wheels.radius, profile.axles === 3 ? 1 : 0))
     .setVector3('fore', fore)
     .setVector3('aft', aft)
-  const deflection = Vector2.Zero(), bias = Vector2.Zero()
+  const deflection = Vector2.Zero(), bias = Vector3.Zero()
   // The deck may first enter range a second or two after throttling
   // up. Request its actual program during low launch, without exposing
   // the plane or adding a condition to flight readiness.
@@ -108,7 +108,7 @@ export function deckWash(scene: Scene, root: TransformNode, profile = wheels) {
       shader
         .setMatrix('vehicle', inverse)
         .setVector2('vanes', deflection.copyFromFloats(vanes?.[0] ?? 0, vanes?.[1] ?? 0))
-        .setVector2('balance', bias.copyFromFloats(balance?.[0] ?? 0, balance?.[1] ?? 0))
+        .setVector3('balance', bias.copyFromFloats(balance?.[0] ?? 0, balance?.[1] ?? 0, balance?.[2] ?? 0))
         .setFloat('power', lift)
         .setFloat('lights', lights ? poolLight(pipelineOf(scene)?.frame.kindled) : 0)
         .setFloat('feet', Math.max(0, (gear - 0.86) / 0.14))

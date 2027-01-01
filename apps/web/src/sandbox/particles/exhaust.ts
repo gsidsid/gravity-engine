@@ -5,7 +5,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { overlay } from '../renderer/overlay'
 import { pipelineOf } from '../light/pipeline'
-import { registerReveal } from '../vessel/reveal'
+import { registerReveal, visibility } from '../vessel/reveal'
 import type { V } from '../vessel/geometry'
 import { prepareIgnition } from './ignition'
 import { plume } from './exhaust.wgsl'
@@ -51,7 +51,7 @@ export function createExhaust(
     attributes: ['position', 'normal', 'color', 'tangent', 'heading'],
     uniforms: [
       'world', 'viewProjection', 'eyePosition', 'command', 'box', 'recess', 'gas', 'air',
-      'sunward', 'sunLight', 'hullReveal', 'small',
+      'sunward', 'sunLight', 'hullReveal', 'small', 'outletPower',
     ],
     samplers: ['eddies', 'surfaceGuide'],
   }, Constants.ALPHA_PREMULTIPLIED)
@@ -92,20 +92,32 @@ export function createExhaust(
   mesh.setEnabled(false)
   prepareIgnition(mesh, material)
   const box = new Vector4(), gas = new Vector4(), air = new Vector4(), command = new Vector3()
+  const exits = new Array<number>(16).fill(0)
   let frame = 0
   return {
     mesh,
     /** Throttle 0 to 1 for engines, or signed commands for jets. */
-    update(seconds: number, power: number | readonly number[], weather: Weathered) {
+    update(seconds: number, power: number | readonly number[], weather: Weathered, levels?: readonly number[]) {
       const jets = typeof power !== 'number'
-      const level = jets ? Math.min(1, Math.max(...power.map(Math.abs))) : Math.min(1, Math.max(0, power))
+      let level = jets ? Math.min(1, Math.max(...power.map(Math.abs))) : Math.min(1, Math.max(0, power))
+      if (levels) {
+        level = 0
+        let changed = false
+        for (let i=0; i<nozzles.length; i++) {
+          const value = Number.isFinite(levels[i]) ? Math.min(1, Math.max(0, levels[i])) : 0
+          if (exits[i] !== value) { exits[i] = value; changed = true }
+          level = Math.max(level, value)
+        }
+        if (changed) material.setArray4('outletPower', exits)
+        material.setFloat('hullReveal', visibility(parent)*Math.sqrt(level))
+      }
       mesh.setEnabled(level > 0.001)
       if (level <= 0.001) return
       const g = expand(engine, level, weather.pressure_pa)
       const held = small ? 11 + 7 * level : Math.min(38, 15 + 20 * level + 2 * (g.settled - 0.6))
       const length = held * (1 - g.free) + (small ? 15 : 25) * g.free
       const width = (Math.max(1.3, g.settled * 1.4) + 0.06 * held + 1.2) * (1 - g.free) + length * 0.82 * g.free
-      box.set(length, width, level, jets ? 1 : 0)
+      box.set(length, width, level, (jets ? 1 : 0) + (levels ? 2 : 0))
       gas.set(g.settled, g.cell, g.turn, g.free)
       air.set(Number.isFinite(seconds) ? seconds % 600 : 0, frame++ % 4096, g.ratio, weather.density_kg_m3)
       if (jets) command.set(power[0], power[1], power[2])

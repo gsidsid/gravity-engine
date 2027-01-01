@@ -9,10 +9,10 @@ import { stock, type StockPart } from '../vessel/stock.ts'
 import { uploadPlate } from '../vessel/upload'
 import { vesselCoating } from '../vessel/environment'
 import { visibility } from '../vessel/reveal'
-import { fittingShell, lamps, motors, wells } from './fittings'
+import { fittingShell, floods, lamps, motors, wells } from './fittings'
 import { articulated } from './articulation'
 import { truck } from './trucks'
-import { fraction, wheels, wheelLayout, type LiftBalance } from './layout'
+import { fraction, landingGeometry, wheels, wheelLayout, type LiftBalance } from './layout'
 import { outflow } from './exhaust'
 import { deckWash } from './wash'
 
@@ -44,7 +44,9 @@ export function createUndercarriage(scene: Scene, root: TransformNode, profile =
   function upload(shell: Shell | StockPart, part: LandingPart, name: string, coarse: number, closed = 0) {
     const mesh = uploadPlate(shell, name, root, scene, coating)
     parts.set(mesh, part)
-    mount(root, mesh)
+    const sockets = part === 'lift' ? landingGeometry.motors
+      : part === 'gear' ? landingGeometry.feet : floods.map(f => f.lens)
+    mount(root, mesh, 'position', sockets)
     batches.push({ mesh, coarse, closed, fine: mesh.getTotalIndices() })
     return mesh
   }

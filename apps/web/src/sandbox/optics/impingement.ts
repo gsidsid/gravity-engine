@@ -25,7 +25,7 @@ export function impingement(t: Tick, clearanceM: number, power: number): Impact[
   const {craft,pose} = t
   const state = delivered(t,power)
   const {main,lift,jets,trim}=state
-  if(!(main || lift || jets[0] || jets[1] || jets[2] || mag(trim))) return hits
+  if(!(main || lift || jets[0] || jets[1] || jets[2] || state.outlets?.jets.some(Boolean) || mag(trim))) return hits
 
   const basis = body(pose)
   const frame = local(craft.state.position_m)

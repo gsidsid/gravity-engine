@@ -1,7 +1,7 @@
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { hull } from './hull.wgsl.ts'
 import { foldUniforms } from './folds'
-import { hinges, looseFrames } from './reveal.ts'
+import { driveLevels, hinges, looseFrames } from './reveal.ts'
 import { scarUniforms } from './scars'
 import { inkTextures, type Marking } from '../light/marks'
 import { pipelineOf } from '../light/pipelineRegistry.ts'
@@ -77,7 +77,7 @@ export function hardware(scene: Scene, name: string, labels: Marking, stationAtl
     attributes: ['position', 'normal', 'uv', 'uv2', 'color', ...(station ? [] : ['plate'])],
     uniforms: [
       'world', 'worldViewProjection', 'beacon', 'inkGrid', 'inkPlace',
-      ...(station ? [] : ['power', 'linerHeat', 'hullReveal', 'hullPixel', 'pieceFrame', ...scarUniforms, ...foldUniforms]),
+      ...(station ? [] : ['power', 'linerHeat', 'hullReveal', 'hullPixel', 'pieceFrame', 'driveMount', ...scarUniforms, ...foldUniforms]),
     ],
     samplers: ['inkMap', 'inkFar', ...(station ? ['marks'] : [])],
     defines: station ? ['STATION'] : [],
@@ -101,6 +101,8 @@ export function hardware(scene: Scene, name: string, labels: Marking, stationAtl
       if (!effect) return
       bindHullPixel(scene, effect)
       const frame = mesh?.parent ? looseFrames.get(mesh.parent) : undefined
+      const levels = mesh?.parent ? driveLevels.get(mesh.parent) : undefined
+      effect.setFloat4('driveMount', levels?.[0] ?? 0, levels?.[1] ?? 0, levels?.[2] ?? 0, levels ? 1 : 0)
       effect.setFloat2('pieceFrame', frame ?? 0, mesh ? hinges.get(mesh) ?? 0 : 0)
     })
   }

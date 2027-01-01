@@ -2,9 +2,9 @@
 // Match the physical load at the outlets and blend across the centre of
 // a shared footprint without a hard seam between neighbouring plumes.
 export const liftGain = /* wgsl */ `
-fn liftGain(at: vec2f, balance: vec2f) -> f32 {
+fn liftGain(at: vec2f, balance: vec3f) -> f32 {
   let side = 2.*smoothstep(vec2f(-1.),vec2f(1.),at)-1.;
-  return max(0.,1.+dot(side,balance));
+  return max(0.,1.+dot(side,balance.xy)+side.x*side.y*balance.z);
 }
 `
 
@@ -15,7 +15,7 @@ uniform world: mat4x4f;
 uniform cameraPosition: vec3f;
 uniform power: f32;
 uniform vanes: vec2f;
-uniform balance: vec2f;
+uniform balance: vec3f;
 varying level: f32;
 varying sampleAt: vec3f;
 varying ray: vec3f;
@@ -188,7 +188,7 @@ fn main(input: VertexInputs) -> FragmentInputs {
   fragmentSource: /* wgsl */ `
 ${landing}
 ${liftGain}
-uniform balance: vec2f;
+uniform balance: vec3f;
 uniform searchOrigin: vec3f;
 uniform searchAxis: vec3f;
 uniform workOrigin: vec3f;
@@ -248,7 +248,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let jet = vec3f(abs(spot.x),at.y,abs(spot.y))-uniforms.motor;
     let w = .623+.38*max(-jet.y,0.);
     var power = uniforms.power;
-    if (any(uniforms.balance!=vec2f(0.))) {
+    if (any(uniforms.balance!=vec3f(0.))) {
       power *= liftGain(spot/min(uniforms.motor.xz,vec2f(w)),uniforms.balance);
     }
     let r = dot(jet.xz,jet.xz)/(w*w);

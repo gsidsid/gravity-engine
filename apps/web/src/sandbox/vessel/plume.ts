@@ -21,12 +21,13 @@ export function exhaust(scene: Scene, parent: TransformNode, shape: HullShape) {
   const material = gas.mesh.material
   return {
     light: lamps.place,
-    update(seconds: number, power: number, beaconTime = seconds) {
+    update(seconds: number, power: number, beaconTime = seconds, exits?: readonly number[]) {
       lamps.update(beaconTime)
       // Skip idle weather and expansion. A falling edge still disables
       // the volume, including the frame the stern breaks away.
+      if (exits) power = Math.max(0, ...exits)
       if (power <= .001 && !gas.mesh.isEnabled(false)) return
-      gas.update(seconds, power, airflowOf(scene))
+      gas.update(seconds, power, airflowOf(scene), exits)
       // Only attenuate the emission. Keep the measured pressure for the
       // physical expansion and shock spacing.
       if (power > .001 && material instanceof ShaderMaterial)

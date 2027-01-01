@@ -1,4 +1,4 @@
-import { Vector2 } from '@babylonjs/core/Maths/math.vector'
+import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { overlay } from '../renderer/overlay'
@@ -60,7 +60,7 @@ export function outflow(scene: Scene, root: TransformNode) {
   mesh.setVerticesData('uv', new Float32Array(uv))
   mesh.setIndices(shell.idx)
   mesh.setEnabled(false)
-  const deflection = Vector2.Zero(), bias = Vector2.Zero()
+  const deflection = Vector2.Zero(), bias = Vector3.Zero()
   return {
     update(seconds: number, lights: boolean, power: number, ground: number,
       vanes?: readonly [number, number], balance?: LiftBalance) {
@@ -68,7 +68,7 @@ export function outflow(scene: Scene, root: TransformNode) {
       if (mesh.isEnabled(false) !== active) mesh.setEnabled(active)
       if (!active) return
       mat.setVector2('vanes', deflection.copyFromFloats(vanes?.[0] ?? 0, vanes?.[1] ?? 0))
-      mat.setVector2('balance', bias.copyFromFloats(balance?.[0] ?? 0, balance?.[1] ?? 0))
+      mat.setVector3('balance', bias.copyFromFloats(balance?.[0] ?? 0, balance?.[1] ?? 0, balance?.[2] ?? 0))
       mat.setFloat('ground', ground > 0 && ground < 64 ? ground : 8192)
       mat
         .setFloat('time', Number.isFinite(seconds) ? seconds % tau : 0)

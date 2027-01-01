@@ -158,3 +158,40 @@ test('independent RCS fuel, hardware failure and closed flight suppress stale co
   assert.equal(delivered(tick).main, 0)
   assert.deepEqual(delivered(tick).jets, [0, 0, 0])
 })
+
+test('the live outlet report isolates a single drive, a diagonal pair and a lone attitude jet', () => {
+  const { tick, step } = fixture()
+  tick.actuators.outlets = {
+    main: [.4,0,0], lift: [.8,0,0,.2],
+    jets: Array.from({ length:16 },(_,i) => i===15 ? .7 : 0),
+  }
+  const state = delivered(tick)
+  assert.ok(Math.abs(state.main - .4*1.11**2 / (2*1.11**2+.68**2))<1e-12)
+  assert.equal(state.lift,.25)
+  const lights = step(1)
+  assert.equal(lights.length,4)
+  assert.equal(lights[0].from.z,4.55)
+  assert.ok(lights[1].from.x>0 && lights[1].from.z>0)
+  assert.ok(lights[2].from.x<0 && lights[2].from.z<0)
+  tick.craft.state.fuel_kg = 0
+  assert.equal(step(1).length,1)
+  tick.pose.rcs_kg = 0
+  assert.equal(step(1).length,0)
+})
+
+test('contact transfers flame immediately even with the previous tick’s allocation or a saved collective', () => {
+  const {tick} = fixture()
+  tick.hardware = {parts:Array.from({length:19},(_,i)=>({away:i===17 || i===3 ? 1 : 0}))}
+  tick.actuators.main = tick.actuators.ventral = .6
+  tick.pose.jets = [1,1,1]
+  const saved = delivered(tick)
+  assert.deepEqual(saved.outlets.main,[.6,0,.6])
+  assert.deepEqual(saved.outlets.lift,[0,0,.6,.6])
+  tick.actuators.outlets = {main:[.4,.5,.6],lift:[.9,.8,.7,.5],jets:new Array(16).fill(1)}
+  const split = delivered(tick)
+  assert.deepEqual(split.outlets.main,[.4,0,.6])
+  assert.deepEqual(split.outlets.lift,[0,0,.7,.5])
+  assert.equal(split.outlets.jets[0],0)
+  assert.ok(split.outlets.jets.includes(1))
+  assert.deepEqual(tick.actuators.outlets.main,[.4,.5,.6])
+})

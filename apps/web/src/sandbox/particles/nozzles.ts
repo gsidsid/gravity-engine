@@ -23,7 +23,7 @@ export function liftNozzles([aft, left]: readonly [number, number] = [0, 0], bal
   // increment shifts each pair laterally in proportion to its own load.
   return pairs.map(({ at, side, share }) => {
     const factor = liftFactor(at, balance)
-    const offset = balance?.[1] ?? 0
+    const offset = balance ? balance[1]+Math.sign(at[0])*(balance[2] ?? 0) : 0
     const center: Triple = offset !== 0 && factor > 0 ? [at[0], at[1], (side * offset) / factor] : at
     return { at: center, share: share * factor, factor, along }
   })

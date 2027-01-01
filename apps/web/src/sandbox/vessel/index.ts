@@ -2,7 +2,7 @@ import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import { DetailMesh } from '../../raysynapse/detailMesh.ts'
 import { pipelineOf } from '../light/pipeline'
 import { webOf, type Painter } from '../light/web'
-import { hinges, registerReveal, setReveal, visibility } from './reveal'
+import { driveLevels, hinges, registerReveal, setReveal, visibility } from './reveal'
 import { attachCoating } from './environment'
 import { resolveHull, type HullShape } from './shape'
 export { defaultHull, resolveHull, type HullSection, type HullShape } from './shape'
@@ -261,7 +261,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     if (broke) for (const s of surfaces) s.at = undefined
     if (moved || broke) {
       const at = partAt(partsOf(shape))
-      const away = (p: Triple) => !!hardware?.parts?.[at(...p)]?.away
+      const away = (p: readonly [number,number,number]) => !!hardware?.parts?.[at(...p)]?.away
       if (broke) strip(root, (p) => !away(p))
       plume.light((p) => (away(p) ? undefined : folds.move(p, [1, 0, 0])[0]))
     }
@@ -269,8 +269,11 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     sort(hardware)
     steer(dt > 0 && dt < 1 ? dt : 1, angles)
     elapsed = seconds
-    // The drives sit in the first part, at the stern. Without it nothing burns.
-    adrift = !!hardware?.parts?.[0]?.away
+    // Legacy ships share the stern. Current ships carry per-mount openings.
+    const levels = around?.mainOutlets
+    if (levels) driveLevels.set(root, levels)
+    else driveLevels.delete(root)
+    adrift = !levels && !!hardware?.parts?.[0]?.away
     const power = drivePower(adrift ? 0 : throttle)
     thrust = power
     retained =
@@ -280,7 +283,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
           ? Math.min(1, Math.max(0, heat))
           : 0
     coat.update(seconds, power, signal(seconds), retained)
-    plume.update(seconds, power)
+    plume.update(seconds, power, seconds, levels)
   }
 
   registerDrive(root, (seconds, power, heat) => {
@@ -294,7 +297,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     if (power === thrust && (!power || seconds === elapsed)) return
     thrust = power
     coat.material.setFloat('power', power)
-    plume.update(seconds, power, elapsed)
+    plume.update(seconds, power, elapsed, driveLevels.get(root))
   })
 
   fit('freight')

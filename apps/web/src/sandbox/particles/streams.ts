@@ -1,5 +1,6 @@
 import type { EnginePack } from '../avionics/vehicle.ts'
 import { vehicles } from '../avionics/vehicle.ts'
+import { drives } from '../thrusters/layout.ts'
 import { burning, type Delivery } from '../optics/nozzles.ts'
 import { jetLimit, type Jet, type Triple } from './airflow.ts'
 import { liftNozzles, liftRadius } from './nozzles.ts'
@@ -74,10 +75,23 @@ export function streams(s: Input, m: ArrayLike<number>) {
     return { at, along, thrust_n, speed_m_s, radius_m, ground_m: ground, normal, power }
   }
   const jets: Jet[] = []
-  const main =
-    s.throttle > 0.001 && s.thrust_n > 0
-      ? jet([-12, 0, 0], [-1, 0, 0], s.thrust_n, pack.mainExhaust, 1.57, s.throttle, true)
-      : undefined
+  let main: Jet | undefined
+  if (s.throttle > .001 && s.thrust_n > 0) {
+    if (s.delivery?.outlets) {
+      // Preserve both the momentum and the moment of an asymmetric
+      // exhaust bank in the reduced airflow field sampled by plants.
+      let sum = 0, area = 0, x = 0, z = 0
+      drives.forEach(([at,r],i) => {
+        const weight = (s.delivery!.outlets!.main[i] ?? 0)*r*r
+        if (weight<=0) return
+        area += r*r
+        sum += weight
+        x += weight*at[0]
+        z += weight*at[2]
+      })
+      if (sum>0) main = jet([x/sum,0,z/sum],[-1,0,0],s.thrust_n,pack.mainExhaust,Math.sqrt(area),sum/area,true)
+    } else main = jet([-12, 0, 0], [-1, 0, 0], s.thrust_n, pack.mainExhaust, 1.57, s.throttle, true)
+  }
   if (main) jets.push(main)
   const lift = s.lift
   const balance = s.delivery?.balance ?? lift?.balance
@@ -105,7 +119,7 @@ export function streams(s: Input, m: ArrayLike<number>) {
     if (power <= 0.001 && (kind !== 'lift' || !balance)) return
     // The per-nozzle share is a fraction of *rated* force. Convert
     // delivered collective to this motor's load exactly once.
-    const force = kind === 'drive' ? s.thrust_n
+    const force = kind === 'drive' ? (state.outlets ? pack.mainN*power : s.thrust_n)
       : kind === 'lift' ? (lift?.thrust_n ?? 0) * (balance ? power / state.lift : 1)
       : pack.mainN * power
     if (!(force > 0)) return

@@ -69,6 +69,7 @@ ${scarFragment}
 ${coverage}
 uniform power: f32;
 uniform linerHeat: f32;
+uniform driveMount: vec4f;
 uniform pieceFrame: vec2f;
 
 fn platingAt(skin: Finish, p: vec3f, uv: vec2f, sheet: vec3f, ceramic: bool,
@@ -156,15 +157,18 @@ fn platingAt(skin: Finish, p: vec3f, uv: vec2f, sheet: vec3f, ceramic: bool,
 }
 
 // The gas lights the liner immediately. Residual heat outlives the flame.
-fn boreRadiance(side: vec3f) -> vec3f {
-  let l = uniforms.linerHeat;
-  if (uniforms.power<=0. && l<=0.) { return vec3f(0.); }
+fn boreRadiance(p: vec3f, attached: bool) -> vec3f {
+  let side = vec3f(p.xy,abs(p.z));
+  let exit = select(2u,select(1u,0u,p.z>0.),side.z>2.4);
+  let power = select(uniforms.power,uniforms.driveMount[exit],uniforms.driveMount.w>0.);
+  let l = select(0.,uniforms.linerHeat,attached);
+  if (power<=0. && l<=0.) { return vec3f(0.); }
   let q = select((side-vec3f(-10.15,0.,0.))/.68,(side-vec3f(-12.,0.,4.55))/1.11,side.z>2.4);
   let depth = smoothstep(.02,.83,q.x);
   let core = 1.-smoothstep(.025,.69,dot(q.yz,q.yz));
   let ember = vec3f(.28,.047+.024*l*l,.008)*l*l*l*(.15+.85*depth);
   let gas = mix(vec3f(.026,.16,.60),vec3f(.69,.84,1.),core);
-  return ember+gas*uniforms.power*(.33+1.15*depth+3.35*core);
+  return ember+gas*power*(.33+1.15*depth+3.35*core);
 }
 `
 const fragmentSource = /* wgsl */ `
@@ -258,7 +262,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     }
     s.n += mark.bump;
   }
-  if (detail.w<0.) { s.glow += boreRadiance(side); }
+  if (detail.w<0.) {
+    if (attached) { s.glow += boreRadiance(p,true); }
+  }
   let nav = select(vec3f(1.,.043,.01),vec3f(.028,.85,.62),p.z>0.);
   s.glow += nav*(.023+.36*uniforms.beacon)*lamp(side,vec3f(-9.65,4.381,6.34),.363)*s.base;
   s.glow += vec3f(1.,.55,.21)*s.base*(.55*lamp(side,vec3f(-8.238,2.753,5.65),.55)+.2*lamp(side,vec3f(-8.098,2.327,1.448),.45));
@@ -272,6 +278,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   // Disconnected optical strips, beacons and drive liners are unpowered.
   // A local gouge can also sever a strip without releasing the wing.
   s.glow *= select(0.,1.-smoothstep(.34,.9,max(mark.hit,mark.damage)),attached);
+  // Residual propellant feeds only the separated nozzle, never its
+  // beacons or navigation strips. The worker owns the cutoff.
+  if (detail.w<0. && !attached && uniforms.driveMount.w>0.) { s.glow = boreRadiance(p,false); }
 #endif
   let r = uniforms.world;
   let n = normalize(mat3x3f(r[0].xyz,r[1].xyz,r[2].xyz)*s.n);

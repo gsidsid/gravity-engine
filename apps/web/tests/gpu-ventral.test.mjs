@@ -19,7 +19,7 @@ if (process.argv.includes('--gpu'))
       const floor = scene.meshes.at(-1)
       const cases = {
         normal: undefined, fore: [1, 0], aft: [-1, 0], right: [0, 1], left: [0, -1],
-        mixed: [.36, -.24], reset: undefined,
+        mixed: [.36, -.24], diagonal: [0,0,1], reset: undefined,
       }
       for (const [name, bias] of Object.entries(cases)) {
         gas.update(.81, false, .45, 12, [0, 0], bias)
@@ -41,16 +41,19 @@ if (process.argv.includes('--gpu'))
       for (const pass of ['gas', 'wash']) {
         const data = (key) => frames[pass + '.' + key].data
         const stat = draws[pass] = { reset: data('normal') === data('reset') }
-        for (const key of ['normal', 'fore', 'aft', 'right', 'left', 'mixed']) {
+        for (const key of ['normal', 'fore', 'aft', 'right', 'left', 'mixed', 'diagonal']) {
           const pixels = new Float32Array(Uint8Array.from(atob(data(key)), c => c.charCodeAt(0)).buffer)
-          let total = 0, x = 0, y = 0
+          let total = 0, x = 0, y = 0, cross = 0
           for (let i = 0; i < pixels.length; i += 4) {
             const value = pixels[i] + pixels[i+1] + pixels[i+2] - .375
             total += value
-            x += (i / 4 % 128 < 64 ? -1 : 1) * value
-            y += (i / 4 / 128 < 64 ? -1 : 1) * value
+            const a = i / 4 % 128 < 64 ? -1 : 1
+            const b = i / 4 / 128 < 64 ? -1 : 1
+            x += a * value
+            y += b * value
+            cross += a*b * value
           }
-          stat[key] = [total, x / total, y / total]
+          stat[key] = [total, x / total, y / total, cross / total]
         }
       }
 
@@ -92,7 +95,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
       for (const [name, bias] of Object.entries(cases)) {
         fx.draw(e => {
           e.setTexture('turbulence', noise)
-          e.setFloat4('foreJets', 3.2, -.16, ...(bias ?? [0, 0])).setFloat3('jets', .2, 1.03, 1)
+          e.setFloat4('foreJets', 3.2, -.16, bias?.[0] ?? 0, bias?.[1] ?? 0).setFloat4('jets', .2, 1.03, 1, bias?.[2] ?? 0)
           e.setFloat4('thrust', 0, 1, 30, 0).setFloat4('advection', 0, 0, 0, 1)
           e.setFloat('settling', 0).setFloat2('nozzles', 0, 0).setFloat4('airflow', 0, 0, 0, 0)
         })
@@ -117,12 +120,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
       const sign = name === 'gas' ? 1 : -1
       assert.ok(row.fore[1] > .95 && row.aft[1] < -.95, why)
       assert.ok(sign * row.right[2] > .82 && sign * row.left[2] < -.82, why)
+      assert.ok(sign * row.diagonal[3] > .75 && Math.abs(row.normal[3]) < .04, why)
       assert.ok(row.mixed[1] * row.fore[1] > .05 && row.mixed[2] * row.left[2] > .03, why)
     }
     assert.deepEqual(dust.reset, dust.normal)
     for (const [key, powers] of Object.entries({
       fore: [2, 2, 0, 0], aft: [0, 0, 2, 2], right: [2, 0, 2, 0], left: [0, 2, 0, 2],
-      mixed: [1.12, 1.6, .4, .88],
+      mixed: [1.12, 1.6, .4, .88], diagonal: [2,0,0,2],
     })) {
       dust[key].forEach((energy, i) => {
         const expected = dust.normal[i] * Math.sqrt(powers[i])

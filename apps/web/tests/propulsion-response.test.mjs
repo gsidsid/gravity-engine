@@ -311,3 +311,23 @@ test('main exhaust changes its shader cell and width with pressure and is disabl
   assert.equal(exhaust.mesh.isEnabled(), false)
   exhaust.dispose()
 })
+
+test('asymmetric surviving outlets conserve total exhaust and all horizontal moments', async () => {
+  const { delivered } = await import('../src/sandbox/optics/nozzles.ts')
+  for (const lift of [[.77,0,0,.25],[0,.26,0,.1],[0,.2,.83,0],[.9,0,0,0]]) {
+    const source = hover()
+    const exits = { main:[0,.7,0], lift, jets:[] }
+    const state = delivered({ craft:{ state:{fuel_kg:80} }, pose:{rcs_kg:0}, actuators:{ outlets:exits } })
+    source.delivery = state
+    source.throttle = state.main
+    source.thrust_n = state.main*engines.mainN
+    source.lift.thrust_n = state.lift*engines.liftN
+    const flow = streams(source,Matrix.Identity().m)
+    assert.equal(flow.outlets.length,1+lift.filter(Boolean).length)
+    assert.equal(flow.main.at[2],-4.55)
+    for (const i of [-1,0,2]) {
+      const moment = jets=>jets.reduce((sum,j)=>sum+j.thrust_n*(i<0 ? 1 : j.at[i]),0)
+      close(moment(flow.jets),moment(flow.outlets))
+    }
+  }
+})

@@ -1,3 +1,4 @@
+import { liftBalance } from '../undercarriage/layout.ts'
 import type { Tick } from '../simulation/schema.ts'
 import { clamp, body, local, surfaceVelocity } from '../simulation/frames.ts'
 import { access, apronDatum, dockTime, rise, laneAt } from '../berths/operations.ts'
@@ -123,7 +124,7 @@ export function flow(t: Tick, power: number, includeSealedRoom = false, wake?: R
     jetZ,
     jetForeX,
     jetForeZ,
-    balance: belly && plume > 0 ? t.actuators?.balance : undefined,
+    balance: belly && plume > 0 ? liftBalance(t.actuators?.outlets?.lift,t.actuators?.balance) : undefined,
     hullX:-dx,hullZ:-dz,headingX:x,headingZ:z,belly,
     current,
     seconds: t.craft.state.time_s + age,

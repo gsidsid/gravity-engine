@@ -98,15 +98,15 @@ export function createThrusters(scene: Scene, root: TransformNode) {
   const ports = shared
     ? uploadPlate(stock.part('attitude jets') ?? jetShell(valves), 'attitude jets', root, scene, casing)
     : uploadShell(jetShell(valves), 'Kestrel • attitude jets', root, scene, casing)
-  mount(root, ports)
+  mount(root, ports, 'position', nozzles.map(n => n.at))
   const puffs = createExhaust(scene, root, 'Kestrel • attitude jets, gas', attitudeJet, nozzles, { recess: .2, small: true })
   mount(root, puffs.mesh, 'color')
   const output = [0, 0, 0]
-  const lights = installPropulsion(scene, root, pipelineOf(scene)?.lamps, (t, jets) => {
+  const lights = installPropulsion(scene, root, pipelineOf(scene)?.lamps, (t, jets, exits) => {
     for (let i = 0; i < 3; i++) output[i] = value(jets[i])
-    puffs.update(t, output, airflowOf(scene))
+    puffs.update(t, output, airflowOf(scene), exits)
     // A valve pulse covers only a fraction of the shutter interval.
-    const peak = Math.max(Math.abs(output[0]), Math.abs(output[1]), Math.abs(output[2]))
+    const peak = exits ? Math.max(0, ...exits) : Math.max(Math.abs(output[0]), Math.abs(output[1]), Math.abs(output[2]))
     if (peak > .001 && puffs.mesh.material instanceof ShaderMaterial)
       puffs.mesh.material.setFloat('hullReveal', visibility(root) * Math.sqrt(peak))
   })

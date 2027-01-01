@@ -20,7 +20,7 @@ export const propulsionFor = (scene: Scene) => byScene.get(scene)
 function make(
   root: TransformNode,
   lamps: Set<Lamp> | undefined,
-  show?: (t: number, jets: readonly number[]) => void,
+  show?: (t: number, jets: readonly number[], exits?: readonly number[]) => void,
 ) {
   const origins = new Float32Array(4 * maxExhaust)
   const paths = new Float32Array(4 * maxExhaust)
@@ -102,7 +102,7 @@ function make(
   }
   function place(state: Delivery) {
     used = 0
-    if (root.isEnabled() && (state.main || state.lift || state.jets.some(Boolean) || heat >= 0.04)) {
+    if (root.isEnabled() && (state.main || state.lift || state.jets.some(Boolean) || state.outlets?.jets.some(Boolean) || heat >= 0.04)) {
       root.computeWorldMatrix()
       burning(state, emit, heat >= 0.04)
     }
@@ -125,7 +125,7 @@ function make(
     gust = clamp((env?.turbulence_m_s ?? 0) * 0.16)
     pending = undefined
     driveAt(root, time, state.main, heat)
-    show?.(time, state.jets)
+    show?.(time, state.jets, state.outlets?.jets)
     place(state)
     return state
   }
@@ -174,7 +174,7 @@ export function installPropulsion(
   scene: Scene,
   root: TransformNode,
   lamps: Set<Lamp> | undefined,
-  show?: (t: number, jets: readonly number[]) => void,
+  show?: (t: number, jets: readonly number[], exits?: readonly number[]) => void,
 ) {
   const engine = make(root, lamps, show)
   byScene.set(scene, engine)

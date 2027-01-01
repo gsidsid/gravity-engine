@@ -14,7 +14,7 @@ uniform nozzles: vec2f;
 uniform foreJets: vec4f;
 uniform belly: vec4f;
 uniform settling: f32;
-uniform jets: vec3f;
+uniform jets: vec4f;
 uniform eye: vec3f;
 uniform extent: vec3f;
 uniform shutter: vec3f;
@@ -81,7 +81,7 @@ fn dust(point: vec3f) -> vec2f {
   let outlet = p.xz-uniforms.nozzles-downwind;
   let fore = uniforms.foreJets.xy;
   let side = uniforms.jets.xy;
-  let balance = uniforms.foreJets.zw;
+  let balance = vec3f(uniforms.foreJets.zw,uniforms.jets.w);
   // Advect the broad cloud from the projected centre of thrust. The
   // individual jets must still clear the floor at their actual exits.
   let d = outlet-(fore*balance.x+side*balance.y);
@@ -105,7 +105,7 @@ fn dust(point: vec3f) -> vec2f {
   let shell = 1.-smoothstep(-.19*front,.24*front+2.,roll+2.4*eddy.g);
   var jet = smoothstep(.31,5.17,proximity);
   var current = uniforms.jets.z;
-  if (any(balance!=vec2f(0.))) {
+  if (any(balance!=vec3f(0.))) {
     // A banked hull projects to a skew grid. Recover both signed
     // coordinates in that grid before blending the four local loads.
     let det = fore.x*side.y-fore.y*side.x;

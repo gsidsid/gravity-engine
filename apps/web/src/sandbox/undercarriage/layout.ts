@@ -19,12 +19,24 @@ export const landingGeometry = {
 } as const
 
 /** Relative increments on the fore and right ends of the ventral grid. */
-export type LiftBalance = readonly [number, number]
+export type LiftBalance = readonly [number, number, number?]
+
+/** The first two terms describe pitch and roll. A third, diagonal
+ * component is needed once an individual motor is lost. This expansion
+ * exactly reconstructs the four outlet levels from their mean. */
+export function liftBalance(levels?: readonly number[], balance?: LiftBalance): LiftBalance | undefined {
+  if (!levels) return balance
+  const [a, b, c, d] = levels
+  const sum = a+b+c+d
+  return sum > 0 ? [(a+b-c-d)/sum, (a-b+c-d)/sum, (a-b-c+d)/sum] : undefined
+}
 
 /** Scale the collective at one motor. A midpoint (x or z = 0) gives the
  * mean of the pair. At saturation roundoff can leave a tiny negative. */
 export function liftFactor(at: readonly number[], balance?: LiftBalance) {
-  return balance ? Math.max(0, 1 + (Math.sign(at[0]) * balance[0] + Math.sign(at[2]) * balance[1])) : 1
+  if (!balance) return 1
+  const x = Math.sign(at[0]), z = Math.sign(at[2])
+  return Math.max(0, 1 + (x*balance[0] + z*balance[1] + x*z*(balance[2] ?? 0)))
 }
 
 // In the local linkage plane positive x points towards the nearer end

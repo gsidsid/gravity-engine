@@ -15,6 +15,8 @@ fn testHullCoverage() {
 // Detached parts keep their own temporal owner even while the pilot
 // hides the intact hull, and no longer draw from its electrical bus.
 export const looseFrames = new WeakMap<Node, number>()
+/** Actual flow at the three drive exits in thrusters/layout order. */
+export const driveLevels = new WeakMap<Node, readonly number[]>()
 /** Separate flaps can overlap their parent foils in body coordinates. */
 export const hinges = new WeakMap<Node, number>()
 

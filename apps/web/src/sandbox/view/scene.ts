@@ -486,7 +486,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     lift:gas?.lift??0,
     lights:flight&&!!sample.systems?.switches.lights,
     vanes:sample.actuators?.vanes,
-    balance:sample.actuators?.balance,
+    balance:gas?.balance,
     rollout:flight?air?.rollout:undefined,rolloutTime_s:t,
     ground:flight&&air?clearance+foot:Infinity,
   })
@@ -536,6 +536,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const breeze=import.meta.env.DEV?(window as {__weather?:{wind?:Triple}}).__weather?.wind:undefined
   const down=downed(sample),lostShip=!down&&!air?.landed&&!!(air?.failed||sample.hardware?.failed)
   const around={
+    mainOutlets:gas?.outlets?.main,
     debris:sample.debris?{rows:sample.debris,reference:craft.state.position_m,horizon,
       visible:factor===1,time_s:animated,engines:engines(sample.setup)}:undefined,
     origin_m:[-gx,altitude+foot,-gz] as Triple,wind_m_s:breeze??env?.wind_m_s??zero,density_kg_m3:column.density_kg_m3,

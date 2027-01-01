@@ -1,18 +1,23 @@
+import { kestrel } from '../simulation/installation.ts'
 import type { Tick, Triple } from '../simulation/schema.ts'
-import { clamp, unit, zero } from '../simulation/frames.ts'
-import { liftN, mainN } from '../flightdeck/regulation.ts'
+import { clamp, dot, unit, zero } from '../simulation/frames.ts'
+import { liftN, mainN, type Nozzles } from '../flightdeck/regulation.ts'
 import { drives, exitPoint, layout } from '../thrusters/layout.ts'
-import { landingGeometry, liftFactor, type LiftBalance } from '../undercarriage/layout.ts'
+import { landingGeometry, liftBalance, liftFactor, type LiftBalance } from '../undercarriage/layout.ts'
 
-const valves = layout().map((port) => ({ ...port, exit: exitPoint(port) }))
+const valves = layout().map((port, i) => ({
+  ...port, exit: exitPoint(port), share: Math.hypot(...kestrel.attitude[i].force_n)/mainN,
+}))
 const aft: Triple = [-1, 0, 0]
-const totalArea = drives.reduce((sum, [, radius]) => sum + radius * radius, 0)
+export const totalArea = drives.reduce((sum, [, radius]) => sum + radius * radius, 0)
+const driveShare = drives.map(([, radius]) => radius * radius / totalArea)
 
 export type Delivery = {
   main: number
   lift: number
   vanes: readonly [number, number]
   balance?: LiftBalance
+  outlets?: Nozzles['outlets']
   jets: readonly number[]
   trim: Triple
 }
@@ -36,11 +41,31 @@ export function delivered(t: Tick, fallback = 0): Delivery {
   const main =
     actuators?.main ??
     (Number.isFinite(thrust) ? thrust / mainN : fallback * (hardware?.thrust_fraction ?? 1))
+  const lift = actuators?.ventral ?? (air?.ventral_n ?? 0) / liftN
+  const exits = actuators?.outlets
+  const parts = hardware?.parts
+  // Contact is resolved after this tick's thrust. A separated outlet can
+  // still appear in the previous allocation or in a legacy collective.
+  // Its plume belongs to the released assembly as soon as it separates.
+  const outlets = parts?.some(p => p.away) ? {
+    main: fuel ? kestrel.main.map((m,i) => parts[m.part]?.away ? 0 : exits?.main[i] ?? fraction(main)) : [],
+    lift: fuel ? kestrel.lift.map((m,i) => parts[m.part]?.away ? 0 :
+      exits?.lift[i] ?? fraction(lift*liftFactor(m.at_m,actuators?.balance))) : [],
+    jets: gas ? kestrel.attitude.map((m,i) => parts[m.part]?.away ? 0 :
+      exits?.jets[i] ?? fraction(dot(m.command,pose.jets))) : [],
+  } : exits && {
+    main: fuel ? exits.main : [], lift: fuel ? exits.lift : [], jets: gas ? exits.jets : [],
+  }
   return {
-    main: fuel ? fraction(main) : 0,
-    lift: fuel ? fraction(actuators?.ventral ?? (air?.ventral_n ?? 0) / liftN) : 0,
+    main: outlets
+      ? driveShare.reduce((sum, share, i) => sum + share*fraction(outlets.main[i]),0)
+      : fuel ? fraction(main) : 0,
+    lift: outlets
+      ? outlets.lift.reduce((sum, level) => sum + fraction(level),0)/landingGeometry.motors.length
+      : fuel ? fraction(lift) : 0,
     vanes: actuators?.vanes ?? [0, 0],
-    balance: actuators?.balance,
+    balance: liftBalance(outlets?.lift,actuators?.balance),
+    ...(outlets ? { outlets } : {}),
     jets: gas ? pose.jets : zero,
     trim: gas ? (actuators?.trim ?? zero) : zero,
   }
@@ -59,21 +84,27 @@ export type Emit = (
 /** One placement and signed valve mask for light, heat and surface impact. */
 export function burning(state: Delivery, emit: Emit, cooling = false) {
   if (state.main > 0 || cooling)
-    for (const [exit, radius] of drives)
-      emit('drive', exit, aft, state.main, radius, (radius * radius) / totalArea)
+    for (let i = 0; i < drives.length; i++) {
+      const [exit, radius] = drives[i]
+      const power = state.outlets ? fraction(state.outlets.main[i]) : state.main
+      if (power || (cooling && !state.outlets))
+        emit('drive', exit, aft, power, radius, driveShare[i])
+    }
   if (state.lift > 0) {
     const [a, b] = state.vanes
     const direction = unit([-a, -1, -b])
-    for (const exit of landingGeometry.motors) {
-      const level = state.lift * liftFactor(exit, state.balance)
+    for (let i = 0; i < landingGeometry.motors.length; i++) {
+      const exit = landingGeometry.motors[i]
+      const level = state.outlets ? fraction(state.outlets.lift[i]) : state.lift * liftFactor(exit, state.balance)
       if (level > 0) emit('lift', exit, direction, level, 0.61, 1 / landingGeometry.motors.length)
     }
   }
   const jets = state.jets
-  if (jets[0] || jets[1] || jets[2])
-    for (const valve of valves) {
+  if (state.outlets || jets[0] || jets[1] || jets[2])
+    for (let i = 0; i < valves.length; i++) {
+      const valve = valves[i]
       const command = valve.command
-      const level = fraction(jets[0] * command[0] + jets[1] * command[1] + jets[2] * command[2])
-      if (level >= 0.0001) emit('jet', valve.exit, valve.direction, level, 0.169, 0.032)
+      const level = state.outlets ? fraction(state.outlets.jets[i]) : fraction(jets[0] * command[0] + jets[1] * command[1] + jets[2] * command[2])
+      if (level >= 0.0001) emit('jet', valve.exit, valve.direction, level, 0.169, state.outlets ? valve.share : .032)
     }
 }

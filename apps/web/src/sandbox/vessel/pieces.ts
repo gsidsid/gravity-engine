@@ -13,7 +13,9 @@ import { finish } from '../view/slices'
 import { pipelineOf } from '../light/pipelineRegistry.ts'
 import { restless } from '../light/motion.ts'
 import { looseFrames } from './reveal.ts'
-import { CHUNKS, cutHull, type Cuts, type Kind, pick, sizes, type Wreck } from './cuts'
+import { CHUNKS, partAt, cutHull, type Cuts, type Kind, pick, sizes, type Wreck } from './cuts'
+import { takeFittings } from './fittings.ts'
+import { looseGas } from './looseGas.ts'
 import { debrisVelocity, projectDebris, type DebrisView } from './debris.ts'
 import { fall, type Ground, type Loose, loose } from './fall'
 
@@ -31,6 +33,7 @@ type Hardware = Pick<Condition, 'parts' | 'marks'>
 
 export type Surroundings = Ground & {
   debris?: DebrisView
+  mainOutlets?: readonly number[]
   /** Place of the ship in the metres of the ground. */
   origin_m: Triple
   velocity_m_s: Triple
@@ -55,6 +58,7 @@ type Assembly = {
   parts: Set<number>
   diameter: number
   frame: number
+  gas?: ReturnType<typeof looseGas>
 }
 
 type Piece = {
@@ -271,6 +275,7 @@ export function createPieces(
       l.mesh.parent = root
       l.mesh.setEnabled(false)
     }
+    a.gas?.dispose()
     if (a.frame) pipelineOf(scene)?.motion.release(a.frame)
     a.node.dispose()
   }
@@ -295,6 +300,10 @@ export function createPieces(
         const node = new TransformNode('Kestrel • debris ' + row.id, scene)
         const set = new Set(row.parts)
         draw('piece', node, { parts: set })
+        if (row.parts.some(i => !parts[i].lifting)) {
+          const where = partAt(parts)
+          takeFittings(root,node,(x,y,z) => set.has(where(x,y,z)))
+        }
         for (const l of limbs()) if (set.has(l.part)) {
           l.mesh.parent = node
           l.mesh.setEnabled(true)
@@ -305,7 +314,16 @@ export function createPieces(
         a = { node, parts: set, diameter: radius*2, frame: 0 }
         assemblies.set(row.id, a)
       }
-      if (!place(a.node, row, row.outlets?.some(o => o.fuel_kg>0) ? Math.max(a.diameter, 64) : a.diameter)) {
+      const burning = row.outlets?.some(o => o.fuel_kg>0 && o.force_n.some(Boolean))
+      const visible = place(a.node, row, burning ? Math.max(a.diameter, 64) : a.diameter)
+      if (burning && visible) {
+        a.gas ??= looseGas(scene,a.node)
+        a.gas.update(view,row.outlets!)
+      } else if (a.gas) {
+        a.gas.dispose()
+        a.gas = undefined
+      }
+      if (!visible) {
         if (a.frame) motion?.release(a.frame)
         a.frame = 0
         continue

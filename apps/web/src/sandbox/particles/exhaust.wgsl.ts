@@ -6,6 +6,7 @@ uniform box: vec4f; // length, half width, throttle, command flag
 uniform recess: f32;
 varying entry: vec3f;
 varying ray: vec3f;
+varying emission: f32;
 varying run: vec4f; // power, seed, near plane, exit face
 varying axis: vec3f;
 varying depth: f32;
@@ -23,17 +24,25 @@ uniform world: mat4x4f;
 uniform viewProjection: mat4x4f;
 uniform eyePosition: vec3f;
 uniform command: vec3f;
+uniform outletPower: array<vec4f,4>;
 
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
   let box = uniforms.box;
   var power = select(box.z,saturate(dot(uniforms.command,input.tangent.xyz)),box.w > .5);
+  // Each indexed exit has six four-vertex faces. Only separated or
+  // damaged banks supply independent levels, in the same mount order.
+  if (box.w>1.5) {
+    let exit = input.vertexIndex/24u;
+    power = uniforms.outletPower[exit>>2u][exit&3u];
+  }
   if (power <= .001) {
     vertexOutputs.position = vec4f(2.,2.,2.,1.);
     return vertexOutputs;
   }
   // A small command is a short full pulse.
-  if (box.w > .5) { power = .3+.7*pow(power,.36); }
+  vertexOutputs.emission = select(1.,sqrt(power/max(.001,box.z)),box.w>1.5);
+  if (box.w==1. || box.w==3.) { power = .3+.7*pow(power,.36); }
   let d = input.heading;
   let u = normalize(cross(d,select(vec3f(0.,1.,0.),vec3f(0.,0.,1.),abs(d.y) > .9)));
   let basis = mat3x3f(d,u,cross(d,u));
@@ -230,8 +239,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     cover = haze*.5;
     sum = sum*.42+uniforms.sunLight*haze*.075*toward;
   }
-  sum *= uniforms.hullReveal*smoothstep(0.,.03,input.run.z);
-  fragmentOutputs.color = ink(sum,cover*uniforms.hullReveal);
+  let emission = uniforms.hullReveal*input.emission;
+  sum *= emission*smoothstep(0.,.03,input.run.z);
+  fragmentOutputs.color = ink(sum,cover*emission);
 }
 `,
 }
