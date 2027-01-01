@@ -364,6 +364,29 @@ test('a light fairing scratch cannot change the moment of the four canted lift m
   assert.ok(mag(sub(lost.pose.omega_rad_s,whole.pose.omega_rad_s))>.1)
 })
 
+test('closing and rearming the common RCS feed cannot replay an old roll or translation pulse',async()=>{
+  const base=await request({kind:'reset',setup:{...preset('raise'),vehicle:'kestrel'}})
+  const drift=scale(body(base.pose).nose,-20)
+  const brake={...base.systems,switches:{...base.systems.switches,brake:true},drift}
+  for(const axes of [zero,[1,0,0]]){
+    await restore({...base,systems:brake,hardware:harm(17,1e7)})
+    const pulse=await fire(.05,axes,0)
+    const valve=mag(axes)?'jets':'trim'
+    assert.ok(pulse.actuators.outlets[valve].some(v=>v>0))
+    for(const rcs of [false,true]){
+      const tick=await request({kind:'systems',settings:{...brake.switches,rcs}})
+      assert.equal(tick.pose.rcs_kg,pulse.pose.rcs_kg)
+      assert.deepEqual(tick.craft.state,pulse.craft.state)
+      assert.deepEqual(tick.pose.omega_rad_s,pulse.pose.omega_rad_s)
+      assert.deepEqual(tick.pose.jets,zero)
+      assert.deepEqual(tick.actuators.trim,zero)
+      assert.ok(tick.actuators.outlets[valve].every(v=>v===0))
+      assert.deepEqual(delivered(tick).jets,zero)
+      assert.deepEqual(delivered(tick).trim,zero)
+    }
+  }
+})
+
 test('older saved hulls acquire side engines without repairing old aft damage',async()=>{
   const t=await reset()
   const h={...t.hardware,parts:pristine().slice(0,17)}

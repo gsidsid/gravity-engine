@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { preset, RADIUS } from '../src/sandbox/simulation/schema.ts'
 import { spin } from '../src/sandbox/simulation/frames.ts'
-import { listen, layers } from '../src/sandbox/acoustics/flight.ts'
+import { audibleJets, audibleThrust, listen, layers } from '../src/sandbox/acoustics/flight.ts'
 import { events } from '../src/sandbox/acoustics/events.ts'
 import { recordings } from '../src/sandbox/acoustics/library.ts'
 import { impulse } from '../src/sandbox/acoustics/space.ts'
@@ -482,3 +482,25 @@ if (process.env.GRAVITY_AUDIO_CHECK === '1')
       assert.ok(Number.isFinite(clips.all.peak))
     },
   )
+
+test('engine and RCS sounds end when the feed closes even with a recorded last pulse',()=>{
+  const t = tick()
+  t.pose.jets = [.5,0,0]
+  t.pose.rcs_kg = 1
+  t.craft.thrust_n = 100000
+  t.craft.state.fuel_kg = 1
+  t.systems = {switches:{rcs:true}}
+  assert.equal(listen(t,true).jets,.5)
+  assert.equal(audibleThrust(t),100000)
+  t.systems.switches.rcs = false
+  assert.deepEqual(audibleJets(t),[0,0,0])
+  assert.equal(listen(t,true).jets,0)
+  t.systems.switches.rcs = true
+  t.actuators = {outlets:{jets:[0,0]}}
+  assert.equal(listen(t,true).jets,0)
+  t.actuators.outlets.jets[0] = .5
+  t.craft.state.fuel_kg = t.pose.rcs_kg = 0
+  assert.equal(audibleThrust(t),0)
+  assert.equal(listen(t,true).jets,0)
+  assert.deepEqual(t.pose.jets,[.5,0,0])
+})

@@ -1011,10 +1011,19 @@ function configure(t:Tick,command:Extract<Request,{kind:'systems'}>):Tick{
    if(!setup.vehicle||!systems||!validSwitches(s)||!equipment(setup.vehicle).gear&&s.down)throw Error('Invalid flight systems')
    const clearance=t.craft.altitude_m-(t.air?.ground_m??0)-(t.air?.support_m??0)
    const down=systems.gear===1&&clearance<1.25?true:s.down
-   const active=flightActive(s.mode,setup.vehicle,t.craft.altitude_m,t.air?.airspeed_m_s??Infinity,systems.active)
+   const active=t.craft.altitude_m<=boundary&&flightActive(s.mode,setup.vehicle,t.craft.altitude_m,t.air?.airspeed_m_s??Infinity,systems.active)
    systems={...systems,active,switches:{...s,down},limited:active&&systems.limited,
      drift:s.brake&&s.rcs?systems.drift:zero}
    if(!active||!s.hold)systems={...systems,lift:0,datum:null,vertical:0,airLift:0,limited:false}
+   // A switch can change twice without a physics step, e.g. while paused.
+   // Closing the common RCS feed ends both kinds of pulses immediately.
+   // Re-arming alone must never replay the old attitude or trim command.
+   if(!s.rcs||t.systems?.switches.rcs===false){
+     const actuators=t.actuators,outlets=actuators?.outlets
+     t={...t,pose:{...t.pose,jets:zero}}
+     if(actuators)t.actuators={...actuators,trim:zero,outlets:outlets&&{
+       ...outlets,jets:outlets.jets.map(()=>0),trim:outlets.trim?.map(()=>0)}}
+   }
  }
  return {...t,setup,...systems?{systems}:{}}
 }

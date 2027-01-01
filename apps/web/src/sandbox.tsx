@@ -24,6 +24,7 @@ import {HullEditor} from './sandbox/shipyard'
 import type {Camera,Display} from './sandbox/view/scene'
 import {recoverGraphics} from './sandbox/view/recovery'
 import {cabin} from './sandbox/view/sound'
+import {audibleJets,audibleThrust} from './sandbox/acoustics/flight'
 import {foresee} from './sandbox/view/crew'
 import {prepareTerrain} from './sandbox/view/reseat'
 import {stock} from './sandbox/vessel/stock'
@@ -727,8 +728,8 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      const inCabin=c.cam==='pilot'&&c.view==='flight'
      const panelAlerts=displayAlerts()
      sound.current?.warn(active&&c.view==='flight'?sounding(panelAlerts):undefined,inCabin)
-     const jets=active?live.pose.jets:zero,ambient=airAt(live)
-     const delivered=active?live.craft.thrust_n/engines(live.setup).mainN:0
+     const jets=active?audibleJets(live):zero,ambient=airAt(live)
+     const delivered=active?audibleThrust(live)/engines(live.setup).mainN:0
      sound.current?.update(delivered,jets,active&&ambient?clamp(ambient.heat_w/16000000):0)
      if(departure.frame(live,dt,loaded.current&&c.view==='flight'&&!document.hidden&&!orders.current?.worldPanel))sendDepart()
      const shake=frameLoads.sample(live,active,inCabin,dt)
