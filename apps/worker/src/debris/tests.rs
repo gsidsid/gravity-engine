@@ -1,6 +1,8 @@
 use super::*;
 use serde_json::{Value, json};
 
+mod site;
+
 fn box_points(center: [f64; 3], half: [f64; 3]) -> [[f64; 3]; 8] {
     std::array::from_fn(|i| {
         std::array::from_fn(|k| center[k] + if i & (1 << k) == 0 { -half[k] } else { half[k] })

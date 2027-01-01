@@ -88,6 +88,13 @@ mod debris;
 pub fn debris(input: &str) -> Result<String, String> {
     debris::debris(input)
 }
+
+/// Same surveyed trunk records as bump_nearby, ordered with loose bodies.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn debris_nearby(input: &str, packed: &[f64]) -> Result<String, String> {
+    debris::debris_nearby(input, packed)
+}
 #[cfg(feature = "surface")]
 mod harm;
 

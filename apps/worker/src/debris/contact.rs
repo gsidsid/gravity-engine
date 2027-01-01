@@ -129,25 +129,60 @@ fn pair(
 }
 
 impl Ship {
-    /// Follow the actual accepted endpoints. On long coasts recover the
-    /// intervening orbital arc instead of cutting through it on a chord.
-    fn leg(&self, scene: &Scene, dt: f64, left: f64) -> Result<Leg, String> {
+    fn record(&mut self, mut hit: Hit) {
+        if self.site.is_some()
+            && let Some(last) = self.hits.last()
+        {
+            // The chart measures time left and the fragment path measures
+            // elapsed time. Keep their exact ties ordered through rounding.
+            debug_assert!(hit.fraction + 1e-12 >= last.fraction);
+            hit.fraction = hit.fraction.max(last.fraction);
+        }
+        self.joints.apply(&hit, &mut self.parts);
+        self.hits.push(hit);
+    }
+
+    /// With a local survey both casts use the same straight chord and
+    /// short rotation. Split that path only after applying an impulse to
+    /// the entire remainder. Rotating about an offset mass centre on two
+    /// different time spans would put the two casts on different tracks.
+    fn chord(&self, dt: f64, left: f64) -> Path {
         let mut path = self.path;
         if dt < left {
             let f = dt / left;
             path.to = self.path.at(f);
             path.velocity[1] = self.path.velocity(f);
-            if left > 0.5 {
-                let p = path.from.translation.vector;
-                let v = path.velocity[0];
-                let coast = |s| gravity_dynamics::coast(scene.pull.mu, p.into(), v.into(), s);
-                let (end, last) = coast(left)?;
-                let (at, velocity) = coast(dt)?;
-                path.to.translation.vector =
-                    Vec3::from(at) + (self.path.to.translation.vector - Vec3::from(end)) * f * f;
-                path.velocity[1] =
-                    Vec3::from(velocity) + (self.path.velocity[1] - Vec3::from(last)) * f;
-            }
+        }
+        path
+    }
+
+    fn recast(&mut self, leg: &mut Path, impulse: (Vec3, Vec3), shift: Vec3, dt: f64, left: f64) {
+        if self.site.is_some() {
+            self.path.from = leg.from;
+            self.path.velocity[0] = leg.velocity[0];
+            self.motion.apply(&mut self.path, impulse, left, shift);
+            *leg = self.chord(dt, left);
+        } else {
+            self.motion.apply(leg, impulse, dt, shift);
+            self.motion.apply(&mut self.path, impulse, left, shift);
+        }
+    }
+
+    /// Follow the actual accepted endpoints. On long coasts recover the
+    /// intervening orbital arc instead of cutting through it on a chord.
+    fn leg(&self, scene: &Scene, dt: f64, left: f64) -> Result<Leg, String> {
+        let mut path = self.chord(dt, left);
+        if dt < left && left > 0.5 && self.site.is_none() {
+            let f = dt / left;
+            let p = path.from.translation.vector;
+            let v = path.velocity[0];
+            let coast = |s| gravity_dynamics::coast(scene.pull.mu, p.into(), v.into(), s);
+            let (end, last) = coast(left)?;
+            let (at, velocity) = coast(dt)?;
+            path.to.translation.vector =
+                Vec3::from(at) + (self.path.to.translation.vector - Vec3::from(end)) * f * f;
+            path.velocity[1] =
+                Vec3::from(velocity) + (self.path.velocity[1] - Vec3::from(last)) * f;
         }
         // A parked ship transmits the impulse into the ground. It
         // presents the same moving target and its joints can still fail.
@@ -324,11 +359,7 @@ impl Scene<'_> {
         } else {
             t.normal * t.depth_m.min(0.3)
         };
-        if let Some(s) = &ship {
-            if !self.q.grounded {
-                s.motion.apply(&mut legs[a].path, (dv, dw), left, shift);
-            }
-        } else {
+        if ship.is_none() {
             legs[a].push((dv, dw), shift, left);
         }
         if let (Some(i), Some(other)) = (b, other) {
@@ -357,11 +388,12 @@ impl Scene<'_> {
                     .map_or(0.1, |p| p.shape.compute_local_aabb().extents().min()),
                 kind: "debris",
             };
-            ship.joints.apply(&hit, &mut ship.parts);
-            ship.hits.push(hit);
+            ship.record(hit);
             if !self.q.grounded {
-                ship.motion
-                    .apply(&mut ship.path, (dv, dw), rest, Vec3::zeros());
+                if let Some(site) = &mut ship.site {
+                    site.redirect(dv, dw, rest);
+                }
+                ship.recast(&mut legs[a].path, (dv, dw), shift, left, rest);
             }
         }
     }
@@ -448,20 +480,61 @@ impl Scene<'_> {
             }
             let mut remaining = dt;
             done.fill(0);
-            // One impulse per pair per short leg, an explicit cap even
-            // when many adjacent parts separate at the same instant.
-            for _ in 0..(n * 3).min(24) {
-                let Some(event) = self.first(
-                    ship.as_deref(),
-                    groups,
-                    &legs,
-                    time + dt - remaining,
-                    remaining,
-                    &done,
-                )?
-                else {
+            // One impulse per pair per short leg. Surveyed contacts have
+            // their own six-blow budget across all legs of the step.
+            let mut pairs = (n * 3).min(24);
+            loop {
+                let event = if pairs > 0 {
+                    self.first(
+                        ship.as_deref(),
+                        groups,
+                        &legs,
+                        time + dt - remaining,
+                        remaining,
+                        &done,
+                    )?
+                } else {
+                    None
+                };
+                // Static wins exact ties, including a hit on the leg
+                // boundary. Recast both paths from the surviving hull.
+                let end = elapsed + dt;
+                let until = end - remaining * event.map_or(0., |e| 1. - e.hit.fraction);
+                if let Some(s) = ship.as_deref_mut()
+                    && let Some(site) = &mut s.site
+                    && let Some(at) = site.next(&s.parts)?
+                    && at <= until + 8. * f64::EPSILON * self.q.step_s
+                {
+                    let after = (end - at).clamp(0., remaining);
+                    let fraction = if remaining == 0. {
+                        0.
+                    } else {
+                        1. - after / remaining
+                    };
+                    for leg in &mut legs {
+                        leg.trim(fraction);
+                    }
+                    remaining = after;
+                    let impact = site.accept(Some(&s.joints));
+                    s.record(impact.hit);
+                    s.recast(
+                        &mut legs[n].path,
+                        impact.impulse,
+                        impact.shift,
+                        remaining,
+                        (self.q.step_s - at).max(0.),
+                    );
+                    // A simultaneous return can still be closing on a
+                    // different part, even at the endpoint of this leg.
+                    if remaining < 1e-10 && event.is_none() {
+                        pairs = 0;
+                    }
+                    continue;
+                }
+                let Some(event) = event else {
                     break;
                 };
+                pairs -= 1;
                 let fraction = event.hit.fraction;
                 for leg in &mut legs {
                     leg.trim(fraction);
@@ -484,7 +557,7 @@ impl Scene<'_> {
                     done[j] |= 1 << i;
                 }
                 if remaining < 1e-10 {
-                    break;
+                    pairs = 0;
                 }
             }
             for (g, leg) in groups.iter_mut().zip(&legs) {

@@ -10,7 +10,9 @@ use serde_json::value::RawValue;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 mod response;
+mod site;
 pub(crate) use response::{Balance, Motion};
+pub(crate) use site::{FlightLeg, Site, Survey};
 
 /// Blows in one step. More would have to come from a thicket of trunks.
 const BLOWS: usize = 6;
@@ -38,6 +40,13 @@ pub(crate) struct End {
     pub position_m: Vec3,
     pub velocity_m_s: Vec3,
     pub attitude_xyzw: [f64; 4],
+}
+
+impl End {
+    fn surveyed(&self) -> bool {
+        let turn: f64 = self.attitude_xyzw.iter().map(|v| v * v).sum();
+        self.position_m.norm() > 1000. && self.velocity_m_s.norm() < 1e5 && (turn - 1.).abs() < 1e-6
+    }
 }
 
 #[derive(Deserialize)]
@@ -96,7 +105,7 @@ pub(crate) struct Hit {
 }
 
 #[derive(Debug, Serialize)]
-struct Felled {
+pub(crate) struct Felled {
     id: u32,
     /// The way that it falls, east and south, and the speed of the push.
     way: [f64; 2],
@@ -322,16 +331,25 @@ fn read_step(input: &str) -> Result<Input, String> {
 /// stems. Keep the same 256 stems the page selected, in the same order.
 /// Each record is the page ID, east, south, knot count, then x,y,z,r per
 /// knot. All four fields of every knot retain double precision.
-pub fn bump_nearby(input: &str, mut packed: &[f64]) -> Result<Option<String>, String> {
+pub fn bump_nearby(input: &str, packed: &[f64]) -> Result<Option<String>, String> {
     let mut q = read_step(input)?;
-    if !q.trunks.is_empty() || packed.len() > 256 * (4 + KNOT * 256) {
+    if !q.trunks.is_empty() {
+        return Err("invalid packed trunk list".into());
+    }
+    q.trunks = unpack(packed)?;
+    resolve(q, true)
+}
+
+fn unpack(mut packed: &[f64]) -> Result<Vec<Tree>, String> {
+    let mut trees = vec![];
+    if packed.len() > 256 * (4 + KNOT * 256) {
         return Err("invalid packed trunk list".into());
     }
     while !packed.is_empty() {
         let [id, east_m, south_m, count, rest @ ..] = packed else {
             return Err("missing trunk header".into());
         };
-        if q.trunks.len() >= 256
+        if trees.len() >= 256
             || *id != f64::from(*id as u32)
             || !east_m.is_finite()
             || !south_m.is_finite()
@@ -346,7 +364,7 @@ pub fn bump_nearby(input: &str, mut packed: &[f64]) -> Result<Option<String>, St
         if knots.iter().any(|n| !n.is_finite()) {
             return Err("invalid trunk knot".into());
         }
-        q.trunks.push(Tree {
+        trees.push(Tree {
             id: *id as u32,
             east_m: *east_m,
             south_m: *south_m,
@@ -354,7 +372,7 @@ pub fn bump_nearby(input: &str, mut packed: &[f64]) -> Result<Option<String>, St
         });
         packed = tail;
     }
-    resolve(q, true)
+    Ok(trees)
 }
 
 /// The hull translates linearly and follows the short rotation in Path::at.
@@ -595,12 +613,9 @@ impl Joints {
 
 fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
     let buildings = q.structures && q.world.port;
-    let good = |e: &End| {
-        let turn: f64 = e.attitude_xyzw.iter().map(|v| v * v).sum();
-        e.position_m.norm() > 1000. && e.velocity_m_s.norm() < 1e5 && (turn - 1.).abs() < 1e-6
-    };
     let knots = |t: &Tree| t.knots.len() >= 2 * KNOT && t.knots.len().is_multiple_of(KNOT);
-    let fits = [q.from, q.to].iter().all(good)
+    let fits = q.from.surveyed()
+        && q.to.surveyed()
         && (q.step_s > 0.
             || buildings
                 && q.step_s == 0.
@@ -617,24 +632,6 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
         return Err("contact request outside limits".into());
     }
     let w = q.world.resolve()?;
-    let mut things = vec![];
-    let mut obstacles = vec![];
-    if !q.rocks.is_empty() {
-        ROCKS.with_borrow_mut(|slot| {
-            let kept = slot.as_mut().filter(|r| r.world == q.world);
-            let kept = kept.ok_or("ask for the rocks of this world first")?;
-            for (i, &[low, high]) in q.rocks.iter().enumerate() {
-                let key = u64::from(low) | u64::from(high) << 32;
-                let (rock, made) = kept.known.get_mut(&key).ok_or("unknown rock")?;
-                if made.is_none() {
-                    *made = Some(rock.obstacle()?);
-                }
-                obstacles.extend(made.clone());
-                things.push(Thing::Rock(i, rock.width()));
-            }
-            Ok::<_, String>(())
-        })?;
-    }
     let all = hull(q.parts.get())?;
     if !q.wear.is_empty() && q.wear.len() != all.len() {
         return Err("contact wear does not match hull".into());
@@ -648,108 +645,31 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
         mass_kg: q.mass_kg,
         inertia_kg_m2: q.inertia_kg_m2,
     };
-
-    let chart = Chart::new(&w, q.from.position_m, q.time_s);
-    let turned = |e: &End| {
-        let [x, y, z, s] = e.attitude_xyzw;
-        chart.turn * Rotation::new_normalize(nalgebra::Quaternion::new(s, x, y, z))
+    let site = Site {
+        structures: q.structures,
+        rocks: q.rocks,
     };
-    let pose =
-        |e: &End, later| Isometry::from_parts(chart.place(e.position_m, later).into(), turned(e));
-    let mut path = Path {
-        from: pose(&q.from, 0.),
-        to: pose(&q.to, q.step_s),
-        velocity: [chart.motion(&q.from), chart.motion(&q.to)],
-        spin: turned(&q.from) * q.omega_rad_s,
+    let leg = FlightLeg {
+        time_s: q.time_s,
+        step_s: q.step_s,
+        from: q.from,
+        to: q.to,
+        omega_rad_s: q.omega_rad_s,
+        bulk,
+        balance: q.balance,
     };
-    let start = path;
-    let motion = Motion::new(&start, q.omega_rad_s, q.balance);
-    let mut left = q.step_s;
+    let mut survey = Survey::new(w, site, leg, q.trunks, shortcut)?;
+    let start = survey.path;
     let mut hits: Vec<(Touching, Hit)> = vec![];
-    let mut felled = vec![];
-    let mut built = vec![];
     let mut joints = None;
-    for k in 0..BLOWS {
-        let wall = if buildings {
-            structures(&w, &parts, &path, &mut built)?
-        } else {
-            None
-        };
-        if k == 0 {
-            // A building or rock impact can throw the craft into a tree
-            // clear of the original path. Keep all the trunks in that case.
-            if wall.is_none()
-                && q.rocks.is_empty()
-                && (q.trunks.is_empty()
-                    || shortcut && clear_of_trunks(&w, &parts, &path, &q.trunks)?)
-            {
-                return Ok(None);
-            }
-            if !q.trunks.is_empty() {
-                TRUNKS.with_borrow_mut(|prior| {
-                    plant(&w, &q.trunks, prior, &mut obstacles, TRUNK_SEGMENTS)
-                })?;
-                things.extend((0..q.trunks.len()).map(Thing::Trunk));
-            }
-        }
-        let (t, thing) = match (wall, strike::first(&parts, &path, &obstacles)) {
-            (Some(t), other) if other.is_none_or(|o| t.fraction <= o.fraction) => {
-                (t, Thing::Structure(t.obstacle))
-            }
-            (_, Some(t)) => (t, things[t.obstacle]),
-            _ => break,
-        };
-        let (limit, width_m) = match thing {
-            Thing::Rock(_, width) => (None, width),
-            Thing::Structure(i) => (None, built[i].shape.compute_local_aabb().extents().min()),
-            Thing::Trunk(i) => {
-                let foot = obstacles[t.obstacle].place.translation.vector;
-                let wide = width(&q.trunks[i], t.point.y - foot.y);
-                (Some(breaks_j(wide)), wide)
-            }
-        };
-        let response = motion.response(bulk, &path, &t);
-        let mut falls = limit.is_some_and(|e| response.closing_j() > e);
-        let mut blow = response.blow(limit.filter(|_| falls), FRICTION);
-        let here = path.at(t.fraction);
-        let body = |v: Vec3| here.rotation.inverse_transform_vector(&v);
-        let normal = body(t.normal);
-        let share = if matches!(thing, Thing::Trunk(_)) {
-            SHARE
-        } else {
-            1.
-        };
+    while survey.next(&parts)?.is_some() {
         if joints.is_none()
             && let Some(dry) = q.dry_kg
         {
             joints = Some(Joints::for_hull(q.parts.get(), &q.wear, &q.lost, dry)?);
         }
-        let mut energy_j = blow.energy_j * share;
-        let mut broke = false;
-        if let Some(cap) = joints.as_ref().and_then(|j| j.limit(t.part, normal))
-            && energy_j >= cap
-            && energy_j > 0.
-        {
-            fracture(&response, &mut blow, cap / share);
-            energy_j = cap;
-            broke = true;
-            falls = false;
-        }
-        let hit = Hit {
-            fraction: if q.step_s == 0. {
-                0.
-            } else {
-                (1. - left / q.step_s * (1. - t.fraction)).clamp(0., 1.)
-            },
-            part: t.part,
-            at_m: body(t.point.coords - here.translation.vector),
-            normal,
-            speed_m_s: t.speed_m_s,
-            energy_j,
-            width_m,
-            kind: thing.name().0,
-        };
-        let place = (t.part, thing.name());
+        let site::Impact { hit, thing, .. } = survey.accept(joints.as_ref());
+        let place = (hit.part, thing.name());
         if let Some(joints) = &mut joints {
             joints.apply(&hit, &mut parts);
             hits.push((place, hit));
@@ -757,49 +677,28 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
             && let Some((_, prior)) = hits.iter_mut().find(|(known, _)| *known == place)
         {
             // Preserve the legacy one-hit-per-object protocol.
-            prior.energy_j += energy_j;
+            prior.energy_j += hit.energy_j;
         } else {
             hits.push((place, hit));
-        }
-        // What is left of the step goes on with the new motion.
-        let rest = left * (1. - t.fraction);
-        let away = if t.depth_m > 0.01 && !falls && !broke {
-            t.normal * (0.2 * t.depth_m).min(0.05)
-        } else {
-            Vec3::zeros()
-        };
-        path.from = here;
-        path.velocity[0] = path.velocity(t.fraction);
-        motion.apply(&mut path, (blow.velocity, blow.spin), rest, away);
-        left = rest;
-        if let (true, Thing::Trunk(i)) = (falls, thing) {
-            let way = nalgebra::Vector2::new(-t.normal.x, -t.normal.z);
-            let way = way.try_normalize(1e-9).unwrap_or(nalgebra::Vector2::x());
-            felled.push(Felled {
-                id: q.trunks[i].id,
-                way: way.into(),
-                speed_m_s: t.speed_m_s,
-            });
-            obstacles.swap_remove(t.obstacle);
-            things.swap_remove(t.obstacle);
         }
     }
     if hits.is_empty() {
         return Ok(None);
     }
     // Only the change goes back to the flight axes, so nothing is rounded twice.
-    let back = |v: Vec3| chart.turn.inverse_transform_vector(&v);
+    let path = survey.path;
+    let back = |v: Vec3| survey.turn.inverse_transform_vector(&v);
     let moved = path.to.translation.vector - start.to.translation.vector;
     let changed = path.velocity[1] - start.velocity[1];
-    let attitude = chart.turn.inverse() * path.to.rotation;
+    let attitude = survey.turn.inverse() * path.to.rotation;
     let c = attitude.coords;
     let outcome = Outcome {
         position_m: q.to.position_m + back(moved),
         velocity_m_s: q.to.velocity_m_s + back(changed),
         attitude_xyzw: [c.x, c.y, c.z, c.w],
-        omega_rad_s: motion.omega(&path),
+        omega_rad_s: survey.motion.omega(&path),
         hits: hits.into_iter().map(|(_, hit)| hit).collect(),
-        felled,
+        felled: survey.felled,
     };
     serde_json::to_string(&outcome)
         .map(Some)

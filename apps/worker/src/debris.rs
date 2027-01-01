@@ -99,6 +99,8 @@ struct Debris {
 struct Input {
     parts: Box<RawValue>,
     world: Option<WorldKey>,
+    /// Nearby obstacles for a piloted step with fragments in flight.
+    site: Option<solid::Site>,
     centre: Option<Centre>,
     #[serde(default)]
     globe: bool,
@@ -146,6 +148,8 @@ struct Outcome {
     attitude_xyzw: [f64; 4],
     omega_rad_s: Vec3,
     hits: Vec<Hit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    felled: Option<Vec<solid::Felled>>,
     debris: Vec<Debris>,
 }
 
@@ -277,6 +281,7 @@ struct Ship {
     parts: Vec<Part>,
     radius: f64,
     joints: Joints,
+    site: Option<Box<solid::Survey>>,
     hits: Vec<Hit>,
 }
 
@@ -307,6 +312,14 @@ impl Input {
         let fit = |l: &[Level]| l.is_empty() || l.len() == n;
         if !(end(&self.from)
             && end(&self.to)
+            && (self.site.is_none()
+                || self.world.is_some()
+                    && !self.orphaned
+                    && !self.grounded
+                    && !self.release
+                    && !self.debris.is_empty()
+                    && self.step_s > 0.
+                    && self.step_s <= 1.)
             && !(self.orphaned && (self.grounded || self.release))
             && (0. ..=1e14).contains(&self.paid_burn_kg)
             && (self.release || self.paid_burn_kg == 0.)
@@ -473,10 +486,17 @@ impl Scene<'_> {
 /// A release is separate because wear, heat and attachment propagation
 /// can remove more than the part that sustained the original blow.
 pub fn debris(input: &str) -> Result<String, String> {
+    debris_nearby(input, &[])
+}
+
+pub fn debris_nearby(input: &str, packed: &[f64]) -> Result<String, String> {
     if input.len() > 300_000 {
         return Err("oversize debris request".into());
     }
     let mut q: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    if !packed.is_empty() && q.site.is_none() {
+        return Err("packed trunks require a surveyed flight step".into());
+    }
     let design = airframe::design(q.parts.get())?;
     q.check(&design)?;
     let mut rows = std::mem::take(&mut q.debris);
@@ -495,6 +515,7 @@ pub fn debris(input: &str) -> Result<String, String> {
             .map(|v| v.norm())
             .fold(0., f64::max),
         joints: Joints::of(design.clone(), &q.wear, q.dry_kg)?,
+        site: None,
         hits: vec![],
     };
     let pull = Pull::around(q.centre, q.globe || q.world.is_some_and(|w| w.globe));
@@ -526,7 +547,27 @@ pub fn debris(input: &str) -> Result<String, String> {
             }
         })
     };
-    let world = q.world.filter(|_| low).map(WorldKey::resolve).transpose()?;
+    let world = q
+        .world
+        .filter(|_| low || q.site.is_some())
+        .map(WorldKey::resolve)
+        .transpose()?;
+    if let Some(site) = q.site.take() {
+        let w = world.clone().ok_or("surveyed flight needs a world")?;
+        let leg = solid::FlightLeg {
+            time_s: q.time_s,
+            step_s: q.step_s,
+            from: q.from,
+            to: q.to,
+            omega_rad_s: q.omega_rad_s,
+            bulk: strike::Bulk {
+                mass_kg: q.mass_kg,
+                inertia_kg_m2: q.inertia_kg_m2,
+            },
+            balance: q.balance,
+        };
+        ship.site = Some(Box::new(solid::Survey::nearby(w, site, leg, packed)?));
+    }
     let scene = Scene {
         q: &q,
         pull,
@@ -553,6 +594,7 @@ pub fn debris(input: &str) -> Result<String, String> {
         attitude_xyzw: q.to.attitude_xyzw,
         omega_rad_s: q.omega_rad_s,
         hits: ship.hits,
+        felled: ship.site.map(|s| s.felled),
         debris: rows,
     };
     if !out.hits.is_empty() && !q.grounded {
