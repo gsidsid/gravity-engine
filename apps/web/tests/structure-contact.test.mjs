@@ -9,7 +9,7 @@ import { detached as fragments } from '../src/sandbox/simulation/fragments.ts'
 import { engines } from '../src/sandbox/avionics/vehicle.ts'
 import { horizonPose } from '../src/sandbox/flightdeck/regulation.ts'
 import { RADIUS, spin } from '../src/sandbox/simulation/body.ts'
-import { add, cross, mag, rotate, scale, sub, surfaceVelocity } from '../src/sandbox/simulation/frames.ts'
+import { add, cross, dot, mag, rotate, scale, sub, surfaceVelocity, unit } from '../src/sandbox/simulation/frames.ts'
 import { PODS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { directionOn, vectorOn } from '../src/sandbox/simulation/stations.ts'
 import { debrisInterval, wreckView } from '../src/sandbox/simulation/debris.ts'
@@ -208,12 +208,21 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
     assert.equal(hit.hardware.failure,'tank')
     assert.ok(motor(hit).outlets[0].fuel_kg>4)
     assert.ok(debrisInterval(hit)>0)
-    const live=await settle()
+    const dt=1/30,live=await settle(dt)
     assert.deepEqual(live.craft,hit.craft,'preserve flight result')
     assert.deepEqual(live.station,hit.station)
     assert.deepEqual(live.hardware,hit.hardware)
-    assert.ok(motor(live).outlets[0].fuel_kg<motor(hit).outlets[0].fuel_kg)
-    assert.ok(mag(sub(motor(live).at_m,motor(hit).at_m))>1)
+    const start=motor(hit),end=motor(live)
+    assert.ok(Math.abs(start.outlets[0].fuel_kg-end.outlets[0].fuel_kg-rate*dt)<1e-8)
+    // The tumbling engine fires against its motion here. At about 28 m/s
+    // it travels less than a metre. Aftermath positions stay in the impact
+    // epoch, so integrate the surface-relative velocities over this frame.
+    const relative=d=>surfaceVelocity({position_m:d.at_m,velocity_m_s:d.velocity_m_s})
+    const v0=relative(start),v1=relative(end)
+    const thrust=rotate(start.turn,unit(start.outlets[0].force_n))
+    assert.ok(dot(sub(v1,v0),thrust)>2,'engine accelerates along its initial thrust axis')
+    const travel=sub(end.at_m,start.at_m)
+    assert.ok(mag(sub(travel,scale(add(v0,v1),dt/2)))<.01)
     const wreck=live.after.wreck
     const groups=[...live.debris,wreck]
     assert.deepEqual(groups.flatMap(g=>g.parts).sort((a,b)=>a-b),hit.hardware.parts.map((_,i)=>i))
