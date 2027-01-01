@@ -2,6 +2,7 @@ import { grain, reach, stays } from '../view/detail'
 import { coverage, stampCoverage } from './coverage'
 import { wallStreams } from './distant'
 import { markReturns } from './materials/index.ts'
+import { panelOrder, rings } from './panelOrder.ts'
 import { districtRows } from './instances'
 // Close pass construction. A structural face contributes its real cut
 // plane, outward normal and exposed interval at each floor. All pieces
@@ -228,7 +229,8 @@ type Surface = {
   extent: V
 }
 type Block = { lot: Lot; faces: Surface[] }
-type Sample = { face: Surface; p: V; x: number; y: number; d: number; next: number }
+type Sample = { face: Surface; p: V; x: number; y: number; mask: number }
+type Offer = (face: Surface, p: V, x: number, y: number, distance: number, bucket: number) => void
 type Position = [number, number, number]
 
 // A Shell.face fan has one first index across all of its triangles.
@@ -331,17 +333,19 @@ function interval(polygon: V[], at: number, out: [number, number]) {
 const reveal = { opening: .76, soffit: .39, screen: .5, clip: .235 }
 const depthOf = (s: Surface) => s.kind === 'opening' ? reveal.opening : s.kind === 'soffit' ? reveal.soffit : reveal.screen
 
-// Work outward in rings proportional to the lens's reach. This is a bounded linear pass even
-// alongside a long compound, with no per-frame sort or per-pane allocation.
-function rings() {
-  const heads = new Int32Array(131)
-  const slots: Sample[] = []
+function sampler(offer: Offer, edge: (s: Surface, maximum: number) => number) {
   const a: [number, number] = [0, 0],
     b: [number, number] = [0, 0]
-  let count = 0
-  function sample(s: Surface, eye: Position) {
-    const range = reach(depthOf(s))
-    const q = sub(eye, s.origin)
+  const point: V = [0, 0, 0], q: V = [0, 0, 0]
+  return (s: Surface, eye: Position, far: number) => {
+    // Intersect only the part of a wall that can still displace a slot.
+    // The grid tests the whole sill and jamb against the circular chord,
+    // so keep a full half-step outside the final eligible pane centre.
+    const hz = s.kind === 'soffit' ? height : height / s.up[1]
+    const range = Math.min(reach(depthOf(s)), edge(s, far) + Math.max(width, hz) * .5 + .001)
+    q[0] = eye[0] - s.origin[0]
+    q[1] = eye[1] - s.origin[1]
+    q[2] = eye[2] - s.origin[2]
     const d = -dot(q, s.depth)
     if (d < -0.2 || d > range) return
     const ox = dot(q, s.right),
@@ -349,7 +353,6 @@ function rings() {
     if (Math.abs(ox) > s.span + range || oy < s.lower - range || oy > s.upper + range) return
     const [cx, cz, u, v, h] = s.lot.block,
       [hx, hy, hw] = s.extent
-    const hz = s.kind === 'soffit' ? height : height / s.up[1]
     const first = Math.ceil(Math.max(s.lower, oy - range) / hz),
       last = Math.floor(Math.min(s.upper, oy + range) / hz)
     const square = range * range - d * d
@@ -371,32 +374,14 @@ function rings() {
           px = bx + s.right[0] * x,
           pz = bz + s.right[2] * x
         if (Math.abs(px - cx) + hx > u || Math.abs(pz - cz) + hw > v) continue
-        const distance = d * d + (x - ox) ** 2 + sy
-        const bucket = Math.min(heads.length - 1, Math.floor((heads.length - 1) * Math.sqrt(distance) / reach(reveal.opening)))
-        const slot =
-          slots[count] ?? (slots[count] = { face: s, p: [0, 0, 0], x: i, y: j, d: 0, next: -1 })
-        slot.face = s
-        slot.p[0] = px
-        slot.p[1] = by + s.right[1] * x
-        slot.p[2] = pz
-        slot.x = i
-        slot.y = j
-        slot.d = distance
-        slot.next = heads[bucket]
-        heads[bucket] = count++
+        const distance = Math.sqrt(d * d + (x - ox) ** 2 + sy)
+        const bucket = Math.min(rings - 1, Math.floor((rings - 1) * distance / far))
+        point[0] = px
+        point[1] = by + s.right[1] * x
+        point[2] = pz
+        offer(s, point, i, j, distance, bucket)
       }
     }
-  }
-  return {
-    sample,
-    reset() {
-      count = 0
-      heads.fill(-1)
-    },
-    visit(draw: (p: Sample) => void) {
-      for (let i = 0; i < heads.length; i++)
-        for (let k = heads[i]; k >= 0; k = slots[k].next) draw(slots[k])
-    },
   }
 }
 
@@ -421,39 +406,55 @@ function layer(
   mesh.thinInstanceSetBuffer('matrix', transform, 16, false)
   mesh.thinInstanceSetBuffer('stamp', marks, 4, false)
   const publish = districtRows(mesh, transform, marks)
-  let count = 0
+  // A pane and its projecting hardware can have different visibility.
+  // Select each in its own draw order before filling the instance rows.
+  const order = panelOrder(capacity), slots: Sample[] = []
+  const part = draw === riser ? -10 : draw === rainScreen ? -11 : draw === soffit ? -12 : draw === tray ? -13 : -4
+  function offer(face: Surface, p: V, x: number, y: number, distance: number, bucket: number) {
+    const size = draw === glazingDetails ? reveal.clip : depthOf(face)
+    const mask = coverage(0, stays(size, distance))
+    if (!mask) return
+    const index = order.take(bucket)
+    if (index < 0) return
+    const row = slots[index]
+    if (!row) {
+      slots[index] = { face, p: [...p], x, y, mask }
+      return
+    }
+    row.face = face
+    row.p[0] = p[0]
+    row.p[1] = p[1]
+    row.p[2] = p[2]
+    row.x = x
+    row.y = y
+    row.mask = mask
+  }
+  function writeVector(p: V, k: number) {
+    transform[k] = p[0]
+    transform[k + 1] = p[1]
+    transform[k + 2] = p[2]
+  }
+  function stamp(index: number, at: number) {
+    const { p, face, x, y, mask } = slots[index]
+    marks[at * 4] = marks[at * 4 + 1] = 0
+    stampCoverage(marks, at, mask)
+    const k = at * 16
+    writeVector(face.right, k)
+    writeVector(face.up, k + 4)
+    writeVector(face.depth, k + 8)
+    writeVector(p, k + 12)
+    transform[k + 15] = 1
+    marks[at * 4 + 2] = (face.lot.tint + 0.071521 * (x + 151) + 0.6131 * (y + 151)) % 1
+    marks[at * 4 + 3] = part
+  }
   return {
-    reset() {
-      count = 0
-    },
-    stamp({ p, face, x, y, d }: Sample) {
-      if (count === capacity) return
-      const size = draw === glazingDetails ? reveal.clip : depthOf(face)
-      const mask = coverage(0, stays(size, Math.sqrt(d)))
-      if (!mask) return
-      marks[count * 4] = marks[count * 4 + 1] = 0
-      stampCoverage(marks, count, mask)
-      const k = count * 16
-      transform.set(face.right, k)
-      transform.set(face.up, k + 4)
-      transform.set(face.depth, k + 8)
-      transform.set(p, k + 12)
-      transform[k + 15] = 1
-      marks[count * 4 + 2] = (face.lot.tint + 0.071521 * (x + 151) + 0.6131 * (y + 151)) % 1
-      marks[count * 4 + 3] =
-        draw === riser
-          ? -10
-          : draw === rainScreen
-            ? -11
-            : draw === soffit
-              ? -12
-              : draw === tray
-                ? -13
-                : -4
-      count++
+    reset: order.reset,
+    offer,
+    edge(maximum: number) {
+      return (order.limit() + 1) * maximum / (rings - 1)
     },
     reveal() {
-      publish(count, 0, 0)
+      publish(order.visit(stamp), 0, 0)
     },
   }
 }
@@ -467,7 +468,23 @@ export function mechanical(root: TransformNode, mat: ShaderMaterial, region: Reg
   const roof = layer(root, mat, 'Soffit channels', region, 420, soffit)
   const lamps = layer(root, mat, 'Suspended service lights', region, 24, tray)
   const layers = [window, clips, sheet, pipes, roof, lamps]
-  const selected = rings()
+  let clipRange = 0
+  const sample = sampler((face, p, x, y, d, bucket) => {
+    if (face.kind === 'opening') {
+      window.offer(face, p, x, y, d, bucket)
+      if (d < clipRange) clips.offer(face, p, x, y, d, bucket)
+    } else if (face.kind === 'soffit') {
+      roof.offer(face, p, x, y, d, bucket)
+      if ((x + 1) % 3 === 0 && y % 3 === 0) lamps.offer(face, p, x, y, d, bucket)
+    } else {
+      sheet.offer(face, p, x, y, d, bucket)
+      if ((x + 2) % 11 === 0) pipes.offer(face, p, x, y, d, bucket)
+    }
+  }, (face, far) => {
+    if (face.kind === 'opening') return Math.max(window.edge(far), Math.min(clipRange, clips.edge(far)))
+    if (face.kind === 'soffit') return Math.max(roof.edge(far), lamps.edge(far))
+    return Math.max(sheet.edge(far), pipes.edge(far))
+  })
   let last: Position = [Infinity, Infinity, Infinity], lens = 0
   return {
     collect: (batch: Batch, mesh: Mesh, matrices: Float32Array) =>
@@ -477,9 +494,9 @@ export function mechanical(root: TransformNode, mat: ShaderMaterial, region: Reg
       const step = Math.min(1.5, range / 110)
       if (lens === grain() && (last[0] - eye[0]) ** 2 + (last[1] - eye[1]) ** 2 + (last[2] - eye[2]) ** 2 < step * step) return
       lens = grain()
+      clipRange = reach(reveal.clip)
       last = [...eye]
       for (const group of layers) group.reset()
-      selected.reset()
       for (const { lot, faces } of walls) {
         const [x, z, u, v, h] = lot.block
         if (
@@ -489,20 +506,8 @@ export function mechanical(root: TransformNode, mat: ShaderMaterial, region: Reg
           eye[1] > lot.base + h + range
         )
           continue
-        for (const face of faces) selected.sample(face, eye)
+        for (const face of faces) sample(face, eye, range)
       }
-      selected.visit((p) => {
-        if (p.face.kind === 'opening') {
-          window.stamp(p)
-          if (p.d < reach(reveal.clip) ** 2) clips.stamp(p)
-        } else if (p.face.kind === 'soffit') {
-          roof.stamp(p)
-          if ((p.x + 1) % 3 === 0 && p.y % 3 === 0) lamps.stamp(p)
-        } else {
-          sheet.stamp(p)
-          if ((p.x + 2) % 11 === 0) pipes.stamp(p)
-        }
-      })
       for (const group of layers) group.reveal()
     },
   }
