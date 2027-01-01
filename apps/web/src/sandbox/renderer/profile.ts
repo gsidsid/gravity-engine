@@ -20,34 +20,37 @@ export function verticalPanes(
   return true
 }
 
-export const paneAddress = /* wgsl */ `
-  // The room uses the same address as the CPU lights, including negative
-  // coordinates. In WGSL % is signed remainder, so wrap before hashing.
-  let address = floor(vec2f(parcel[3].x,parcel[3].y+parcel[3].z)+.5);
-  let period = vec2f(211.,199.);
-  let key = dot(address-period*floor(address/period),vec2f(13.,29.))%401.;
+// Only surveyed windows have a positive seed. Skip the room address
+// and span transforms for every other vertex in a glazed building.
+const paneAddress = /* wgsl */ `
+    // The room uses the same address as the CPU lights, including negative
+    // coordinates. In WGSL % is signed remainder, so wrap before hashing.
+    let address = floor(vec2f(parcel[3].x,parcel[3].y+parcel[3].z)+.5);
+    let period = vec2f(211.,199.);
+    let key = dot(address-period*floor(address/period),vec2f(13.,29.))%401.;
 `
 
 export const compactPane = /* wgsl */ `
   let pane = input.profilePane;
-  var direction = vec2f(0.);
   if (pane.w>0.) {
-    direction = normalize(mat2x2f(frame[0].xz,frame[2].xz)*pane.xz);
+${paneAddress}
+    vertexOutputs.paneDirection = normalize(mat2x2f(frame[0].xz,frame[2].xz)*pane.xz);
+    vertexOutputs.paneFace = vec3f(pane.w+key,length(mat2x2f(basis[0].xz,basis[2].xz)*pane.xz),pane.y);
+  } else {
+    vertexOutputs.paneDirection = vec2f(0.);
+    vertexOutputs.paneFace = vec3f(0.);
   }
-  vertexOutputs.paneDirection = direction;
-  vertexOutputs.paneFace = vec3f(pane.w+key,length(mat2x2f(basis[0].xz,basis[2].xz)*pane.xz),pane.y);
 `
 
 export const completePane = /* wgsl */ `
   let pane = input.pane;
-  let rise = input.paneRise;
-  var across = vec3f(0.);
-  var up = vec3f(0.,1.,0.);
   if (pane.w>0.) {
-    across = normalize(frame*pane.xyz);
-    up = normalize(frame*rise);
+${paneAddress}
+    let rise = input.paneRise;
+    vertexOutputs.paneAxes = vec4f(paneAxis(frame*pane.xyz),paneAxis(frame*rise));
+    vertexOutputs.paneFace = vec3f(pane.w+key,length(basis*pane.xyz),length(basis*rise));
+  } else {
+    vertexOutputs.paneAxes = vec4f(0.);
+    vertexOutputs.paneFace = vec3f(0.);
   }
-  vertexOutputs.paneAcross = across;
-  vertexOutputs.paneUp = up;
-  vertexOutputs.paneFace = vec3f(pane.w+key,length(basis*pane.xyz),length(basis*rise));
 `

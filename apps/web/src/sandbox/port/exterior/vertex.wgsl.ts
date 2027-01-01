@@ -1,5 +1,5 @@
 import { pigments, transfer } from '../../citykit/mobility/workshop/palette.ts'
-import { paneAddress, compactPane, completePane } from '../../renderer/profile.ts'
+import { compactPane, completePane } from '../../renderer/profile.ts'
 import { curveWGSL } from '../../land/curve.ts'
 import { frames, steerLock } from '../../motorpool/chassis.ts'
 import { belts } from '../../motorpool/traction.ts'
@@ -48,8 +48,7 @@ flat varying paneFace: vec3f;
 #ifdef PROFILE_PANES
 flat varying paneDirection: vec2f;
 #else
-flat varying paneAcross: vec3f;
-flat varying paneUp: vec3f;
+flat varying paneAxes: vec4f;
 #endif
 #endif
 #else
@@ -91,6 +90,15 @@ attribute world0: vec4f;
 attribute world1: vec4f;
 attribute world2: vec4f;
 attribute world3: vec4f;
+#endif
+#if defined(PANES) && !defined(PROFILE_PANES)
+// Two flat octahedral directions fit in one location. Their lengths and
+// the room seed travel separately in paneFace at full precision.
+fn paneAxis(n: vec3f) -> vec2f {
+  let p = n.xy / max(1e-8,dot(abs(n),vec3f(1.)));
+  let signs = select(vec2f(-1.),vec2f(1.),p>=vec2f(0.));
+  return select(p,(1.-abs(p.yx))*signs,n.z<0.);
+}
 #endif
 fn rotation(angle: f32) -> mat2x2f {
   let s = sin(angle);
@@ -264,7 +272,6 @@ fn main(input: VertexInputs) -> FragmentInputs {
   vertexOutputs.fitted = panel;
 #endif
 #ifdef PANES
-${paneAddress}
 #ifdef PROFILE_PANES
 ${compactPane}
 #else

@@ -18,7 +18,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { glaze } = await import('../src/sandbox/light/glass.ts')
+const { glaze, inheritGlazing } = await import('../src/sandbox/light/glass.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
 const { addressModel } = await import('../src/sandbox/urban/models.ts')
@@ -34,8 +34,40 @@ function survey(data, streetInstances = true, name = 'Urban • profile 39/0 •
   }
   const faces = glaze(mesh)
   assert.equal(glaze(mesh), faces)
-  return { faces, fields }
+  return { faces, fields, mesh }
 }
+
+test('positive room seeds mark only window corners, even on a reordered partial wall', () => {
+  const uv = [
+    .01, .01, .22, .01, .22, .118, .01, .118,
+    .76, .01, .99, .01, .99, .118, .76, .118,
+  ]
+  const position = [
+    0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0,
+    8, 4, 3, 1, 4, -1, 1, 0, -1, 8, 0, 3,
+  ]
+  const corner = (values, stride, i) => Array.from(values.subarray(i * stride, (i + 1) * stride))
+  for (const profile of [false, true]) {
+    const { faces, fields, mesh } = survey({ position, uv }, profile)
+    assert.equal(faces.length, 1)
+    const kind = profile ? 'profilePane' : 'pane'
+    const seed = faces[0].seed
+    assert.ok(seed > 0)
+    const edge = profile ? [-7, 4, -4, seed] : [-7, 0, -4, seed]
+    const empty = [0, 0, 0, 0]
+    for (let i = 0; i < 8; i++)
+      assert.deepEqual(corner(fields[kind], 4, i), i < 4 ? empty : edge)
+
+    const reduced = {}
+    const source = new Uint32Array([6, 4, 5, 2, 1, 0, 4])
+    inheritGlazing(mesh, { setVerticesData: (name, values) => { reduced[name] = values } }, source)
+    for (const [i, index] of source.entries()) {
+      assert.deepEqual(corner(reduced[kind], 4, i), index < 4 ? empty : edge)
+      if (!profile)
+        assert.deepEqual(corner(reduced.paneRise, 3, i), index < 4 ? [0, 0, 0] : [0, 4, 0])
+    }
+  }
+})
 
 test('the rigid profile stream preserves every window axis, room seed and survey across districts', () => {
   for (const theme of ['alpine', 'badlands', 'ice']) {

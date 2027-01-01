@@ -1,3 +1,4 @@
+import { decodeNormal } from '../../light/normal.wgsl.ts'
 import { bays, litShare } from '../../light/rooms.ts'
 import { roomProjection } from '../../light/rooms.wgsl.ts'
 
@@ -11,6 +12,9 @@ ${Object.entries(bays).map(([id,[w,h]]) => `    case ${id}: { return vec2f(${w},
   }
 }
 #ifdef PANES
+#ifndef PROFILE_PANES
+${decodeNormal}
+#endif
 uniform mist: vec3f;
 uniform wet: vec2f;
 ${roomProjection}
@@ -27,8 +31,8 @@ fn glass(uv: vec2f, size: vec2f, unit: vec2f, pixel: vec2f, eye: vec3f, n: vec3f
   let across = vec3f(fragmentInputs.paneDirection.x,0.,fragmentInputs.paneDirection.y);
   let up = vec3f(0.,1.,0.);
 #else
-  let across = fragmentInputs.paneAcross;
-  let up = fragmentInputs.paneUp;
+  let across = octDecode(fragmentInputs.paneAxes.xy);
+  let up = octDecode(fragmentInputs.paneAxes.zw);
 #endif
   let many = max(vec2f(1.),floor(size/unit+.5));
   let span = size/many;
