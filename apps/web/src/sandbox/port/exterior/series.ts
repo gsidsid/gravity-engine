@@ -2,6 +2,7 @@ import type { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import type { Effect } from '@babylonjs/core/Materials/effect.js'
 import type { IndexLevel, TerminalDetail } from '../../../raysynapse/terminal.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
+import type { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh.js'
@@ -63,21 +64,48 @@ export class Shell extends Mesh {
   }
 }
 
+// The front-to-back order often alternates between two charts. Babylon
+// keeps each draw's uniform range intact until it submits the pass. Rebind
+// that range only within an uninterrupted run of the same effect.
+type Chart = {
+  world: Matrix
+  groups: GPUBindGroup[]
+  context: WebGPUEngine['_currentDrawContext']
+  effect: Effect
+}
+
 export class ShellSeries {
   private leader?: Shell
   private pass?: GPURenderPassEncoder
   private calls = -1
+  private worldRevision = -1
+  private viewRevision = -1
+  private groups?: GPUBindGroup[]
+  private previous?: Chart
+  private pending?: Chart
+  private borrowed = false
   private readonly slots: VertexBuffer[] = []
 
   clear() {
     this.pass = this.leader = undefined
+    this.previous = this.pending = undefined
+    this.groups = undefined
+    this.borrowed = false
     this.slots.length = 0
   }
 
   start(mesh: Shell, part: SubMesh, engine: WebGPUEngine, calls: number) {
+    const previous = this.pass === engine._currentRenderPass && this.calls === calls ? this.pending : undefined
     this.clear()
     if (engine._drawCalls.current !== calls + 1 || !engine._currentRenderPass ||
         engine._currentDrawContext !== part._drawWrapper.drawContext) return
+    const groups = engine._currentDrawContext.bindGroups
+    this.groups = groups
+    if (previous && previous.effect === part.effect && groups && groups.length === previous.groups.length &&
+        groups !== previous.groups)
+      this.previous = previous
+    this.worldRevision = mesh.getWorldMatrix().updateFlag
+    this.viewRevision = mesh.getScene().getTransformMatrix().updateFlag
     this.leader = mesh
     this.pass = engine._currentRenderPass
     this.calls = calls + 1
@@ -88,14 +116,30 @@ export class ShellSeries {
     if (!leader?.subMeshes?.length || !pass || engine._currentRenderPass !== pass ||
         engine._drawCalls.current !== this.calls || !part.effect || part.effect.isDisposed || !part.effect.isReady() ||
         engine._currentDrawContext !== leader.subMeshes[0]._drawWrapper.drawContext ||
+        engine._currentDrawContext.bindGroups !== this.groups ||
         leader.subMeshes[0].effect !== part.effect || mesh.sideOrientation !== leader.sideOrientation ||
         mesh.metadata?.daylight !== leader.metadata?.daylight || mesh.metadata?.cityEntry !== leader.metadata?.cityEntry ||
-        !mesh.getWorldMatrix().equals(leader.getWorldMatrix())) return false
+        mesh.material !== leader.material) return false
 
     const index = level?.buffer ?? mesh.geometry?.getIndexBuffer(), fields = mesh.geometry?.getVertexBuffers()
     const material = mesh.material as TerminalMaterial
     const copies = mesh.hasThinInstances
     if (!fields || !index || !part.indexCount || !material.matches(mesh, part.effect, copies)) return false
+    const world = mesh.getWorldMatrix(), current = leader.getWorldMatrix()
+    // A camera or parent can move even while the render pass is open.
+    if (current.updateFlag !== this.worldRevision ||
+        mesh.getScene().getTransformMatrix().updateFlag !== this.viewRevision) return false
+    const borrow = !world.equals(current)
+    if (borrow && (!this.previous || this.previous.context.bindGroups !== this.previous.groups ||
+        !this.previous.world.equals(world))) {
+      // Let Babylon bind the new world normally. Save the old one only
+      // across this exact handover. Mirroring can reverse face culling.
+      const groups = this.groups
+      if (groups?.length && (world.determinant() < 0) === (current.determinant() < 0))
+        this.pending = { world: current.clone(), groups, context: engine._currentDrawContext, effect: part.effect }
+      return false
+    }
+
     const layout = engine._cacheRenderPipeline.vertexBuffers
     // One stream per attribute except the four consecutive matrix
     // columns, which share a 64-byte instance stream. A camera-selected
@@ -107,6 +151,12 @@ export class ShellSeries {
           (slot._validOffsetRange && slot.effectiveByteOffset !== 0) ||
           (field.effectiveByteOffset && field.effectiveByteOffset < field.effectiveByteStride)) return false
       slots[i] = field
+    }
+    if (borrow !== this.borrowed) {
+      const groups = borrow ? this.previous?.groups : this.groups
+      if (!groups) return false
+      for (let i = 0; i < groups.length; i++) pass.setBindGroup(i, groups[i])
+      this.borrowed = borrow
     }
     pass.setIndexBuffer(index.underlyingResource, index.is32Bits ? 'uint32' : 'uint16')
     for (let i = 0; i < layout.length; i++)
