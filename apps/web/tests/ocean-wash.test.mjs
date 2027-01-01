@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { frequency, seas } from '../src/sandbox/ocean/liquids.ts'
-import { cells, emitters, foamLife, particles, span, Wash } from '../src/sandbox/ocean/wash.ts'
+import { cells, emitters, foamLife, particles, span, Wash, waterStrike } from '../src/sandbox/ocean/wash.ts'
 import { packWaves, rippleCurrent } from '../src/sandbox/ocean/waves.ts'
 import { packPatches, patches } from '../src/sandbox/ocean/cascades.ts'
 
@@ -329,4 +329,121 @@ test('Foam from exhaust stays graded, outlives the thrust and lies where the shi
   const left = measure(w, 1)
   assert.ok(left.mass > 0.5 * fresh.mass && Math.abs(left.x) < 1.5)
   assert.ok(w.stir[3] < 0.01)
+})
+
+
+function planing() {
+  // At +X on the equator, the nose points east and starboard is south.
+  const h = Math.SQRT1_2
+  const tick = {
+    setup: { vehicle:'kestrel' },
+    craft: { state: { position_m:[6371000,0,0], fuel_kg:4100 } },
+    air: {
+      environment:{ water:true, speed_m_s:36 },
+      ditching: { speed_m_s:36, side_m_s:0, pitch_rad:.1, bank_rad:0,
+        load:1, draft_m:.6, impact_m_s:0, settled:false, capsized:false },
+    },
+    actuators: { main:0, ventral:0, trim:still, vanes:[0,0] },
+    pose: { attitude_xyzw:[h,h,0,0], jets:still, rcs_kg:0 },
+    systems: { gear:0, switches:{rcs:false} },
+  }
+  return { tick, clearance:2.2, power:0 }
+}
+
+test('the unpowered planing hull pushes spray out from both sides, biased by bank and sideslip', () => {
+  const s = planing(), d = s.tick.air.ditching
+  const [port,right] = emitters(s)
+  assert.equal(port.kind,'hull')
+  assert.equal(right.kind,'hull')
+  assert.ok(port.east<0 && port.south<0 && right.south>0)
+  assert.ok(port.u>0 && port.w<0 && right.u>0 && right.w>0)
+  close(port.force,right.force)
+  d.bank_rad = .12
+  const lowered = emitters(s)
+  assert.ok(lowered[0].force>port.force && lowered[1].force<right.force)
+  close(lowered[0].force+lowered[1].force,port.force+right.force)
+  d.bank_rad = 0
+  d.side_m_s = 1
+  assert.ok(emitters(s)[1].force>right.force)
+  d.side_m_s = 0
+  d.speed_m_s = 3
+  assert.ok(emitters(s)[1].force<.12*right.force)
+  d.speed_m_s = 0
+  assert.deepEqual(emitters(s),[])
+  d.speed_m_s = 36
+  d.draft_m = d.load = 0
+  assert.deepEqual(emitters(s),[])
+  d.draft_m = .6
+  s.tick.air.environment.water = false
+  assert.deepEqual(emitters(s),[])
+})
+
+test('the gear-up wake stays in water coordinates across frame rates and fades after flotation', () => {
+  const s = planing(), hits = emitters(s)
+  function crossing(hz) {
+    const w = new Wash()
+    for (let i=0; i<=hz; i++) w.update(frame(i/hz,[36*i/hz,0]),hits,[])
+    return w
+  }
+  const a = crossing(30), b = crossing(120)
+  assert.ok(a.count>100 && a.count<=particles && a.count===b.count)
+  assert.ok(a.mist && a.active && a.stir[3]===0)
+  for (let i=0; i<a.count*4; i+=4) {
+    assert.ok(a.launch[i+2]*a.impulse[i+2]>0)
+    assert.ok(a.launch[i] < 36*a.launch[i+3])
+  }
+  const before = measure(a,1), fast = measure(b,1)
+  assert.ok(before.mass>10 && before.x>10 && before.x<20)
+  close(before.mass/fast.mass,1,.02)
+  close(before.x,fast.x,.3)
+  close(before.z,0,.001)
+  const air = s.tick.air
+  air.landed = air.ditching.settled = true
+  assert.equal(waterStrike(air,1),undefined)
+  assert.deepEqual(emitters(s),[])
+  const held = a.pixels.slice()
+  a.update(frame(1,[36,0]),[],[])
+  assert.deepEqual(a.pixels,held)
+  for (let time=2; time<=6; time++) a.update(frame(time,[36,0]),emitters(s),[])
+  assert.ok(!a.mist && !a.emitted && measure(a,1).mass>0)
+  close(measure(a,1).mass/before.mass,Math.exp(-5/foamLife),.004)
+  air.landed = air.ditching.settled = false
+  air.crashed = air.ditching.capsized = true
+  air.ditching.impact_m_s = 19
+  assert.deepEqual(waterStrike(air,3),{time:3,speed:19})
+  assert.deepEqual(emitters(s),[])
+  delete air.ditching
+  assert.deepEqual(waterStrike(air,4),{time:4,speed:36})
+  air.environment.water = false
+  assert.equal(waterStrike(air,5),undefined)
+})
+
+test('sparse wake updates clear vacated texels without touching the spray noise channels', () => {
+  const w = new Wash()
+  const pixels = w.pixels
+  for (let k=0; k<pixels.length; k+=4) {
+    pixels[k+2] = k%251
+    pixels[k+3] = k%197
+  }
+  const noise = pixels.slice()
+  const hits = emitters(planing())
+  w.update(frame(0),[],[])
+  w.update(frame(.25),hits,[])
+  const first = measure(w,1)
+  assert.ok(first.mass>1)
+  for (const [time,east,south] of [[.27,47,-56],[.29,-31,28],[.31,0,0]]) {
+    w.update(frame(time,[east,south]),[],[])
+    const left = measure(w,1)
+    close(left.x,first.x,.02)
+    close(left.z,first.z,.02)
+    close(left.mass/first.mass,Math.exp(-(time-.25)/foamLife),.003)
+  }
+  // The old spot leaves the texture without triggering the seek reset.
+  w.update(frame(.33,[300,0]),[],[])
+  assert.equal(measure(w,1).mass+measure(w,0).mass,0)
+  w.update(frame(.35,[302,0]),hits,[])
+  assert.ok(measure(w,1).x>290)
+  for (let k=0; k<pixels.length; k+=4) {
+    if (pixels[k+2]!==noise[k+2] || pixels[k+3]!==noise[k+3]) assert.fail('noise at '+k)
+  }
 })

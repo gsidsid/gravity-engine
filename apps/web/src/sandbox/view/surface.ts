@@ -30,6 +30,7 @@ import {neighborOf} from './neighbor'
 import {webOf} from '../light/web'
 import {substances} from '../light/substance'
 import {createOcean} from '../ocean'
+import {waterStrike} from '../ocean/wash.ts'
 import {inClimate,seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
@@ -687,11 +688,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(!land&&!same&&clearance<roamingHeight)advance(sample,east,south,[0,0,0])
      // Contact stops the physical clock. Continue just the spray and outgoing
      // ripple long enough to show the energy of the recorded impact.
-     const strike=a.water&&(air?.landed||air?.crashed)
      ocean.root.position.set(0,data.sea-craft.altitude_m-foot,0)
      ocean.update({tick:sample,time,offset:[east,south],
        clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,ice:data.ice,sun,waves:data.waves,
-       contact:strike?{time:stoppedAt,speed:a.speed_m_s}:undefined})
+       contact:waterStrike(air,stoppedAt)})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,chart.theme,sun)
    const lumen=pipelineOf(scene)
