@@ -255,15 +255,17 @@ test('a legacy scenario still uses its authored approach and sink rate', async (
   near(t.craft.altitude_m - t.air.ground_m, old.height)
 })
 
-test('entering air over the original port requests the city exactly once at the first atmosphere crossing', async () => {
+test('a descent over the launch port requests the city once before entry and reuses it across the boundary', async () => {
   downloads.length = 0
   const t = await reset(setup('dustport', 'orbit', 125000))
+  assert.deepEqual(downloads, [], 'a circular orbit does not need the street plan')
   const save = saveFrame(t)
   const { up, east } = seatOf(save.place)
   save.craft.position_m = scale(up, globe.radius_m + 120001.6)
   save.craft.velocity_m_s = add(scale(up, -10), scale(east, 225))
-  await request({ kind: 'restore', save })
-  assert.deepEqual(downloads, [])
+  const descending = await request({ kind: 'restore', save })
+  assert.equal(descending.air, undefined)
+  assert.deepEqual(downloads.sort(), ['city', 'roads'], 'prepare both packages while still in vacuum')
   const entry = await fly(.2)
   assert.ok(entry.air.environment)
   await fly(.2)

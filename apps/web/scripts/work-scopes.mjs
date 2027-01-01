@@ -93,8 +93,9 @@ function instrument(code, file) {
     code = mark(code, house, 'const before=mesh.count\n      ' + house +
       '\n      if(mesh.count>before&&sharedWall(f,k))globalThis.__flightWork.wall(type,level,distance)')
     code = mark(code, 'let distant=false', 'let distant=false,awaiting=-1')
-    code = mark(code, 'if(dist<reach&&near(j,dist,h,ward,tier))continue',
-      'if(dist<reach){if(near(j,dist,h,ward,tier))continue;if(sharedWall(type>>2,type&3))awaiting=dist}')
+    const within = 'dist<reach*1.125'
+    code = mark(code, 'if(' + within + '&&near(j,dist,h,ward,tier))continue',
+      'if(' + within + '){if(near(j,dist,h,ward,tier))continue;if(sharedWall(type>>2,type&3))awaiting=dist}')
     const profile = 'stand(profile,j)'
     code = mark(code, profile, 'const before=profile.count;stand(profile,j);' +
       'if(awaiting>=0&&profile.count>before)globalThis.__flightWork.wall(type,0,awaiting)')
