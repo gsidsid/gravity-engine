@@ -918,8 +918,12 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
       ?separation(kestrel,previousWear?.parts,parts.parts,next.state.fuel_kg,allocation,actuators?.vanes??[0,0])
       :{outlets:[],retained:next.state.fuel_kg}
     if(!preview&&!trialNose){
+      // Stores were partitioned after the full accepted burn. The loose
+      // motor still supplies its own impulse from the instant of release,
+      // but that fraction of its burn has already left the feed.
+      const paid_burn_kg=split.outlets.length?Math.max(0,initial.fuel_kg-next.state.fuel_kg):undefined
       debris=detached(setup,partsText(setup.hull),initial,next.state,previous,turn,wet,parts.parts,debris,
-        {prior:previousWear?.parts,hits,outlets:split.outlets}).debris
+        {prior:previousWear?.parts,hits,outlets:split.outlets,paid_burn_kg}).debris
     }
     const state={...next.state,fuel_kg:split.retained}
     const observed=solve(setup,state,0,0,'prograde',last?samples:0,(air?.thermal.coating_kg??setup.shield??0)-dry*(parts.shed??0))

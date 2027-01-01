@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { initSync } from '../src/pkg/gravity.js'
+import { engines } from '../src/sandbox/avionics/vehicle.ts'
 import { horizonPose } from '../src/sandbox/flightdeck/regulation.ts'
 import { RADIUS, spin } from '../src/sandbox/simulation/body.ts'
 import { add, cross, mag, rotate, scale, sub, surfaceVelocity } from '../src/sandbox/simulation/frames.ts'
@@ -73,7 +74,11 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   // Verify the live engine on both sides of the broken feed, including
   // the actual commanded thrust and the spent local propellant.
   let powered = await place(-d-6)
-  for(let i=0;i<32 && !powered.debris?.some(d=>d.parts.includes(18));i++) powered=await pilot(.95)
+  let before = powered.craft.state
+  for(let i=0;i<32 && !powered.debris?.some(d=>d.parts.includes(18));i++){
+    before=powered.craft.state
+    powered=await pilot(.95)
+  }
   const motor = t => t.debris.find(d=>d.parts.includes(18))
   const released = motor(powered)
   assert.deepEqual(released.parts,[12,16,18])
@@ -81,7 +86,20 @@ test('a Range 04 wing strike leaves the other wing and pressure hull flying', as
   assert(mag(released.outlets[0].force_n)>75000)
   const header = released.outlets[0].fuel_kg
   assert(header>15 && header<16)
-  for(let i=0;i<28;i++) powered=await pilot(.95)
+  // The accepted leg already metered all three engines. The residual
+  // impulse on the loose one cannot spend a second load of propellant.
+  const after=powered.craft.state
+  const {mainN,mainExhaust}=engines(setup)
+  assert.equal(powered.air.ventral_n,0)
+  const used=.95*mainN/mainExhaust*(after.time_s-before.time_s)
+  assert(Math.abs(before.fuel_kg-used-after.fuel_kg-header)<1e-8)
+  assert(Math.abs(header-(before.fuel_kg-used)*.005)<1e-8)
+  // From the next step on it draws only from its local header.
+  powered=await pilot(.95)
+  const rate=mag(released.outlets[0].force_n)/released.outlets[0].exhaust_m_s
+  const nextHeader=header-rate*(powered.craft.state.time_s-after.time_s)
+  assert(Math.abs(motor(powered).outlets[0].fuel_kg-nextHeader)<1e-8)
+  for(let i=1;i<28;i++) powered=await pilot(.95)
   assert(!powered.hardware.failed && motor(powered).armed)
   assert.deepEqual(powered.hardware.marks.map(m=>m.part),[10,18])
   assert.equal(motor(powered).id,released.id)

@@ -7,7 +7,11 @@ import type { Debris, Outlet } from './debris.ts'
 import type { Geometry } from './installation.ts'
 
 type Contact={position_m:Triple,velocity_m_s:Triple,attitude_xyzw:Quat,omega_rad_s:Triple,hits:Hit[],debris:Debris[]}
-type Release={prior?:Level[],hits?:Hit[],outlets:Outlet[]}
+type Release={prior?:Level[],hits?:Hit[],outlets:Outlet[],
+  /** Parent has already metered this much fuel over the accepted step.
+   * If omitted, outlet stores refer to the instant of separation. */
+  paid_burn_kg?:number
+}
 type Carrier={balance?:Geometry,grounded?:boolean,orphaned?:boolean}
 const end=(s:State,p:Pose)=>({position_m:s.position_m,velocity_m_s:s.velocity_m_s,attitude_xyzw:p.attitude_xyzw})
 
