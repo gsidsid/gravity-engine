@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
+mod response;
+pub(crate) use response::{Balance, Motion};
+
 /// Blows in one step. More would have to come from a thicket of trunks.
 const BLOWS: usize = 6;
 /// Bark and rock on a hull.
@@ -49,6 +52,7 @@ struct Input {
     omega_rad_s: Vec3,
     mass_kg: f64,
     inertia_kg_m2: f64,
+    balance: Option<Balance>,
     /// Parts that are no longer there.
     lost: Vec<usize>,
     /// A flight that checks terrain and legs separately asks for surveyed
@@ -518,10 +522,8 @@ impl World {
 /// by f removes energy f * (work + k) - f² * k, where k is the kinetic
 /// energy of the velocity change. Use the smaller root, avoiding subtraction
 /// of nearly equal terms when a weak hinge is hit at very high speed.
-fn fracture(bulk: Bulk, blow: &mut Blow, work: f64) {
-    let k = 0.5
-        * (bulk.mass_kg * blow.velocity.norm_squared()
-            + bulk.inertia_kg_m2 * blow.spin.norm_squared());
+fn fracture(response: &strike::Response, blow: &mut Blow, work: f64) {
+    let k = response.kinetic_j(blow.velocity, blow.spin);
     let a = blow.energy_j + k;
     let f = 2. * work / (a + (a * a - 4. * work * k).max(0.).sqrt());
     blow.velocity *= f;
@@ -603,6 +605,7 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
         && q.step_s <= 1.
         && q.mass_kg > 0.
         && q.inertia_kg_m2 > 0.
+        && q.balance.is_none_or(Balance::valid)
         && q.dry_kg.is_none_or(|m| m > 0.)
         && q.trunks.iter().all(knots)
         && q.rocks.len() + q.trunks.len() <= 512;
@@ -656,7 +659,8 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
         spin: turned(&q.from) * q.omega_rad_s,
     };
     let start = path;
-    let (mut left, mut turn) = (q.step_s, Vec3::zeros());
+    let motion = Motion::new(&start, q.omega_rad_s, q.balance);
+    let mut left = q.step_s;
     let mut hits: Vec<(Touching, Hit)> = vec![];
     let mut felled = vec![];
     let mut built = vec![];
@@ -700,8 +704,9 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
                 (Some(breaks_j(wide)), wide)
             }
         };
-        let mut falls = limit.is_some_and(|e| bulk.closing_j(&path, &t) > e);
-        let mut blow = bulk.blow(&path, &t, limit.filter(|_| falls), FRICTION);
+        let response = motion.response(bulk, &path, &t);
+        let mut falls = limit.is_some_and(|e| response.closing_j() > e);
+        let mut blow = response.blow(limit.filter(|_| falls), FRICTION);
         let here = path.at(t.fraction);
         let body = |v: Vec3| here.rotation.inverse_transform_vector(&v);
         let normal = body(t.normal);
@@ -721,7 +726,7 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
             && energy_j >= cap
             && energy_j > 0.
         {
-            fracture(bulk, &mut blow, cap / share);
+            fracture(&response, &mut blow, cap / share);
             energy_j = cap;
             broke = true;
             falls = false;
@@ -759,20 +764,9 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
         } else {
             Vec3::zeros()
         };
-        let to = Isometry::from_parts(
-            (path.to.translation.vector + blow.velocity * rest + away).into(),
-            Rotation::from_scaled_axis(blow.spin * rest) * path.to.rotation,
-        );
-        path = Path {
-            from: here,
-            to,
-            velocity: [
-                path.velocity(t.fraction) + blow.velocity,
-                path.velocity[1] + blow.velocity,
-            ],
-            spin: path.spin + blow.spin,
-        };
-        turn += blow.spin;
+        path.from = here;
+        path.velocity[0] = path.velocity(t.fraction);
+        motion.apply(&mut path, (blow.velocity, blow.spin), rest, away);
         left = rest;
         if let (true, Thing::Trunk(i)) = (falls, thing) {
             let way = nalgebra::Vector2::new(-t.normal.x, -t.normal.z);
@@ -795,12 +789,11 @@ fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
     let changed = path.velocity[1] - start.velocity[1];
     let attitude = chart.turn.inverse() * path.to.rotation;
     let c = attitude.coords;
-    let omega = q.omega_rad_s + path.to.rotation.inverse_transform_vector(&turn);
     let outcome = Outcome {
         position_m: q.to.position_m + back(moved),
         velocity_m_s: q.to.velocity_m_s + back(changed),
         attitude_xyzw: [c.x, c.y, c.z, c.w],
-        omega_rad_s: omega.map(|v| v.clamp(-20., 20.)),
+        omega_rad_s: motion.omega(&path),
         hits: hits.into_iter().map(|(_, hit)| hit).collect(),
         felled,
     };
@@ -1011,6 +1004,26 @@ mod tests {
         );
         assert!((57. ..60.).contains(&speed(&fast)), "{fast}");
         assert!(fly(at, ground + 5., 3., &[], &tree(12.)).is_none());
+    }
+
+    #[test]
+    fn shifting_the_remaining_mass_reverses_the_turn_without_moving_the_contact_mark() {
+        let at = [100., 1200.];
+        let height = WORLD.resolve().unwrap().spot(at).unwrap().height + 5.;
+        let tree = json!([{"id":5,"east_m":109.2,"south_m":1200.,
+            "knots":[0.,-0.3,0.,0.2,0.,8.,0.,0.15,0.,16.,0.,0.02]}]);
+        let mut q = request(at, height, 3., &[], &tree);
+        let mut strike = |side: f64| -> Value {
+            q["balance"] = json!({"center":[0.,0.,side],"rotational":[90000.,145000.,206000.]});
+            serde_json::from_str(&compare(&q).unwrap()).unwrap()
+        };
+        let a = strike(-1.5);
+        let b = strike(1.5);
+        let yaw = |v: &Value| v["omega_rad_s"][1].as_f64().unwrap();
+        assert!(yaw(&a) < -0.1 && yaw(&b) > 0.1, "{a} {b}");
+        assert_eq!(a["hits"][0]["at_m"], b["hits"][0]["at_m"]);
+        q["balance"]["rotational"][1] = json!(-1.);
+        assert!(bump(&q.to_string()).is_err());
     }
 
     fn stem(id: u32, east_m: f64) -> Tree {

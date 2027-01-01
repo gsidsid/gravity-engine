@@ -48,7 +48,7 @@ const fire=(dt,axes=zero,throttle=1,assist=false)=>request({kind:'pilot',dt,axes
 const reset=()=>request({kind:'reset',setup:{...preset('station'),vehicle:'kestrel'}})
 const restore=t=>request({kind:'restore',save:saveFrame(t)})
 
-test('separation without an impulse preserves the flight of the combined mass centre through a turn',async()=>{
+test('the combined mass centre coasts through a separation, turn and two return impacts',async()=>{
   const base=await reset(),h=harm(17,150000)
   const valves={main:kestrel.main.map(()=>0),lift:kestrel.lift.map(()=>0)}
   for(const fuel_kg of [0,3100]){
@@ -59,12 +59,25 @@ test('separation without an impulse preserves the flight of the combined mass ce
     const reference=await fire(1.5,zero,0)
     const {retained,outlets}=separation(kestrel,undefined,h.parts,fuel_kg,valves,[0,0])
     near(fuel_kg-retained,.005*fuel_kg)
-    for(const omega_rad_s of [[0,1,0],[1,0,0],[0,0,1]]){
+    for(const omega_rad_s of [[0,1,0],[1,0,0],[0,0,1],[0,-2.1,0]]){
       const pose={...base.pose,omega_rad_s}
       const {debris}=detached(base.setup,JSON.stringify(frameParts),state,state,pose,pose,whole,h.parts,undefined,{outlets})
       assert.equal(debris.length,1)
       const split=await restore({...base,pose,hardware:h,debris,craft:{...base.craft,state:{...state,fuel_kg:retained}}})
       const advanced=await fire(1.5,zero,0)
+      // At negative yaw the wing comes back across the rotating ship.
+      // Internal impacts change both spins without changing total momentum.
+      if(omega_rad_s[1]<0){
+        assert.equal(advanced.hardware.marks.length,3)
+        assert.equal(advanced.debris.length,1)
+        assert.ok(Math.abs(advanced.pose.omega_rad_s[1]-omega_rad_s[1])>.1)
+        await restore(split)
+        const replay=await fire(1.5,zero,0)
+        assert.deepEqual(replay.craft.state,advanced.craft.state)
+        assert.deepEqual(replay.pose,advanced.pose)
+        assert.deepEqual(replay.debris,advanced.debris)
+        assert.deepEqual(replay.hardware,advanced.hardware)
+      }
       for(const [ship,expected] of [[split,intact],[advanced,reference]]){
         const s=ship.craft.state,r=expected.craft.state,d=ship.debris[0]
         const kg=dryOf(ship.setup,ship.hardware)+s.fuel_kg

@@ -8,6 +8,7 @@ import { decodeSite } from './sites.ts'
 import { offsetOn } from './stations.ts'
 import { treeRows, stood, type Trees } from './trees.ts'
 import type { WorldKey } from './worlds.ts'
+import type { Geometry } from './installation.ts'
 
 // Rust keeps the surveyed buildings and rock shapes. This side grows the
 // visible trunks. Only what the hull may touch in a step is ever made.
@@ -131,6 +132,7 @@ export type Step = {
   turned: Pose
   mass_kg: number
   inertia_kg_m2: number
+  balance?: Geometry
   lost: number[]
   /** Current condition and original dry mass determine how much a foil can take. */
   wear?: Level[]
@@ -197,6 +199,7 @@ export function collide(s: Step): Bump | undefined {
     omega_rad_s: s.turned.omega_rad_s,
     mass_kg: s.mass_kg,
     inertia_kg_m2: s.inertia_kg_m2,
+    balance: s.balance,
     lost: s.lost,
     wear: s.wear,
     dry_kg: s.dry_kg,

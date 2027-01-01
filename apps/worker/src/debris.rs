@@ -6,7 +6,7 @@ use crate::{
     harm::{self, Level},
     planet::{
         WeatherLevel, World, WorldKey,
-        solid::{self, End, Hit, Joints},
+        solid::{self, Balance, End, Hit, Joints, Motion},
     },
     pull::{Centre, Pull},
 };
@@ -106,6 +106,7 @@ struct Input {
     omega_rad_s: Vec3,
     mass_kg: f64,
     inertia_kg_m2: f64,
+    balance: Option<Balance>,
     dry_kg: f64,
     #[serde(default)]
     wear: Vec<Level>,
@@ -235,6 +236,7 @@ struct Group {
 /// change caused by a new encounter is fed back into that trajectory.
 struct Ship {
     path: Path,
+    motion: Motion,
     parts: Vec<Part>,
     radius: f64,
     joints: Joints,
@@ -274,6 +276,7 @@ impl Input {
             && self.mass_kg > 0.
             && self.dry_kg > 0.
             && self.inertia_kg_m2 > 0.
+            && self.balance.is_none_or(Balance::valid)
             && self.omega_rad_s.norm() < 1e6
             && self.centre.is_none_or(Centre::valid)
             && fit(&self.prior)
@@ -294,7 +297,12 @@ impl Input {
             let first = d.parts.iter().min().copied().ok_or("empty assembly")?;
             let away = self.wear.get(first).ok_or("unknown assembly")?.away;
             if d.id != 1 + first
+                // After a fatal event the uncontrolled hull is itself
+                // one body. Never duplicate a still-piloted part, or
+                // split the surviving structure into arbitrary rows.
                 || away == 0
+                    && (!self.orphaned
+                        || d.parts.len() != self.wear.iter().filter(|p| p.away == 0).count())
                 || d.parts.len() > n
                 || d.parts.iter().any(|&i| {
                     i >= n || self.wear[i].away != away || std::mem::replace(&mut seen[i], true)
@@ -408,8 +416,10 @@ pub fn debris(input: &str) -> Result<String, String> {
     q.check(&design)?;
     let mut rows = std::mem::take(&mut q.debris);
     let all = solid::hull(q.parts.get())?;
+    let path = q.path()?;
     let mut ship = Ship {
-        path: q.path()?,
+        path,
+        motion: Motion::new(&path, q.omega_rad_s, q.balance),
         parts: all
             .iter()
             .filter(|p| q.wear.get(p.id).is_none_or(|l| l.away == 0))
@@ -485,17 +495,11 @@ pub fn debris(input: &str) -> Result<String, String> {
         hits: ship.hits,
         debris: rows,
     };
-    if !out.hits.is_empty() {
+    if !out.hits.is_empty() && !q.grounded {
         out.position_m = ship.path.to.translation.vector;
         out.velocity_m_s = ship.path.velocity[1];
         out.attitude_xyzw = canonical(&ship.path.to.rotation);
-        out.omega_rad_s = (q.omega_rad_s
-            + ship
-                .path
-                .to
-                .rotation
-                .inverse_transform_vector(&(ship.path.spin - q.path()?.spin)))
-        .map(|v| v.clamp(-20., 20.));
+        out.omega_rad_s = ship.motion.omega(&ship.path);
     }
     serde_json::to_string(&out).map_err(|e| e.to_string())
 }

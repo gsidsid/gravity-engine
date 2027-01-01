@@ -2,7 +2,7 @@
 //! outlines that are drawn. What it moves or breaks lives on in a [`Fray`], where
 //! pieces hit each other too.
 use super::{KINDS, angle, outline, rings, unit};
-use crate::planet::solid::{End, Hit, hull};
+use crate::planet::solid::{Balance, End, Hit, Motion, hull};
 use gravity_contact::strike::{self, Bulk, Isometry, Obstacle, Part, Path, SharedShape};
 use gravity_cosmos::debris::{Fray, Name, Piece, Puff, mesh};
 use gravity_spatial::{Point, Rotation, Vec3};
@@ -149,6 +149,7 @@ struct Input {
     omega_rad_s: Vec3,
     mass_kg: f64,
     inertia_kg_m2: f64,
+    balance: Option<Balance>,
     /// From the middle of the ship to its furthest point.
     reach_m: f64,
     /// Parts that are no longer there.
@@ -227,6 +228,7 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         && (0.0..=1e12).contains(&q.time_s)
         && q.mass_kg > 0.
         && q.inertia_kg_m2 > 0.
+        && q.balance.is_none_or(Balance::valid)
         && (0.1..=1000.).contains(&q.reach_m);
     if !fits {
         return Err("contact request outside limits".into());
@@ -313,7 +315,8 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         mass_kg: q.mass_kg,
         inertia_kg_m2: q.inertia_kg_m2,
     };
-    let (mut gone, mut turn) = (0., Vec3::zeros());
+    let motion = Motion::new(&start, q.omega_rad_s, q.balance);
+    let mut gone = 0.;
     let mut hits = vec![];
     for _ in 0..BLOWS {
         let left = q.step_s - gone;
@@ -337,10 +340,11 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         let Some((i, t, own)) = first else { break };
         let n = &mut close[i];
         // `blow` stops the ship at a wall. A piece gives way as its mass allows.
-        let closing = bulk.closing_j(&own, &t);
+        let response = motion.response(bulk, &own, &t);
+        let closing = response.closing_j();
         let stiff = t.speed_m_s.powi(2) / (2. * closing);
         let given = stiff / (stiff + 1. / n.piece.mass_kg);
-        let blow = bulk.blow(&own, &t, None, FRICTION);
+        let blow = response.blow(None, FRICTION);
         let scale = given * (1. + BOUNCE);
         let (kick, twist) = (blow.velocity * scale, blow.spin * scale);
         let lost_j = closing * given * (1. - BOUNCE * BOUNCE);
@@ -406,17 +410,9 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         } else {
             Vec3::zeros()
         };
-        let to = Isometry::from_parts(
-            (path.to.translation.vector + kick * rest + away).into(),
-            Rotation::from_scaled_axis(twist * rest) * path.to.rotation,
-        );
-        path = Path {
-            from: path.at(t.fraction),
-            to,
-            velocity: [path.velocity(t.fraction) + kick, path.velocity[1] + kick],
-            spin: path.spin + twist,
-        };
-        turn += twist;
+        path.from = path.at(t.fraction);
+        path.velocity[0] = path.velocity(t.fraction);
+        motion.apply(&mut path, (kick, twist), rest, away);
         gone = when;
     }
 
@@ -442,12 +438,11 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
     let moved = path.to.translation.vector - start.to.translation.vector;
     let changed = path.velocity[1] - start.velocity[1];
     let c = path.to.rotation.coords;
-    let omega = q.omega_rad_s + path.to.rotation.inverse_transform_vector(&turn);
     let outcome = Outcome {
         position_m: q.to.position_m + moved,
         velocity_m_s: q.to.velocity_m_s + changed,
         attitude_xyzw: [c.x, c.y, c.z, c.w],
-        omega_rad_s: omega.map(|v| v.clamp(-20., 20.)),
+        omega_rad_s: motion.omega(&path),
         hits,
         loosened: kept.then(|| l.write()).transpose()?,
         turn: count,
@@ -467,6 +462,16 @@ mod tests {
 
     /// A box of 12 by 4 by 6 m that flies from `at` against the ring for a step.
     fn fly(time_s: f64, at: Vec3, speed: Vec3, step_s: f64, loosened: Option<&Value>) -> Value {
+        fly_loaded(time_s, at, speed, step_s, loosened, None)
+    }
+    fn fly_loaded(
+        time_s: f64,
+        at: Vec3,
+        speed: Vec3,
+        step_s: f64,
+        loosened: Option<&Value>,
+        balance: Option<Value>,
+    ) -> Value {
         let look = *rings().unwrap().drift.look();
         let pull = -at * (look.mu_m3_s2 / at.norm().powi(3));
         let next = at + speed * step_s + pull * (0.5 * step_s * step_s);
@@ -481,6 +486,7 @@ mod tests {
             "time_s": time_s, "step_s": step_s,
             "from": end(at, speed), "to": end(next, speed + pull * step_s),
             "omega_rad_s": [0., 0., 0.], "mass_kg": DRY_KG, "inertia_kg_m2": 3e5,
+            "balance": balance,
             "reach_m": 7., "lost": [], "loosened": loosened, "parts": [{ "points_m": corners }],
         });
         match bump(&input.to_string()).unwrap() {
@@ -558,18 +564,25 @@ mod tests {
         let at = piece.position_m + Vec3::z() * up;
         let speed = piece.velocity_m_s - Vec3::z() * 5.;
         let free = rings.drift.look().mu_m3_s2 / at.norm().powi(3) * 0.1;
-        let made = fly(0., at, speed, 0.1, None);
-        assert!(!made["hits"].as_array().unwrap().is_empty());
-        let ship = (vector(&made["velocity_m_s"]) - speed + at * free) * DRY_KG;
-        let l = state(&made);
-        let pieces: Vec3 = (l.fray.loose.values())
-            .map(|l| (l.piece.velocity_m_s - piece.velocity_m_s + at * free) * l.piece.mass_kg)
-            .sum();
-        assert!(ship.norm() > 1e3);
-        assert!(
-            (ship + pieces).norm() < 0.01 * ship.norm(),
-            "{ship} {pieces}"
-        );
+        for center in [Vec3::zeros(), Vec3::new(2., -1.5, 0.)] {
+            let balance = (center.norm() > 0.)
+                .then(|| json!({"center":center,"rotational":[2.6e5,4.5e5,3.3e5]}));
+            let made = fly_loaded(0., at, speed, 0.1, None, balance);
+            assert!(!made["hits"].as_array().unwrap().is_empty());
+            let q = serde_json::from_value(made["attitude_xyzw"].clone()).unwrap();
+            let turn = gravity_spatial::rotation(q).unwrap();
+            let offset = turn * vector(&made["omega_rad_s"]).cross(&center);
+            let ship = (vector(&made["velocity_m_s"]) + offset - speed + at * free) * DRY_KG;
+            let l = state(&made);
+            let pieces: Vec3 = (l.fray.loose.values())
+                .map(|l| (l.piece.velocity_m_s - piece.velocity_m_s + at * free) * l.piece.mass_kg)
+                .sum();
+            assert!(ship.norm() > 1e3);
+            assert!(
+                (ship + pieces).norm() < 0.01 * ship.norm(),
+                "{ship} {pieces}"
+            );
+        }
     }
 
     #[test]

@@ -149,11 +149,25 @@ impl Ship {
                     Vec3::from(velocity) + (self.path.velocity[1] - Vec3::from(last)) * f;
             }
         }
+        // A parked ship transmits the impulse into the ground. It
+        // presents the same moving target and its joints can still fail.
+        let (inverse_kg, inverse_inertia) = if scene.q.grounded {
+            (0., Matrix3::zeros())
+        } else {
+            let moments = scene
+                .q
+                .balance
+                .map_or(Vec3::repeat(scene.q.inertia_kg_m2), |b| b.rotational);
+            (
+                1. / scene.q.mass_kg,
+                Matrix3::from_diagonal(&moments.map(|i| 1. / i)),
+            )
+        };
         Ok(Leg {
             path,
             spin_end: path.spin,
-            inverse_kg: 1. / scene.q.mass_kg,
-            inverse_inertia: Matrix3::identity() / scene.q.inertia_kg_m2,
+            inverse_kg,
+            inverse_inertia,
             resting: false,
             supported: false,
         })
@@ -267,13 +281,21 @@ impl Scene<'_> {
             water,
         } = event;
         let n = groups.len();
-        let arm = legs[a].arm(t.point);
+        let ship = ship.filter(|_| a == n);
+        let mut arm = legs[a].arm(t.point);
+        // The point velocity already includes rotation about the design
+        // origin. Only the impulse lever starts at the new mass centre.
+        let local_arm = arm.r;
+        if ship.is_some()
+            && let Some(balance) = self.q.balance
+        {
+            arm.r -= legs[a].path.from.rotation * balance.center;
+        }
         let other = b.map(|i| legs[i].arm(t.point));
         let relative =
             legs[a].velocity(t.point) - b.map_or(surface_m_s, |i| legs[i].velocity(t.point));
         let body = legs[a].path.from.rotation.inverse();
         let normal = body * t.normal;
-        let ship = ship.filter(|_| a == n);
         let cap = ship.as_ref().and_then(|s| s.joints.limit(t.part, normal));
         let bounce = if water || t.speed_m_s < 2. {
             0.
@@ -287,7 +309,13 @@ impl Scene<'_> {
         } else {
             t.normal * t.depth_m.min(0.3)
         };
-        legs[a].push((dv, dw), shift, left);
+        if let Some(s) = &ship {
+            if !self.q.grounded {
+                s.motion.apply(&mut legs[a].path, (dv, dw), left, shift);
+            }
+        } else {
+            legs[a].push((dv, dw), shift, left);
+        }
         if let (Some(i), Some(other)) = (b, other) {
             legs[i].push(other.delta(-impulse), Vec3::zeros(), left);
         } else {
@@ -301,7 +329,7 @@ impl Scene<'_> {
             let hit = Hit {
                 fraction: (elapsed / self.q.step_s).clamp(0., 1.),
                 part: t.part,
-                at_m: body * arm.r,
+                at_m: body * local_arm,
                 normal,
                 speed_m_s: t.speed_m_s,
                 energy_j: lost,
@@ -315,10 +343,10 @@ impl Scene<'_> {
             };
             ship.joints.apply(&hit, &mut ship.parts);
             ship.hits.push(hit);
-            ship.path.to.translation.vector += dv * rest;
-            ship.path.velocity[1] += dv;
-            ship.path.spin += dw;
-            ship.path.to.rotation = Rotation::from_scaled_axis(dw * rest) * ship.path.to.rotation;
+            if !self.q.grounded {
+                ship.motion
+                    .apply(&mut ship.path, (dv, dw), rest, Vec3::zeros());
+            }
         }
     }
 

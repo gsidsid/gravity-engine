@@ -369,51 +369,120 @@ pub struct Bulk {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Blow {
-    /// Change of velocity and of the turning rate, in the axes of the scene.
+    /// Change of centre velocity and turning rate, in the axes of the scene.
     pub velocity: Vec3,
     pub spin: Vec3,
     /// Motion that is gone.
     pub energy_j: f64,
 }
+
+/// Motion and mass properties at one contact. A body can retain its
+/// original collision shapes when a change in loading moves its centre.
+pub struct Response {
+    bulk: Bulk,
+    rotation: Rotation,
+    moments: Option<Vec3>,
+    arm: Vec3,
+    velocity: Vec3,
+    spin: Vec3,
+    normal: Vec3,
+    speed: f64,
+}
+
 impl Bulk {
-    fn weight(&self, arm: &Vec3, way: &Vec3) -> f64 {
-        1. / self.mass_kg + arm.cross(way).norm_squared() / self.inertia_kg_m2
+    /// Measure the velocity and lever arm at the actual time of contact.
+    pub fn at(self, path: &Path, t: &Touch) -> Response {
+        let pose = path.at(t.fraction);
+        Response {
+            bulk: self,
+            rotation: pose.rotation,
+            moments: None,
+            arm: t.point.coords - pose.translation.vector,
+            velocity: path.velocity(t.fraction),
+            spin: path.spin,
+            normal: t.normal,
+            speed: t.speed_m_s,
+        }
     }
     /// Energy of the motion into the obstacle: the most that a dead stop of the
     /// point that touches can take.
     pub fn closing_j(&self, path: &Path, t: &Touch) -> f64 {
-        let arm = t.point.coords - path.at(t.fraction).translation.vector;
-        t.speed_m_s.powi(2) / (2. * self.weight(&arm, &t.normal))
+        self.at(path, t).closing_j()
     }
     /// What the body loses to a thing that takes at most `limit_j` before it
     /// gives way. Without a limit the point that touches stops. It also drags
     /// along the surface, with a coefficient of `friction`.
     pub fn blow(&self, path: &Path, t: &Touch, limit_j: Option<f64>, friction: f64) -> Blow {
-        let centre = path.at(t.fraction).translation.vector;
-        let arm = t.point.coords - centre;
-        let into = self.weight(&arm, &t.normal);
-        let all = self.closing_j(path, t);
+        self.at(path, t).blow(limit_j, friction)
+    }
+}
+
+impl Response {
+    /// Use an offset centre and positive diagonal moments about that
+    /// centre. Both are specified in the axes of the moving body.
+    pub fn about(mut self, center_m: Vec3, moments_kg_m2: Vec3) -> Self {
+        let offset = self.rotation * center_m;
+        self.arm -= offset;
+        self.velocity += self.spin.cross(&offset);
+        self.moments = Some(moments_kg_m2);
+        self
+    }
+
+    fn weight(&self, way: &Vec3) -> f64 {
+        let w = self.arm.cross(way);
+        let inverse = if let Some(moments) = self.moments {
+            let local = self.rotation.inverse_transform_vector(&w);
+            local.dot(&local.component_div(&moments))
+        } else {
+            w.norm_squared() / self.bulk.inertia_kg_m2
+        };
+        1. / self.bulk.mass_kg + inverse
+    }
+
+    /// Kinetic energy for a centre velocity and angular velocity, in
+    /// scene axes. This also measures the energy of an impulse alone.
+    pub fn kinetic_j(&self, velocity: Vec3, spin: Vec3) -> f64 {
+        let angular = if let Some(moments) = self.moments {
+            let local = self.rotation.inverse_transform_vector(&spin);
+            local.dot(&local.component_mul(&moments))
+        } else {
+            self.bulk.inertia_kg_m2 * spin.norm_squared()
+        };
+        0.5 * (self.bulk.mass_kg * velocity.norm_squared() + angular)
+    }
+
+    pub fn closing_j(&self) -> f64 {
+        self.speed.powi(2) / (2. * self.weight(&self.normal))
+    }
+
+    pub fn blow(&self, limit_j: Option<f64>, friction: f64) -> Blow {
+        let into = self.weight(&self.normal);
         // What is left of the speed after the thing has given way.
-        let left = limit_j.map_or(0., |e| t.speed_m_s * (1. - e / all).max(0.).sqrt());
-        let push = (t.speed_m_s - left) / into;
-        let speed = path.velocity(t.fraction) + path.spin.cross(&arm);
-        let along = speed + t.normal * t.speed_m_s;
-        let mut impulse = t.normal * push;
+        let left = limit_j.map_or(0., |e| {
+            self.speed * (1. - e / self.closing_j()).max(0.).sqrt()
+        });
+        let push = (self.speed - left) / into;
+        let speed = self.velocity + self.spin.cross(&self.arm);
+        let along = speed + self.normal * self.speed;
+        let mut impulse = self.normal * push;
         if let Some(way) = along.try_normalize(1e-6) {
-            let hold = along.norm() / self.weight(&arm, &way);
+            let hold = along.norm() / self.weight(&way);
             impulse -= way * hold.min(friction * push);
         }
-        let velocity = impulse / self.mass_kg;
-        let spin = arm.cross(&impulse) / self.inertia_kg_m2;
-        let before = path.velocity(t.fraction);
-        let energy = |v: Vec3, w: Vec3| {
-            0.5 * (self.mass_kg * v.norm_squared() + self.inertia_kg_m2 * w.norm_squared())
+        let velocity = impulse / self.bulk.mass_kg;
+        let torque = self.arm.cross(&impulse);
+        let spin = if let Some(moments) = self.moments {
+            let local = self.rotation.inverse_transform_vector(&torque);
+            self.rotation * local.component_div(&moments)
+        } else {
+            torque / self.bulk.inertia_kg_m2
         };
         Blow {
             velocity,
             spin,
-            energy_j: (energy(before, path.spin) - energy(before + velocity, path.spin + spin))
-                .max(0.),
+            energy_j: (self.kinetic_j(self.velocity, self.spin)
+                - self.kinetic_j(self.velocity + velocity, self.spin + spin))
+            .max(0.),
         }
     }
 }
@@ -623,6 +692,38 @@ mod tests {
             assert!(speed.dot(&t.normal).abs() < 1e-3 + 40. * friction);
             assert!(blow.energy_j > 0. && blow.energy_j < 0.5 * 12_000. * 1600.);
         }
+    }
+
+    #[test]
+    fn offset_body_uses_the_rotated_moments_and_the_velocity_of_its_centre() {
+        // Body +Y points along scene +Z. The contact is three metres
+        // from the design origin but only two from the mass centre.
+        let turn = Rotation::from_scaled_axis(Vec3::x() * std::f64::consts::FRAC_PI_2);
+        let mut path = straight(Vec3::x() * 7., 0.02);
+        path.from.rotation = turn;
+        path.spin = Vec3::y();
+        let t = Touch {
+            fraction: 0.,
+            part: 0,
+            obstacle: 0,
+            point: Point::new(0., 0., 3.),
+            normal: -Vec3::x(),
+            depth_m: 0.,
+            speed_m_s: 10.,
+        };
+        let bulk = Bulk {
+            mass_kg: 4.,
+            inertia_kg_m2: 99.,
+        };
+        let hit = bulk.at(&path, &t).about(Vec3::y(), Vec3::new(2., 4., 8.));
+        // Inverse effective mass is 1/4 + 2²/8. The contact stops, and
+        // the energy removed is 1/2 * effective mass * contact speed².
+        let blow = hit.blow(None, 0.);
+        assert!((blow.velocity + Vec3::x() * (10. / 3.)).norm() < 1e-10);
+        assert!((blow.spin + Vec3::y() * (10. / 3.)).norm() < 1e-10);
+        assert!((hit.closing_j() - 200. / 3.).abs() < 1e-10);
+        assert!((blow.energy_j - hit.closing_j()).abs() < 1e-10);
+        assert!((hit.blow(Some(12.), 0.).energy_j - 12.).abs() < 1e-10);
     }
 
     #[test]

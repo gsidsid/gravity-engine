@@ -124,6 +124,61 @@ fn newly_opened_seam_is_safe_then_a_return_strikes_the_retained_part() {
 }
 
 #[test]
+fn returning_panel_transfers_momentum_at_the_remaining_centre_or_the_ground() {
+    let mut q = released();
+    let p = v(&q["from"]["position_m"]);
+    let c = Vec3::new(0., 0.4, -0.625);
+    q["balance"] = json!({"center":c, "rotational":[2200.,3200.,3800.]});
+    q["debris"][0]["at_m"] = json!(p + Vec3::x() * 7.);
+    q["debris"][0]["velocity_m_s"] = json!([-350., 0., 0.]);
+
+    // Identical coast under gravity with no ship in the way.
+    let mut alone = q.clone();
+    alone["orphaned"] = json!(true);
+    let free = run(&alone);
+    assert_eq!(free["hits"], json!([]));
+    let out = run(&q);
+    assert_eq!(out["hits"][0]["part"], 0, "{out}");
+    let turn = rotation(serde_json::from_value(out["attitude_xyzw"].clone()).unwrap()).unwrap();
+    let omega = v(&out["omega_rad_s"]);
+    assert!(omega.norm() > 0.1);
+    let move_of = |key: &str| v(&out["debris"][0][key]) - v(&free["debris"][0][key]);
+    let dx = v(&out["position_m"]) - p + turn * c - c;
+    let dv = v(&out["velocity_m_s"]) + turn * omega.cross(&c);
+    assert!((dx * 800. + move_of("at_m") * 200.).norm() < 1e-4);
+    assert!((dv * 800. + move_of("velocity_m_s") * 200.).norm() < 1e-4);
+
+    q["grounded"] = json!(true);
+    let parked = run(&q);
+    for key in ["position_m", "velocity_m_s", "attitude_xyzw"] {
+        assert_eq!(parked[key], q["to"][key]);
+    }
+    assert_eq!(parked["omega_rad_s"], q["omega_rad_s"]);
+    assert_eq!(parked["hits"][0]["at_m"], out["hits"][0]["at_m"]);
+    assert!(parked["hits"][0]["energy_j"].as_f64().unwrap() > 0.);
+    assert!(v(&parked["debris"][0]["velocity_m_s"]).x > v(&out["debris"][0]["velocity_m_s"]).x);
+    q["balance"]["rotational"][2] = json!(0.);
+    assert!(debris(&q.to_string()).is_err());
+}
+
+#[test]
+fn only_an_unpiloted_wreck_may_include_the_whole_remaining_hull() {
+    let mut q = released();
+    q["step_s"] = json!(0.);
+    let mut body = q["debris"][0].clone();
+    body["id"] = json!(1);
+    body["parts"] = json!([0, 1]);
+    q["debris"].as_array_mut().unwrap().push(body);
+    assert!(debris(&q.to_string()).is_err());
+    q["orphaned"] = json!(true);
+    assert_eq!(run(&q)["debris"].as_array().unwrap().len(), 2);
+    q["debris"][1]["parts"] = json!([0]);
+    assert!(debris(&q.to_string()).is_err());
+    q["debris"][1]["parts"] = json!([0, 2]);
+    assert!(debris(&q.to_string()).is_err());
+}
+
+#[test]
 fn a_returning_group_can_tear_off_the_other_wing_but_not_a_missing_one() {
     let mut q = released();
     let p = v(&q["from"]["position_m"]);

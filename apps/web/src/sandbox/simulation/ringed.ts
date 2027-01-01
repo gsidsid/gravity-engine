@@ -2,10 +2,11 @@ import {ring_bump} from '../../pkg/gravity.js'
 import {mag,sub} from './frames.ts'
 import {mu} from './body.ts'
 import type {Hit,Loosened,Pose,State} from './schema.ts'
+import type {Geometry} from './installation.ts'
 
 // Ice in the way of a ship that flies through a ring. Rust knows the pieces.
 
-type Step={from:State,to:State,pose:Pose,turned:Pose,mass_kg:number,inertia_kg_m2:number,reach_m:number,lost:number[],
+type Step={from:State,to:State,pose:Pose,turned:Pose,mass_kg:number,inertia_kg_m2:number,balance?:Geometry,reach_m:number,lost:number[],
  /** The parts of the hull as text. */
  parts:string,loosened?:Loosened}
 export type Knock=Pick<State,'position_m'|'velocity_m_s'>&Pick<Pose,'attitude_xyzw'|'omega_rad_s'>&{hits:Hit[],loosened?:Loosened}
@@ -24,7 +25,7 @@ export function knock(s:Step):Knock|undefined{
  if(!(step_s>1e-6))return
  const end=(state:State,pose:Pose)=>({position_m:state.position_m,velocity_m_s:state.velocity_m_s,attitude_xyzw:pose.attitude_xyzw})
  const request=JSON.stringify({time_s:s.from.time_s,step_s,from:end(s.from,s.pose),to:end(s.to,s.turned),omega_rad_s:s.turned.omega_rad_s,
-  mass_kg:s.mass_kg,inertia_kg_m2:s.inertia_kg_m2,reach_m:s.reach_m,lost:s.lost,loosened:s.loosened?.text})
+  mass_kg:s.mass_kg,inertia_kg_m2:s.inertia_kg_m2,balance:s.balance,reach_m:s.reach_m,lost:s.lost,loosened:s.loosened?.text})
  const reply=ring_bump(`${request.slice(0,-1)},"parts":${s.parts}}`)
  if(!reply)return
  const {loosened,turn,...rest}=JSON.parse(reply) as Omit<Knock,'loosened'>&{loosened:string|null,turn:number}
