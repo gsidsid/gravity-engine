@@ -40,6 +40,7 @@ test('moving plant shadows clear once over the sea and return intact across a sh
   const relief = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
   const common = { defines: ['#define WOODLAND', '#define MEADOW', '#define SHORE 180.00'], uniforms: [], samplers: [] }
   const plants = finish(stands(root, data, grid(data).climate, relief, common))
+  assert.equal(plants.adopt(), true)
   // Only pigment and illumination flags affect the shader. All species share
   // one material, and the three grass meshes have the same uniform layer.
   function shared(names) {
@@ -57,6 +58,18 @@ test('moving plant shadows clear once over the sea and return intact across a sh
   const grass = shared(['Sward', 'Close tussocks', 'Grass blades'])
   assert.notEqual(trees, grass)
   assert.equal(new Set(plants.materials).size, plants.materials.length)
+  // A turn can drop the next survey between two species while the old
+  // one is still on screen. The height ledger is borrowed from live land.
+  const pending = new TransformNode('Next shore', scene)
+  const textures = new Set(scene.textures), materials = new Set(scene.materials)
+  const work = stands(pending, data, grid(data).climate, relief, common, relief)
+  while (!pending.getChildMeshes().some(m => m.name === 'Spruce')) assert.equal(work.next().done, false)
+  assert.ok(scene.textures.length > textures.size && scene.materials.length > materials.size)
+  pending.dispose()
+  assert.equal(scene.textures.length, textures.size)
+  assert.ok(scene.textures.every(t => textures.has(t)))
+  assert.equal(scene.materials.length, materials.size)
+  assert.ok(scene.materials.every(m => materials.has(m)))
   const update = t.mock.method(plants.shadows, 'update')
   function move(x, uploads) {
     root.position.x = -x
@@ -83,5 +96,7 @@ test('moving plant shadows clear once over the sea and return intact across a sh
   const before = engine.onContextRestoredObservable.observers.length
   root.dispose()
   assert.ok(engine.onContextRestoredObservable.observers.length < before)
+  assert.ok(scene.textures.includes(plants.cover), 'the terrain owns a published survey until explicit retirement')
   plants.dispose()
+  assert.ok(!scene.textures.includes(plants.cover))
 })

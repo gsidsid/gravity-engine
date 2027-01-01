@@ -650,6 +650,7 @@ export function createLand(
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
     if (sunken) for (const mesh of hidden) if (mesh.material === sunken.material) mesh.isVisible = false
     growth = grown
+    growth.adopt()
     if (growth.turf) growth.turf.drawn.height = displayedHeight
     tiles?.settled(grown.settle)
     for (const plant of growth.materials) {

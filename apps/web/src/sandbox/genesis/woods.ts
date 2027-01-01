@@ -22,6 +22,7 @@ import { branchFade } from './branchFade.ts'
 import { inSight } from '../land/footprint'
 import { rankTag, resolved, settling, type Ranks } from '../land/standing'
 import { sprigmap } from './sprigmap'
+import { pendingPlants } from './pendingPlants.ts'
 import type { Dryness } from './grove'
 import { finish } from '../view/slices'
 
@@ -116,6 +117,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   // and replacement slots. Keep their order on every chart, even at handoff.
   const projections: Projection[] = [{ mesh: canopy, mat: painted }]
   if (understory) projections.push(understory)
+  const pending = pendingPlants(...projections.map(p => p.mesh))
+  pending.hold({ dispose: study.stop })
   let source = previous && residents.get(previous)
   previous = undefined
   if (source && (source.world !== world || source.scene !== scene || source.handoff)) source = undefined
@@ -133,6 +136,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const firstMean = study.habits
   const common = picture(firstMean ?? firstHabits(), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
   common.name = 'Woods • habits'
+  pending.hold(common, source ? undefined : bodies)
   for (const { mat } of projections) mat.setTexture('bodies', bodies).setTexture('habits', common)
   yield
   const limbs = source?.limbs ?? new RawTexture(null, most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
@@ -140,6 +144,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const table = new Float32Array(limbRoom * 3 * 4)
   const roots = new RawTexture(table, limbRoom, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   roots.name = 'Woods • roots'
+  pending.hold(roots, source ? undefined : limbs)
   for (const { mat } of projections) mat.setTexture('roots', roots)
 
   yield
@@ -186,10 +191,12 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   yield
   const records = new RawTexture(all_, across * 2, rows, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   records.name = 'Woods • records'
+  pending.hold(records)
   yield
   const plot = new Uint16Array(rows * across * 2)
   const plots = new RawTexture(plot, across, rows, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_SHORT)
   plots.name = 'Woods • slots'
+  pending.hold(plots)
   for (const { mat } of projections) mat.setTexture('records', records).setTexture('plots', plots)
   yield
   const plan: Survey = {
@@ -763,6 +770,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   // A cancelled replacement can lose its root while deadwood is being
   // prepared, before the land has taken ownership of this assembly.
   // Release the pending claim even when growth.dispose never runs.
+  pending.adopt()
   for (const { mesh } of projections) mesh.onDisposeObservable.addOnce(() => result.dispose())
   return result
 }

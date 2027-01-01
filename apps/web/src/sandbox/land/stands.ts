@@ -37,6 +37,7 @@ import { frost, lawn } from '../genesis/lawn'
 import { CrownWeather } from '../genesis/crownWeather.ts'
 import { canopyLayers, canopyName, crownMaterial, emptyCanopy, type CanopyLayer } from '../genesis/crownMaterial.ts'
 import { growingWoods, studyWoods, type Projection } from '../genesis/woods'
+import { pendingPlants } from '../genesis/pendingPlants.ts'
 import { longest, tipped } from '../genesis/fallen'
 import type { Felled } from '../simulation/schema'
 import { stood } from '../simulation/trees'
@@ -166,6 +167,7 @@ export function* stands(
   if (lively && woodland) void drawSprigs()
   const study = lively && woodland ? studyWoods(4101) : undefined
   const stop = study && root.onDisposeObservable.addOnce(study.stop)
+  const pending = pendingPlants(root)
   const cover = new RawTexture(
     woodland ? shade : new Uint8Array(4),
     woodland ? size : 1,
@@ -177,6 +179,7 @@ export function* stands(
     Texture.TRILINEAR_SAMPLINGMODE,
   )
   cover.name = 'Basin • canopy shadows'
+  pending.hold(cover)
   cover.wrapU = cover.wrapV = Texture.CLAMP_ADDRESSMODE
   yield
   const traces = new Uint8Array(maskSize * maskSize * 2)
@@ -193,6 +196,7 @@ export function* stands(
     Texture.TRILINEAR_SAMPLINGMODE,
   )
   shadows.name = 'Basin • ground contact'
+  pending.hold(shadows)
   shadows.wrapU = shadows.wrapV = Texture.CLAMP_ADDRESSMODE
   const focus = new Vector4(0, 0, maskExtent, 0)
   const trees = forest && woodland
@@ -207,10 +211,12 @@ export function* stands(
     false,
     Texture.TRILINEAR_SAMPLINGMODE,
   )
+  pending.hold(shoots)
   yield
   shoots.name = 'Basin • needle and leaf sprays'
   shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
   const hire = lively ? gardener() : undefined
+  pending.hold(hire)
   const atlas = RawTexture.CreateRGBATexture(
     atlasSize > 1 ? (crownPixels ??= yield* canopy(atlasSize)) : new Uint8Array(4),
     atlasSize,
@@ -220,6 +226,7 @@ export function* stands(
     false,
     Texture.TRILINEAR_SAMPLINGMODE,
   )
+  pending.hold(atlas)
   yield
   atlas.name = 'Basin • foliage'
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
@@ -230,6 +237,7 @@ export function* stands(
   const cascade = receiver && crownField(receiver, data, patches,
     projected ??= opacity({ pixels: crownPixels!, size: atlasSize }), held)
   const fastLight = receiver?.texture
+  pending.hold(receiver)
   yield
   function heights(samples: Float32Array, size: number) {
     return RawTexture.CreateRTexture(
@@ -245,6 +253,7 @@ export function* stands(
   }
   let elevation = heights(new Float32Array(1), 1)
   const terrain = drawn ?? heights(new Float32Array(1), 1)
+  pending.hold(elevation, drawn ? undefined : terrain)
   const bounds = new Vector4()
   const sheet = new Vector3(...(data.at ?? [0, 0]), coverExtent)
   const materials: ShaderMaterial[] = []
@@ -257,6 +266,7 @@ export function* stands(
       ? lawn(root, data, climate, common, cover, sheet, terrain, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
+  pending.hold(turf)
   if (ready && !turf) {
     ready.dispose()
     ready = undefined
@@ -307,6 +317,7 @@ export function* stands(
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     materials.push(mat)
+    pending.hold(mat)
     layers.set(projection ?? layer, mat)
     return mat
   }
@@ -403,6 +414,7 @@ export function* stands(
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     materials.push(mat)
+    pending.hold(mat)
     laden.push(mat)
     return mat
   }
@@ -421,6 +433,7 @@ export function* stands(
     const shown = crown && { mesh: crown, material: rootedPlant(crownMaterial(scene, common.defines, crown.name, 'leaves')), room: leaves[0], most: leaves[1] }
     const mat = rootedPlant(crownMaterial(scene, common.defines, name, leaves ? 'timber' : 'herbs'))
     const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, dry, shown)
+    pending.hold(plot)
     mesh.material = mat
     if (shown) shown.mesh.material = shown.material
     if (!fine) {
@@ -449,6 +462,7 @@ export function* stands(
     mesh.parent = root
     return rootedPlant(crownMaterial(scene, common.defines, 'Meadow plants', 'stock'))
   }, 4101, hire, dry)
+  pending.hold(shelf)
   yield
   const crowd = { plants: [] as (Float32Array | number[])[], reeds: new Set<ArrayLike<number>>(), x: Infinity, y: 0, z: 0 }
   let horizon: Groundcover | undefined
@@ -861,6 +875,7 @@ export function* stands(
   const restored = scene.getEngine().onContextRestoredObservable.add(() => { blank = false })
   const cancelled = root.onDisposeObservable.addOnce(() => restored.remove())
   return {
+    adopt: pending.adopt,
     materials,
     patches,
     turf,
@@ -1000,6 +1015,7 @@ export function* stands(
       low()
     },
     dispose() {
+      if (!pending.adopt()) return
       root.onDisposeObservable.remove(cancelled)
       restored.remove()
       if (stop) root.onDisposeObservable.remove(stop)

@@ -25,7 +25,7 @@ const hooks = registerHooks({
   },
 })
 const { woods } = await import('./canopy-fixture.mjs')
-const { woods: assemble } = await import('../src/sandbox/genesis/woods.ts')
+const { woods: assemble, growingWoods } = await import('../src/sandbox/genesis/woods.ts')
 const { canopyLayers, canopyName, crownMaterial } = await import('../src/sandbox/genesis/crownMaterial.ts')
 const { grove } = await import('../src/sandbox/genesis/grove.ts')
 // A separate visit for the shared sheet. The other tests deliberately
@@ -454,4 +454,35 @@ test('trees and understory share a live survey before its species mask transfers
   forest.dispose()
   assert.equal(releases, 1)
   assert.equal(stopped, 2)
+})
+
+test('cancelling at every woodland allocation retires only the unfinished survey', t => {
+  const { scene, mesh, material, texture } = chart(t)
+  const original = globalThis.Worker
+  globalThis.Worker = class { postMessage() {} terminate() {} }
+  t.after(() => {
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  const stands = [{ x: 0, z: 0, yMin: 0, yMax: 12, trees: Float32Array.from(record(8)) }]
+  const live = woods(scene, stands, mesh, material, () => material, world)
+  t.after(() => live.dispose())
+  const before = new Set(scene.textures)
+  const handles = ['bodies', 'limbs'].map(name => texture.get(name).getInternalTexture())
+  for (const inherited of [undefined, stands]) for (let slice = 1; slice <= 5; ++slice) {
+    const main = new Mesh('Canopy', scene), low = new Mesh('Canopy • understory', scene)
+    let stopped = 0
+    const study = { stop() { stopped++ } }
+    const painted = { setTexture() { return this } }
+    const work = growingWoods(scene, [...stands], main, painted, () => painted, world, undefined, study,
+      inherited, () => assert.fail('picker allocated before final slice'), { mesh: low, mat: painted })
+    for (let i = 0; i < slice; ++i) assert.equal(work.next().done, false)
+    assert.ok(scene.textures.length > before.size)
+    // Replacement can be dropped without ever resuming or unwinding work.
+    for (const part of slice % 2 ? [low, main] : [main, low]) part.dispose()
+    assert.equal(scene.textures.length, before.size, 'slice ' + slice)
+    assert.ok(scene.textures.every(t => before.has(t)))
+    assert.ok(handles.every(h => scene.textures.some(t => t.getInternalTexture() === h)))
+    assert.equal(stopped, 1)
+  }
 })
