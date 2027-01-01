@@ -58,6 +58,64 @@ test('a missing mount or tank owner cannot supply phantom thrust',()=>{
   assert.throws(()=>installation(pontoons(0),{parts:[open()]},800,1000,kit(0)),/wear/)
 })
 
+test('a physical attitude valve can belong to only one signed axis',()=>{
+  for(const command of [undefined,[1,1,0],[2,0,0],[1,0,-.5],[0,0,0],[0,.5,0]]){
+    const design=kit(0)
+    design.attitude[0].command=command
+    assert.throws(()=>installation(pontoons(0),undefined,800,1000,design),/installation/)
+  }
+  // Two distinct canted nozzles may still serve the same signed command.
+  const design=kit(0)
+  design.attitude.push({...unit(0,[0,0,-2],[0,100,50]),command:[1,0,0]})
+  const fit=installation(pontoons(0),undefined,800,1000,design)
+  same(fit.couples[0].force,[0,0,50])
+  near(fit.couples[0].flow,(100+Math.hypot(100,50))/500)
+  assert.deepEqual(valvePowers([1,1,0],fit),[1,1])
+})
+
+test('lift redistribution follows the actual grid across translations and mount loss',()=>{
+  for(const z of [0,5,-20]){
+    const design=kit(z),frame=pontoons(z),x=-2*z
+    design.lift.push(unit(1,[0,0,z+2],[0,300,0]))
+    for(const p of frame.centers_m)p[0]=x
+    for(const m of design.lift)m.at_m[0]=x
+    // Both ports lie at the same fore/aft station, so the pitch request
+    // cannot change the net thrust or the roll redistribution.
+    const order=[.4,.5]
+    const fit=installation(frame,undefined,800,1000,design)
+    const full=powered(fit,0,.5,[0,0],order)
+    assert.deepEqual(full.lift,[.25,.75])
+    same(full.force,[0,300,0])
+    same(full.torque,[-300,0,0])
+    near(full.flow,.6)
+    const worn=installation(frame,{parts:[open(),{...open(),damage:.5}]},800,1000,design)
+    const reduced=powered(worn,0,.375,[0,0],order)
+    assert.deepEqual(reduced.lift,[.25,.375])
+    same(reduced.force,[0,187.5,0])
+    same(reduced.torque,[-75,0,0])
+    near(reduced.flow,.375)
+    for(const side of [0,1]){
+      const parts=[open(),open()]
+      parts[side].away=1
+      const one=installation(frame,{parts,shed:.5},800,500,design)
+      const burn=powered(one,0,.25,[0,0],order)
+      near(burn.lift[side],0)
+      near(burn.lift[1-side],full.lift[1-side])
+      same(burn.force,[0,300*full.lift[1-side],0])
+      same(burn.torque,zero)
+    }
+    // Unequal ratings and a second port on the same part must also sum
+    // to the collective until an individual port reaches its stop.
+    design.lift.push(unit(1,[x,0,z+1],[0,600,0]))
+    const compound=installation(frame,undefined,800,1000,design)
+    const firing=powered(compound,0,.5,[0,0],order)
+    same(firing.lift,[.25,.65,.55])
+    same(firing.force,[0,600,0])
+    near(firing.flow,1.2)
+    same(firing.torque,[-570,0,0])
+  }
+})
+
 test('a severed pontoon carries its own engine and tank away from the surviving controls',()=>{
   const design=kit(6)
   const parts=[open(),{...open(),away:1}]

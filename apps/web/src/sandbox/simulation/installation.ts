@@ -210,11 +210,14 @@ const rating=(mounts:Mount[],powers:number[])=>{
 function checkDesign(frame:Airframe,design:Installation){
   const part=(id:number)=>Number.isInteger(id)&&id>=0&&id<frame.parts.length
   const positive=(v:number)=>Number.isFinite(v)&&v>0
-  const vector=(v:Triple)=>v.length===3&&v.every(Number.isFinite)
+  const vector=(v:Triple)=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)
   const valve=(m:Mount)=>part(m.part)&&positive(m.exhaust_m_s)&&vector(m.at_m)&&vector(m.force_n)
+  // Each valve belongs to one signed control bank. A compound direction
+  // goes in force_n. Charging one valve to two banks could fire it twice.
+  const command=(v:Triple)=>vector(v)&&v.some(x=>Math.abs(x)===1)&&v.filter(x=>x!==0).length===1
   const {main,lift,attitude,trim,fuel,calibration}=design
   if(!(main.every(valve)&&lift.every(valve)&&(!trim||trim.every(valve))&&
-    attitude.every(m=>valve(m)&&vector(m.command))&&fuel.every(t=>part(t.part)&&positive(t.share))&&
+    attitude.every(m=>valve(m)&&command(m.command))&&fuel.every(t=>part(t.part)&&positive(t.share))&&
     (!calibration||positive(calibration.gyration_m2)&&positive(calibration.referenceKg))))
     throw Error('Invalid propulsion installation for this airframe')
 }
@@ -274,6 +277,32 @@ function deflect(m:Mount,normal:Triple,fraction:number){
   return add(f,add(swing,scale(cross(axis,swing),1/(1+normal[1]))))
 }
 
+/** Centre a custom lift grid on its nominal rated thrust. A differential
+ * moves load between motors without changing the commanded collective
+ * until a valve saturates. Keep the same lever arms after a loss so a
+ * failed motor cannot silently redirect its order to a surviving one. */
+function liftMix(mounts:Mount[],[pitch,roll]:readonly [number,number]){
+  let total=0,x=0,z=0
+  for(const {force_n,at_m} of mounts){
+    const rating=mag(force_n)
+    total+=rating
+    x+=rating*at_m[0]
+    z+=rating*at_m[2]
+  }
+  if(!total)return
+  x/=total
+  z/=total
+  let fore=0,side=0
+  for(const {at_m,force_n} of mounts){
+    if(!mag(force_n))continue
+    fore=Math.max(fore,Math.abs(at_m[0]-x))
+    side=Math.max(side,Math.abs(at_m[2]-z))
+  }
+  // Collinear motors have no differential authority on the common axis.
+  const a=fore>1e-9?pitch/fore:0,b=side>1e-9?roll/side:0
+  return mounts.map(({at_m:p})=>Math.max(0,1+(p[0]-x)*a+(p[2]-z)*b))
+}
+
 /** Commanded collective and bounded differential allocation on each
  * surviving motor. Never ask a surviving outlet for more than its rating. */
 export function powered(profile:Damage,main:number,lift:number,vanes:readonly [number,number],
@@ -283,7 +312,8 @@ export function powered(profile:Damage,main:number,lift:number,vanes:readonly [n
   const fore=wrench(design.main,axial,profile.center)
   const normal=unit([vanes[0],1,vanes[1]])
   const collective=lift/Math.max(1e-12,profile.liftReserve*normal[1])
-  const belly=design.lift.map((m,i)=>profile.lift[i]*clamp(collective*liftFactor(m.at_m,balance)))
+  const mix=design!==kestrel&&balance?liftMix(design.lift,balance):undefined
+  const belly=design.lift.map((m,i)=>profile.lift[i]*clamp(collective*(mix?.[i]??liftFactor(m.at_m,balance))))
   const under=wrench(design.lift,belly,profile.center,(m,fraction)=>deflect(m,normal,fraction))
   const torque=add(fore.torque,under.torque)
   const {mainN,liftN}=profile
