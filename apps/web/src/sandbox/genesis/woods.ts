@@ -8,7 +8,7 @@ import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Harvest, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
-import { across, bodyRoom, bundles, grownBit, handover, limbMesh, quadsFrom, sprayQuads, tile } from './farview'
+import { across, bodyRoom, bundles, fewestSprays, grownBit, handover, limbMesh, quadsFrom, sprayQuads, tile } from './farview'
 import { branchEnd, branchLead, branchLimits, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { conical } from './kinds.ts'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
@@ -517,20 +517,20 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (hidden.has(id)) continue
       const close = grown.has(id)
       if (!sharing && close && d < handover.near[0] - 14) continue
-      const at = reaches.findIndex((to) => d < to + 7)
+      // The rounded camera cell permits < 5 m on each horizontal axis.
+      // A new heightfield can move the root vertically. Only the horizontal
+      // distance (or a live closer form) bounds the next draw from below.
+      const nearest = boughs ? Math.max(close && !sharing ? handover.near[0] : 0, Math.sqrt(dx*dx + dz*dz) - 8) : 0
+      // Keep one close tree from making hundreds of fully merged neighbours
+      // run vertex shaders on forty inactive twig quads apiece.
+      const at = fewestSprays(nearest, pixel) ? reaches.length - 1 : reaches.findIndex((to) => d < to + 7)
       const ring = rings[(at < 0 ? reaches.length - 1 : at) * sizes + shaped[slot] - firstShape]
       // Keep all branches until a nearer form is actually being drawn.
       const entry = slot | (close ? grownBit : 0)
       if (ring.list[ring.shown] !== entry) ring.dirty = true
       ring.list[ring.shown++] = entry
-      if (boughs) {
-        // The rounded camera cell permits < 5 m on each horizontal
-        // axis before the next list. Ignore altitude because the root
-        // can move vertically on a newly resolved heightfield. A live
-        // close mesh takes all samples below the near handover.
-        const lower = close && !sharing ? handover.near[0] : 0
-        ring.nearest = Math.min(ring.nearest, Math.max(lower, Math.sqrt(dx*dx + dz*dz) - 8))
-      } else ring.longest = Math.max(ring.longest, lengths[slot])
+      if (boughs) ring.nearest = Math.min(ring.nearest, nearest)
+      else ring.longest = Math.max(ring.longest, lengths[slot])
       visible.add(id)
       // Fronds use the original flag. A bough names its live root so the
       // crown can read the exact same arrival frame as its leaf sprays.

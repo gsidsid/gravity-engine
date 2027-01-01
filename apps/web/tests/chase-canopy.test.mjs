@@ -6,7 +6,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { branchEnd, branchSurvey, handover } from '../src/sandbox/genesis/branchSurvey.ts'
 import { pack } from '../src/sandbox/genesis/far.ts'
-import { bunchesAt, quadsFrom, sprayCount, sprayQuads } from '../src/sandbox/genesis/farview.ts'
+import { bunchesAt, fewestSprays, kept, quadsFrom, sprayCount, sprayQuads, sprays, twigEnd } from '../src/sandbox/genesis/farview.ts'
 import { adopt, grain, look, seen } from '../src/sandbox/view/detail.ts'
 
 const hooks = registerHooks({
@@ -71,6 +71,26 @@ test('sprays merge continuously as leaves fall below a pixel and the draw always
       // term in the foot can disappear with a new terrain sample.
       assert.ok(sprayQuads(Math.max(0, d + 5 * Math.SQRT2 - 8), grain) >= needed)
       previous = count
+    }
+  }
+})
+
+test('the smallest bough mesh covers every live twig and spray for the entire camera cell', () => {
+  const capacity = quadsFrom(193)
+  assert.equal(capacity, 4 + kept.least)
+  assert.ok(bunchesAt(twigEnd) * sprays.share < kept.least - 1)
+  assert.equal(fewestSprays(twigEnd - .001, pixel), false)
+  assert.equal(fewestSprays(twigEnd, sprays.coarse / twigEnd), true)
+  assert.equal(fewestSprays(twigEnd, (sprays.coarse - .001) / twigEnd), false)
+  for (const grain of [0, pixel / 3, pixel, .01]) {
+    for (let i = 0; i < 4500; i++) {
+      const horizontal = i / 10
+      if (!fewestSprays(horizontal - 8, grain)) continue
+      for (const height of [0, 30, 200]) {
+        const nearest = Math.hypot(horizontal - Math.hypot(5,5), height)
+        assert.ok(nearest > twigEnd)
+        assert.equal(sprayCount(nearest, grain) + 4, capacity)
+      }
     }
   }
 })
@@ -154,8 +174,17 @@ test('an asynchronous branch replaces its own crown only while drawn, including 
   assert.equal(merged, 2 * sprayQuads(67, grain()))
   const originalLens = seen()
   try {
+    // At 150 m this root lies in a mixed ring. It can share the shortest
+    // mesh at the wide lens, but cannot stay there on a stationary zoom.
+    const middle = () => forest.update(0, 0, 120, gaze, eye.cone)
+    look(.82, 720)
+    middle()
+    assert.equal(forest.stats.triangles, 2 * quadsFrom(193))
     // A zoom without movement must restore the full branch prefix.
     look(.03, 1080)
+    middle()
+    assert.equal(forest.stats.triangles, 2 * sprayQuads(142, grain()))
+    assert.ok(forest.stats.triangles > 2 * quadsFrom(193))
     near()
     assert.ok(forest.stats.triangles > 2 * merged)
     assert.equal(flag, 3)

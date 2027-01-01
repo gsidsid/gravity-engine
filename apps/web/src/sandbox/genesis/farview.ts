@@ -19,6 +19,14 @@ export const quadsFrom = (d: number) => 4 + (d < 190 ? 40 : 0) + Math.ceil(bunch
 // falls below the projected pixel, widen the remaining sprays to keep
 // their combined area. The atlas, the boughs and the tree stay put.
 export const sprays = { fine: .024, coarse: .064, share: .34 } as const
+export const twigEnd = 130
+
+// At the twig cutoff, merging all sprays would leave fewer than 21.
+// That is already below the 36-spray minimum and decreases with distance.
+// The far mesh therefore covers every surviving quad at this lens.
+export const fewestSprays = (nearest: number, pixel: number) =>
+  nearest >= twigEnd && nearest * pixel >= sprays.coarse
+
 export function sprayCount(d: number, pixel: number) {
   const t = smooth((d * pixel - sprays.fine) / (sprays.coarse - sprays.fine))
   return Math.max(kept.least, bunchesAt(d) * (1 - t * (1 - sprays.share)))
@@ -28,7 +36,7 @@ export function sprayCount(d: number, pixel: number) {
  * from the nearest possible foot in a ring. The extra quad protects an
  * integer boundary when the GPU evaluates pow and smoothstep in f32. */
 export function sprayQuads(d: number, pixel: number) {
-  return 4 + (d < 130 ? 40 : 0) + Math.ceil(sprayCount(d, pixel)) + 1
+  return 4 + (d < twigEnd ? 40 : 0) + Math.ceil(sprayCount(d, pixel)) + 1
 }
 
 /** One quad per trunk segment, branch or spray. The first four are the

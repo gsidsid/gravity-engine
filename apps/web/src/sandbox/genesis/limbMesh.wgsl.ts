@@ -1,5 +1,5 @@
 import { held, loose } from './far.ts'
-import { bunched, kept, sprays } from './farview.ts'
+import { bunched, kept, sprays, twigEnd } from './farview.ts'
 
 // Each packed row starts with four trunk strips. Closed trees distribute
 // sprays along packed branches. Open plants instead store their own fronds,
@@ -128,7 +128,7 @@ fn spray(row: i32, first: vec4u, c: i32, eye: vec3f, d: f32, height: f32, leaf: 
          width: f32, broad: bool, bare: f32, droop: f32) -> Part {
   let count = i32(first.w & 65535u) - 1;
   if (count <= 0) { return Part(); }
-  let sticks = select(0,min(40,count),d < 130. && (broad || bare > .3));
+  let sticks = select(0,min(40,count),d < ${twigEnd}. && (broad || bare > .3));
   let nth = c - sticks;
   let available = max(${kept.least}.,${kept.most}.*min(1.,pow(${kept.from}./d,${kept.power})));
   let merge = smoothstep(${sprays.fine},${sprays.coarse},d*uniforms.detailGrain);
