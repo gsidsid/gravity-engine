@@ -210,6 +210,7 @@ export function createShipComputers(
       stale = true
     }
     const flags = (c.power > 0 ? 1 : 0) + (c.steering ? 2 : 0) + (c.assist ? 4 : 0) + (c.align ? 8 : 0)
+      + (t.systems?.switches.rcs === false ? 16 : 0)
     const throttle = Math.round(100 * c.throttle)
     const mounted = c.plate !== false
     mesh.subMeshes[0].indexCount = mounted ? complete : base

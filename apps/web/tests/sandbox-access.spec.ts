@@ -235,6 +235,18 @@ test('a burn that comes too soon warns before automatic execution', async ({ pag
   await delay.fill('8')
   await delay.press('Enter')
   await expect(button(page, 'Execute burn')).toBeEnabled()
+  // This view is paused. A switch change alone must invalidate the
+  // forecast and display the updated turn estimate without advancing time.
+  const map = page.getByRole('region', { name: 'Orbital burn' })
+  await page.keyboard.press('n')
+  await expect(page.locator('main')).toHaveAttribute('data-jets', 'false')
+  await expect(map.getByRole('status')).toHaveText('Switch on RCS (N) to turn')
+  await expect(button(page, 'Execute burn')).toBeDisabled()
+  await expect(button(page, 'Load on navball')).toBeEnabled()
+  await page.keyboard.press('n')
+  await expect(page.locator('main')).toHaveAttribute('data-jets', 'true')
+  await expect(button(page, 'Execute burn')).toBeEnabled()
+  await expect(page.locator('main')).toHaveAttribute('data-fuel', fuel!)
 })
 
 type Saved = {

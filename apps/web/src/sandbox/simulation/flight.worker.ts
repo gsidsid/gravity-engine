@@ -9,7 +9,7 @@ import {contactPose,wheelControls,wheelPose,wheelCommand,runwayStart} from './ro
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {apronDatum,clearUpper,flightStands,selectedStand,standApproach,upperHeading} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,ground_ahead,ground_seat,landscape_share,seek_haven,haven,lay_city,lay_roads,planned_roads,terrain_plan,site_plan} from '../../pkg/gravity.js'
-import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,validStart,canDepart,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Loosened,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
+import {MISSIONS,PODS,dryOf,massWithoutFuel,RADIUS,validSave,validHull,validStart,canDepart,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Loosened,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {bodyOf,goTo,ringed} from './body.ts'
 import {knock,ringStep} from './ringed.ts'
 import {resumeChart,startChart,startOffset} from './chartTransfer.ts'
@@ -21,7 +21,7 @@ import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,sur
 
 import {engines,equipment,knownVehicle} from '../avionics/vehicle.ts'
 import {driveFor, liftExhaust, mainExhaust} from '../avionics/propellant.ts'
-import {burnTrial,type Step} from './burn.ts'
+import {burnFuel,burnTrial,cutoff,type Step} from './burn.ts'
 import { slewTime } from '../orbital/slew.ts'
 import { settling } from '../maneuver/path.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
@@ -46,10 +46,10 @@ const incoming=arrivalRoads(ready)
 let pending=Promise.resolve()
 let looked=''
 let now:Tick|undefined
-function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Triple}='prograde',samples=160,coating=setup.shield??0){
+function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Triple}='prograde',samples=160,dry_kg=massWithoutFuel(setup)){
  const m=MISSIONS[setup.mission]
  return JSON.parse(sandbox(JSON.stringify({drive:driveFor(setup),state,step_s,throttle,aim,samples,altitude_m:m.alt,
-  eccentricity:m.e,dry_kg:PODS[setup.pod].dry+coating,fuel_kg:setup.fuel,globe:!!setup.globe,
+  eccentricity:m.e,dry_kg,fuel_kg:setup.fuel,globe:!!setup.globe,
   ...setup.mission==='rings'?{centre:{radius_m:RADIUS,mu_m3_s2:mu}}:{}}))) as Flight
 }
 type Rig={pose:Pose,stick:Triple,flaps_rad?:number[],profile?:Damage}
@@ -471,11 +471,11 @@ const radial=(s:State)=>dot(s.velocity_m_s,unit(s.position_m))
 // In a 300 s free-flight arc outside Earth, a negative-to-positive radial
 // velocity crossing locates the intervening periapsis. Check it as well as
 // both endpoints so a node after a grazing pass cannot masquerade as vacuum.
-function coast(setup:Setup,start:Flight,dt:number) {
+function coast(setup:Setup,start:Flight,dt:number,mass?:number) {
  let flight=start,entered=start.altitude_m<=boundary
  while(dt>1e-8&&!flight.impact){
    const h=Math.min(300,dt),before=flight
-   flight=solve(setup,before.state,h,0,'prograde',0)
+   flight=solve(setup,before.state,h,0,'prograde',0,mass)
    if(flight.altitude_m<=boundary || (before.periapsis_m<=boundary &&
      radial(before.state)<0 && radial(flight.state)>=0))entered=true
    dt-=h
@@ -486,13 +486,13 @@ function coast(setup:Setup,start:Flight,dt:number) {
 // A powered grazing pass can turn upward again inside the burn. The
 // osculating periapsis is no longer constant, so bracket the low point
 // by radial velocity and evaluate the same finite burn from ignition.
-function entersDuringBurn(setup:Setup,start:Flight,end:Flight,throttle:number,heading:Triple,coating:number){
+function entersDuringBurn(setup:Setup,start:Flight,end:Flight,throttle:number,heading:Triple,mass:number){
  if(end.altitude_m<=boundary)return true
  let lo=0,hi=end.state.time_s-start.state.time_s
- if(vacuumTime(setup,start,throttle)>hi||radial(start.state)>=0||radial(end.state)<=0)return false
+ if(vacuumTime(setup,start,throttle,mass)>hi||radial(start.state)>=0||radial(end.state)<=0)return false
  while(hi-lo>1e-5){
    const mid=(lo+hi)*.5
-   const at=solve(setup,start.state,mid,throttle,{inertial:heading},0,coating)
+   const at=solve(setup,start.state,mid,throttle,{inertial:heading},0,mass)
    if(at.altitude_m<=boundary)return true
    if(radial(at.state)<0)lo=mid
    else hi=mid
@@ -503,10 +503,11 @@ function entersDuringBurn(setup:Setup,start:Flight,end:Flight,throttle:number,he
 // propellant or alter either live trajectory.
 function predict(t:Tick,spec:NodeSpec,revision:number):Reply {
  const {dv,throttle}=spec
+ const speed=mag(dv)
  const now=t.craft.state.time_s
  const at=spec.at??now+spec.delay
  const delay=Math.max(0,at-now)
- if(!Number.isFinite(at)||!Number.isFinite(delay)||!Number.isFinite(spec.delay)||spec.delay<0||delay>43200||!(throttle>=.01&&throttle<=1)||!(mag(dv)<=12000))throw Error('Outside maneuver limits')
+ if(!Number.isFinite(at)||!Number.isFinite(delay)||!Number.isFinite(spec.delay)||spec.delay<0||delay>43200||!(throttle>=.01&&throttle<=1)||!(speed<=12000))throw Error('Outside maneuver limits')
  // The forecast never renders or returns exterior finish. Skip the
  // independent frost / wetness simulation, keeping every force, actuator,
  // thermal damage and contact step identical to the live pilot.
@@ -514,17 +515,17 @@ function predict(t:Tick,spec:NodeSpec,revision:number):Reply {
  if(spec.path)return flyPreview(t,spec,revision,previewPilot)
  if(spec.scope==='local')return neighborhood(t,spec,revision,advance)
  const {setup,craft}=t
- const {flight:f,entered}=coast(setup,craft,delay)
+ // A vacuum coast spends no fuel. Use the attached mass for the entire
+ // trial, including the delta-v readout at cutoff and any grazing pass.
+ const mass=massWithoutFuel(setup,t.hardware,t.air)
+ const {flight:f,entered}=coast(setup,craft,delay,mass)
  const point=f.state,heading=direction(point,dv)
- const coating=t.air?.thermal.coating_kg??setup.shield??0
- const mass=PODS[setup.pod].dry+coating+point.fuel_kg
- const exhaust=mainExhaust(setup)
- const spent=-mass*Math.expm1(-mag(dv)/exhaust)
+ const spent=burnFuel(t,speed)
  const power=throttle*(t.hardware?.thrust_fraction??1)
- let duration=power>0?spent*exhaust/(engines(setup).mainN*power):0
- let future=solve(setup,point,Math.min(300,duration),power,{inertial:heading},200,coating)
+ let duration=power>0?cutoff(t,throttle,speed):0
+ let future=solve(setup,point,Math.min(300,duration),power,{inertial:heading},200,mass)
  let reason:import('./schema.ts').Maneuver['reason']=at<now-1e-6?'late':power===0?'drive':f.impact||future.impact?'impact':
-   entered||entersDuringBurn(setup,f,future,power,heading,coating)?'atmosphere':
+   entered||entersDuringBurn(setup,f,future,power,heading,mass)?'atmosphere':
    spent>point.fuel_kg+.00001?'fuel':duration>300?'duration':undefined
  // Derating during sustained burns can invalidate an otherwise legal node.
  // Preserve the fast analytic preview for cool, short changes of velocity.
@@ -536,15 +537,21 @@ function predict(t:Tick,spec:NodeSpec,revision:number):Reply {
       if(next.craft.state.time_s<=start.craft.state.time_s)break
       start=next
     }
-    const result=burnTrial(start,advance,throttle,heading,mag(dv),300)
+    const result=burnTrial(start,advance,throttle,heading,speed,300)
     duration=result.duration
     reason=result.reason??(result.t.craft.altitude_m<=boundary?'atmosphere':undefined)
-    future=solve(setup,result.t.craft.state,0,0,'prograde',200,result.t.air?.thermal.coating_kg)
+    future=solve(setup,result.t.craft.state,0,0,'prograde',200,massWithoutFuel(setup,result.t.hardware,result.t.air))
  }
+ // An asymmetric installation changes the attitude jets' moment arms,
+ // response and fuel use before ignition. Use the same valves as pilot().
+ const profile=speed>0&&setup.vehicle==='kestrel'?
+   installation(airframeOf(setup.hull),t.hardware,PODS[setup.pod].dry,mass+point.fuel_kg,kestrel,point.fuel_kg):undefined
+ const slew_s=speed>0?slewTime(t,heading,
+   (pose,q,dt,authority)=>rotate(pose,q,dt,authority,zero,undefined,profile)):undefined
  const port=coast(setup,t.station,future.state.time_s-craft.state.time_s).flight
  return {kind:'forecast',revision,craft:future,range:mag(sub(future.state.position_m,port.state.position_m)),
  maneuver:{...spec,duration,at,point,direction:heading,enough:!reason,
-     ...(mag(dv)>0?{slew_s:slewTime(t,heading,rotate)}:{}),...reason?{reason}:{}}}
+     ...(slew_s!==undefined?{slew_s}:{}),...reason?{reason}:{}}}
 }
 
 type Pilot=Extract<Request,{kind:'pilot'}>
@@ -553,11 +560,11 @@ type Pilot=Extract<Request,{kind:'pilot'}>
 // inward acceleration. The positive root gives a guaranteed vacuum interval,
 // including tangential and outward motion. Close calls use the Rust column,
 // which is exactly vacuum above its top. No tiny speed-based marching steps.
-function vacuumTime(setup:Setup,f:Flight,power:number){
+function vacuumTime(setup:Setup,f:Flight,power:number,mass:number){
  const room=f.altitude_m-boundary
  if(room<=0)return 0
  if(!power && f.periapsis_m>boundary)return Infinity
- const g=mu/(RADIUS+boundary)**2+engines(setup).mainN*power/PODS[setup.pod].dry
+ const g=mu/(RADIUS+boundary)**2+engines(setup).mainN*power/mass
  const v=radial(f.state),root=Math.sqrt(v*v+2*g*room)
  return v<0?2*room/(root-v):(v+root)/g
 }
@@ -605,7 +612,7 @@ function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Po
 /** Pieces of a ring in the way of a step. */
 function icy(setup:Setup,parts:Hardware|undefined,from:State,to:State,pose:Pose,turned:Pose,mass_kg:number,loosened?:Loosened,balance?:Geometry){
  return knock({from,to,pose,turned,mass_kg,inertia_kg_m2:inertia(mass_kg),reach_m:reachOf(airframeOf(setup.hull)),
-  lost:gone(parts),parts:partsText(setup.hull),loosened,balance})
+  lost:gone(parts),wear:parts?.parts,dry_kg:PODS[setup.pod].dry,parts:partsText(setup.hull),loosened,balance})
 }
 const reaches=new WeakMap<Airframe,number>()
 /** From the middle of the ship to its furthest point. */
@@ -655,7 +662,8 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
   const previous=turn,initial=next.state,reading=air
   const seated=reseat(setup,initial,next.altitude_m,air?.ground_m===undefined?undefined:next.altitude_m-air.ground_m)
   q.throttle=command.throttle*(parts?.thrust_fraction??1)
-  const safe=vacuumTime(seated,next,q.throttle)
+  const attached=massWithoutFuel(seated,parts,reading)
+  const safe=vacuumTime(seated,next,q.throttle,attached)
   const column=safe===0 || (safe<left && safe<=.25)
   const first=aboveSite(setup,air)
   if(!preview&&(first?column:seated!==setup)){
@@ -679,10 +687,9 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
   const pressure=!column?0:air?.dynamic_pressure_pa??0
   const mass=dryOf(setup,parts)+initial.fuel_kg
   const dry=PODS[setup.pod].dry
-  const wet=mass+(reading?.thermal.coating_kg??setup.shield??0)
+  const wet=attached+initial.fuel_kg
   const profile=setup.vehicle==='kestrel'?installation(frame,parts,dry,wet,kestrel,initial.fuel_kg):undefined
   const balance=profile&&parts?.shed?{center:profile.center,rotational:profile.rotational}:undefined
-  const gone=PODS[setup.pod].dry-dryOf(setup,parts)
   const tail=!!setup.vehicle&&!fit.airControl||!setup.vehicle&&(setup.mission==='landing'||!!setup.stand)
   // The hull solver blends the neutral forebody into the entry panel by
   // local Mach and incidence. Hinges retain their actual pressure loads
@@ -722,7 +729,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
   const wheels=trialNose?undefined:reading?.rollout??(reading?.landed?takeoff:undefined)
   const control=systems&&setup.vehicle?dispatch(systems,{
     craft:initial,altitude:next.altitude_m,column,mass:wet,pose:previous,
-    hardware:parts,liftReserve:profile?.liftReserve,air:reading,axes:q.axes,dt,power:command.throttle,vehicle:setup.vehicle,
+    hardware:parts,liftReserve:profile?.liftReserve??parts?.pod.integrity,air:reading,axes:q.axes,dt,power:command.throttle,vehicle:setup.vehicle,
     controls:trialNose?{inhibit:true}:wheels?wheelControls(instant):afloat?ditchControls(instant):instant,
     station:activeTrim&&!column&&t.range<13500?coast(setup,station,initial.time_s-craft.state.time_s).flight.state:undefined,
   }):undefined
@@ -834,12 +841,11 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
    }
    if(flown)measured.airframe=flown
    else if(!dt&&air?.airframe)measured.airframe=air.airframe
-   next=solve(setup,measured.state,0,0,'prograde',last||terminal?samples:0,measured.thermal.coating_kg-gone)
+   next=solve(setup,measured.state,0,0,'prograde',last||terminal?samples:0,massWithoutFuel(setup,parts,measured))
    next.thrust_n=measured.thrust_n
    next.impact=measured.crashed
    if(air||next.altitude_m<=boundary||terminal)air=measured
   }else{
-   const coating=(air?.thermal.coating_kg??setup.shield??0)-gone
    const side=kit?.jet_force_n?add(trim,kit.jet_force_n):trim
    const origin=motion?shiftOrigin(initial,motion[0],1):initial
    if(mag(side)>1e-8){
@@ -847,12 +853,12 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
      // A missing partner in a jet couple can translate the vehicle even
      // during a main burn. Preserve both impulses and the actual mass loss.
      const dv=scale(side,.5*dt/wet)
-     const advanced=solve(setup,{...origin,velocity_m_s:add(origin.velocity_m_s,dv)},dt,q.throttle,{inertial:nose},0,coating)
+     const advanced=solve(setup,{...origin,velocity_m_s:add(origin.velocity_m_s,dv)},dt,q.throttle,{inertial:nose},0,attached)
      const coasted=advanced.state
-     next=solve(setup,{...coasted,velocity_m_s:add(coasted.velocity_m_s,dv)},0,0,'prograde',last?samples:0,coating)
+     next=solve(setup,{...coasted,velocity_m_s:add(coasted.velocity_m_s,dv)},0,0,'prograde',last?samples:0,attached)
      next.thrust_n=advanced.thrust_n
      next.impact ||= advanced.impact
-   }else next=solve(setup,origin,dt,q.throttle,{inertial:nose},last?samples:0,coating)
+   }else next=solve(setup,origin,dt,q.throttle,{inertial:nose},last?samples:0,attached)
    if(motion){
      // Orbit elements describe the centre trajectory. Keep the visual
      // datum continuous for collision sweeps, saved states and sensors.
@@ -866,7 +872,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
        hits=met.hits
        turn={...turn,attitude_xyzw:met.attitude_xyzw,omega_rad_s:met.omega_rad_s}
        const pushed=next.thrust_n
-       next=solve(setup,{...next.state,position_m:met.position_m,velocity_m_s:met.velocity_m_s},0,0,'prograde',last?samples:0,coating)
+       next=solve(setup,{...next.state,position_m:met.position_m,velocity_m_s:met.velocity_m_s},0,0,'prograde',last?samples:0,attached)
        next.thrust_n=pushed
      }
    }
@@ -883,7 +889,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
       hits=[...hits??[],...met.hits]
       turn={...turn,attitude_xyzw:met.attitude_xyzw,omega_rad_s:met.omega_rad_s}
       const state={...next.state,position_m:met.position_m,velocity_m_s:met.velocity_m_s}
-      const observed=solve(setup,state,0,0,'prograde',last?samples:0,(air?.thermal.coating_kg??setup.shield??0)-gone)
+      const observed=solve(setup,state,0,0,'prograde',last?samples:0,massWithoutFuel(setup,parts,air))
       next={...observed,impact:next.impact||observed.impact,thrust_n:next.thrust_n}
       if(air)air={...air,state}
     }
@@ -926,7 +932,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,launch?:Dep
         {prior:previousWear?.parts,hits,outlets:split.outlets,paid_burn_kg}).debris
     }
     const state={...next.state,fuel_kg:split.retained}
-    const observed=solve(setup,state,0,0,'prograde',last?samples:0,(air?.thermal.coating_kg??setup.shield??0)-dry*(parts.shed??0))
+    const observed=solve(setup,state,0,0,'prograde',last?samples:0,massWithoutFuel(setup,parts,air))
     next={...observed,impact:next.impact||observed.impact,thrust_n:next.thrust_n}
     if(air)air={...air,state}
   }
@@ -966,6 +972,9 @@ function* depart(t:Tick,roll?:Extract<Request,{kind:'depart'}>['roll']):Generato
  const state={...craft.state,velocity_m_s:cross([0,0,spin],craft.state.position_m)}
  const pose={...t.pose,omega_rad_s:zero,jets:zero}
  const systems=installed('kestrel',true,true)
+ // Reacquire hover and wheel support for the launch. A closed feed
+ // must stay closed through the first assisted step as well.
+ systems.switches.rcs=t.systems.switches.rcs
  systems.switches.lights=t.systems.switches.lights
  const air=atmosphere(setup,state,body(pose).nose,0,0,t.air,undefined,support('kestrel',pose,systems),hardware)
  if(!air.landed||!air.environment||air.environment.water||air.environment.obstruction)
@@ -990,12 +999,11 @@ function parkedStrike(t:Tick,state:State,pose:Pose,hits:Hit[]):Tick{
  const idle={main:kestrel.main.map(()=>0),lift:kestrel.lift.map(()=>0)}
  const split=setup.vehicle==='kestrel'?separation(kestrel,before?.parts,hardware.parts,state.fuel_kg,idle,[0,0]):
    {outlets:[],retained:state.fuel_kg}
- const shield=air?.thermal.coating_kg??setup.shield??0
- const mass=dryOf(setup,before)+state.fuel_kg+shield
+ const mass=massWithoutFuel(setup,before,air)+state.fuel_kg
  const {debris}=detached(setup,partsText(setup.hull),state,state,pose,pose,mass,hardware.parts,t.debris,
    {prior:before?.parts,hits,outlets:split.outlets})
  const recorded={...t.craft.state,fuel_kg:split.retained}
- const next=solve(setup,recorded,0,0,'prograde',0,shield-PODS[setup.pod].dry*(hardware.shed??0))
+ const next=solve(setup,recorded,0,0,'prograde',0,massWithoutFuel(setup,hardware,air))
  return {...t,hardware,debris,craft:{...t.craft,state:recorded,delta_v_m_s:next.delta_v_m_s},
    air:air&&{...air,state:recorded}}
 }
@@ -1078,7 +1086,7 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
    // Earlier saves grouped the three engines in one bay. Use the current
    // structure's mass fractions for the very first observation as well.
    const initialWear=wear===q.save.hardware?wear:condition(setup,wear,craft,craft,pose,air,air)
-   const restored=solve(setup,craft,0,0,'prograde',192,(air?.thermal.coating_kg??setup.shield??0)-PODS[setup.pod].dry*(initialWear?.shed??0))
+   const restored=solve(setup,craft,0,0,'prograde',192,massWithoutFuel(setup,initialWear,air))
    // A checkpoint can include a stale reading from before a skip to space.
    // Re-evaluate the sensors without advancing either clock or debiting fuel.
    const reading=!air?undefined:restored.altitude_m<=boundary?
@@ -1103,7 +1111,8 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
    if(q.kind==='plan')return predict(now,q.spec,q.revision)
    if(q.kind==='systems')now=configure(now,q)
    else if(q.kind==='pilot'||q.kind==='depart'){
-     const flight=q.kind==='depart'?depart(now,q.roll):pilot(now,q)
+     const live=q.kind==='depart'&&q.settings!==undefined?configure(now,{kind:'systems',settings:q.settings}):now
+     const flight=q.kind==='depart'?depart(live,q.roll):pilot(live,q)
      let step=flight.next()
      while(!step.done){await step.value;step=flight.next()}
      now=step.value
@@ -1112,7 +1121,7 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
    else{
      // Legacy reference-frame commands drive the independent comparison suite.
      const {setup,craft,station,complete,pose}=now
-     const next=solve(setup,craft.state,q.dt,q.throttle,q.aim,q.kind==='preview'?240:q.samples?160:0)
+     const next=solve(setup,craft.state,q.dt,q.throttle,q.aim,q.kind==='preview'?240:q.samples?160:0,massWithoutFuel(setup,now.hardware,now.air))
      const dt=Math.min(q.dt,Math.max(0,next.state.time_s-craft.state.time_s))
      const port=solve(setup,station.state,dt,0,'prograde',0)
      port.state.time_s=next.state.time_s

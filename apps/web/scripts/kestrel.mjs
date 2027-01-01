@@ -191,6 +191,7 @@ try{
       await usable('Lift off')
       assert.ok(await button(names[4]).isDisabled(),'parked gear cannot retract')
       await flip(names[5],'l')
+      await flip(names[2],'n')
       await shot('parked-lights')
       console.log('Overhead controls, head look, exterior, mobile and parked switches passed')
     }

@@ -39,6 +39,13 @@ export function damageWarning(h?:Hardware){
   return warning('Airframe damage',false)
 }
 
+export function attitudeJets(h?:Hardware){
+  const valves=kestrel.attitude
+  let jets=0
+  for(const m of valves)if(!lost(h?.parts?.[m.part]))jets++
+  return {jets,total:valves.length}
+}
+
 export function damageReport(h?:Hardware){
   const levels=h?.parts
   if(!levels || !levels.some(p=>p.away||p.damage>=.005))return
@@ -56,7 +63,5 @@ export function damageReport(h?:Hardware){
     }
   }
   singles.forEach((name,i)=>report(name,levels[i]))
-  const valves=kestrel.attitude
-  const jets=valves.filter(m=>!lost(levels[m.part])).length
-  return {items,jets,total:valves.length,main:Math.round(100*h.thrust_fraction)}
+  return {items,...attitudeJets(h),main:Math.round(100*h.thrust_fraction)}
 }

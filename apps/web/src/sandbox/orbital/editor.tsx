@@ -132,8 +132,10 @@ export function OrbitalEditor({value,change,tick,preview,fresh,commit,reset,clos
  const reason=ignition<=0?'late':ready?m.reason:undefined
  const time=m?.slew_s
  const short=ready&&!!total&&(time===null||time!==undefined&&time>ignition+1e-7)
+ const noTurn=!tick.pose.rcs_kg?'No RCS propellant':tick.hardware?.rcs_fraction===0?'RCS unavailable':
+   tick.systems?.switches.rcs===false?'Switch on RCS (N) to turn':'Cannot align within 30 s'
  const warning=invalid?'Enter a value within limits':reason?reasons[reason]:
-   short?time===null?(tick.pose.rcs_kg?'Cannot align within 30 s':'No RCS propellant'):'Allow '+pretty(time!,2)+' s to turn':''
+   short?time===null?noTurn:'Allow '+pretty(time!,2)+' s to turn':''
  const disabled=invalid||!ready||!!reason||!m?.enough||!total
  const after=total>0&&m&&mag(m.dv)>0?preview?.craft:undefined
  const mark=m?.point??craft.state

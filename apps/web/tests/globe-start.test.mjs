@@ -166,6 +166,8 @@ async function lift(t) {
   assert.ok(rise > 0 && rise < .5 * dt * dt * motor.liftN / dryOf(t.setup))
   assert.equal(u.systems.gear, 1)
   assert.equal(u.actuators.main, 0)
+  assert.equal(u.systems.switches.rcs, t.systems.switches.rcs)
+  assert.equal(u.systems.switches.lights, t.systems.switches.lights)
   await request({ kind: 'depart' }, 'error')
   assert.deepEqual((await fly(0)).craft.state, u.craft.state)
   return u
@@ -200,7 +202,21 @@ test('a rocky site is parked on real nearby level ground and can depart again af
   await fly(1)
   const touchdown = await fly(4, -1)
   assert.ok(touchdown.air.vertical_m_s < 0)
-  await lift(await restore(touchdown))
+  const settings = { ...touchdown.systems.switches, rcs: false, lights: false }
+  const isolated = await request({ kind: 'systems', settings })
+  const restored = await restore(isolated)
+  assert.equal(restored.systems.switches.rcs, false)
+  assert.ok(restored.pose.rcs_kg > 0)
+  const rise = await lift(restored)
+  assert.equal(rise.pose.rcs_kg, touchdown.pose.rcs_kg)
+  assert.equal(mag(rise.pose.jets), 0)
+  assert.equal(mag(rise.actuators.trim), 0)
+  // Same-frame switch and takeoff with a pending observation in the worker.
+  await restore(touchdown)
+  const combined = await request({ kind: 'depart', settings })
+  assert.deepEqual(combined.craft.state, rise.craft.state)
+  assert.deepEqual(combined.pose, rise.pose)
+  assert.deepEqual(combined.systems, rise.systems)
 })
 
 test('the landing search avoids a known crown, and an exhausted launch stays parked', async () => {

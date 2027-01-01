@@ -1,4 +1,5 @@
 import { fuelFraction } from '../avionics/telemetry'
+import { attitudeJets } from '../avionics/damage'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import { thermalMap } from './thermalMap'
 import { airAt, pretty, type Tick, type Part } from '../simulation/schema'
@@ -169,12 +170,18 @@ function primary(f: Display, t: Tick, c: PilotControls, globe: HTMLCanvasElement
   const jets = t.pose.rcs_kg
   const stock = jets > 0 && jets < 1 ? '<1' : pretty(jets)
   f.label('RCS ' + stock + ' kg', cx, 0.925, 9.8, muted, 'center', 0.05)
+  // Cabin pressure can read 100% with an entire bank missing.
+  const isolated = t.systems?.switches.rcs === false
+  const ports = t.setup.vehicle === 'kestrel' && t.hardware?.parts ? attitudeJets(t.hardware) : undefined
+  const partial = ports && ports.jets < ports.total && authority ? ports.jets + '/' + ports.total : undefined
+  const reading = isolated ? 'OFF' : partial ?? (authority === undefined ? '—' : pct(authority) + '%')
   f.metric(
-    authority === undefined ? '—' : pct(authority) + '%',
+    reading,
     cx,
     0.945,
     14,
-    authority === 0 ? red : authority !== undefined && authority < 1 ? amber : mint,
+    isolated ? muted : authority === 0 || ports?.jets === 0 ? red :
+      partial || authority !== undefined && authority < 1 ? amber : mint,
     'center',
     0.046,
   )

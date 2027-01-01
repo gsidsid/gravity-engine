@@ -7,12 +7,13 @@ import { after, test } from 'node:test'
 import { initSync, hardware, steer, airframe } from '../src/pkg/gravity.js'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { airframeOf } from '../src/sandbox/simulation/airModel.ts'
-import { add, cross, mag, rotate, sub, dot, body, scale, zero, initialPose } from '../src/sandbox/simulation/frames.ts'
+import { add, align, angle, cross, mag, rotate, sub, dot, body, scale, zero, initialPose } from '../src/sandbox/simulation/frames.ts'
+import { engines } from '../src/sandbox/avionics/vehicle.ts'
 import { detached } from '../src/sandbox/simulation/fragments.ts'
 import { globe } from '../src/sandbox/simulation/body.ts'
 import { jetShare } from '../src/sandbox/simulation/airframe.ts'
 import { dryOf, PODS, preset, saveFrame, validSave, canDepart } from '../src/sandbox/simulation/schema.ts'
-import { installation, powered, valvePowers, wrench, kestrel, separation, translate, trimPorts } from '../src/sandbox/simulation/installation.ts'
+import { installation, powered, valvePowers, wrench, kestrel, separation, translate, trimPorts, liftReserve } from '../src/sandbox/simulation/installation.ts'
 import { delivered } from '../src/sandbox/optics/nozzles.ts'
 import { damageReport } from '../src/sandbox/avionics/damage.ts'
 import { flightMonitor } from '../src/sandbox/avionics/alerts.ts'
@@ -48,6 +49,76 @@ function harm(part,energy_j,prior,step_s=0){
 const fire=(dt,axes=zero,throttle=1,assist=false)=>request({kind:'pilot',dt,axes,throttle,assist,samples:false})
 const reset=()=>request({kind:'reset',setup:{...preset('station'),vehicle:'kestrel'}})
 const restore=t=>request({kind:'restore',save:saveFrame(t)})
+
+async function forecast(dv,delay=75,throttle=1){
+  answer=undefined
+  await globalThis.self.onmessage({data:{kind:'plan',revision:1,spec:{scope:'orbit',dv,delay,throttle}}})
+  assert.equal(answer?.kind,'forecast',answer?.message)
+  return answer
+}
+
+test('orbit planning weighs only the attached ship throughout the coast and finite burn',async()=>{
+  const base=await request({kind:'reset',setup:{...preset('raise'),vehicle:'kestrel',shield:210}})
+  const hardware=harm(17,1e7)
+  const t=await restore({...base,hardware})
+  const {mainExhaust,mainN}=engines(t.setup)
+  const fuel=t.craft.state.fuel_kg
+  const mass=dryOf(t.setup,t.hardware)+t.setup.shield+fuel
+  assert.ok(t.hardware.shed>0)
+  const velocity=30
+  const spent=mass*(1-Math.exp(-velocity/mainExhaust))
+  for(const throttle of [1,.1]){
+    const {craft,maneuver:m}=await forecast([velocity,0,0],75,throttle)
+    const duration=spent*mainExhaust/(throttle*mainN*t.hardware.thrust_fraction)
+    assert.ok(m.enough,m.reason)
+    near(m.point.fuel_kg,fuel)
+    near(m.duration,duration,1e-5)
+    near(craft.state.fuel_kg,fuel-spent,1e-5)
+    near(t.craft.delta_v_m_s-craft.delta_v_m_s,velocity,1e-5)
+    assert.equal(duration>50,throttle===.1,'exercise both the analytic and thermal trials')
+  }
+  const current=await fire(0,zero,0)
+  assert.deepEqual(current.craft.state,t.craft.state)
+  assert.deepEqual(current.hardware,t.hardware)
+  assert.equal(current.pose.rcs_kg,t.pose.rcs_kg)
+})
+
+test('the orbital turn estimate follows the actual surviving jets and their cockpit feed',async()=>{
+  const base=await request({kind:'reset',setup:{...preset('raise'),vehicle:'kestrel'}})
+  const normal=[0,0,30]
+  const intact=(await forecast(normal)).maneuver.slew_s
+  assert.ok(intact>0)
+  const t=await restore({...base,hardware:harm(17,1e7)})
+  assert.ok(t.pose.rcs_kg>0)
+  await request({kind:'systems',settings:{...t.systems.switches,rcs:false}})
+  assert.equal((await forecast(normal)).maneuver.slew_s,null)
+  assert.equal((await forecast([10,0,0],0)).maneuver.slew_s,0)
+  const start=await request({kind:'systems',settings:{...t.systems.switches,rcs:true}})
+  const {maneuver:m}=await forecast(normal)
+  assert.notEqual(m.slew_s,intact)
+  let pilot=start,settled=0,time=null
+  assert.equal(start.hardware.rcs_fraction,1,'the cabin regulator is intact')
+  for(let i=1;i<=600;i++){
+    pilot=await fire(.05,align(pilot.pose,m.direction),0,true)
+    const error=angle(body(pilot.pose).nose,m.direction)
+    settled=error<=.24&&mag(pilot.pose.omega_rad_s)<=.010?settled+1:0
+    if(settled===4){time=i/20;break}
+  }
+  assert.ok(pilot.pose.rcs_kg<start.pose.rcs_kg)
+  assert.equal(m.slew_s,time)
+})
+
+test('available lift follows mounted valves, feed pressure and asymmetric motor ratings',()=>{
+  const h=harm(17,1e7)
+  assert.ok(h.thrust_fraction<.7)
+  near(liftReserve(h),installation(frame,h,dry,dry).liftReserve)
+  const lift=kestrel.lift.slice(0,2).map((m,i)=>({...m,part:i?4:17,force_n:[0,i?2e4:6e4,0]}))
+  const kit={...kestrel,lift}
+  const worn={...h,pod:{...h.pod,integrity:.8}}
+  near(liftReserve(worn,kit),.2)
+  near(liftReserve(worn,kit),installation(frame,worn,dry,dry,kit).liftReserve)
+  near(liftReserve({...h,failed:true}),0)
+})
 
 test('the combined mass centre coasts through a separation, turn and two return impacts',async()=>{
   const base=await reset(),h=harm(17,150000)

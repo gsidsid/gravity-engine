@@ -133,7 +133,7 @@ export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boole
  {kind:'systems',settings?:Switches,stand?:string|null}|
  /** Has no reply. */
  {kind:'trees'}&Trees|
- {kind:'depart',roll?:{throttle:number,settings:Switches}}|{kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
+ {kind:'depart',settings?:Switches,roll?:{throttle:number,settings:Switches}}|{kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
 // haven is null if no ground in reach is level. It is absent in fast or high flight.

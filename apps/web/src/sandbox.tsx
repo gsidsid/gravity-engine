@@ -355,7 +355,9 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    worker.current.send({kind:'reset',setup:s})
  }
  function sendDepart(){
-   lifting.current=!!worker.current?.send({kind:'depart'})
+   // A launch can replace a switch message queued behind a settling
+   // fragment. Carry the last requested panel state across that boundary.
+   lifting.current=!!worker.current?.send({kind:'depart',settings:requested.current})
    if(!lifting.current){departure.cancel();waitingToLift(false);grounded('Lift off unavailable. Try again.')}
  }
  function depart(){
@@ -640,7 +642,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      // A returning fragment can halt a launch before gear unloads.
      // Wait for the launch reply, including a new terminal result.
      if(lifting.current&&reply.departure){
-       lifting.current=false;waitingToLift(false);pause(false)
+       lifting.current=false;requested.current=undefined;waitingToLift(false);pause(false)
      }else if(departure.active&&lostHull(reply.tick)){
        departure.cancel();waitingToLift(false)
      }
@@ -752,7 +754,9 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      // The orbital solver cannot start a burn in the atmosphere. The
      // surface map instead shows the unpowered coast and ideal insertion.
      const orbital=c.view==='map'&&reference(live)!=='surface'
-     if(predictor&&!predictor.busy()&&(c.view==='flight'||orbital)&&!stopped(live)&&stamp>=due.current&&
+     // A paused map may request this revision only once. Wait for the
+     // worker's switch acknowledgement before forecasting the turn.
+     if(predictor&&!predictor.busy()&&!(requested.current&&sim.busy())&&(c.view==='flight'||orbital)&&!stopped(live)&&stamp>=due.current&&
        !(c.program?.node.course&&(c.local||c.view==='flight'))){
        // A separate worker means a costly closest-pass forecast cannot
        // stall a burn. Keep the last image until another revision is ready.
@@ -941,8 +945,9 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      }else resetPlan()
      return
    }
-   if(hit&&flight&&!departing&&e.code==='KeyL'&&tick&&canDepart(tick)){
-     sound.current?.click();flip('lights');return
+   if(hit&&flight&&!departing&&tick&&canDepart(tick)){
+     const key=switchForKey(e.code)
+     if(key==='lights'||key==='rcs'){sound.current?.click();flip(key);return}
    }
    if(linedUp&&flight&&!departing&&!panel){
      if(e.code==='KeyB'){sound.current?.click();flip('brake');return}
@@ -950,6 +955,9 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      if(e.code==='Enter'&&!(e.target instanceof HTMLButtonElement)){switchBurn();return}
    }
    if((!flight&&!map)||hit)return
+   if(map&&!surfaceMap&&tick?.systems&&e.code==='KeyN'){
+     sound.current?.click();flip('rcs');return
+   }
    if(planning&&!surfaceMap&&(e.code.startsWith('Shift')||e.code.startsWith('Control')))return
    if([...axes,'Space','ShiftLeft','ShiftRight','ControlLeft','ControlRight'].includes(e.code)){
     down(e.code);return

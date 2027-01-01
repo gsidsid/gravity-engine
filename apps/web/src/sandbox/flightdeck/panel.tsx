@@ -80,7 +80,7 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
     return <button type="button" className={quick?'flight-key':'flight-contact'} key={id} title={title}
         data-primary={!quick&&primary===id} data-lamp={lamp} data-contact={id}
         aria-label={quick?'Toggle '+(id==='rcs'?label:label[0].toLowerCase()+label.slice(1)):label} aria-description={title}
-        aria-keyshortcuts={key} aria-pressed={selected} disabled={disabled||stopped&&id!=='lights'&&!(id==='brake'&&runwayStart(t,1,false))}
+        aria-keyshortcuts={key} aria-pressed={selected} disabled={disabled||stopped&&id!=='lights'&&id!=='rcs'&&!(id==='brake'&&runwayStart(t,1,false))}
         onClick={()=>flip(id)}>
         <i/>{quick?<span>{legend}</span>:<>{label}{keyboard(key)}</>}<b>{status}</b>
       </button>
@@ -143,7 +143,7 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
           water?.settled?'Use Lift off to leave the water on ventral thrust.':
           water?'Let the hull settle. Lift off uses the main tank.':
           stopped&&runwayStart(t,1,false)?'Release the brake with B and hold Space to roll. Pull back with S at speed.':
-          stopped?'Landing lights are available on the ground. Lift off to use flight controls.':
+          stopped?'Set RCS and landing lights before lift-off.':
           override?'A flight program has control. Changing any switch except lights returns control to you.':
           active?state.limited?'Insufficient lift. Reduce bank or speed.':s.hold?'Release climb or descent to hold altitude.':'Altitude free. Hold climb or descent for lift.':envelope}
       </div>
