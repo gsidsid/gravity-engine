@@ -15,6 +15,7 @@ import type {Daylight} from './daylight'
 import { copyPlacement,place,type Placements,type Source } from './placements'
 import { grain } from '../view/detail'
 import { streetView } from './distantView'
+import { wallApproach } from './wallDemand'
 import { fall } from '../land/curve'
 import { rigidFootprint } from '../visibility/charts'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
@@ -60,6 +61,8 @@ export type Prototype = {
   placements?:Placements
 }
 const empty=new Float32Array(0)
+const prototype=(key:string,make:Model,transient=false):Prototype=>
+  ({key,make,transient,data:empty,count:0,used:0,distance:Infinity,built:false})
 const put=(p:Prototype,rows:Float32Array,i:number)=>{
   const j=p.count
   if(j+16>p.data.length){
@@ -128,6 +131,11 @@ export class Streets {
   get reusing(){return !!this.retained}
   private backlog:Prototype[]=[]
   private ahead:Prototype[]=[]
+  private readonly lead=wallApproach(1,200)
+  private forecast?:Eye
+  get terminalEye(){return this.forecast}
+  private candidate?:Prototype
+  private spare?:Prototype
   private refresh=false
   private readonly lights: ReturnType<typeof streetLighting>
   private readonly utility=roadSwitch()
@@ -144,6 +152,7 @@ export class Streets {
     this.daylight=sky
     this.root=root
     root.onDisposeObservable.addOnce(()=>{
+      this.releaseSpare()
       this.cancel()
       this.terminal.dispose()
     })
@@ -169,7 +178,12 @@ export class Streets {
   part(key:string,make:Model,transient=false){
     let model=this.models.get(key)
     if(!model){
-      model={key,make,transient,data:empty,count:0,used:0,distance:Infinity,built:false}
+      // Enter the placement and lighting survey in exactly the order in
+      // which the real view requested these drawings, even on a cache hit.
+      if(this.spare?.key===key){
+        model=this.spare
+        this.spare=undefined
+      }else model=prototype(key,make,transient)
       this.models.set(key,model)
     }
     return model
@@ -308,6 +322,29 @@ export class Streets {
     part.used=this.tick
     this.ahead.push(part)
   }
+  /** Offer a crossing without registering a permanent model. Keep a
+   * qualifying job underway when neighbouring thresholds trade places. */
+  reserveTerminal(key:string,drawing:Drawing,make:Model,distance:number){
+    if(!this.forecast||drawing.level!==1||this.models.has(key))return
+    if(this.spare?.key===key&&(this.spare.mesh||this.loading===this.spare)){
+      this.candidate=this.spare
+      return
+    }
+    if(this.candidate&&(this.candidate===this.spare||this.candidate.distance<=distance))return
+    const part=prototype(key,make)
+    part.drawing=drawing
+    part.distance=distance
+    part.reserved=true
+    this.candidate=part
+  }
+  private releaseSpare(){
+    const part=this.spare
+    if(!part)return
+    if(this.loading===part)this.cancel()
+    part.reserved=false
+    part.mesh?.dispose(false,false)
+    this.spare=undefined
+  }
   add(part:Prototype,source:Float32Array,offset=0){
     if(this.accepts(part,source,offset))put(part,source,offset)
   }
@@ -371,7 +408,10 @@ export class Streets {
   begin(eye:Eye,dockVisible=false,sheltered=false,flightTime=NaN,clearance=0){
     const scene=this.root.getScene()
     const camera=scene.activeCamera
-    if(!camera)return false
+    if(!camera){
+      this.releaseSpare()
+      return false
+    }
     const world=this.root.computeWorldMatrix(true).m
     this.ox=world[12]
     this.oy=world[13]
@@ -431,6 +471,14 @@ export class Streets {
       Math.abs(this.xx*this.xx+this.xz*this.xz-1)<1e-5&&this.xx===this.zz&&this.xz===-this.zx&&
       Math.abs(this.xx*eye.x+this.zx*eye.z+this.ox-p.x)<1&&Math.abs(eye.y+this.oy-p.y)<1&&
       Math.abs(this.xz*eye.x+this.zz*eye.z+this.oz-p.z)<1
+    const steady=this.aligned&&!rotated&&camera.uniqueId===this.camera&&preparing!==2&&dt>=0&&dt<.6
+    // A reversal or time jump can precede the next six-metre survey.
+    // Release an unused result even if the pilot stops changing the view.
+    if(this.spare&&this.forecast){
+      const f=this.forecast,l=this.last,v=this.vessel
+      const progress=(v.x-x)*(f.x-l.x)+(v.y-y)*(f.y-l.y)+(v.z-z)*(f.z-l.z)
+      if(!steady||dt>0&&progress<=0)this.releaseSpare()
+    }
     if(this.retained&&(changed||!this.aligned||rotated||camera.uniqueId!==this.camera||dockVisible!==this.dockVisible||
        this.flyby&&!flying||
        !this.retained.holds(eye,this.vessel,a,grain(),fall(1)))){
@@ -457,6 +505,14 @@ export class Streets {
     }
     if(Math.abs(a[20]-b[20])>1)change=true
     if(!change&&!this.refresh&&!this.arrived&&motion<=streetMotion)return false
+    // Advance the current eye by chart travel. A camera boom swinging
+    // towards the terminal must never supply the predicted velocity.
+    this.forecast=this.lead(this.vessel,flightTime,!steady||this.cut||typeof Worker==='undefined')
+    if(this.forecast){
+      this.forecast.x+=eye.x-this.vessel.x
+      this.forecast.y+=eye.y-this.vessel.y
+      this.forecast.z+=eye.z-this.vessel.z
+    }
     this.refresh=this.arrived=false
     this.singleView=singleView
     this.crossing=singleView&&motion>streetMotion&&Number.isFinite(motion)
@@ -553,6 +609,20 @@ export class Streets {
     // At most six different designs per survey, after all visible orders.
     this.ahead.sort((a,b)=>b.distance-a.distance)
     if(this.ahead.length>6)this.ahead.splice(0,this.ahead.length-6)
+    // One terminal drawing can use the tail of the existing reserve queue.
+    // It owns at most one hidden mesh, outside the permanent catalogue.
+    const next=this.candidate
+    this.candidate=undefined
+    if(this.spare!==next)this.releaseSpare()
+    if(next&&!next.mesh){
+      if(this.backlog.length||this.inspection)this.releaseSpare()
+      else if(this.loading===next)next.used=this.tick
+      else if(!this.pending&&!this.terminal.active){
+        this.spare=next
+        next.used=this.tick
+        this.ahead.unshift(next)
+      }
+    }
     for(const part of this.models.values()){
       const {mesh,data,count}=part
       if(!mesh)continue
@@ -586,6 +656,7 @@ export class Streets {
   /** Defer to the current owner without keeping a stale draw request.
    * If a fine vehicle is waiting, leave it one turn after a street job. */
   requestVehicle(order:RoadModel) {
+    if(this.spare&&this.loading===this.spare)this.releaseSpare()
     if(this.terminal.active){
       this.inspection=order.level===2
       return
@@ -614,6 +685,7 @@ export class Streets {
         const p=visible??this.ahead.pop()
         if(!p)break
         if(p.mesh||!visible&&!p.reserved)continue
+        if(p===this.spare&&this.terminal.active)break
         this.loading=p
         this.pending=this.load(p)
       }

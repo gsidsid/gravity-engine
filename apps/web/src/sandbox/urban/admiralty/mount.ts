@@ -50,10 +50,13 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
       return model
     }
     let level: TerminalLevel = 0
+    const distance=(eye:Eye)=>{
+      const dx=eye.x-cx,dz=eye.z-cz,dy=eye.y-base
+      return Math.hypot(Math.max(0,Math.abs(dx*c-dz*s)-u),Math.max(0,Math.abs(dx*s+dz*c)-v),Math.max(0,dy-hi,lo-dy))
+    }
     jobs.push((eye)=>{
       if(!streets.visible(cx,base+(hi+lo)*.5,cz,radius))return
-      const dx=eye.x-cx,dz=eye.z-cz,dy=eye.y-base
-      const d=Math.hypot(Math.max(0,Math.abs(dx*c-dz*s)-u),Math.max(0,Math.abs(dx*s+dz*c)-v),Math.max(0,dy-hi,lo-dy))
+      const d=distance(eye)
       if(d>49000){level=0;return}
       const next=terminalLevel(d,grain(),level)
       level=0
@@ -71,6 +74,9 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
             level=2
           }
         }
+      }else if(streets.terminalEye&&terminalLevel(distance(streets.terminalEye),grain(),0)){
+        const drawing={section,theme,level:1 as const,rise}
+        streets.reserveTerminal(key+'/1',drawing,g=>drawSection(g,drawing),d)
       }
       streets.stand(model,wx,base,wz,c,s)
     })
