@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { contact, older, state, upright, worst } from './landing.mjs'
 import { spread } from '../src/sandbox/genesis/natives.ts'
-import { add, cross, initialPose, mag, scale, spin, surfaceVelocity, zero } from '../src/sandbox/simulation/frames.ts'
+import { add, body, cross, dot, mag, scale, spin, surfaceVelocity, unit, zero } from '../src/sandbox/simulation/frames.ts'
 import { inertia } from '../src/sandbox/simulation/airframe.ts'
 import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { stemsOf } from '../src/sandbox/simulation/solid.ts'
@@ -170,7 +170,10 @@ test('trunks are as solid far away, and a broken one goes along to the next char
     const velocity_m_s = add(cross([0, 0, spin], position_m), vectorOn(place, [speed, 0, 0]))
     const craft = { ...save.craft, time_s: 0, position_m, velocity_m_s }
     const air = { ...save.air, ground_m: ground }
-    const at_zero = { station: { ...save.station, time_s: 0 }, pose: initialPose(craft, true, true) }
+    // Use the same upright hull as the near test, expressed in this
+    // chart. The equatorial pose would be 110 degrees off vertical.
+    const pose = upright(east, south, ground + over, place)
+    const at_zero = { station: { ...save.station, time_s: 0 }, pose }
     return send({ kind: 'restore', save: { ...save, craft, air, ...at_zero, ...(felled ? { felled } : {}) } })
   }
   const groundAt = async (east, south) => (await fly(east, south, 0, 6000, 0)).air.ground_m
@@ -179,6 +182,7 @@ test('trunks are as solid far away, and a broken one goes along to the next char
   const record = new Float32Array([at[0], ground, at[1], 24, 0, 0, 0.37, 0])
   await port.onmessage({ data: { kind: 'trees', world, list: treesOf([{ trees: record }], spread) } })
   let ship = await fly(at[0] - 21, at[1], ground, 11, 45)
+  assert.ok(dot(unit(ship.craft.state.position_m), body(ship.pose).nose) > 0.99999)
   for (let i = 0; i < 60 && !ship.felled; i++) {
     const next = await step()
     assert.ok(energy(next) < energy(ship) + 0.5)

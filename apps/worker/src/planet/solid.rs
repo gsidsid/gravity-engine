@@ -7,7 +7,11 @@ use gravity_contact::strike::{self, Blow, Bulk, Isometry, Obstacle, Part, Path, 
 use gravity_spatial::{Point, Rotation, Vec3};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 mod response;
 mod site;
@@ -132,6 +136,7 @@ type Hull = (String, Rc<Vec<Part>>);
 type TrunkShapes = HashMap<Vec<u64>, SharedShape>;
 thread_local! {
     static ROCKS: RefCell<Option<Rocks>> = const { RefCell::new(None) };
+    static ROCK_EPOCH: Cell<u32> = const { Cell::new(0) };
     static HULL: RefCell<Option<Hull>> = const { RefCell::new(None) };
     static TRUNKS: RefCell<TrunkShapes> = RefCell::default();
 }
@@ -139,6 +144,10 @@ thread_local! {
 /// smaller ones into the ground.
 const KEPT: usize = 4096;
 const LEAST_M: f64 = 0.5;
+
+pub(super) fn rock_epoch() -> u32 {
+    ROCK_EPOCH.get()
+}
 
 /// Rocks with their middle in a square of the landing chart: key (low and high
 /// 32 bits), east, south and width of each. The caller leaves out those that it
@@ -150,10 +159,13 @@ pub fn rocks(world: WorldKey, low: [f64; 2], side: f64) -> Result<Vec<f64>, Stri
         let fits = |r: &&mut Rocks| r.world == world && r.known.len() < KEPT;
         let kept = match slot.as_mut().filter(fits) {
             Some(r) => r,
-            None => slot.insert(Rocks {
-                world,
-                known: HashMap::new(),
-            }),
+            None => {
+                ROCK_EPOCH.set(rock_epoch().wrapping_add(1));
+                slot.insert(Rocks {
+                    world,
+                    known: HashMap::new(),
+                })
+            }
         };
         let row = |r: stones::Lump| {
             let row = [
@@ -249,9 +261,9 @@ fn trunk_shape(knots: &[f64]) -> Result<SharedShape, String> {
 /// Adjacent steps usually test the same trees. Only the local shape is a
 /// function of the knots alone. Query today's ground, rebuild the placement
 /// and bounds, and preserve input order even if tree IDs or the chart change.
-fn plant(
+fn plant<'a>(
     w: &World,
-    trees: &[Tree],
+    trees: impl IntoIterator<Item = &'a Tree>,
     previous: &mut TrunkShapes,
     obstacles: &mut Vec<Obstacle>,
     mut room: usize,
@@ -375,48 +387,36 @@ fn unpack(mut packed: &[f64]) -> Result<Vec<Tree>, String> {
     Ok(trees)
 }
 
-/// The hull translates linearly and follows the short rotation in Path::at.
-/// Every point of a part moves at most angle times its reach under that
-/// rotation. Expand the endpoint translation sweep by that much on all
-/// axes, plus a centimetre against floating point roundoff. A stem ring
-/// lies in its knot's horizontal disc and every segment is a convex hull
-/// of two rings. A separation here rules out contact at *every* look.
-fn clear_of_trunks(w: &World, parts: &[Part], path: &Path, trees: &[Tree]) -> Result<bool, String> {
-    let angle = path.from.rotation.angle_to(&path.to.rotation);
-    let way = path.to.translation.vector - path.from.translation.vector;
-    let mut low = Vec3::repeat(f64::INFINITY);
-    let mut high = -low;
-    for part in parts {
-        let ball = part.shape.compute_local_bounding_sphere();
-        let reach = ball.center().coords.norm() + ball.radius();
-        let pad = Vec3::repeat(angle * reach + 0.01);
-        let bounds = part.shape.compute_aabb(&path.from);
-        low = low.inf(&(bounds.mins.coords - pad));
-        high = high.sup(&(bounds.maxs.coords + pad));
+/// Every segment is the convex hull of two horizontal rings. Their
+/// enclosing box can reject a stem before building any of those hulls.
+/// Only read the ground if a swept part is within horizontal reach.
+fn near_trunk(w: &World, parts: &[(Point, Point)], t: &Tree) -> Result<bool, String> {
+    let mut bottom = Vec3::repeat(f64::INFINITY);
+    let mut top = -bottom;
+    for &[x, y, z, radius] in t.knots.as_chunks::<KNOT>().0 {
+        let p = Vec3::new(t.east_m + x, y, t.south_m + z);
+        let r = Vec3::new(radius.abs(), 0., radius.abs());
+        bottom = bottom.inf(&(p - r));
+        top = top.sup(&(p + r));
     }
-    low += way.inf(&Vec3::zeros());
-    high += way.sup(&Vec3::zeros());
-    for t in trees {
-        let mut bottom = Vec3::repeat(f64::INFINITY);
-        let mut top = -bottom;
-        for &[x, y, z, radius] in t.knots.as_chunks::<KNOT>().0 {
-            let p = Vec3::new(t.east_m + x, y, t.south_m + z);
-            let r = Vec3::new(radius.abs(), 0., radius.abs());
-            bottom = bottom.inf(&(p - r));
-            top = top.sup(&(p + r));
-        }
+    let mut foot = None;
+    for (low, high) in parts {
         if top.x < low.x || top.z < low.z || bottom.x > high.x || bottom.z > high.z {
             continue;
         }
-        let foot = w
-            .spot([t.east_m, t.south_m])
-            .ok_or("a trunk outside the land")?
-            .height;
-        if top.y + foot >= low.y && bottom.y + foot <= high.y {
-            return Ok(false);
+        let h = match foot {
+            Some(h) => h,
+            None => *foot.insert(
+                w.spot([t.east_m, t.south_m])
+                    .ok_or("a trunk outside the land")?
+                    .height,
+            ),
+        };
+        if top.y + h >= low.y && bottom.y + h <= high.y {
+            return Ok(true);
         }
     }
-    Ok(true)
+    Ok(false)
 }
 
 /// Bound the chart lookup to a few neighbouring cells even for very
@@ -848,6 +848,99 @@ mod tests {
     }
 
     #[test]
+    fn one_branch_in_reach_does_not_build_the_rest_of_the_stand() {
+        let at = [100., 1200.];
+        let height = WORLD.resolve().unwrap().spot(at).unwrap().height + 5.;
+        let mut query = request(at, height, 60., &[], &json!([]));
+        // A fast pass in the forest can send more segments than the
+        // entire shape cache holds. The near tree still has to fall.
+        let mut stand = Vec::new();
+        for k in 0..56 {
+            let knots: Vec<_> = (0..24)
+                .flat_map(|n| [0., f64::from(n) * 0.6, 0., 0.1 + f64::from(k) * 0.001])
+                .collect();
+            stand.push(json!({
+                "id": k, "east_m": 96. + f64::from(k % 14),
+                "south_m": 1206. + f64::from(k / 14), "knots": knots
+            }));
+        }
+        stand.insert(
+            19,
+            json!({"id":86, "east_m":109.2, "south_m":1200.,
+            "knots":stem(86,109.2).knots}),
+        );
+        query["trunks"] = json!(stand);
+        let hit: Value = serde_json::from_str(&compare(&query).unwrap()).unwrap();
+        assert_eq!(hit["felled"][0]["id"], 86);
+        TRUNKS.with_borrow(|known| assert_eq!(known.len(), 1));
+    }
+
+    #[test]
+    fn cached_rock_keys_expire_with_their_registry() {
+        let ask = |world| {
+            rocks(world, [100., 1200.], 8.).unwrap();
+            rock_epoch()
+        };
+        let first = ask(WORLD);
+        assert_eq!(ask(WORLD), first);
+        let moved = ask(WorldKey { seed: 8, ..WORLD });
+        assert_ne!(moved, first);
+        assert_ne!(ask(WORLD), moved);
+        let here = rock_epoch();
+        ROCKS.set(None);
+        assert_ne!(ask(WORLD), here);
+    }
+
+    #[test]
+    fn a_gap_between_parts_can_pass_over_a_standing_trunk() {
+        let at = [100., 1200.];
+        let height = WORLD.resolve().unwrap().spot(at).unwrap().height + 5.;
+        let trunks = json!([{"id":8,"east_m":101.,"south_m":1200.,
+            "knots":stem(8,101.).knots}]);
+        let mut query = request(at, height, 160., &[], &trunks);
+        let half = |z: f64| {
+            let corners: Vec<_> = (0..8)
+                .map(|k| {
+                    [0, 1, 2].map(|i| {
+                        (if i == 2 { z } else { 0. })
+                            + [4., 1., 0.6][i] * if k >> i & 1 == 0 { -1. } else { 1. }
+                    })
+                })
+                .collect();
+            json!({"points_m":corners})
+        };
+        query["parts"] = json!([half(-2.), half(2.)]);
+        let mut header = query.clone();
+        header["trunks"] = json!([]);
+        let mut packed = vec![8., 101., 1200., 3.];
+        packed.extend(stem(8, 101.).knots);
+        assert!(bump(&query.to_string()).unwrap().is_none());
+        TRUNKS.with_borrow_mut(TrunkShapes::clear);
+        assert!(bump_nearby(&header.to_string(), &packed).unwrap().is_none());
+        TRUNKS.with_borrow(|known| assert!(known.is_empty()));
+    }
+
+    #[test]
+    fn felled_order_in_a_tie_uses_the_whole_stand() {
+        let at = [100., 1200.];
+        let height = WORLD.resolve().unwrap().spot(at).unwrap().height + 5.;
+        let tree = |id, east| {
+            json!({"id":id,"east_m":east,"south_m":1200.,
+            "knots":stem(id,east).knots})
+        };
+        let stand = json!([
+            tree(8, 109.3),
+            tree(9, 109.3),
+            tree(10, 109.3),
+            tree(11, 180.)
+        ]);
+        let query = request(at, height, 160., &[], &stand);
+        let hit: Value = serde_json::from_str(&compare(&query).unwrap()).unwrap();
+        assert_eq!(hit["felled"][0]["id"], 8);
+        assert_eq!(hit["felled"][1]["id"], 9);
+    }
+
+    #[test]
     fn a_hull_stops_at_the_drawn_rock() {
         let mut met = 0;
         for k in 0..40 {
@@ -869,6 +962,16 @@ mod tests {
                 // 0.1 m of way in the step.
                 assert!(go(0.2).is_none());
                 let Some(out) = go(-0.3) else { continue };
+                if met == 0 {
+                    // A rock must remain in the cast when every tree misses.
+                    let trees =
+                        json!([{"id":7,"east_m":x+35.,"south_m":z,"knots":stem(7,x+35.).knots}]);
+                    assert_eq!(
+                        fly([face.mins.x - 8.7, z], height, 6., &[key], &trees).unwrap()["hits"][0]
+                            ["kind"],
+                        "rock"
+                    );
+                }
                 met += 1;
                 let hit = &out["hits"][0];
                 assert_eq!(hit["kind"], "rock");

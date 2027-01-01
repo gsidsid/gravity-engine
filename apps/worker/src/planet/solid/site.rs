@@ -30,10 +30,11 @@ pub(crate) struct Survey {
     world: Rc<World>,
     buildings: bool,
     built: Vec<Obstacle>,
+    rocks: usize,
     things: Vec<Thing>,
     obstacles: Vec<Obstacle>,
     trees: Vec<Tree>,
-    planted: bool,
+    standing: Vec<usize>,
     shortcut: bool,
     pub felled: Vec<Felled>,
     pub(super) turn: Rotation,
@@ -115,10 +116,11 @@ impl Survey {
             buildings: site.structures && w.key.port,
             world: w,
             built: vec![],
+            rocks: obstacles.len(),
             things,
             obstacles,
+            standing: (0..trees.len()).collect(),
             trees,
-            planted: false,
             shortcut,
             felled: vec![],
             path,
@@ -140,27 +142,43 @@ impl Survey {
         } else {
             None
         };
-        if !self.planted && !self.trees.is_empty() {
-            // Only skip the trunks for this forecast. A fragment may turn
-            // the ship into the same stand later in this flight step.
-            if wall.is_none()
-                && self.obstacles.is_empty()
-                && self.shortcut
-                && clear_of_trunks(&self.world, parts, &self.path, &self.trees)?
-            {
-                return Ok(Forecast::Clear);
+        if !self.trees.is_empty() {
+            // Each forecast keeps the rocks, then only the stems within
+            // reach. A wall, rock, tree or debris impulse can put a
+            // previously clear stem in the path, so start from the full
+            // standing order again after every change of course.
+            self.things.truncate(self.rocks);
+            self.obstacles.truncate(self.rocks);
+            // Use contact's conservative bound for each rotating part.
+            // A wingtip should not widen the entire fuselage.
+            let bounds = self.shortcut.then(|| {
+                parts
+                    .iter()
+                    .map(|part| part.swept_bounds(&self.path))
+                    .collect::<Vec<_>>()
+            });
+            let mut near = Vec::new();
+            for &i in &self.standing {
+                let tree = &self.trees[i];
+                if let Some(bounds) = &bounds
+                    && !near_trunk(&self.world, bounds, tree)?
+                {
+                    continue;
+                }
+                self.things.push(Thing::Trunk(i));
+                near.push(tree);
             }
-            TRUNKS.with_borrow_mut(|prior| {
-                plant(
-                    &self.world,
-                    &self.trees,
-                    prior,
-                    &mut self.obstacles,
-                    TRUNK_SEGMENTS,
-                )
-            })?;
-            self.things.extend((0..self.trees.len()).map(Thing::Trunk));
-            self.planted = true;
+            if !near.is_empty() {
+                TRUNKS.with_borrow_mut(|prior| {
+                    plant(
+                        &self.world,
+                        near,
+                        prior,
+                        &mut self.obstacles,
+                        TRUNK_SEGMENTS,
+                    )
+                })?;
+            }
         }
         let other = if self.obstacles.is_empty() {
             None
@@ -287,8 +305,10 @@ impl Survey {
                 way: way.into(),
                 speed_m_s: t.speed_m_s,
             });
-            self.obstacles.swap_remove(t.obstacle);
-            self.things.swap_remove(t.obstacle);
+            // Match the unfiltered obstacle list's swap order even when
+            // the last tree was out of reach. Exact ties depend on it.
+            let slot = self.standing.iter().position(|&tree| tree == i).unwrap();
+            self.standing.swap_remove(slot);
         }
         let back = |v: Vec3| self.turn.inverse_transform_vector(&v);
         Impact {

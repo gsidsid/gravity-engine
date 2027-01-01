@@ -249,7 +249,7 @@ async function pilot(page, run, row) {
   const first = data.samples[0], last = data.samples.at(-1)
   row.timing = cadence(data.canvas, first.t, last.t)
   const input = controls({ ...data, config: { key: 'KeyD', response: true }, ready: { visible: 'visible' }, slow: [], errors: [] })
-  row.input = { heldMs: input.elapsedMs, turn: input.turn, clockRate: input.clockRate, response: input.response,
+  row.input = { heldMs: input.elapsedMs, turn: input.turn, clockRate: input.clockRate, response: input.response, pilot: input.pilot,
     raf: input.rafCallbacks, callbacksWithoutNewPicture: data.noNewPicture }
   row.errors.push(...input.problems)
   assert(+last.fuel < +first.fuel, 'Thrust did not consume fuel')

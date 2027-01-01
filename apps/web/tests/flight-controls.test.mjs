@@ -120,6 +120,22 @@ test('trusted control timing follows the command, its actual reply, then the fir
     requestMs: 10, workerMs: 9, renderMs: 40, handlerToSubmitMs: 59, eventToSubmitMs: 62 })
   assert.equal(result.elapsedMs, 300)
   assert.equal(result.rafCallbacks, 5)
+  assert.deepEqual(result.pilot,{ count:4, firstMs:6, p95Ms:10, worstMs:10, worstAtMs:210, over50Ms:0 })
+})
+
+test('pilot timing catches a long reply between key events and a late reply after keyup', () => {
+  const data = responsive()
+  data.commands.splice(4,0,{ at:5100, reply:5200, kind:'tick', turn:-1, throttle:.8 })
+  data.events[2].command++
+  data.events[3].command++
+  data.commands[5].reply = 5305
+  data.canvas[4].t = 5308
+  const result = report(data)
+  assert.deepEqual(result.problems,[])
+  assert.deepEqual(result.pilot,{ count:5, firstMs:6, p95Ms:100, worstMs:100, worstAtMs:100, over50Ms:2 })
+  data.commands[4].kind = 'error'
+  assert.match(report(data).problems.join(' '), /Incomplete pilot reply/)
+  assert.equal(report(data).pilot,undefined)
 })
 
 test('missing, superseded or stale control timings cannot pass as zero latency', () => {

@@ -33,7 +33,7 @@ import {unpack,unseat,grain,soilBytes,seating} from './survey.ts'
 import {decodeSite} from './sites.ts'
 import {neighborOf} from '../view/neighbor.ts'
 import {spread} from '../genesis/natives.ts'
-import {collide,survey,type Bump} from './solid.ts'
+import {collide,launchRocks,survey,type Bump} from './solid.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
 import {storeRoads,takeRoads} from './releasedRoads.ts'
@@ -185,13 +185,23 @@ function aside(){
 // on the way are worked out between the steps, one at a time. It changes no result.
 const AHEAD=2
 let coming=false
+let flightRevision=0,firstRocks:ReturnType<typeof launchRocks>
 function lookAhead(){
  coming=false
  const world=now&&worldFor(now.setup),craft=now?.craft.state
  if(!world||!craft||now?.air?.landed||mag(craft.position_m)>RADIUS+30000||mag(surfaceVelocity(craft))>1500)return
  try{
-  if(ground_ahead(JSON.stringify({world,position_m:craft.position_m,velocity_m_s:craft.velocity_m_s,time_s:craft.time_s,ahead_s:AHEAD})))watchAhead()
- }catch(e){lost=e}
+  if(ground_ahead(JSON.stringify({world,position_m:craft.position_m,velocity_m_s:craft.velocity_m_s,time_s:craft.time_s,ahead_s:AHEAD}))){
+   watchAhead()
+   return
+  }
+ }catch(e){lost=e;return}
+ if(firstRocks){
+  try{
+   if(firstRocks()){watchAhead();return}
+  }catch{ /* An uncached square is retried by the live collision sweep. */ }
+  firstRocks=undefined
+ }
 }
 function watchAhead(){
  if(coming)return
@@ -1198,8 +1208,12 @@ async function roadsFor(q:Exclude<Request,{kind:'trees'}>){
  looked=key
 }
 self.onmessage=({data:q}:MessageEvent<Request|{kind:'cancel-load'}>)=>{
- if(q.kind==='cancel-load'){incoming.reset();return}
  if(q.kind==='trees'){trees=q;regrown=true;return}
+ // A landing notification can ask for a systems refresh while paused.
+ // Flight input or a newer launch takes priority over any speculative work.
+ if(q.kind!=='systems'){firstRocks=undefined;flightRevision++}
+ if(q.kind==='cancel-load'){incoming.reset();return}
+ const selected=flightRevision
  pending=pending.then(async()=>{
    if(q.kind==='restore'&&!validSave(q.save))throw Error('Invalid flight checkpoint')
    const request=q.kind==='restore'?{...q,save:resumeChart(q.save)}:q
@@ -1208,7 +1222,18 @@ self.onmessage=({data:q}:MessageEvent<Request|{kind:'cancel-load'}>)=>{
    if(reply.kind==='tick'&&reply.roads)void storeRoads(reply.roads.world,reply.roads.numbers)
    self.postMessage(reply)
    if(reply.kind==='tick'){
-     if(!aboveSite(reply.tick.setup,reply.tick.air))watchAhead()
+     const {setup,air,craft}=reply.tick
+     if(!aboveSite(setup,air)){
+       if(selected===flightRevision&&(q.kind==='reset'||q.kind==='restore')&&air&&!air.crashed&&!air.landed&&air.ground_m!==undefined){
+         const world=worldFor(setup)
+         const over=craft.altitude_m-air.ground_m
+         if(world)firstRocks=()=>{
+           firstRocks=launchRocks(world,craft.state,over,reachOf(airframeOf(setup.hull)))
+           return firstRocks?.()??false
+         }
+       }
+       watchAhead()
+     }
      // A port can arrive on the first tick with air. Fetch and verify
      // only the forecast package before then, without touching WASM.
      void incoming.watch(reply.tick)

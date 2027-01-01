@@ -159,8 +159,10 @@ test('paired evidence keeps scenes and rounds separate and flags missing runs', 
   assert.equal(groups[3].delta, undefined)
   assert.throws(() => pairs([...results, results[0]]))
   const data = { run, results, browser: 'Chrome <stable>', metrics: 'anonymous' }
+  results[0].input.pilot = { p95Ms:9, worstMs:235, worstAtMs:6700, over50Ms:2 }
   const html = pageFor(data)
   assert.match(html, /Chrome &lt;stable&gt;/)
+  assert.match(html, /Pilot round trips.*peak 235\.0 ms at 6\.7 s, 2 over 50 ms/)
   assert.equal(html.match(/type="range"/g).length, 3)
   assert.doesNotMatch(html, /https?:\/\/|\/Users\/|file:\/\//)
   results[0].image = '../legend.jpg'

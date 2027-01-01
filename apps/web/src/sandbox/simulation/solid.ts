@@ -1,4 +1,4 @@
-import { bump, bump_nearby, rubble_plan, solid_rocks } from '../../pkg/gravity.js'
+import { bump, bump_nearby, rubble_plan, solid_rock_epoch, solid_rocks } from '../../pkg/gravity.js'
 import { person } from '../genesis/far.ts'
 import { grow } from '../genesis/grow.ts'
 import { wooded } from '../genesis/natives.ts'
@@ -32,23 +32,38 @@ type Rock = { key: [number, number]; x: number; z: number; wide: number }
 const square = 8
 /** No rock reaches further from its middle, or higher. */
 const largest = 4.5
-let rubble: { key: string; free: ReturnType<typeof offSite>; squares: Map<string, Rock[]> } | undefined
+type RockSurvey = { key: string; epoch: number; free: ReturnType<typeof offSite>; squares: Map<string, Rock[]> }
+let rubble: RockSurvey | undefined
+// The worker bounds individual rocks. The page bounds whole squares,
+// including empty ones. Neither count predicts when the other rolls over.
+function refresh(from: RockSurvey) {
+  const epoch = solid_rock_epoch()
+  if (epoch !== from.epoch) {
+    from.squares.clear()
+    from.epoch = epoch
+  }
+}
 function rubbleOf(world: WorldKey, key: string) {
-  if (rubble?.key === key) return rubble
+  if (rubble?.key === key) {
+    refresh(rubble)
+    return rubble
+  }
   const site = world.port ? decodeSite(rubble_plan(key)) : undefined
   return (rubble = {
     key,
+    epoch: solid_rock_epoch(),
     // The page draws none on sites and roads.
     free: site && offSite({ theme: world.theme as never, seed: world.seed, port: true, districts: site.districts, roads: site.roads }),
     squares: new Map(),
   })
 }
-function find(from: NonNullable<typeof rubble>, i: number, j: number) {
+function find(from: RockSurvey, i: number, j: number) {
   const name = i + ' ' + j,
     known = from.squares.get(name)
   if (known) return known
   if (from.squares.size > 4000) from.squares.clear()
   const rows = solid_rocks(from.key, i * square, j * square, square)
+  refresh(from)
   const made: Rock[] = []
   for (let k = 0; k < rows.length; k += 5) {
     const [low, high, x, z, wide] = rows.subarray(k, k + 5)
@@ -68,12 +83,31 @@ function squares(x: number, z: number, reach: number) {
   return out.sort((a, b) => a[0] - b[0])
 }
 /** Finds a square or two on the way ahead, so that no step has to find many. */
-function scout(from: NonNullable<typeof rubble>, x: number, z: number, reach: number) {
+function scout(from: RockSurvey, x: number, z: number, reach: number) {
   let left = 2
   for (const [, i, j] of squares(x, z, reach)) {
     if (from.squares.has(i + ' ' + j)) continue
     find(from, i, j)
     if (!--left) return
+  }
+}
+
+/** A cold low launch can need dozens of squares on its first thrust.
+ * Fill one per idle turn, nearest first, in the same worker as contact.
+ * A live step always surveys its complete footprint, even if interrupted. */
+export function launchRocks(world: WorldKey, state: State, over: number, reach: number) {
+  if (world.port || world.theme === 'ocean' || !(over < reach + 2 * largest && reach > 0 && reach <= 64)) return
+  const [x, z] = offsetOn(world.place, state)
+  if (!Number.isFinite(x + z)) return
+  const from = rubbleOf(world, JSON.stringify(world))
+  const cells = squares(x, z, reach + largest + square).filter(([, i, j]) => !from.squares.has(i + ' ' + j))
+  if (!cells.length) return
+  let at = 0
+  return () => {
+    if (rubble !== from || at === cells.length) return false
+    const [, i, j] = cells[at++]
+    find(from, i, j)
+    return at < cells.length
   }
 }
 
@@ -165,12 +199,23 @@ function nearby(s: Step, step_s: number) {
     const ahead = lead / step_s
     scout(from, x + (x1 - x) * ahead, z + (z1 - z) * ahead, reach + largest + square)
   }
+  let epoch = from.epoch
   const stones =
     s.over_m < band
       ? squares(x, z, reach + largest)
           .flatMap(([, i, j]) => find(from, i, j))
           .filter((r) => Math.hypot(r.x - x, r.z - z) < reach + r.wide)
+          .slice(0, 256)
       : []
+  // A cell fetched late in this sweep can retire earlier registrations.
+  // Restore only selected rocks, in the original collision order.
+  // If that last batch nearly filled the registry, finish once more
+  // with the fresh registry. Never spin if a survey exceeds capacity.
+  for (let attempt = 0; from.epoch !== epoch; attempt++) {
+    if (attempt === 2) throw Error('Too many rocks in a single collision sweep')
+    epoch = from.epoch
+    for (const r of stones) find(from, Math.floor(r.x / square), Math.floor(r.z / square))
+  }
   const list = s.trees && JSON.stringify(s.trees.world) === key ? s.trees.list : undefined
   const standing = (k: number) => !s.felled.some((f) => stood(f, list![k], list![k + 1]))
   const near = list ? treesBy(list, x, z, reach).filter(standing) : []
@@ -192,7 +237,7 @@ export function survey(s: Step) {
   const { stones, trunks, list } = ground ? nearby(s, step_s) : { stones: [], trunks: [], list: undefined }
   if (!structures && !stones.length && !trunks.length) return
   return {
-    site: { structures, rocks: stones.slice(0, 256).map((r) => r.key) },
+    site: { structures, rocks: stones.map((r) => r.key) },
     packed: trunks.length ? pack(trunks.slice(0, 256)) : undefined,
     list,
     time: s.to.time_s,

@@ -1660,6 +1660,13 @@ pub fn haven(places: u32) -> Result<Option<String>, String> {
     })
 }
 
+/// Changes whenever the worker discards registered collision rocks. A
+/// cached square is only usable while its keys belong to this registry.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn solid_rock_epoch() -> u32 {
+    solid::rock_epoch()
+}
+
 /// Loose rocks that a ship can run into, with their middle in a square of the
 /// landing chart `side` metres wide from its low corner: low and high half of
 /// the key, east, south and width of each.

@@ -6,6 +6,7 @@ import { initSync, rubble_plan, site_plan } from '../src/pkg/gravity.js'
 import { decodeSite } from '../src/sandbox/simulation/sites.ts'
 import { worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { RADIUS } from '../src/sandbox/simulation/body.ts'
+import { spin } from '../src/sandbox/simulation/frames.ts'
 
 test('the WASM binding uses the same world and serializes just clearance fields', () => {
   initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
@@ -24,7 +25,7 @@ test('only the first low approach to each port requests clearance, never the ful
     return JSON.parse(key).seed === 99 ? '{}' : packet
   }
   t.after(() => { delete globalThis.rubbleSurvey })
-  const stub = 'export const rubble_plan=globalThis.rubbleSurvey, solid_rocks=()=>[], bump=()=>{}, bump_nearby=()=>{}'
+  const stub = 'export const rubble_plan=globalThis.rubbleSurvey, solid_rocks=()=>[], solid_rock_epoch=()=>0, bump=()=>{}, bump_nearby=()=>{}'
   const hooks = registerHooks({
     resolve(name, context, next) {
       if (context.parentURL?.endsWith('/simulation/solid.ts') && name === '../../pkg/gravity.js')
@@ -51,4 +52,85 @@ test('only the first low approach to each port requests clearance, never the ful
   assert.throws(() => visit({ ...second,seed:99 },72), /Unsupported settlement chart/)
   visit(second,72)
   assert.equal(requests.length,3)
+})
+
+test('a cold rock survey yields per square, never replaces a live sweep and follows registry eviction', async t => {
+  const calls = [], known = new Set(), retire = new Set()
+  let epoch = 1, fail = false
+  const stub = `
+    export const {solid_rock_epoch,solid_rocks}=globalThis.rockSurvey
+    export const rubble_plan=()=>{throw Error('unexpected port survey')}, bump=()=>{}, bump_nearby=()=>{}
+  `
+  globalThis.rockSurvey = {
+    solid_rock_epoch: () => epoch,
+    solid_rocks(key,x,z,size) {
+      calls.push([x,z])
+      if (fail) throw Error('no ground')
+      if (retire.delete(calls.length)) { epoch++; known.clear() }
+      // Keep each id unique even on the negative side of the chart.
+      const id = (x+128)*1024+z+128
+      known.add(id)
+      return Float64Array.of(id,0,x+size/2,z+size/2,4)
+    },
+  }
+  t.after(() => { delete globalThis.rockSurvey })
+  const hooks = registerHooks({
+    resolve(name,context,next) {
+      if (context.parentURL?.endsWith('/simulation/solid.ts?cold') && name === '../../pkg/gravity.js')
+        return { shortCircuit:true, url:'data:text/javascript,'+encodeURIComponent(stub) }
+      return next(name,context)
+    },
+  })
+  t.after(() => hooks.deregister())
+  const {launchRocks,survey} = await import('../src/sandbox/simulation/solid.ts?cold')
+  const world = { theme:'alpine', seed:8, port:false }
+  // Hover over the initial square as the planet turns.
+  const here = time_s => ({position_m:[(RADIUS+8)*Math.cos(time_s*spin),(RADIUS+8)*Math.sin(time_s*spin),0],time_s})
+  const from = here(0)
+  const sweep = world => survey({world,from,to:here(.01),reach_m:10,over_m:8}).site.rocks
+  const warm = row => launchRocks(row,from,8,10)
+  assert.equal(warm({...world,port:true}),undefined)
+  assert.equal(warm({...world,theme:'ocean'}),undefined)
+  assert.equal(launchRocks(world,from,100,10),undefined)
+  const first = warm(world)
+  assert.equal(calls.length,0)
+  assert.ok(first())
+  assert.equal(calls.length,1)
+  const cold = sweep(world)
+  assert.ok(cold.length>4)
+  assert.ok(cold.every(([id])=>known.has(id)))
+  const footprint = calls.length
+  const other = {...world,seed:9}
+  const interrupted = warm(other)
+  assert.equal(first(),false)
+  assert.ok(interrupted())
+  const next = warm(other)
+  let again = true
+  for (let turn=0; again; turn++) {
+    assert.ok(turn<100)
+    const n = calls.length
+    again = next()
+    assert.equal(calls.length,n+1)
+  }
+  const ready = calls.length
+  assert.deepEqual(sweep(other),cold)
+  assert.equal(calls.length,ready)
+  assert.equal(warm(other),undefined)
+  // Restore elsewhere on this chart, with the old squares still warm.
+  const remote = { ...from, position_m: [RADIUS+8,-80,0] }
+  assert.ok(launchRocks(other,remote,8,10)())
+  assert.ok(calls.at(-1)[0]<=-72)
+  // Reset between visits, during the sweep and in the first repair.
+  // Every returned id must have survived, including the first few.
+  epoch++; known.clear()
+  retire.add(calls.length+7)
+  retire.add(calls.length+footprint+2)
+  assert.deepEqual(sweep(other),cold)
+  assert.equal(retire.size,0)
+  assert.ok(cold.every(([id])=>known.has(id)))
+  fail = true
+  assert.throws(warm(world), /no ground/)
+  assert.throws(()=>sweep(world), /no ground/)
+  fail = false
+  assert.deepEqual(sweep(world),cold)
 })

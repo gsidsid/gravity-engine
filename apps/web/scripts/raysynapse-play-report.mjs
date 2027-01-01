@@ -125,7 +125,10 @@ function trial({ baseline, candidate, scene, round, delta }) {
   const summary = rows.filter(r => r.timing).map(row => {
     const sizes = Object.entries(row.timing.sizes).map(([size, n]) => size + ' × ' + n).join(', ')
     const spikes = row.stability ? ' · ' + (100 * row.stability.reversal.over12).toFixed(3) + '% paused spikes' : ''
-    return label(row) + ' ' + sizes + ' · ' + fmt(row.input?.clockRate) + '× clock' + spikes
+    const p = row.input?.pilot
+    const updates = p ? ' · Pilot round trips, ' + fmt(p.p95Ms) + ' ms p95, peak ' + fmt(p.worstMs) +
+      ' ms at ' + fmt(p.worstAtMs / 1000) + ' s, ' + p.over50Ms + ' over 50 ms' : ''
+    return label(row) + ' ' + sizes + ' · ' + fmt(row.input?.clockRate) + '× clock' + spikes + updates
   }).join('  /  ')
   return '<section id="' + anchor(scene, round) + '"><a class="back" href="#overview">All scenes ↑</a><h2>' + esc(title) + '</h2>' + (delta ?
     '<p>Change from baseline &nbsp; ' + signed(delta.fps) + ' FPS &nbsp; ' + signed(delta.low1Fps) +

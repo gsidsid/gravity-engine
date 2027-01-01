@@ -158,6 +158,33 @@ function responseDelays(keys, commands, canvas, problems) {
   })
 }
 
+// A pilot step can hold up the simulation even while the renderer keeps
+// submitting pictures of the previous state. Include every request issued
+// while Space was held, even one that returned after the key was released.
+// Both timestamps are on the page, so these include message delivery.
+function pilotTimings(keys, commands, problems) {
+  const start = keys[0], end = keys.at(-1)
+  const a = start?.command, b = end?.command
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b <= a || b > commands.length) {
+    problems.push('Missing pilot timing interval')
+    return
+  }
+  const held = commands.slice(a, b)
+  if (held.some(({ at, kind, reply }) => kind !== 'tick' || !Number.isFinite(reply) ||
+    !(at >= start.t && at <= end.t && reply >= at))) {
+    problems.push('Incomplete pilot reply while holding thrust')
+    return
+  }
+  const waits = held.map(row => row.reply - row.at)
+  const sorted = waits.toSorted((x, y) => x - y)
+  const peak = sorted.at(-1)
+  return {
+    count: waits.length, firstMs: waits[0], p95Ms: sorted[Math.ceil(.95 * waits.length) - 1],
+    worstMs: peak, worstAtMs: held[waits.indexOf(peak)].at - start.t,
+    over50Ms: waits.filter(ms => ms > 50).length,
+  }
+}
+
 // Observe public UI state without changing the animation clock.
 function observe() {
   const events = [], frames = [], samples = [], slow = []
@@ -240,8 +267,9 @@ export function report({ config, ready, events, samples, frames, slow, loafSuppo
   const quantile = q => gaps[Math.ceil(q * gaps.length) - 1] ?? null
   const scripts = slow.flatMap(e => e.scripts ?? []).sort((a,b) => b.duration - a.duration)
   const response = config.response ? responseDelays(keys, commands ?? [], canvas ?? [], problems) : undefined
+  const pilot = config.response ? pilotTimings(keys, commands ?? [], problems) : undefined
   return {
-    problems, hidden, losses, turn, elapsedMs, clockSeconds, response,
+    problems, hidden, losses, turn, elapsedMs, clockSeconds, response, pilot,
     clockRate: elapsedMs > 0 ? 1000 * clockSeconds / elapsedMs : null,
     rafCallbacks: frames.length, rafPerSecond: elapsedMs > 0 ? 1000 * frames.length / elapsedMs : null,
     waitForFirstMs: frames.length ? frames[0] - first.t : null,
