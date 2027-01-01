@@ -2,6 +2,7 @@ use super::*;
 use serde_json::{Value, json};
 
 mod site;
+mod sliding;
 
 fn box_points(center: [f64; 3], half: [f64; 3]) -> [[f64; 3]; 8] {
     std::array::from_fn(|i| {

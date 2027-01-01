@@ -3,22 +3,46 @@
 use super::*;
 use strike::Touch;
 
+mod recheck;
+use recheck::Contacts;
+
 const BOUNCE: f64 = 0.08;
+
+#[derive(Clone, Copy)]
+enum Target {
+    Fragment(usize),
+    Wall(Vec3),
+    Floor { surface_m_s: Vec3, water: bool },
+}
 
 #[derive(Clone, Copy)]
 struct Event {
     a: usize,
-    b: Option<usize>,
     hit: Touch,
-    /// For a floor, wave or building. Otherwise evaluated at the hit.
-    surface_m_s: Vec3,
-    water: bool,
+    target: Target,
 }
 impl Event {
+    fn other(self) -> Option<usize> {
+        match self.target {
+            Target::Fragment(i) => Some(i),
+            _ => None,
+        }
+    }
+
     fn sooner(self, best: &mut Option<Self>) {
         if best.is_none_or(|e| self.hit.fraction < e.hit.fraction) {
             *best = Some(self);
         }
+    }
+}
+
+/// A roundoff tail at a short-leg boundary must not deliver a final
+/// impulse at the same pose for a nearly zero duration.
+fn duration(step: f64, left: f64, bound: f64) -> f64 {
+    if left - bound <= step * (64. * f64::EPSILON) {
+        left
+    } else {
+        bound
     }
 }
 
@@ -217,7 +241,7 @@ impl Scene<'_> {
         legs: &[Leg],
         time: f64,
         dt: f64,
-        done: &[u64],
+        contacts: &mut Contacts,
     ) -> Result<Option<Event>, String> {
         let mut best = None;
         let n = groups.len();
@@ -239,7 +263,7 @@ impl Scene<'_> {
                 cast.as_ref().unwrap_or(path),
             );
             if let Some(ship) = ship
-                && done[i] & (1 << n) == 0
+                && contacts.done[i] & (1 << n) == 0
             {
                 let a = (ship.parts.as_slice(), &legs[n].path);
                 if !close(a.1, path, ship.radius + radius) {
@@ -247,16 +271,14 @@ impl Scene<'_> {
                 } else if let Some(hit) = pair(a, b, &mut group.row.armed)? {
                     Event {
                         a: n,
-                        b: Some(i),
                         hit,
-                        surface_m_s: Vec3::zeros(),
-                        water: false,
+                        target: Target::Fragment(i),
                     }
                     .sooner(&mut best);
                 }
             }
             for (j, other) in before.iter().enumerate() {
-                if done[i] & (1 << j) != 0
+                if contacts.done[i] & (1 << j) != 0
                     || leg.resting && legs[j].resting
                     || !close(&legs[j].path, path, other.shape.radius + radius)
                 {
@@ -271,15 +293,25 @@ impl Scene<'_> {
                 if let Some(hit) = pair(a, b, &mut clear)? {
                     Event {
                         a: j,
-                        b: Some(i),
                         hit,
-                        surface_m_s: Vec3::zeros(),
-                        water: false,
+                        target: Target::Fragment(i),
                     }
                     .sooner(&mut best);
+                } else if clear && contacts.available(dt) {
+                    // A chart or frame cut can start while the first
+                    // corner is still sliding away. Only extend an
+                    // actual contact between already separated groups.
+                    let speed = (a.1.velocity[0] - b.1.velocity[0]).norm()
+                        + other.shape.radius * a.1.spin.norm()
+                        + radius * b.1.spin.norm();
+                    if speed * recheck::RECHECK_S > GAP_M
+                        && !strike::separated((a.0, &a.1.from), (b.0, &b.1.from), GAP_M)?
+                    {
+                        contacts.note(j, i, dt, speed);
+                    }
                 }
             }
-            if leg.resting || done[i] & (1 << i) != 0 {
+            if leg.resting || contacts.done[i] & (1 << i) != 0 {
                 continue;
             }
             if let Some(w) = &self.world {
@@ -288,14 +320,22 @@ impl Scene<'_> {
                 if w.clear_segment(start, time, dt, reach) {
                     continue;
                 }
+                // A spinning panel can start this leg opening off one
+                // corner, hiding a second face about to rotate into
+                // the same wall. Recheck large turns only inside the
+                // surveyed city height bound and the shared cast budget.
+                if contacts.available(dt)
+                    && self.q.world.is_some_and(|key| key.port)
+                    && path.spin.norm_squared() * dt * dt > 0.12 * 0.12
+                {
+                    contacts.note(i, i, dt, path.spin.norm() * radius);
+                }
                 if let Some(hit) = w.debris_walls(b.0, b.1, time, dt, radius)? {
                     let surface_m_s = self.pull.turn().cross(&hit.point.coords);
                     Event {
                         a: i,
-                        b: None,
                         hit,
-                        surface_m_s,
-                        water: false,
+                        target: Target::Wall(surface_m_s),
                     }
                     .sooner(&mut best);
                 }
@@ -303,10 +343,8 @@ impl Scene<'_> {
             if let Some((hit, surface_m_s, water)) = self.floor(group, path, time, dt)? {
                 Event {
                     a: i,
-                    b: None,
                     hit,
-                    surface_m_s,
-                    water,
+                    target: Target::Floor { surface_m_s, water },
                 }
                 .sooner(&mut best);
             }
@@ -314,6 +352,9 @@ impl Scene<'_> {
         Ok(best)
     }
 
+    /// Return the relative speed used to qualify a further cast.
+    /// Sliding along a flat wall is common, so only a firm normal blow
+    /// starts that series. Two tumbling pieces use their full relative speed.
     fn respond(
         &self,
         ship: Option<&mut Ship>,
@@ -322,14 +363,9 @@ impl Scene<'_> {
         event: Event,
         elapsed: f64,
         left: f64,
-    ) {
-        let Event {
-            a,
-            b,
-            hit: t,
-            surface_m_s,
-            water,
-        } = event;
+    ) -> f64 {
+        let Event { a, hit: t, target } = event;
+        let b = event.other();
         let n = groups.len();
         let ship = ship.filter(|_| a == n);
         let mut arm = legs[a].arm(t.point);
@@ -342,8 +378,12 @@ impl Scene<'_> {
             arm.r -= legs[a].path.from.rotation * balance.center;
         }
         let other = b.map(|i| legs[i].arm(t.point));
-        let relative =
-            legs[a].velocity(t.point) - b.map_or(surface_m_s, |i| legs[i].velocity(t.point));
+        let against = match target {
+            Target::Fragment(i) => legs[i].velocity(t.point),
+            Target::Wall(v) | Target::Floor { surface_m_s: v, .. } => v,
+        };
+        let relative = legs[a].velocity(t.point) - against;
+        let water = matches!(target, Target::Floor { water: true, .. });
         let body = legs[a].path.from.rotation.inverse();
         let normal = body * t.normal;
         let cap = ship.as_ref().and_then(|s| s.joints.limit(t.part, normal));
@@ -396,6 +436,11 @@ impl Scene<'_> {
                 ship.recast(&mut legs[a].path, (dv, dw), shift, left, rest);
             }
         }
+        if b.is_some() {
+            relative.norm()
+        } else {
+            t.speed_m_s
+        }
     }
 
     pub(super) fn advance(
@@ -406,7 +451,7 @@ impl Scene<'_> {
     ) -> Result<(), String> {
         let n = groups.len();
         let mut legs = Vec::with_capacity(n + 1);
-        let mut done = vec![0u64; n];
+        let mut contacts = Contacts::new(n);
         while elapsed < self.q.step_s {
             let time = self.q.time_s + elapsed;
             let left = self.q.step_s - elapsed;
@@ -471,6 +516,7 @@ impl Scene<'_> {
             } else {
                 limit.max(self.q.step_s / 128.).min(left)
             };
+            let dt = duration(self.q.step_s, left, dt);
             legs.clear();
             for g in groups.iter_mut() {
                 legs.push(self.predict(g, time, dt)?);
@@ -479,19 +525,19 @@ impl Scene<'_> {
                 legs.push(s.leg(self, dt, left)?);
             }
             let mut remaining = dt;
-            done.fill(0);
-            // One impulse per pair per short leg. Surveyed contacts have
-            // their own six-blow budget across all legs of the step.
+            contacts.reset();
+            // The first impulse per pair uses this leg's budget. Sliding
+            // contacts and surveyed strikes have separate step-wide caps.
             let mut pairs = (n * 3).min(24);
             loop {
-                let event = if pairs > 0 {
+                let mut event = if pairs > 0 {
                     self.first(
                         ship.as_deref(),
                         groups,
                         &legs,
                         time + dt - remaining,
                         remaining,
-                        &done,
+                        &mut contacts,
                     )?
                 } else {
                     None
@@ -499,6 +545,7 @@ impl Scene<'_> {
                 // Static wins exact ties, including a hit on the leg
                 // boundary. Recast both paths from the surviving hull.
                 let end = elapsed + dt;
+                contacts.consider(self, groups, &legs, time + dt, remaining, &mut event)?;
                 let until = end - remaining * event.map_or(0., |e| 1. - e.hit.fraction);
                 if let Some(s) = ship.as_deref_mut()
                     && let Some(site) = &mut s.site
@@ -534,13 +581,12 @@ impl Scene<'_> {
                 let Some(event) = event else {
                     break;
                 };
-                pairs -= 1;
                 let fraction = event.hit.fraction;
                 for leg in &mut legs {
                     leg.trim(fraction);
                 }
                 remaining *= 1. - fraction;
-                self.respond(
+                let speed = self.respond(
                     ship.as_deref_mut(),
                     groups,
                     &mut legs,
@@ -548,13 +594,8 @@ impl Scene<'_> {
                     elapsed + dt - remaining,
                     remaining,
                 );
-                let i = event.a;
-                let j = event.b.unwrap_or(i);
-                if i < n {
-                    done[i] |= 1 << j;
-                }
-                if j < n {
-                    done[j] |= 1 << i;
+                if contacts.record(event, remaining, speed) {
+                    pairs = pairs.saturating_sub(1);
                 }
                 if remaining < 1e-10 {
                     pairs = 0;
@@ -577,5 +618,20 @@ impl Scene<'_> {
             };
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_extra_ulp_does_not_create_another_wall_impulse() {
+        let leg = 1.0_f64 / 240.;
+        let step = (2. * leg).next_up();
+        let left = step - leg;
+        assert!(left > leg);
+        assert_eq!(duration(step, left, leg), left);
+        assert_eq!(duration(step + 1e-8, left + 1e-8, leg), leg);
     }
 }
