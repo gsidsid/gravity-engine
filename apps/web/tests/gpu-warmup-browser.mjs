@@ -88,7 +88,17 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
   const { createRenderPipelineAsync: compile } = device
   const held = []
   const release = Promise.withResolvers()
+  // The optional camera alternatives can have an empty display target.
+  // Keep them pending even through publication to exercise the general
+  // resolve while the *surface* pipeline gate is opening.
+  const alternatives = []
+  const finish = Promise.withResolvers()
   device.createRenderPipelineAsync = function(desc) {
+    if (desc.fragment?.entryPoint === 'psResolve' && desc.fragment.constants?.flightGrid) {
+      const compiling = compile.call(this, desc)
+      alternatives.push(compiling)
+      return Promise.all([compiling, finish.promise]).then(([p]) => p)
+    }
     const pipeline = Promise.all([compile.call(this, desc), release.promise]).then(([p]) => p)
     const targets = desc.fragment.targets
     held.push({ pipeline, layout: {
@@ -123,6 +133,8 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
     delete device.createRenderPipelineAsync
     const grouped = await draw()
     const complete = await draw(), ready = await draw(), published = await draw()
+    await Promise.all(alternatives)
+    finish.resolve()
     delete canvas.dataset.launch
     // Reproduce a flight into the first patch of trees. Start the actual
     // async kernels and enter the camera draw before their first microtask.
@@ -141,8 +153,10 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
     records.dispose()
     stand.dispose()
     const untouched = !dormant._thinInstanceDataStorage?.matrixBuffer && !dormant.isVerticesDataPresent('cityDrawing')
-    return { first, pending, grouped, complete, ready, published, live, cold, untouched, layouts: held.map(h => h.layout) }
+    return { first, pending, grouped, complete, ready, published, live, cold, untouched,
+      alternatives: alternatives.length, layouts: held.map(h => h.layout) }
   } finally {
+    finish.resolve()
     release.resolve()
     delete device.createRenderPipelineAsync
     pipe.dispose()
