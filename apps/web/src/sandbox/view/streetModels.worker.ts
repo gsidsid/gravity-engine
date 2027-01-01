@@ -5,6 +5,7 @@ import { finish } from './slices'
 import { drawStreet } from './streetModels'
 import { drawSection } from '../urban/admiralty/drawing'
 import { surveyFixtures } from '../urban/fixtures'
+import { facesOf } from '../light/rooms'
 import { lock } from '../urban/lock'
 import { harbour } from '../urban/harbour'
 import { paving } from '../urban/pavement/courts'
@@ -62,8 +63,12 @@ function publish(works: Works, request: Stock | Order) {
   if ('section' in request && (request.level === 1 || request.level === 2)) {
     part.fixtures = surveyFixtures(part.data, part.panel, part.lamps)
     part.localBounds = localBounds(part.data.position)
+    // An empty survey matters too. Without it the first visible frame
+    // would scan every vertex of an apron just to rule out windows.
+    part.glazing = facesOf(part.data.position, part.data.uv)
   }
-  const arrays = [...Object.values(part.data), ...Object.values(part.data.light ?? {}), part.panel, part.fixtures?.rows]
+  const arrays = [...Object.values(part.data), ...Object.values(part.data.light ?? {}),
+    part.panel, part.fixtures?.rows, part.glazing?.edges, part.glazing?.rises]
   const transfer: ArrayBuffer[] = []
   for (const a of arrays) if (ArrayBuffer.isView(a)) transfer.push(a.buffer as ArrayBuffer)
   if ('id' in request && request.limit !== undefined) {

@@ -25,6 +25,8 @@ const { Works } = await import('../src/sandbox/port/kit.ts')
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
 const { installInStages, installWorks } = await import('../src/sandbox/port/upload.ts')
 const { surveyFixtures } = await import('../src/sandbox/urban/fixtures.ts')
+const { facesOf } = await import('../src/sandbox/light/rooms.ts')
+const { glaze } = await import('../src/sandbox/light/glass.ts')
 const { Streets } = await import('../src/sandbox/urban/batches.ts')
 hook.deregister()
 
@@ -56,7 +58,7 @@ function terminal(t) {
   fine.drawing = { section: 'apron', theme: 'ice', level: 1, rise: 172 }
   const g = new Works()
   g.heatedFloor(() => shape(g))
-  g.face(12, 0, 8, -3, 4, 7, 1)
+  g.face(3, 0, 8, -3, 4, 7, 1)
   g.lamp([2, 3, 4])
   const part = finish(prepareWorks(g, false, true))
   assert.ok(part.panel)
@@ -64,6 +66,8 @@ function terminal(t) {
   const xyz = [0, 1, 2].map(axis => p.filter((_, i) => i % 3 === axis))
   part.localBounds = [...xyz.map(a => Math.min(...a)), ...xyz.map(a => Math.max(...a))]
   part.fixtures = surveyFixtures(part.data, part.panel, part.lamps)
+  part.glazing = facesOf(part.data.position, part.data.uv)
+  assert(part.glazing.faces.length)
   function visit(x, visible = true) {
     assert(streets.begin({ x, y: 0, z: 0 }))
     const chosen = visible && streets.request(fine, 50) ? fine : coarse
@@ -103,9 +107,11 @@ test('the live terminal stays on its old drawing until one full replacement can 
   assert(!fine.mesh.isEnabled())
   assert(coarse.mesh.isEnabled())
   assert.equal(fine.sources, part.fixtures.rows)
-  const baseline = installWorks({ ...part, localBounds: undefined }, material, root, 'reference')
+  const baseline = installWorks({ ...part, localBounds: undefined, glazing: undefined }, material, root, 'reference')
   const mesh = fine.mesh
-  for (const kind of ['position', 'normal', 'color', 'uv', 'uv2', 'portFace'])
+  assert.equal(glaze(mesh), part.glazing.faces)
+  assert.deepEqual(glaze(mesh), glaze(baseline))
+  for (const kind of ['position', 'normal', 'color', 'uv', 'uv2', 'portFace', 'pane', 'paneRise'])
     assert.deepEqual(mesh.getVerticesData(kind), baseline.getVerticesData(kind), kind)
   assert.deepEqual(mesh.getIndices(), baseline.getIndices())
   assert.equal(mesh.material, material)
@@ -151,12 +157,14 @@ test('a turn cancels a staged drawing and a later request starts with fresh buff
 test('cancellation at each buffer boundary releases indices, attributes and the unfinished mesh', t => {
   const { scene, material, streets, part } = terminal(t)
   const before = scene.geometries.length
-  for (let pause = 1; pause <= 6; pause++) {
+  for (let pause = 1; pause <= 8; pause++) {
     const work = installInStages(part, material, streets.workshop, 'cancel')
     for (let step = 0; step < pause; step++) assert(!work.next().done)
     const [mesh] = streets.workshop.getChildMeshes()
     assert(!mesh.isEnabled())
     if (pause === 6) assert(mesh.getTotalIndices() > 0 && !mesh.isVerticesDataPresent('portFace'))
+    if (pause === 7) assert(mesh.isVerticesDataPresent('portFace') && !mesh.isVerticesDataPresent('pane'))
+    if (pause === 8) assert(mesh.isVerticesDataPresent('pane') && !mesh.isVerticesDataPresent('paneRise'))
     work.return()
     assert(mesh.isDisposed())
     assert.equal(scene.geometries.length, before)

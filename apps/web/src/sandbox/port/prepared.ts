@@ -3,11 +3,13 @@ import { cross, dot, sub } from '../vessel/geometry'
 import { shellBuffers } from '../vessel/buffers'
 import { orderFittings } from '../visibility/islands'
 import type { Fixtures } from '../urban/fixtures'
+import type { facesOf } from '../light/rooms'
 import type { Built } from '../view/slices'
 import type { Works } from './kit'
 
 export type Prepared = Built<typeof prepareWorks> & {
   fixtures?: Fixtures
+  glazing?: ReturnType<typeof facesOf>
   /** Local minima followed by maxima, measured on the uploaded positions. */
   localBounds?: readonly [number, number, number, number, number, number]
 }

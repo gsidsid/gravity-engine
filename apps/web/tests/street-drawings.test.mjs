@@ -29,6 +29,7 @@ const { paving } = await import('../src/sandbox/urban/pavement/courts.ts')
 const { Streets } = await import('../src/sandbox/urban/batches.ts')
 const { drawSection } = await import('../src/sandbox/urban/admiralty/drawing.ts')
 const { surveyFixtures } = await import('../src/sandbox/urban/fixtures.ts')
+const { facesOf } = await import('../src/sandbox/light/rooms.ts')
 const original = globalThis.self
 const worker = globalThis.self = {}
 try { await import('../src/sandbox/view/streetModels.worker.ts') } finally {
@@ -58,6 +59,7 @@ test('one live worker reproduces ordered facades, surveyed paving and terminal e
     const expected = finish(prepareWorks(g, false, true))
     if ('section' in order && order.level > 0) {
       expected.fixtures = surveyFixtures(expected.data, expected.panel, expected.lamps)
+      expected.glazing = facesOf(expected.data.position, expected.data.uv)
       const p = expected.data.position
       const { minimum, maximum } = extractMinAndMax(p, 0, p.length / 3)
       expected.localBounds = [...minimum.asArray(), ...maximum.asArray()]
@@ -280,10 +282,12 @@ if (process.argv.includes('--dist')) {
       if ('section' in data && data.level > 0) {
         assert.ok(actual[i].fixtures.rows.length > 0)
         assert.equal(actual[i].localBounds.length, 6)
+        assert.ok(Array.isArray(actual[i].glazing.faces))
       } else {
         const part = actual[i].part ?? actual[i]
         assert.equal(part.fixtures, undefined)
         assert.equal(part.localBounds, undefined)
+        assert.equal(part.glazing, undefined)
       }
     }
   })

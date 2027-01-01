@@ -3,29 +3,35 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { facesOf, gatherLights, roomLights, type Face, type WindowLight } from './rooms'
 import { verticalPanes } from '../renderer/profile'
 import { gather } from './coarse'
+import { finish } from '../view/slices.ts'
 
 const known = new WeakMap<object, Face[]>()
 /** The walls of windows of a mesh, tagged for the shader on the first call. */
 export function glaze(mesh: AbstractMesh) {
   const key = (mesh as { geometry?: object | null }).geometry ?? mesh
-  let faces = known.get(key)
+  const faces = known.get(key)
   if (faces) return faces
   const position = mesh.getVerticesData('position'),
     uv = mesh.getVerticesData('uv')
   if (!position || !uv) return []
-  const found = facesOf(position, uv)
-  faces = found.faces
-  known.set(key, faces)
-  if (found.edges && found.rises) {
-    const shell = mesh as Mesh
+  return finish(installGlazing(mesh as Mesh, uv, facesOf(position, uv)))
+}
+
+/** The room survey can arrive with the building. Keep its unrounded
+ * faces for lighting and the original shader data for the windows.
+ * Only publish a cached result after both streams are installed. */
+export function* installGlazing(mesh: Mesh, uv: ArrayLike<number>, { faces, edges, rises }: ReturnType<typeof facesOf>) {
+  if (edges && rises) {
     if (mesh.metadata?.streetInstances && mesh.name.startsWith('Urban • profile ') &&
-        !mesh.isVerticesDataPresent('motorPhase') && verticalPanes(uv, faces, found.edges, found.rises)) {
-      shell.setVerticesData('profilePane', found.edges, false, 4)
+        !mesh.isVerticesDataPresent('motorPhase') && verticalPanes(uv, faces, edges, rises)) {
+      mesh.setVerticesData('profilePane', edges, false, 4)
     } else {
-      shell.setVerticesData('pane', found.edges, false, 4)
-      shell.setVerticesData('paneRise', found.rises, false, 3)
+      mesh.setVerticesData('pane', edges, false, 4)
+      yield
+      mesh.setVerticesData('paneRise', rises, false, 3)
     }
   }
+  known.set(mesh.geometry ?? mesh, faces)
   return faces
 }
 

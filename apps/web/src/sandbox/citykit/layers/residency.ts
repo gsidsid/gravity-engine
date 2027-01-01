@@ -3,9 +3,10 @@ import type { Prepared } from '../../port/prepared'
 
 // Prepared data on the upload path. The same attributes are kept for
 // context restoration. Count one copy, independent of the GPU backend.
-export function bufferBytes({data:d, panel}:Prepared) {
+export function bufferBytes({data:d, panel, glazing}:Prepared) {
   return d.position.byteLength + d.normal.byteLength + d.uv.byteLength +
     d.uv2.byteLength + d.color.byteLength + (panel?.byteLength ?? 0) +
+    (glazing?.edges?.byteLength ?? 0) + (glazing?.rises?.byteLength ?? 0) +
     (Array.isArray(d.indices) ? 8*d.indices.length : d.indices.byteLength) +
     (d.plate?.byteLength ?? 0) + (d.light ? d.light.bent.byteLength+d.light.transfer.byteLength : 0)
 }

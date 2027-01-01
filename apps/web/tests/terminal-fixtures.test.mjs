@@ -34,6 +34,7 @@ const { surveyFixtures } = await import('../src/sandbox/urban/fixtures.ts')
 const { nearLights, sources } = await import('../src/sandbox/urban/illuminance.ts')
 const { shopfronts } = await import('../src/sandbox/citykit/nightfall/shopfront.ts')
 const { glaze } = await import('../src/sandbox/light/glass.ts')
+const { bufferBytes } = await import('../src/sandbox/citykit/layers/residency.ts')
 const { adPane } = await import('../src/sandbox/citykit/companies/aperture.ts')
 const { buildingWorks } = await import('../src/sandbox/citykit/fabric/surfaces.ts')
 const { metal } = await import('../src/sandbox/port/metalwork.ts')
@@ -58,7 +59,7 @@ function draw(order) {
   worker.postMessage = (payload, { transfer }) => {
     const part = payload.part ?? payload
     const streams = [...Object.values(part.data), ...Object.values(part.data.light ?? {}),
-      part.panel, part.fixtures?.rows].filter(ArrayBuffer.isView)
+      part.panel, part.fixtures?.rows, part.glazing?.edges, part.glazing?.rises].filter(ArrayBuffer.isView)
     assert.equal(transfer.length, streams.length)
     for (const stream of streams) assert.ok(transfer.includes(stream.buffer))
     received = structuredClone(payload, { transfer })
@@ -73,12 +74,26 @@ function draw(order) {
 }
 
 for (const [section, level] of [['apron', 1], ['command', 1], ['apron', 2]]) {
-  test('live ' + section + '/' + level + ' transfers the exact installed lights and bounds', t => {
+  test('live ' + section + '/' + level + ' transfers the exact installed lights, windows and bounds', t => {
     const install = workshop(t)
     const order = { section, level, theme: 'alpine', rise: 173 }
     const name = 'Urban • Terminal ' + section + '/' + level
     const part = draw(order)
     const mesh = install(part, name)
+    const { edges, rises, faces } = part.glazing
+    if (section === 'command') assert(faces.length > 0)
+    if (section === 'apron' && level === 1) assert.equal(faces.length, 0)
+    // The very first material read must be a cache hit, including an
+    // empty apron. The worker buffers themselves back context recovery.
+    assert.equal(mesh.isVerticesDataPresent('pane'), !!edges)
+    assert.equal(mesh.isVerticesDataPresent('paneRise'), !!rises)
+    assert.equal(glaze(mesh), faces)
+    const extra = bufferBytes(part) - bufferBytes({ ...part, glazing: undefined })
+    assert.equal(extra, (edges?.byteLength ?? 0) + (rises?.byteLength ?? 0))
+    if (edges) {
+      assert.equal(mesh.getVerticesData('pane'), edges)
+      assert.equal(mesh.getVerticesData('paneRise'), rises)
+    }
     const actual = sources(mesh, part.lamps, shopfronts(glaze), part.fixtures)
     assert.ok(actual instanceof Float32Array)
     assert.strictEqual(actual, part.fixtures.rows, 'use the transferred buffer directly')
@@ -92,6 +107,9 @@ for (const [section, level] of [['apron', 1], ['command', 1], ['apron', 2]]) {
     const fallback = install(local, name)
     const expected = sources(fallback, local.lamps, shopfronts(glaze))
     assert.ok(Buffer.from(actual.buffer).equals(Buffer.from(expected.buffer)))
+    assert.deepEqual(faces, glaze(fallback))
+    for (const kind of ['pane', 'paneRise', 'profilePane'])
+      assert.deepEqual(mesh.getVerticesData(kind), fallback.getVerticesData(kind), kind)
     const { minimum, maximum } = fallback.getBoundingInfo().boundingBox
     assert.deepEqual(part.localBounds, [...minimum.asArray(), ...maximum.asArray()])
     const box = mesh.getBoundingInfo().boundingBox
@@ -106,6 +124,7 @@ test('startup stock and level-zero profiles do not pay for live surveys', () => 
   const profile = draw({ ...design, level: 0, rise: 0 })
   assert.equal('fixtures' in stock.part, false)
   assert.equal('localBounds' in stock.part, false)
+  assert.equal('glazing' in stock.part, false)
   assert.deepEqual(profile, stock.part)
 })
 

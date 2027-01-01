@@ -12,6 +12,7 @@ import { bakeShell, bindShell } from '../vessel/upload'
 import { finish } from '../view/slices'
 import type { Works } from './kit'
 import { transfer } from './relief'
+import { installGlazing } from '../light/glass'
 
 // Apart from kit.ts, so that a thread which only plans a port does not load
 // the renderer.
@@ -48,7 +49,7 @@ export function installWorks(...input: Parameters<typeof installInStages>) {
 
 /** For live installations root must stay disabled until publication. */
 export function* installInStages(
-  { data, optical, panel, pavement, relief, bands, localBounds }: Prepared,
+  { data, optical, panel, pavement, relief, bands, localBounds, glazing }: Prepared,
   m: ShellMaterial,
   root: TransformNode,
   name: string,
@@ -80,7 +81,6 @@ export function* installInStages(
       geometry.useBoundingInfoFromGeometry = false
       geometry._boundingInfo = null
     }
-    mesh.material = m
     if (relief && (!native || m.inspection)) transfer(mesh, relief)
     if (optical) mesh.hasVertexAlpha = true
     if (bands) mesh.metadata = { ...mesh.metadata, fittingBands: bands }
@@ -88,6 +88,11 @@ export function* installInStages(
       yield
       mesh.setVerticesData('portFace', panel, false, 4)
     }
+    if (glazing) {
+      if (glazing.edges) yield
+      yield* installGlazing(mesh, data.uv, glazing)
+    }
+    mesh.material = m
     mesh.isPickable = false
     mesh.isVisible = true
     complete = true
