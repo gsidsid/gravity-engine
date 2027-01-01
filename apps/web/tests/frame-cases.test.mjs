@@ -80,12 +80,13 @@ test('every declared mission, World bookmark, authored land site, lot and listed
     assert.ok(locations.has(String(p.at.map(v => Math.round(v * 1e6)))), p.id)
   for (const d of destinations) {
     const rows = motion.filter(j => j.destination === d.id).map(j => launch(j).setup)
-    const lots = d.kind === 'Terrain' ? siteCount(d.mission) : 1
+    const primary = d.kind === 'Terrain' && String(d.place) === String(siteFor(d.mission).place)
+    const lots = primary ? siteCount(d.mission) : 1
     assert.equal(rows.length, Math.max(8, lots, d.stands?.length ?? 0))
     const places = new Set(rows.map(r => String(r.place)))
     assert.equal(places.size, lots)
     assert.ok(places.has(String(d.place)), d.id)
-    for (let i = 0; i < lots && d.kind === 'Terrain'; i++)
+    for (let i = 0; i < lots && primary; i++)
       assert.ok(places.has(String(siteFor(d.mission, i).place)), d.id)
     for (const s of d.stands ?? []) assert.ok(rows.some(r => r.stand === s.id), d.id + '-' + s.id)
   }

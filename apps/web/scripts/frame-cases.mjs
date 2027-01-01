@@ -61,14 +61,16 @@ function smoke() {
 // through these rows, with one extra row per remaining place. Day 39 is near
 // equinox to exercise both sun signs even on the polar charts.
 function* survey(d) {
-  const lots = d.kind === 'Terrain' ? siteCount(d.mission) : 1
+  // Only a mission's own bookmark rotates through its alternate lots.
+  // A second bookmark such as Mountain meadow needs its actual coordinates.
+  const lots = d.kind === 'Terrain' && d.id === d.mission ? siteCount(d.mission) : 1
   for (let i = 0; i < Math.max(8, lots, d.stands?.length ?? 0); i++) {
     const a = i & 1, b = (i >> 1) & 1, c = (i >> 2) & 1
     const speed = a ? fast : cruise, width = b ? 1920 : 1280, margin = c ? 900 : 45
     const time = (a ^ b) ? '00:00' : '12:00', weather = (a ^ c) ? 100 : 0
     const profile = (b ^ c) ? 'sweep' : 'contour'
     const cockpit = a ^ b ^ c
-    const place = d.kind === 'Terrain' ? siteFor(d.mission, i).place : d.place
+    const place = lots > 1 ? siteFor(d.mission, i).place : d.place
     const stand = d.stands?.[i % d.stands.length]
     const height = stand ? (c ? 1800 : 500) : (c ? 1200 : 150)
     // Keep named terrain missions for alternate lots. A World start at
