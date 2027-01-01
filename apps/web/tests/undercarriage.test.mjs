@@ -69,12 +69,12 @@ test('locked dimensions, equal lift moments and two-stage door interlock', () =>
   }
 })
 
-function fixture(t) {
+function fixture(t, profile = wheels) {
   const engine = new NullEngine(),
     scene = new Scene(engine)
   scene.useRightHandedSystem = true
   const root = new TransformNode('test ship', scene)
-  const rig = createUndercarriage(scene, root)
+  const rig = createUndercarriage(scene, root, profile)
   const hard = scene.meshes.filter((m) => rig.part(m))
   const moving = hard.find((m) => m.name.endsWith('trucks'))
   const gas = scene.meshes.find((m) => m.name.endsWith('optics'))
@@ -268,15 +268,20 @@ test('narrow and overdeep custom lofts preserve the axle and lift sockets', (t) 
   }
 })
 
+for (const profile of [wheels, { axles: 2, radius: .13, pitch: .46, track: .24 }])
+  test(`runway stroke raises the ${profile.axles}-axle cassettes and shadows while the studs rotate`, (t) => {
+    checkRolling(t, profile)
+  })
 
-test('runway stroke raises all four cassettes and their shadows while the studs roll about each axle', (t) => {
-  const { moving, deck, update } = fixture(t)
+function checkRolling(t, profile) {
+  const { moving, deck, update } = fixture(t, profile)
   const pose = (time, compression = .14, distance = 20) => update(1, {
-    rollout: { speed_m_s: wheels.radius * Math.PI, stroke_m: compression },
+    rollout: { speed_m_s: profile.radius * Math.PI, stroke_m: compression },
     rolloutTime_s: time, distance, ground: landingGeometry.deployed - compression,
   })
   update(1, { ground: landingGeometry.deployed })
   const original = moving.getVerticesData('position').slice()
+  const normals = moving.getVerticesData('normal').slice()
   for (const compression of [.015, .14, .24, .14]) {
     pose(0, compression)
     const { ankleX, ankleY } = linkage(1, compression)
@@ -300,14 +305,14 @@ test('runway stroke raises all four cassettes and their shadows while the studs 
     const x = still[i], y = still[i+1], z = still[i+2]
     const foot = landingGeometry.feet.find(([a,,b]) => a * x > 0 && b * z > 0)
     const level = foot[0] + Math.sign(foot[0]) * k.ankleX
-    const axle = Math.round((x - level) / wheels.pitch)
-    const cx = level + axle * wheels.pitch, cy = k.ankleY - pin.toe + wheels.radius
+    const axle = Math.round((x - level) / profile.pitch)
+    const cx = level + axle * profile.pitch, cy = k.ankleY - pin.toe + profile.radius
     near(turning[i] - cx, y - cy)
     near(turning[i+1] - cy, cx - x)
     near(turning[i+2], z)
     tires.add([foot[0], foot[2], axle, Math.sign(z - foot[2])].join())
   }
-  assert.equal(tires.size, 4 * wheels.axles * 2)
+  assert.equal(tires.size, 4 * profile.axles * 2)
   // Rotating a subset of any triangle would tear its edges open.
   const indices = moving.getIndices()
   for (let t = 0; t < indices.length; t += 3) {
@@ -322,7 +327,10 @@ test('runway stroke raises all four cassettes and their shadows while the studs 
   assert.deepEqual(moving.getVerticesData('position'), turning)
   pose(0)
   assert.deepEqual(moving.getVerticesData('position'), still)
+  pose(.5)
+  // Both strut and wheel rotation reset on this same update.
   update(1, { ground: landingGeometry.deployed })
   assert.deepEqual(moving.getVerticesData('position'), original)
+  assert.ok(moving.getVerticesData('normal').every((v, i) => v === normals[i]))
   near(deck.material._vectors3.fore.x, landingGeometry.feet[0][0])
-})
+}

@@ -132,23 +132,26 @@ function wheelStuds(motion: GearMotion, profile: typeof wheels, mesh: Mesh) {
   const { axleHeight, size, centers } = wheelLayout(profile)
   const { local, normals } = motion
   const groups: { indices: number[]; station: number; center: number }[] = []
+  const minZ = profile.track + .068 * size
+  const inner = (.043 * size) ** 2, outer = (.064 * size) ** 2
   for (const { joint, origin, from, end } of motion.pieces) {
     if (joint !== 'pad') continue
-    for (const center of centers) {
-      const indices: number[] = []
-      // The six 8 mm radius studs sit on a 53 mm bolt circle, between
-      // the 42 mm locking cap and the raised bead. Use the immutable
-      // cassette coordinates for both generated and baked trucks.
-      for (let i = from; i < end; i += 3) {
-        if (Math.abs(local[i+2]) < profile.track + .068 * size) continue
-        // The zinc brake carrier lip reaches the same bolt circle.
-        const j = (i / 3) * 2
-        if (Math.abs(finish[j] - rough) > .001 || Math.abs(finish[j+1] - metal) > .001) continue
-        const r = Math.hypot(local[i] - center, local[i+1] - axleHeight) / size
-        if (r > .043 && r < .064) indices.push(i)
-      }
-      if (indices.length) groups.push({ indices, station: origin[0], center })
+    // The six 8 mm radius studs sit on a 53 mm bolt circle, between
+    // the 42 mm locking cap and the raised bead. Use the immutable
+    // cassette coordinates for both generated and baked trucks.
+    const axles = centers.map(center => ({ indices: [] as number[], station: origin[0], center }))
+    for (let i = from; i < end; i += 3) {
+      if (Math.abs(local[i+2]) < minZ) continue
+      // The zinc brake carrier lip reaches the same bolt circle.
+      const j = (i / 3) * 2
+      if (Math.abs(finish[j] - rough) > .001 || Math.abs(finish[j+1] - metal) > .001) continue
+      const x = local[i], y = local[i+1] - axleHeight
+      const axle = Math.round(((x / profile.pitch) + 1) * (profile.axles - 1) / 2)
+      if (axle < 0 || axle >= axles.length) continue
+      const dx = x - centers[axle], r2 = dx * dx + y * y
+      if (r2 > inner && r2 < outer) axles[axle].indices.push(i)
     }
+    for (const axle of axles) if (axle.indices.length) groups.push(axle)
   }
   return (k: Stroke, angle: number, p: Buffer, n: Buffer) => {
     const c = Math.cos(angle), s = Math.sin(angle)
@@ -198,10 +201,29 @@ export function articulated(
       const door = part.joint === 'left' || part.joint === 'right'
       if (door ? stationaryDoors : stationaryArms) continue
       const [offset, axes] = place(part, k)
-      rigid(local, p, part, axes, offset)
-      rigid(normals, n, part, axes)
+      if (door) {
+        rigid(local, p, part, axes, offset)
+        rigid(normals, n, part, axes)
+        continue
+      }
+      // The linkage moves entirely in XY. The parallel tie also keeps
+      // every pad level so its plated faces retain their bind normals.
+      const [dx, dy] = offset, [[xx, xy], [yx, yy]] = axes
+      if (part.joint === 'pad') {
+        for (let i = part.from; i < part.end; i += 3) {
+          p[i] = dx + xx * local[i]
+          p[i+1] = dy + local[i+1]
+        }
+      } else {
+        for (let i = part.from; i < part.end; i += 3) {
+          p[i] = dx + xx * local[i] + yx * local[i+1]
+          p[i+1] = dy + xy * local[i] + yy * local[i+1]
+          n[i] = xx * normals[i] + yx * normals[i+1]
+          n[i+1] = xy * normals[i] + yy * normals[i+1]
+        }
+      }
     }
-    if (phase || (!moving && angle)) {
+    if (phase || angle) {
       spin ??= wheelStuds(motion, profile, mesh)
       spin(k, phase, p, n)
     }
