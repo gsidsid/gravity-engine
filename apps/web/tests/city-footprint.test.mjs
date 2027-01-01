@@ -45,7 +45,7 @@ test('a corrupt or incomplete city must never produce a plausible survey',()=>{
   assert.throws(()=>footprint(empty,new Float64Array(),0,1,1),/survey/)
 })
 
-test('the orbital survey accepts the current flight package and rejects other formats',()=>{
+test('the orbital survey reads both versions of the shared city header and rejects unknown ones',()=>{
   // The small CI build skips the three production bakes. Exercise their
   // wire contract here too, without generating a whole city in this test.
   const writer=readFileSync(new URL('../../worker/src/planet/settlement/boroughs/package.rs',import.meta.url),'utf8')
@@ -61,8 +61,12 @@ test('the orbital survey accepts the current flight package and rejects other fo
     json.copy(archive,4)
     return districtPixels(gzipSync(archive),gzipSync(new Uint8Array()))
   }
-  assert.ok(read(version).some((v,i)=>i%2&&v>0))
-  assert.throws(()=>read(version-1),/Unsupported city survey/)
+  // V4 only changes contact data after this header. An older visual
+  // cache must yield exactly the same district pixels on an upgrade.
+  const current=read(version)
+  assert.ok(current.some((v,i)=>i%2&&v>0))
+  assert.deepEqual(read(3),current)
+  assert.throws(()=>read(2),/Unsupported city survey/)
   assert.throws(()=>read(version+1),/Unsupported city survey/)
 })
 

@@ -9,6 +9,7 @@ struct Probe {
     x: f64,
     z: f64,
     altitude: f64,
+    top: f64,
     clearance: f64,
 }
 
@@ -35,10 +36,16 @@ impl Trace<'_> {
         // Even if neither endpoint sampled a roof, the swept footprint
         // can cut across one. Test the expanded chart box before slopes.
         if self.world.key.port {
-            let roof =
-                self.world
-                    .facilities
-                    .roof((a.x + b.x) / 2., (a.z + b.z) / 2., dx + e, dz + e);
+            // Bound the swept crown as well as the keel. A high bridge
+            // that cannot be touched must not force unlimited subdivision
+            // of an otherwise clear path. A climb can still clip its belly.
+            let roof = self.world.facilities.roof_below(
+                (a.x + b.x) / 2.,
+                (a.z + b.z) / 2.,
+                dx + e,
+                dz + e,
+                a.top.max(b.top) + self.height_error * dt2,
+            );
             if a.altitude.min(b.altitude) - self.height_error * dt2 <= roof + self.tolerance {
                 return false;
             }
@@ -119,13 +126,16 @@ impl World {
         let sample = |at: f64| -> Result<Probe, String> {
             let (f2, f3) = (at * at, at * at * at);
             let r = p + edge * (3. * f2 - 2. * f3) + v * (f3 - 2. * f2 + at) + w * (f3 - f2);
-            let g = self.support(r, epoch + dt * at)?;
-            let altitude = r.norm() - def.radius_m - support(r);
+            let crown = if self.key.port { support(-r) } else { 0. };
+            let g = self.support_for(r, epoch + dt * at, crown)?;
+            let centre = r.norm() - def.radius_m;
+            let altitude = centre - support(r);
             Ok(Probe {
                 at,
                 x: g.offset[0],
                 z: g.offset[1],
                 altitude,
+                top: centre + crown,
                 clearance: altitude - g.height,
             })
         };
@@ -140,8 +150,10 @@ impl World {
         let bend = accel + omega * (speed + rate);
         // A twice differentiable scalar deviates from a chord by at most
         // max|f''| * step^2 / 8. Include the curvature of R*(Y,-Z)/X.
-        let height_error = (accel + speed * speed / 6e6) / 8.;
-        let curve_error = (1.2 * bend + 4. * rate * rate / 6e6) / 8.;
+        // The sandbox globe is much smaller than the older Earth missions.
+        let radius = (def.radius_m - reach).max(1.);
+        let height_error = (accel + speed * speed / radius) / 8.;
+        let curve_error = (1.2 * bend + 4. * rate * rate / radius) / 8.;
         let mut water_error = 0.;
         if let Some(sea) = &self.sea {
             for wave in &sea.waves {

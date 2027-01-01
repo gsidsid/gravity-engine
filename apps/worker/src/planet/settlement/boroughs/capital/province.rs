@@ -130,6 +130,7 @@ impl Survey<'_, '_> {
             lot: q,
             level,
             depth: level - bottom,
+            suspended: false,
         }))
     }
 }

@@ -220,7 +220,12 @@ pub(super) fn build(
             town.halls[i][10] = j as f64;
             taken[j] = true;
             grid.add(link.expanded(1.), 1.);
-            town.add(link, hall[2].max(town.halls[j][2]) + 18.);
+            let neighbor = town.halls[j][2];
+            town.span(
+                link,
+                hall[2].min(neighbor) + 12.,
+                hall[2].max(neighbor) + 18.,
+            );
         }
     }
     Ok(())

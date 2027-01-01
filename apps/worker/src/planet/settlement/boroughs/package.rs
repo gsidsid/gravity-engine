@@ -7,9 +7,10 @@ use std::cell::RefCell;
 type Pads = Vec<[f64; 3]>;
 type Decks = Vec<Vec<Point>>;
 type Archive = (u8, WorldKey, Pads, Decks, Town);
-// Version 3 shares the surveyed centre and axes of a building with its
-// lease. All other contacts, including bridges, stay literal and ordered.
-const FORMAT: u8 = 3;
+// The original low bit shares a building's centre and axes with its
+// lease. Bit 1 now supplies an underside, in a sparse set of byte planes.
+// Earlier packages must be resurveyed before flying under their spans.
+const FORMAT: u8 = 4;
 const MAX_BYTES: usize = 192 * 1024 * 1024;
 
 // Group byte planes for gzip, with no quantisation of collision data.
@@ -70,14 +71,18 @@ impl Site {
         out[..4].copy_from_slice(&(start as u32).to_le_bytes());
         let mut frames = self.town.capital.lease_frames().peekable();
         let mut literal = Vec::new();
+        let mut undersides = Vec::new();
         out.extend((rows.len() as u32).to_le_bytes());
-        for &(r, _) in rows {
+        for &(r, _, bottom) in rows {
             let frame = [r.x, r.z, r.c, r.s];
             // Preserve even signed zero. A mismatch simply costs a literal.
             let shared = frames
                 .next_if(|f| f.map(f64::to_bits) == frame.map(f64::to_bits))
                 .is_some();
-            out.push(u8::from(shared));
+            out.push(u8::from(shared) | (u8::from(bottom.is_finite()) << 1));
+            if bottom.is_finite() {
+                undersides.push([bottom]);
+            }
             if !shared {
                 literal.push(frame);
             }
@@ -85,8 +90,9 @@ impl Site {
         write_planes(
             &mut out,
             rows.len(),
-            rows.iter().map(|(r, y)| [r.u, r.v, *y]),
+            rows.iter().map(|(r, y, _)| [r.u, r.v, *y]),
         );
+        write_planes(&mut out, undersides.len(), undersides.into_iter());
         write_planes(&mut out, literal.len(), literal.into_iter());
         Ok(out)
     }
@@ -105,10 +111,10 @@ pub(super) struct Contacts {
 }
 
 impl Contacts {
-    fn new(records: &[(Rect, f64)]) -> Option<Self> {
+    fn new(records: &[(Rect, f64, f64)]) -> Option<Self> {
         let ((mut left, mut top), (mut right, mut bottom)) = records.first()?.0.bounds();
         let mut entries = 0_u64;
-        for &(r, _) in records {
+        for &(r, ..) in records {
             let ((a, b), (x, z)) = r.bounds();
             left = left.min(a);
             top = top.min(b);
@@ -125,7 +131,7 @@ impl Contacts {
         }
         let mut starts = vec![0u32; width * height + 1];
         let cell = |(x, z): Key| (x - left) as usize * height + (z - top) as usize;
-        for &(r, _) in records {
+        for &(r, ..) in records {
             for p in r.cells() {
                 starts[cell(p)] += 1;
             }
@@ -137,7 +143,7 @@ impl Contacts {
             *end = count;
         }
         let mut rows = vec![0; count as usize];
-        for (i, &(r, _)) in records.iter().enumerate().rev() {
+        for (i, &(r, ..)) in records.iter().enumerate().rev() {
             for p in r.cells() {
                 let start = &mut starts[cell(p)];
                 *start -= 1;
@@ -192,7 +198,10 @@ fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
         return Err(bad());
     }
     let (tags, data) = data.split_at_checked(count).ok_or_else(bad)?;
-    let (sizes, direct) = data.split_at_checked(count * 3 * 8).ok_or_else(bad)?;
+    let (sizes, data) = data.split_at_checked(count * 3 * 8).ok_or_else(bad)?;
+    let raised = tags.iter().filter(|&&t| t & 2 != 0).count();
+    let (bottoms, direct) = data.split_at_checked(raised * 8).ok_or_else(bad)?;
+    let mut floors = planes::<1>(bottoms);
     if !direct.len().is_multiple_of(4 * 8) {
         return Err(bad());
     }
@@ -201,7 +210,7 @@ fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
     town.decks = decks;
     town.bins.records.reserve(count);
     for (&tag, [u, v, h]) in tags.iter().zip(planes::<3>(sizes)) {
-        let [x, z, c, s] = match tag {
+        let [x, z, c, s] = match tag & !2 {
             0 => literal.next(),
             1 => frames.next(),
             _ => None,
@@ -215,8 +224,19 @@ fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
         {
             return Err(bad());
         }
+        let bottom = if tag & 2 != 0 {
+            let [y] = floors.next().ok_or_else(bad)?;
+            if !y.is_finite() || y > h {
+                return Err(bad());
+            }
+            y
+        } else {
+            f64::NEG_INFINITY
+        };
         town.highest = town.highest.max(h);
-        town.bins.records.push((Rect { x, z, u, v, c, s }, h));
+        town.bins
+            .records
+            .push((Rect { x, z, u, v, c, s }, h, bottom));
     }
     if literal.next().is_some() {
         return Err(bad());
@@ -291,6 +311,39 @@ mod tests {
     }
 
     #[test]
+    fn packed_overpasses_preserve_the_gap_and_obstacles_below_it() {
+        let (key, mut original) = example();
+        let span = Rect::flat(0., 100., 412., 15.);
+        original.town.span(span, 80., 96.);
+        original.town.span(span, 122.5, 131.);
+        original.town.add(Rect::flat(0., 100., 10., 10.), 12.);
+        original.town.span(Rect::flat(81., 100., 2., 2.), -3., 80.);
+        let bytes = original.package(key).unwrap();
+        let loaded = read_chart(&bytes, key).unwrap().town;
+        for t in [&original.town, &loaded] {
+            assert_eq!(t.roof(0., 100., 0., 0.), 131.);
+            assert_eq!(t.roof_below(0., 100., 0., 0., 79.999), 12.);
+            assert_eq!(t.roof_below(0., 100., 0., 0., 80.), 96.);
+            assert_eq!(t.roof_below(0., 100., 0., 0., 122.49), 96.);
+            assert_eq!(t.roof_below(0., 100., 0., 0., 122.5), 131.);
+            assert_eq!(t.roof_below(0., 100., 78.99, 0., 40.), 12.);
+            assert_eq!(t.roof_below(0., 100., 79., 0., 40.), 80.);
+            assert_eq!(t.roof_below(81., 100., 0., 0., -3.), 80.);
+        }
+        let start = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        let count = original.town.bins.records.len();
+        let floors = start + 4 + count * 25;
+        for invalid in [f64::NAN, f64::INFINITY, 97.] {
+            let mut broken = bytes.clone();
+            for (i, b) in invalid.to_le_bytes().into_iter().enumerate() {
+                broken[floors + 3 * i] = b;
+            }
+            assert!(read_chart(&broken, key).is_err());
+        }
+        assert!(read_chart(&bytes[..floors + 23], key).is_err());
+    }
+
+    #[test]
     fn city_round_trip_keeps_pads_decks_record_order_and_contact_heights() {
         let (key, original) = example();
         let payload = original.package(key).unwrap();
@@ -350,7 +403,9 @@ mod tests {
         let start = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
         assert_eq!(&bytes[start + 4..start + 10], &[0, 0, 0, 1, 0, 1]);
         let loaded = read_chart(&bytes, key).unwrap().town;
-        let bits = |&(r, y): &(Rect, f64)| [r.x, r.z, r.c, r.s, r.u, r.v, y].map(f64::to_bits);
+        let bits = |&(r, y, bottom): &(Rect, f64, f64)| {
+            [r.x, r.z, r.c, r.s, r.u, r.v, y, bottom].map(f64::to_bits)
+        };
         assert!(
             original
                 .town

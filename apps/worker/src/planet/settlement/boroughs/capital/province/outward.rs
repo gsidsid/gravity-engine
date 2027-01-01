@@ -287,15 +287,55 @@ pub(in super::super) fn survey(town: &mut Town, land: &mut Land<'_>) -> Result<(
                 profile[j][2] = 0;
             } else {
                 last = j;
-                town.add(strip(j as f64, 12., radius), profile[j][0] as f64);
+                let [h, foot, _] = profile[j];
+                let top = h as f64 - if mode == 2 { 17.773 } else { 0. };
+                town.span(strip(j as f64, 12., radius), (foot as f64).min(top), top);
             }
         }
-        for (k, h) in [(0, profile[0][0]), (n, profile[n][0])] {
-            town.add(strip(k as f64, 21., 23.), h as f64 + head);
+        for (k, foot) in [(0, a[4]), (n, b[4])] {
+            town.span(
+                strip(k as f64, 21., if mode == 3 { 13. } else { 23. }),
+                foot,
+                profile[k][0] as f64 + head,
+            );
         }
         for j in 0..n {
-            let top = profile[j][0].max(profile[j + 1][0]);
-            town.add(strip(j as f64 + 0.5, pitch * 0.5, radius), top as f64 + 3.);
+            let first = profile[j][0] as f64;
+            let rise = profile[j + 1][0] as f64 - first;
+            let cut = if j == 0 { 21. } else { 0. };
+            let len = pitch - cut - if j + 1 == n { 21. } else { 0. };
+            // On the two-level viaduct the air between the two decks
+            // is barely seven metres high. Keep its slope error small.
+            let count = (rise.abs() / if mode == 2 { 0.78 } else { 2. })
+                .ceil()
+                .max(1.) as usize;
+            for k in 0..count {
+                let step = len / count as f64;
+                let offset = cut + k as f64 * step;
+                let r = strip(j as f64 + (offset + step * 0.5) / pitch, step * 0.5, radius);
+                let y = first + offset * rise / pitch;
+                let end = y + step * rise / pitch;
+                let (bottom, top) = (y.min(end), y.max(end) + 2.4);
+                if mode == 2 {
+                    // citykit/mobility/r2Survey.ts, including both outer walls.
+                    const BACK: f64 = 13.612;
+                    for side in [-1., 1.] {
+                        town.span(
+                            Rect {
+                                v: (radius - BACK) * 0.5,
+                                ..r.shift(0., side * (radius + BACK) * 0.5)
+                            },
+                            bottom - 18.,
+                            top,
+                        );
+                    }
+                    let core = Rect { v: BACK, ..r };
+                    town.span(core, bottom - 18., top - 2.4 - 14.);
+                    town.span(core, bottom - 6.96, top);
+                } else {
+                    town.span(r, bottom - if mode == 3 { 6. } else { 8. }, top);
+                }
+            }
         }
         town.capital.trunks[i].4 = profile;
     }

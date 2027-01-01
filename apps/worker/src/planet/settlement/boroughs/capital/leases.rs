@@ -289,5 +289,9 @@ fn seat(t: &mut Town, fit: SiteFit, model: StockPlan, x: i32, z: i32, face: i32)
         (lot.u, lot.v) = (lot.v, lot.u)
     }
     let roof = fit.level + h as f64 + if raised { 22. } else { 0. };
-    t.add(lot, roof);
+    if fit.suspended {
+        t.span(lot, fit.level, roof);
+    } else {
+        t.add(lot, roof);
+    }
 }

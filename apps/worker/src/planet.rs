@@ -642,7 +642,15 @@ impl World {
         }
         self.facilities.roof(x, z, span, span) < low
     }
+    /// Survey the whole column for a safe vertical approach. The caller
+    /// supplies a radial direction, which can lie far below a viable pad.
     pub fn support(&self, r: Vec3, seconds: f64) -> Result<Ground, String> {
+        self.support_for(r, seconds, f64::INFINITY)
+    }
+
+    /// Include an overhead span only once the top of the actual hull
+    /// reaches its underside. Height and crown are both radial metres.
+    pub fn support_for(&self, r: Vec3, seconds: f64, crown: f64) -> Result<Ground, String> {
         let d = self.planet.definition();
         let rot = d.spin_rad_s * seconds;
         let body = rotate(r, -rot);
@@ -657,11 +665,15 @@ impl World {
             if r.norm() < d.radius_m + d.relief_m + 25. {
                 return Err("exit from active landing patch below safe handoff altitude".into());
             }
+            // A distant survey sees mean water level, not the seabed.
+            // Only the close chart needs the phase and slope of each wave.
+            let ground = self.planet.surface(body.normalize())?.height_m;
+            let water = self.key.sea_level_m().filter(|&level| level > ground);
             return Ok(Ground {
-                height: self.planet.surface(body.normalize())?.height_m,
+                height: water.unwrap_or(ground),
                 normal: r.normalize(),
                 offset,
-                water: false,
+                water: water.is_some(),
                 obstruction: false,
                 speed: 0.,
             });
@@ -681,7 +693,9 @@ impl World {
             // Solid service structures have vertical sides. Classify them
             // separately so a slow collision cannot become a safe landing.
             if self.key.port {
-                let roof = self.facilities.roof(east, south, 0., 0.);
+                let roof =
+                    self.facilities
+                        .roof_below(east, south, 0., 0., r.norm() - d.radius_m + crown);
                 if roof > g.height {
                     g.height = roof;
                     g.obstruction = !self.facilities.deck_surface(east, south, roof);
@@ -709,8 +723,9 @@ impl World {
         velocity: Vec3,
         seconds: f64,
         level: WeatherLevel,
+        crown: f64,
     ) -> Result<Sensors, String> {
-        let g = self.support(r, seconds)?;
+        let g = self.support_for(r, seconds, crown)?;
         let (air, weather) = level.observe(self, r, (seconds * 1e6).round() as i64)?;
         let deck =
             Vec3::z().cross(&r) * self.planet.definition().spin_rad_s + r.normalize() * g.speed;
@@ -2054,7 +2069,7 @@ mod tests {
                 h.offset
             );
             let [p, q] = [&a, &b].map(|w| {
-                w.sensors(at, Vec3::zeros(), time, WeatherLevel::default())
+                w.sensors(at, Vec3::zeros(), time, WeatherLevel::default(), 0.)
                     .unwrap()
             });
             assert_eq!(p.relative_air_m_s, q.relative_air_m_s);
@@ -2082,6 +2097,24 @@ mod tests {
             // Under a sea the bed may be level, on dry land it never is.
             assert_eq!(floors > 0, sea, "{theme} has {floors}");
             assert_eq!(w.key.sea_level_m().is_some(), sea);
+        }
+    }
+
+    #[test]
+    fn distant_survey_sees_water_above_the_seabed() {
+        let key = json!({"theme":"meadow","seed":2026,"port":false,
+            "globe":true,"place":[-10_588_300,-99_859_700]});
+        let world = read(&key.to_string()).unwrap();
+        let radius = world.planet.definition().radius_m;
+        for (east, wet) in [(30_000., false), (300_000., true)] {
+            let up = world.on_planet(Vec3::new(radius, east, 0.)).normalize();
+            let bed = world.planet.surface(up).unwrap().height_m;
+            let survey = world.support(up * (radius + 52_500.), 0.).unwrap();
+            assert_eq!(bed < SEA_M, wet);
+            assert_eq!(survey.water, wet);
+            assert!((survey.height - bed.max(SEA_M)).abs() < 1e-6);
+            // The distant estimate must never stand in for contact geometry.
+            assert!(world.support(up * (radius + 500.), 0.).is_err());
         }
     }
 
@@ -2158,7 +2191,7 @@ mod tests {
             let out: Value = serde_json::from_str(&outlook(&ask.to_string()).unwrap()).unwrap();
             let storms = out["storms"].as_array().unwrap();
             let here = w
-                .sensors(at, Vec3::zeros(), time_s, WeatherLevel::default())
+                .sensors(at, Vec3::zeros(), time_s, WeatherLevel::default(), 0.)
                 .unwrap()
                 .weather;
             // A storm at this point is in the list and covers the point.

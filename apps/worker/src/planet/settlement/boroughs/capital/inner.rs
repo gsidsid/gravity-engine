@@ -119,7 +119,6 @@ struct Plot {
     high: f64,
     program: usize,
     seed: u32,
-    suspended: bool,
     main: bool,
     monument: Option<usize>,
 }
@@ -345,12 +344,12 @@ impl Works<'_, '_> {
                 lot: q,
                 level,
                 depth: level - bottom,
+                suspended,
             },
             min: bottom,
             high: hi,
             program: purpose,
             seed: dice.word(),
-            suspended,
             main: depth == 0,
             monument: None,
         });
@@ -865,6 +864,44 @@ impl View {
     }
 }
 
+// The upper street hangs from its own slab. Its buildings share the
+// slab datum, never the ground below the street. Reuse the dimensions
+// of the occupied vaults, plinths and narrow cores in urban/soffit.ts
+// and urban/undercroft/survey.ts.
+const SOFFIT: f64 = 36.55;
+fn bearings(t: &mut Town, plots: &[Plot]) {
+    let mut bottom = vec![0.; t.capital.bearings.len()];
+    let seat = |tower: [i32; 3], turn: i32, u: f64, v: f64| {
+        let [id, x, z] = tower;
+        let plot = plots[id as usize].fit;
+        let (u, v) = if turn % 2 == 0 { (u, v) } else { (v, u) };
+        (
+            Rect {
+                u,
+                v,
+                ..plot.lot.shift(x as f64, z as f64)
+            },
+            plot.level - SOFFIT,
+        )
+    };
+    for (id, tower) in t.capital.bearings.iter().copied().enumerate() {
+        let (r, y) = seat(tower, 0, 11., 11.);
+        bottom[id] = y;
+        t.bins.add(r, y);
+    }
+    for &[id, tiers, _, turn] in &t.capital.vaults {
+        let i = id as usize;
+        let (r, y) = seat(t.capital.bearings[i], turn, 42., 29.);
+        bottom[i] = y - 64. * tiers as f64;
+        t.bins.span(r, bottom[i], y);
+    }
+    for &[id, _, turn, cm] in &t.capital.plinths {
+        let i = id as usize;
+        let (r, _) = seat(t.capital.bearings[i], turn, 31., 23.);
+        t.bins.span(r, bottom[i] - cm as f64 * 0.01, bottom[i]);
+    }
+}
+
 fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
     let q = p.fit.lot;
     let start = t.capital.houses.len();
@@ -1137,13 +1174,17 @@ fn let_plot(t: &mut Town, p: Plot, plan: &Plan, lib: &Library) {
             }
         }
     }
-    t.add(q, p.fit.level);
+    if p.fit.suspended {
+        t.span(q, p.fit.level - SOFFIT, p.fit.level);
+    } else {
+        t.add(q, p.fit.level);
+    }
     let use_code = if p.monument.is_some() {
         12
     } else {
         4 + p.program
     };
-    let mask = if p.suspended { 1 } else { 0 } + if p.main { 2 } else { 0 };
+    let mask = if p.fit.suspended { 1 } else { 0 } + if p.main { 2 } else { 0 };
     t.capital.wards.push([
         q.x,
         q.z,
@@ -1247,7 +1288,11 @@ pub(super) fn link(plots: &[Option<SiteFit>], t: &mut Town, sky: &Grid) {
         };
         junctions.add(rect, 1.);
         t.capital.walks.push([x, y, z, a, h, b, u, kind as f64]);
-        t.add(rect, y.max(h) + if kind == 0 { 1.4 } else { 6.4 });
+        t.span(
+            rect,
+            y.min(h) - 4.,
+            y.max(h) + if kind == 0 { 1.4 } else { 6.4 },
+        );
         open[i][d] = false;
         open[j][e] = false;
     }
@@ -1306,6 +1351,7 @@ pub(super) fn build(
         .map(|p| p.monument.is_none().then_some(p.fit))
         .collect();
     link(&fronts, t, &permit);
+    bearings(t, &plots);
     for p in plots {
         grid.add(p.fit.lot.expanded(2.), 1.);
         let_plot(t, p, plan, lib);
@@ -1321,7 +1367,7 @@ fn occupy(plots: &[Plot], towers: &mut [[i32; 3]], site: &Site, street: &Grid) -
     let mut leases = Vec::new();
     let mut start = 0;
     for (index, plot) in plots.iter().enumerate() {
-        if !plot.suspended {
+        if !plot.fit.suspended {
             continue;
         }
         let mut end = start;
@@ -1339,7 +1385,7 @@ fn occupy(plots: &[Plot], towers: &mut [[i32; 3]], site: &Site, street: &Grid) -
             _ => 1,
         };
         let mut dice = Stream(plot.seed ^ 0xbb3e1981);
-        let ceiling = plot.fit.level - 36.55;
+        let ceiling = plot.fit.level - SOFFIT;
         for i in start..end {
             let [_, a, b] = towers[i];
             let side = if a.abs() * 2 > q.u as i32 && b.abs() * 2 < q.v as i32 {
@@ -1430,7 +1476,7 @@ fn ground_floors(
     let mut bases = Vec::new();
     let mut start = 0;
     for (index, plot) in plots.iter().enumerate() {
-        if !plot.suspended {
+        if !plot.fit.suspended {
             continue;
         }
         let mut end = start;
@@ -1460,7 +1506,7 @@ fn ground_floors(
                     },
                 )
             });
-            let ceiling = plot.fit.level - 36.55 - f64::from(64 * tiers);
+            let ceiling = plot.fit.level - SOFFIT - f64::from(64 * tiers);
             for turn in [rot, (rot + 1) % 4] {
                 if turn != rot && tiers > 0 {
                     break;

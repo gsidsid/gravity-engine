@@ -356,7 +356,7 @@ impl Descent<'_> {
     /// Contact height above the sphere and the outward normal under a point.
     fn surface(&self, r: Vec3, elapsed: f64) -> Result<(f64, Vec3), String> {
         if let Some(world) = &self.world {
-            let g = world.support(r, self.epoch + elapsed)?;
+            let g = world.support_for(r, self.epoch + elapsed, self.kit.height(-r))?;
             return Ok((g.height + self.kit.height(r), g.normal));
         }
         let (height, normal) = match &self.site {
@@ -411,7 +411,9 @@ impl Descent<'_> {
                 && self
                     .world
                     .as_ref()
-                    .map(|world| world.support(body.r_m, self.epoch))
+                    .map(|world| {
+                        world.support_for(body.r_m, self.epoch, self.kit.height(-body.r_m))
+                    })
                     .transpose()?
                     .is_some_and(|g| g.obstruction))
         {
@@ -782,7 +784,13 @@ impl Descent<'_> {
         let wall = if ground {
             self.world
                 .as_ref()
-                .map(|w| w.support(s.body.r_m, self.epoch + s.elapsed))
+                .map(|w| {
+                    w.support_for(
+                        s.body.r_m,
+                        self.epoch + s.elapsed,
+                        self.kit.height(-s.body.r_m),
+                    )
+                })
                 .transpose()?
                 .is_some_and(|g| g.obstruction)
         } else {
@@ -813,6 +821,7 @@ impl Descent<'_> {
                     s.body.v_m_s,
                     self.epoch + s.elapsed,
                     self.weather,
+                    self.kit.height(-s.body.r_m),
                 )
             })
             .transpose()?;

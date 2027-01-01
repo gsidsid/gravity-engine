@@ -99,7 +99,9 @@ export function districtPixels(archive: Buffer, streets: Buffer) {
   const end = bytes.readUInt32LE(0)
   if(end<4||end>bytes.length)throw Error('Missing city header')
   const [format,,,,town] = JSON.parse(bytes.toString('utf8',4,end))
-  if(format!==3||!town?.capital?.wards?.length)throw Error('Unsupported city survey')
+  // The overview uses only the common JSON header. V4 adds undersides
+  // to the worker's binary contact records after this header.
+  if((format!==3&&format!==4)||!town?.capital?.wards?.length)throw Error('Unsupported city survey')
   return footprint(town,unpackRoads(gunzipSync(streets)))
 }
 

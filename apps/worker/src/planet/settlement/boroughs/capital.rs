@@ -179,6 +179,7 @@ struct SiteFit {
     lot: Rect,
     level: f64,
     depth: f64,
+    suspended: bool,
 }
 
 fn grade(r: Rect, land: &mut Land<'_>, cut: f64, margin: f64) -> Result<Option<SiteFit>, String> {
@@ -215,6 +216,7 @@ fn grade(r: Rect, land: &mut Land<'_>, cut: f64, margin: f64) -> Result<Option<S
         lot: r,
         level,
         depth: trim(level - low + 31.),
+        suspended: false,
     }))
 }
 
@@ -310,7 +312,7 @@ fn piers(plan: &Plan, t: &mut Town, grid: &mut Grid, land: &mut Land<'_>) -> Res
             if i > 0 {
                 let [a, b] = q.point(-268.5, -102.);
                 let previous: &[f64; 9] = fronts.last().unwrap();
-                t.add(
+                t.span(
                     Rect {
                         x: a,
                         z: b,
@@ -318,6 +320,7 @@ fn piers(plan: &Plan, t: &mut Town, grid: &mut Grid, land: &mut Land<'_>) -> Res
                         v: 15.9,
                         ..q
                     },
+                    deck.min(previous[2]) + 34.,
                     deck.max(previous[2]) + 58.28,
                 );
             }
@@ -409,7 +412,7 @@ pub(super) fn build(
     // The small apron banks and dug-in landing pits need clear sky.
     // Allocate them after the main port has claimed its air rights.
     let airspace = gate::approaches(key.theme)?;
-    for &(area, _) in &airspace.records {
+    for &(area, ..) in &airspace.records {
         grid.add(area, 1.);
     }
     super::basins::excavate(site, key, land, street, grid)?;

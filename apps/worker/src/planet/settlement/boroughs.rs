@@ -153,7 +153,9 @@ impl Rect {
 struct Grid {
     ready: Option<package::Contacts>,
     cells: HashMap<Key, Vec<usize>>,
-    records: Vec<(Rect, f64)>,
+    // Rect, roof, underside in radial metres. Grounded plots have no
+    // lower cutoff. A deck, bridge or truss occupies a finite interval.
+    records: Vec<(Rect, f64, f64)>,
 }
 impl Grid {
     fn indices(&self, cell: Key) -> Option<&[usize]> {
@@ -166,13 +168,17 @@ impl Grid {
     fn scatter(&mut self) {
         self.ready = None;
         self.cells.clear();
-        for (i, &(r, _)) in self.records.iter().enumerate() {
+        for (i, &(r, ..)) in self.records.iter().enumerate() {
             for k in r.cells() {
                 self.cells.entry(k).or_default().push(i);
             }
         }
     }
     fn add(&mut self, r: Rect, h: f64) {
+        self.span(r, f64::NEG_INFINITY, h);
+    }
+    fn span(&mut self, r: Rect, floor: f64, h: f64) {
+        debug_assert!(floor <= h);
         if self.ready.is_some() {
             self.scatter();
         }
@@ -180,12 +186,15 @@ impl Grid {
         for k in r.cells() {
             self.cells.entry(k).or_default().push(i);
         }
-        self.records.push((r, h));
+        self.records.push((r, h, floor));
     }
     fn top(&self, r: Rect) -> f64 {
+        self.top_below(r, f64::INFINITY)
+    }
+    fn top_below(&self, r: Rect, crown: f64) -> f64 {
         let mut highest = f64::NEG_INFINITY;
-        let mut test = |&(q, h): &(Rect, f64)| {
-            if h > highest && r.intersects(q) {
+        let mut test = |&(q, h, bottom): &(Rect, f64, f64)| {
+            if h > highest && bottom <= crown && r.intersects(q) {
                 highest = h
             }
         };
@@ -215,8 +224,12 @@ impl Town {
     pub(super) fn peak(&self) -> f64 {
         self.highest
     }
+    #[cfg(test)]
     pub(super) fn roof(&self, x: f64, z: f64, dx: f64, dz: f64) -> f64 {
-        let mut h = self.bins.top(Rect::flat(x, z, dx, dz));
+        self.roof_below(x, z, dx, dz, f64::INFINITY)
+    }
+    pub(super) fn roof_below(&self, x: f64, z: f64, dx: f64, dz: f64, crown: f64) -> f64 {
+        let mut h = self.bins.top_below(Rect::flat(x, z, dx, dz), crown);
         for (&[a, b, y, ..], edges) in self.landings.iter().zip(&self.decks) {
             if h >= y || (a - x).abs() > dx + 95. || (b - z).abs() > dz + 95. {
                 continue;
@@ -251,6 +264,10 @@ impl Town {
     fn add(&mut self, r: Rect, h: f64) {
         self.highest = self.highest.max(h);
         self.bins.add(r, h);
+    }
+    fn span(&mut self, r: Rect, floor: f64, roof: f64) {
+        self.highest = self.highest.max(roof);
+        self.bins.span(r, floor, roof);
     }
 }
 
