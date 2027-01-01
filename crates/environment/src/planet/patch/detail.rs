@@ -142,6 +142,11 @@ impl Relief<'_> {
         }
     }
     pub fn contact(self, point: Vec3) -> Result<Contact, String> {
+        self.contact_with_pool(point).map(|(contact, _, _)| contact)
+    }
+    /// Contact, signed depth of standing water in metres and surface
+    /// temperature in kelvin, interpolated on the same triangle.
+    pub fn contact_with_pool(self, point: Vec3) -> Result<(Contact, f64, f64), String> {
         let [x, z] = self
             .patch
             .offset(point)

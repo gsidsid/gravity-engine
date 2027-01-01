@@ -19,6 +19,13 @@ pub(super) struct Command {
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+struct Bed {
+    impact_m_s: f64,
+    wheels: bool,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Contact {
     speed_m_s: f64,
     side_m_s: f64,
@@ -32,6 +39,10 @@ pub(super) struct Contact {
     bank_rad: f64,
     pub settled: bool,
     pub capsized: bool,
+    /// The hull or the trucks have grounded in shallow water. As for
+    /// the first slap on a wave, only the first piece delivers damage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bed: Option<Bed>,
 }
 
 impl Contact {
@@ -44,6 +55,9 @@ impl Contact {
             && (0. ..=15.).contains(&self.draft_m)
             && self.pitch_rad.abs() <= std::f64::consts::FRAC_PI_2
             && self.bank_rad.abs() <= std::f64::consts::PI
+            && self
+                .bed
+                .is_none_or(|b| (0. ..=64000.).contains(&b.impact_m_s))
             && !(self.settled && self.capsized)
     }
 }
@@ -140,6 +154,7 @@ impl Keel {
             bank_rad: self.bank,
             settled: false,
             capsized,
+            bed: None,
         }
     }
 
@@ -189,6 +204,36 @@ impl Descent<'_> {
         }
     }
 
+    /// A narrow creek can run between wheels standing on dry banks.
+    /// Measure how far each support may descend below the free surface,
+    /// allowing for its height above the lowest point of the pitched hull.
+    fn bed_depth(
+        &self,
+        world: &World,
+        s: Snapshot,
+        water: &Ground,
+        mut depth: f64,
+        gear: f64,
+    ) -> Result<f64, String> {
+        let position = s.body.r_m;
+        let up = position.normalize();
+        let right = self.nose.cross(&self.kit.normal);
+        let support = self.kit.height(position);
+        let foot = (2.65 + 1.45 * gear) * self.kit.normal.dot(&up);
+        for [x, z] in super::rollout::TRUCKS {
+            let arm = self.nose * x + right * z;
+            let at = position + arm;
+            let g = world.support_for(at, self.epoch + s.elapsed, self.kit.height(-at))?;
+            let bed = g.height - g.pool_m.unwrap_or(0.);
+            let clearance = (support - foot + arm.dot(&up)).max(0.);
+            depth = depth.min(water.height - bed + clearance);
+            if depth <= 0. {
+                return Ok(0.);
+            }
+        }
+        Ok(depth)
+    }
+
     pub(super) fn ditch(&self, q: &Input, s: &mut Snapshot) -> Result<Option<Contact>, String> {
         let (Some(cmd), Some(world)) = (q.ditching, &self.world) else {
             return Ok(None);
@@ -212,7 +257,10 @@ impl Descent<'_> {
         let prior = cmd.prior.filter(|_| s.elapsed == 0.);
         if let Some(saved) = prior {
             if q.step_s == 0. {
-                if (saved.draft_m - hull.draft).abs() > 0.001 {
+                if (saved.draft_m - hull.draft).abs() > 0.001
+                    || saved.bed.is_some() && water.pool_m.is_none()
+                    || water.pool_m.is_some_and(|d| saved.draft_m > d + 0.001)
+                {
                     return Err("inconsistent water contact".into());
                 }
                 return Ok(Some(saved));
@@ -223,6 +271,10 @@ impl Descent<'_> {
             c.impact_m_s = 0.;
             c.sink_m_s = 0.;
             c.capsized = prior.is_some_and(|p| p.capsized);
+            c.bed = prior.and_then(|p| p.bed).map(|b| Bed {
+                impact_m_s: 0.,
+                ..b
+            });
         }
         // Five seconds maximum, plus a split at exhaustion and a possible
         // fractional remainder. No work in the free-flight hot path.
@@ -250,18 +302,63 @@ impl Descent<'_> {
             if !hull.touching {
                 return Ok(None);
             }
+            let trim = Keel::float_depth(s.body.mass_kg);
+            let mut floating = true;
+            let mut bottom = false;
+            if let Some(depth) = water.pool_m {
+                let bed = self.bed_depth(world, *s, &water, depth, gear)?;
+                floating = hull.draft + trim - hull.depth < bed;
+                if hull.draft >= bed - super::SURFACE_EPS {
+                    // Remove only motion into the bed. A powered climb
+                    // can unload the supports and leave the pool.
+                    let velocity = self.relative(s.body);
+                    let vertical = velocity.dot(&hull.up);
+                    let slip = velocity - hull.up * vertical;
+                    let push = (-vertical).max(0.);
+                    let speed = slip.norm();
+                    let wheels = self.kit.ready;
+                    // Use the same impact budget as unpaved ground for
+                    // deployed trucks. A bare keel has less crush travel.
+                    let impact = push.hypot(0.8 * speed);
+                    if c.bed.is_none() {
+                        c.bed = Some(Bed {
+                            impact_m_s: impact,
+                            wheels,
+                        });
+                    }
+                    c.capsized |= impact > if wheels { 11. } else { 8. } || speed > 8.5;
+                    let drag = (0.48 * push / speed.max(1e-9)).min(1.);
+                    s.body.v_m_s += hull.up * push - slip * drag;
+                    s.body.r_m =
+                        hull.up * (self.pull.r + water.height + self.kit.height(hull.up) - bed);
+                    hull = Keel::new(self, *s, &water);
+                    bottom = vertical <= 0.;
+                }
+            }
+            if !bottom && c.bed.is_some_and(|b| b.impact_m_s == 0.) {
+                c.bed = None;
+            }
             c.draft_m = hull.draft.max(0.);
             c.pitch_rad = hull.pitch;
             c.bank_rad = hull.bank;
             c.speed_m_s = hull.forward;
             c.side_m_s = hull.side;
-            if hull.clearance < 0.25 || c.load > 22. {
+            if c.capsized || hull.clearance < 0.25 || c.load > 22. {
                 c.capsized = true;
                 c.draft_m = c.draft_m.min(self.kit.height(hull.up) - 0.25);
                 return Ok(Some(c));
             }
-            let trim = Keel::float_depth(s.body.mass_kg);
-            if (!lit || self.command + self.kit.lift_n == 0.)
+            let idle = !lit || self.command + self.kit.lift_n == 0.;
+            if bottom && idle && hull.forward.hypot(hull.side) < 0.12 {
+                c.settled = true;
+                c.speed_m_s = 0.;
+                c.side_m_s = 0.;
+                s.body.v_m_s = self.pull.turn().cross(&s.body.r_m);
+                return Ok(Some(c));
+            }
+            if !bottom
+                && floating
+                && idle
                 && hull.forward.hypot(hull.side) < 0.18
                 && hull.sink.abs() < 0.35
                 && (hull.depth - trim).abs() < 0.12
@@ -324,6 +421,46 @@ mod tests {
         q["thermal"] = result["thermal"].clone();
         q["ditching"]["prior"] = result["ditching"].clone();
         result
+    }
+
+    #[test]
+    fn estuary_trucks_stop_at_the_bed_and_can_lift_again() {
+        let pull = Pull::GLOBE;
+        let key = json!({"theme":"marsh","seed":2026,"port":false,"globe":true,
+            "place":[52_068_900,-17_662_900]});
+        let world = serde_json::from_value::<crate::planet::WorldKey>(key.clone())
+            .unwrap()
+            .resolve()
+            .unwrap();
+        let up = world.on_planet(Vec3::x());
+        let radius = pull.r + world.support(up * (pull.r + 220.), 0.).unwrap().height + 4.1;
+        let position = up * radius;
+        let pose = Rotation::rotation_between(&Vec3::x(), &up).unwrap()
+            * rotation([-0.5, -0.5, -0.5, 0.5]).unwrap();
+        let nose = pose * Vec3::x();
+        let velocity = pull.turn().cross(&position);
+        let mut q = approach(0., 1., 0., 0., 0., 1.);
+        q["world"] = key;
+        q["nose"] = json!(<[f64; 3]>::from(nose));
+        q["support"]["attitude_xyzw"] = json!(pose.coords.as_slice());
+        q["state"]["position_m"] = json!(<[f64; 3]>::from(position));
+        q["state"]["velocity_m_s"] = json!(<[f64; 3]>::from(velocity - up));
+        let mut fast = q.clone();
+        fast["state"]["velocity_m_s"] = json!(<[f64; 3]>::from(velocity - up + 30. * nose));
+        let dry = step(&mut q, 0.8);
+        assert_eq!(dry["landed"], true, "{dry}");
+        assert_eq!(dry["ditching"]["bed"]["wheels"], true);
+        assert!(
+            dry["ditching"]["draft_m"].as_f64().unwrap()
+                <= dry["environment"]["pool_m"].as_f64().unwrap() + 1e-6
+        );
+        assert_eq!(step(&mut q, 0.)["state"], dry["state"]);
+        q["support"]["ventral"] = json!(1.);
+        let up = step(&mut q, 0.8);
+        assert!(up["ditching"].is_null() && up["vertical_m_s"].as_f64().unwrap() > 2.);
+        let grounded = step(&mut fast, 0.6);
+        assert_eq!(grounded["crashed"], true, "{grounded}");
+        assert!(grounded["ditching"]["bed"]["impact_m_s"].as_f64().unwrap() > 10.);
     }
 
     #[test]

@@ -11,6 +11,7 @@ import { ports } from '../src/sandbox/simulation/home.ts'
 import { flightAddress, launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { runway, runwayStart, validRollout, wheelCommand, wheelPose } from '../src/sandbox/simulation/rollout.ts'
 import { canDepart, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
+import { siteFor } from '../src/sandbox/simulation/worlds.ts'
 
 initSync({module:readFileSync(new URL('../src/pkg/gravity_bg.wasm',import.meta.url))})
 const previous = globalThis.self, replies=[]
@@ -243,13 +244,16 @@ test('hard landings and lateral skids load the actual mounting parts, with lasti
   assert.ok(fatal.air.crashed && !fatal.air.rollout)
 })
 
-const at=(mission,stand)=>request({kind:'reset',setup:{
-  ...preset(mission),vehicle:'kestrel',start:'landed',height:0,shield:0,...stand&&{stand},
+const at=(mission,stand,lot=0)=>request({kind:'reset',setup:{
+  ...preset(mission),...siteFor(mission,lot),vehicle:'kestrel',start:'landed',height:0,shield:0,...stand&&{stand},
 }})
 
 test('ordinary VTOL, a hard drop and a short skid on real pads, raised decks and open ground',async()=>{
-  for(const [mission,stand] of [['dustport','P1'],['dustport','U1'],['forest']]) {
-    const parked=await at(mission,stand)
+  // The primary forest site's centre is a lake. The third wetland
+  // clearing has a broad dry bank with room for a slide in both axes.
+  for(const [mission,stand,lot] of [['dustport','P1'],['dustport','U1'],['marsh',undefined,2]]) {
+    const parked=await at(mission,stand,lot)
+    assert.equal(parked.air.environment.water,false)
     if(stand==='U1')assert.ok(parked.air.on_pad&&parked.air.ground_m>900)
     const soft=await strike(parked,4,0,0)
     assert.ok(soft.air.landed&&!soft.air.rollout&&!soft.hardware.failed)

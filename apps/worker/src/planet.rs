@@ -551,6 +551,8 @@ pub(crate) struct Sensors {
     pub weather: Weather,
     pub offset_m: [f64; 2],
     pub water: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pool_m: Option<f64>,
     pub obstruction: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structure_ceiling_m: Option<f64>,
@@ -566,6 +568,8 @@ pub(crate) struct Ground {
     pub normal: Vec3,
     pub offset: [f64; 2],
     pub water: bool,
+    /// Positive depth from a still inland surface to its bed.
+    pub pool_m: Option<f64>,
     pub obstruction: bool,
     pub speed: f64,
 }
@@ -667,6 +671,39 @@ impl World {
         self.column(r, seconds, crown, true)
     }
 
+    /// Still pools already have their free surface as the mesh height.
+    /// Keep wet grass and thin films load-bearing. The 1.6 metre tidal
+    /// margin belongs to the sea, and frozen pools to the solid ground.
+    fn pool(&self, height: f64, depth: f64, kelvin: f64, site: Option<u32>) -> Option<f64> {
+        (self.key.globe
+            && !self.key.port
+            && site.is_none()
+            && height >= SEA_M + 1.6
+            && depth > 0.04
+            && kelvin > 273.)
+            .then_some(depth.min(1.5))
+    }
+
+    fn distant_ground(
+        &self,
+        normal: Vec3,
+        local: Vec3,
+        offset: [f64; 2],
+    ) -> Result<Ground, String> {
+        let s = self.planet.surface(local)?;
+        let sea = self.key.sea_level_m().filter(|&level| level > s.height_m);
+        let pool_m = self.pool(s.height_m, s.pool_m, s.temperature_k, s.site);
+        Ok(Ground {
+            height: sea.unwrap_or(s.height_m),
+            normal,
+            offset,
+            water: sea.is_some() || pool_m.is_some(),
+            pool_m,
+            obstruction: false,
+            speed: 0.,
+        })
+    }
+
     fn column(
         &self,
         r: Vec3,
@@ -690,29 +727,23 @@ impl World {
             }
             // A distant survey sees mean water level, not the seabed.
             // Only the close chart needs the phase and slope of each wave.
-            let ground = self.planet.surface(body.normalize())?.height_m;
-            let water = self.key.sea_level_m().filter(|&level| level > ground);
-            return Ok(Ground {
-                height: water.unwrap_or(ground),
-                normal: r.normalize(),
-                offset,
-                water: water.is_some(),
-                obstruction: false,
-                speed: 0.,
-            });
+            return self.distant_ground(r.normalize(), body.normalize(), offset);
         }
         let mut g = Ground {
             height: 0.,
             normal: r.normalize(),
             offset,
             water: false,
+            pool_m: None,
             obstruction: false,
             speed: 0.,
         };
         if let Some(land) = &self.land {
-            let hit = land.relief(SPACING_M, RELIEF_M)?.contact(body)?;
+            let (hit, depth, kelvin) = land.relief(SPACING_M, RELIEF_M)?.contact_with_pool(body)?;
             g.height = hit.height_m;
             g.normal = rotate(hit.normal, rot);
+            g.pool_m = self.pool(g.height, depth, kelvin, hit.site);
+            g.water = g.pool_m.is_some();
             // Solid service structures have vertical sides. Classify them
             // separately so a slow collision cannot become a safe landing.
             if self.key.port {
@@ -740,6 +771,7 @@ impl World {
                 g.height = hit.height_m;
                 g.speed = hit.vertical_m_s;
                 g.water = true;
+                g.pool_m = None;
             }
         }
         Ok(g)
@@ -759,6 +791,7 @@ impl World {
         Ok(Sensors {
             weather,
             water: g.water,
+            pool_m: g.pool_m,
             obstruction: g.obstruction,
             structure_ceiling_m: self.key.port.then(|| self.facilities.peak()),
             offset_m: g.offset,
@@ -2005,6 +2038,58 @@ mod tests {
         assert!(own.0 != site_plan(&key).unwrap());
         assert!(lay_roads(&key, &plan[1..]).is_err());
         assert!(lay_roads(&key, &[f64::NAN; roads::Section::NUMBERS]).is_err());
+    }
+
+    #[test]
+    fn estuary_pools_match_the_contact_lattice_and_leave_exposed_banks_dry() {
+        let key = json!({"theme":"marsh","seed":2026,"port":false,"globe":true,
+            "place":[52_068_900,-17_662_900]})
+        .to_string();
+        let world = read(&key).unwrap();
+        let radius = world.planet.definition().radius_m;
+        let up = |x, z: f64| world.on_planet(Vec3::new(radius, x, -z)).normalize();
+        let center = up(0., 0.);
+        let pond = world.support(center * (radius + 200.), 0.).unwrap();
+        assert!(pond.water && !pond.obstruction);
+        assert!((0.50..0.53).contains(&pond.pool_m.unwrap()));
+        assert_eq!(pond.speed, 0.);
+        // If the search has no room to reach dry ground, the suggested
+        // water landing must stay on this creek, far above the ocean.
+        let request = haven::Search {
+            world: world.key,
+            offset_m: [0.; 2],
+            altitude_m: pond.height + 40.,
+            reach_m: 1.,
+        };
+        let mut find = haven::Seek::new(request, haven::Trees::default()).unwrap();
+        let fallback = find.advance(64).unwrap().unwrap();
+        assert!(fallback.water && (fallback.ground_m - pond.height).abs() < 1e-5);
+        let bank = world.support(up(-40., -40.) * (radius + 200.), 0.).unwrap();
+        assert!(!bank.water && bank.pool_m.is_none());
+        assert!(bank.height > pond.height);
+        // Sample the two triangles of a cell across the creek. Contact
+        // and the renderer must interpolate the same signed depths.
+        let seat = seat(&key, 1, 2, 0, 5, [0.; 2]).unwrap();
+        let depth = |x: usize, z: usize| {
+            f64::from(seat[4 * 25 + ((z + 2) * 5 + x + 2) * 27 + 3]) / 127.5 - 0.5
+        };
+        for (x, z, a, b, c) in [
+            (2., 2., depth(0, 0), depth(1, 0), depth(0, 1)),
+            (6., 6., depth(1, 1), depth(1, 0), depth(0, 1)),
+        ] {
+            let expected = 0.5 * a + 0.25 * (b + c);
+            let g = world.support(up(x, z) * (radius + 200.), 0.).unwrap();
+            assert!((g.pool_m.unwrap_or(0.) - expected.max(0.)).abs() < 0.005);
+        }
+        // Neither a tidal flat, site, frozen pool nor wet turf is a pond.
+        for (height, d, k, site) in [
+            (SEA_M + 1., 0.19, 293., None),
+            (100., 0.9, 290., Some(4)),
+            (100., 0.8, 272., None),
+            (100., 0.02, 290., None),
+        ] {
+            assert!(world.pool(height, d, k, site).is_none());
+        }
     }
 
     #[test]

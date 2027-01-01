@@ -204,7 +204,10 @@ export function validSave(data:unknown):data is Save{
  a.airspeed_m_s,a.vertical_m_s,a.horizontal_m_s,a.thrust_n].every(Number.isFinite)||a.thermal.skin_k<=0||
  a.thermal.core_k<=0||a.thermal.coating_kg<0||a.thermal.coating_kg>(s.shield??0)||
  ![a.failed,a.landed,a.crashed].every(v=>typeof v==='boolean')))return false
+ const pool=a?.environment?.pool_m
+ if(pool!==undefined&&(!Number.isFinite(pool)||pool<=0||pool>1.5||!a?.environment?.water||a.environment.obstruction))return false
  if(a?.ditching!==undefined&&(!validDitching(a.ditching)||a.rollout||s.vehicle!=='kestrel'||
+   (pool===undefined?a.ditching.bed!==undefined:a.ditching.draft_m>pool+.001)||
    !a.environment?.water||a.environment.obstruction||a.landed!==a.ditching.settled||a.crashed!==a.ditching.capsized))return false
  if(a?.rollout!==undefined&&(!validRollout(a.rollout)||a.failed||a.landed||a.crashed||
    s.vehicle!=='kestrel'||s.systems?.gear!==1||

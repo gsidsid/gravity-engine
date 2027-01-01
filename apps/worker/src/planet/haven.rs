@@ -104,6 +104,7 @@ pub(super) struct Spot {
     pub height: f64,
     tilt_deg: f64,
     water: bool,
+    pool: bool,
     obstruction: bool,
 }
 
@@ -118,6 +119,7 @@ impl World {
             height: ground.height,
             tilt_deg: ground.normal.angle(&up).to_degrees(),
             water: ground.water,
+            pool: ground.pool_m.is_some(),
             obstruction: ground.obstruction,
         })
     }
@@ -338,7 +340,7 @@ impl Seek {
             return Some(found);
         }
         // The waves move on before the ship arrives, so aim at their mean.
-        let sea = self.world.sea.as_ref();
+        let sea = self.world.sea.as_ref().filter(|_| !below.pool);
         below.water.then_some(Haven {
             offset_m: self.from,
             ground_m: sea.map_or(below.height, |s| s.mean_m),

@@ -9,7 +9,7 @@ import { validDitching } from '../src/sandbox/simulation/ditching.ts'
 import { add, body, cross, scale, spin, unit } from '../src/sandbox/simulation/frames.ts'
 import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { contactPose } from '../src/sandbox/simulation/rollout.ts'
-import { RADIUS, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
+import { RADIUS, canDepart, dryOf, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 
 initSync({module:readFileSync(new URL('../src/pkg/gravity_bg.wasm',import.meta.url))})
 let reply
@@ -34,8 +34,8 @@ const fly=(dt,vertical=0)=>
   request({kind:'pilot',dt,throttle:0,axes:[0,0,0],assist:true,samples:false,instruments:{vertical}})
 const restore=t=>request({kind:'restore',save:saveFrame(t)})
 
-async function approach(heading,{speed=36,sink=1.5,pitch=6,bank=0,gear=0,height=3.8,drift=0,weather=0}={}) {
-  const launch=launchParameters('?start=air&at=0,0,90&heading='+heading+'&time=09:00&weather='+weather,'kestrel')
+async function approach(heading,{speed=36,sink=1.5,pitch=6,bank=0,gear=0,height=3.8,drift=0,weather=0,place='0,0'}={}) {
+  const launch=launchParameters('?start=air&at='+place+',90&heading='+heading+'&time=09:00&weather='+weather,'kestrel')
   assert.equal(launch.problem,undefined)
   const t=await request({kind:'reset',setup:launch.setup})
   assert.ok(t.air.environment.water)
@@ -56,6 +56,7 @@ async function approach(heading,{speed=36,sink=1.5,pitch=6,bank=0,gear=0,height=
 for(const heading of [0,45,90,180,270]) {
   test('open ocean at '+heading+'° slows the planing hull to a wave-relative stop',async()=>{
     const initial=await approach(heading)
+    assert.equal(initial.air.environment.pool_m,undefined)
     const monitor=flightMonitor()
     const hint=monitor.sample(initial)
     assert.ok(hint.some(w=>w.code==='sea'))
@@ -102,6 +103,56 @@ for(const heading of [0,45,90,180,270]) {
   })
 }
 
+const estuary='52.0689,-17.6629'
+
+test('the Estuary creek supports the trucks on its bed and banks and allows powered lift',async()=>{
+  const setup={place:estuary,pitch:0,height:4.12,speed:0,sink:1,gear:1}
+  for(const heading of [0,45]) {
+    const start=await approach(heading,setup)
+    const depth=start.air.environment.pool_m
+    assert.ok(depth>.5 && depth<.53 && start.air.ground_m>140)
+    assert.equal(start.air.environment.wave_speed_m_s,0)
+    const t=await fly(.3), contact=t.air.ditching
+    assert.ok(t.air.landed&&contact.settled&&contact.bed.wheels&&!t.hardware.failed)
+    assert.ok(contact.draft_m>=0&&contact.draft_m<=depth)
+    // One heading spans the creek banks. Turning the trucks into the
+    // channel permits them to sink a little further.
+    if(heading===0)assert.ok(contact.draft_m<.02)
+    else assert.ok(contact.draft_m>.1)
+    assert.ok(Math.abs(t.craft.altitude_m-t.air.ground_m-t.air.support_m)<.001)
+    assert.ok(t.air.environment.speed_m_s<1e-5)
+    assert.ok(!t.hardware.parts?.some(p=>p.damage>0))
+    const bad=structuredClone(saveFrame(t))
+    bad.air.ditching={...contact,draft_m:depth+.1}
+    assert.equal(validSave(bad),false)
+    bad.air.ditching=contact
+    delete bad.air.environment.pool_m
+    assert.equal(validSave(bad),false)
+    const saved=await restore(t)
+    assert.deepEqual(saved.air.ditching,contact)
+    assert.deepEqual(saved.craft.state,t.craft.state)
+    const lifted=await fly(.8,1)
+    assert.ok(!lifted.air.landed&&!lifted.air.ditching&&lifted.air.vertical_m_s>1)
+    assert.ok(lifted.craft.state.fuel_kg<t.craft.state.fuel_kg)
+  }
+  await approach(0,{...setup,sink:6})
+  const heavy=await fly(.3)
+  assert.ok(heavy.air.landed && heavy.air.ditching.bed.impact_m_s>5)
+  assert.ok(heavy.hardware.parts[4].damage>0)
+})
+
+test('a fast belly landing grounds in the Estuary and its surviving fragment cannot fly',async()=>{
+  await approach(0,{place:estuary,pitch:0,height:2.67,speed:30,sink:1})
+  const hit=await fly(.3)
+  assert.ok(hit.air.crashed&&hit.hardware.failed&&hit.air.ditching.bed.impact_m_s>15)
+  assert.equal(hit.air.ditching.bed.wheels,false)
+  assert.ok(dryOf(hit.setup,hit.hardware)<100)
+  const replay=await restore(hit)
+  assert.ok(replay.hardware.failed&&replay.air.crashed&&!canDepart(replay))
+  assert.deepEqual(replay.craft.state,hit.craft.state)
+  assert.deepEqual((await fly(.8,1)).craft.state,hit.craft.state)
+})
+
 test('water requires stowed gear, a shallow descent, wings level and little slip',async()=>{
   for(const [input,warning] of [
     [{speed:60},'seaSpeed'], [{sink:10},'seaSink'], [{bank:12,height:6},'seaWings'],
@@ -125,7 +176,8 @@ test('a gear-first high-speed impact capsizes and invalid float checkpoints are 
   const t=await fly(.8)
   assert.ok(t.air.ditching.capsized && t.air.crashed && !t.air.landed)
   assert.ok(t.air.ditching.impact_m_s>15)
-  for(const patch of [{draft_m:-1},{pitch_rad:null},{settled:true},{sink_m_s:Infinity},{extra:1}]){
+  for(const patch of [{draft_m:-1},{pitch_rad:null},{settled:true},{sink_m_s:Infinity},{extra:1},
+    {bed:{impact_m_s:3,wheels:true}}]){
     const save=structuredClone(saveFrame(t))
     Object.assign(save.air.ditching,patch)
     assert.equal(validSave(save),false)

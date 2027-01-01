@@ -466,16 +466,7 @@ impl World {
         }
         let normal = at.normalize();
         let local = rotate(normal, -time * self.planet.definition().spin_rad_s);
-        let floor = self.planet.surface(local)?.height_m;
-        let water = self.key.sea_level_m().filter(|level| *level > floor);
-        Ok(super::Ground {
-            height: water.unwrap_or(floor),
-            normal,
-            offset: [0.; 2],
-            water: water.is_some(),
-            obstruction: false,
-            speed: 0.,
-        })
+        self.distant_ground(normal, local, [0.; 2])
     }
 
     /// Same surveyed volumes and portals as the crewed craft, returning

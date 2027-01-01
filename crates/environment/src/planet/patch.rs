@@ -369,7 +369,9 @@ impl Patch {
             .offset(point)
             .ok_or("point behind terrain chart")?;
         let cell = self.cell(x, z)?;
-        Ok(self.on_triangle([x, z], cell.low, cell.size, cell.corners))
+        Ok(self
+            .on_triangle([x, z], cell.low, cell.size, cell.corners)
+            .0)
     }
     fn on_triangle(
         &self,
@@ -377,7 +379,7 @@ impl Patch {
         [x0, z0]: [f64; 2],
         [dx, dz]: [f64; 2],
         [a, b, c, d]: [Surface; 4],
-    ) -> Contact {
+    ) -> (Contact, f64, f64) {
         let (u, v) = (((x - x0) / dx).clamp(0., 1.), ((z - z0) / dz).clamp(0., 1.));
         let (a, sgn, u, v) = if u + v <= 1. {
             (a, 1., u, v)
@@ -403,10 +405,16 @@ impl Patch {
             - (east - up * (x / r)) * (q * h_x / dx)
             - (south - up * (z / r)) * (q * h_z / dz))
             .normalize();
-        Contact {
-            height_m,
-            normal,
-            site,
-        }
+        (
+            Contact {
+                height_m,
+                normal,
+                site,
+            },
+            a.pool_m + u * (b.pool_m - a.pool_m) + v * (c.pool_m - a.pool_m),
+            a.temperature_k
+                + u * (b.temperature_k - a.temperature_k)
+                + v * (c.temperature_k - a.temperature_k),
+        )
     }
 }

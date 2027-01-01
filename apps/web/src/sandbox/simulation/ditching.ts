@@ -20,12 +20,16 @@ export type Ditching = {
   bank_rad: number
   settled: boolean
   capsized: boolean
+  /** A rigid stop on the bed after entering shallow water. */
+  bed?: { wheels: boolean, impact_m_s: number }
 }
 
 export function validDitching(d: Ditching) {
   const within=(value: number, high: number)=>Number.isFinite(value) && value>=0 && value<=high
   const signed=(value: number, high: number)=>Number.isFinite(value) && Math.abs(value)<=high
-  return !!d && Object.keys(d).length===10 && typeof d.settled==='boolean' &&
+  return !!d && typeof d==='object' && Object.keys(d).length===10+Number('bed' in d) && typeof d.settled==='boolean' &&
+    (d.bed===undefined || !!d.bed && Object.keys(d.bed).length===2 && typeof d.bed.wheels==='boolean' &&
+      within(d.bed.impact_m_s,64000)) &&
     typeof d.capsized==='boolean' && !(d.capsized && d.settled) &&
     signed(d.speed_m_s,32000) && signed(d.side_m_s,32000) &&
     within(d.sink_m_s,32000) && within(d.impact_m_s,64000) &&
