@@ -1,11 +1,11 @@
 import { standDetail } from '../../raysynapse/foliage.wgsl.ts'
 import { forms } from '../view/forms.ts'
-import { compact } from '../visibility/compact.wgsl.ts'
+import { compactDraws } from '../visibility/compact.wgsl.ts'
 import { closedCrown, crownFar, firstReed, pageSize } from './order.ts'
 
 // Only the current lens moves. Roots are the resident RGBA pairs sampled
 // by the crown vertex shader. A page contains up to 256 consecutive IDs.
-// Each stand retains its exact scatter order, even when many overlap.
+// Both layers retain source order within every stand, even at depth ties.
 export const canopySelection = /* wgsl */ `
 struct View {
   eye: vec3f, pixels: f32,
@@ -13,7 +13,7 @@ struct View {
   count: u32, indices: u32, travel: f32, swing: f32,
   pages: array<vec2u>,
 }
-struct Block { bits: u32, start: u32 }
+struct Block { bits: vec2u, start: vec2u }
 @group(0) @binding(0) var<storage, read> view: View;
 @group(0) @binding(1) var records: texture_2d<f32>;
 @group(0) @binding(2) var<storage, read> ranges: array<u32>;
@@ -57,25 +57,37 @@ fn visible(i: u32) -> bool {
   return true;
 }
 
-var<workgroup> mask: array<atomic<u32>,${pageSize / 32}>;
+var<workgroup> mask: array<atomic<u32>,${pageSize / 16}>;
 @compute @workgroup_size(${pageSize})
 fn classify(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
   let page = view.pages[group.x];
   let i = page.x + lane;
-  if (i < page.y && visible(i)) { atomicOr(&mask[lane/32u],1u << (lane & 31u)); }
+  if (i < page.y && visible(i)) {
+    // One immutable bit per plant follows the range bytes. A zero
+    // offset keeps a mixed material on the first command.
+    let kinds = u32(view.edges[1].w);
+    let low = kinds != 0u && (ranges[kinds+i/32u] & (1u << (i & 31u))) != 0u;
+    let slot = 2u*(lane/32u) + u32(low);
+    atomicOr(&mask[slot],1u << (lane & 31u));
+  }
   workgroupBarrier();
-  if (lane < ${pageSize / 32}u) { blocks[group.x*${pageSize / 32}u+lane].bits = atomicLoad(&mask[lane]); }
+  if (lane < ${pageSize / 32}u) {
+    blocks[group.x*${pageSize / 32}u+lane].bits =
+      vec2u(atomicLoad(&mask[2u*lane]),atomicLoad(&mask[2u*lane+1u]));
+  }
 }
 
-${compact}
+${compactDraws(true)}
 
 @compute @workgroup_size(${pageSize})
 fn scatter(@builtin(global_invocation_id) id: vec3u) {
   let block = blocks[id.x/32u];
   let bit = 1u << (id.x & 31u);
-  if ((block.bits & bit) != 0u) {
-    let at = block.start + countOneBits(block.bits & (bit-1u));
-    picks[at] = f32(view.pages[id.x/${pageSize}u].x + id.x%${pageSize}u);
-  }
+  if (((block.bits.x | block.bits.y) & bit) == 0u) { return; }
+  let low = (block.bits.y & bit) != 0u;
+  let start = select(block.start.x, block.start.y + u32(view.edges[2].w), low);
+  let bits = select(block.bits.x, block.bits.y, low);
+  let at = start + countOneBits(bits & (bit-1u));
+  picks[at] = f32(view.pages[id.x/${pageSize}u].x + id.x%${pageSize}u);
 }
 `

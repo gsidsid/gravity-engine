@@ -12,3 +12,10 @@ if (process.argv.includes('--gpu')) test('the native canopy picker follows turns
   assert.deepEqual(counts.slice(5), [counts[0], counts[6], counts[0], counts[6], counts[0]])
   assert.deepEqual(pixel,[255,128,64,255])
 })
+
+if (process.argv.includes('--gpu')) test('tree and understory draws use disjoint stable IDs through snow, zoom and empty views', async()=>{
+  const { counts, pixel } = await withGPU(async () => (await import('/tests/gpu-canopy-browser.mjs')).exercise(window.fixture,true))
+  assert.equal(counts[3],0)
+  assert.ok(counts[2]>counts[0]&&counts[0]>counts[1]&&counts[1]>0)
+  assert.deepEqual(pixel,[255,128,64,255])
+})

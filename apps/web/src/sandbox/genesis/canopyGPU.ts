@@ -39,10 +39,30 @@ export const canopyReady = (engine: WebGPUEngine) => {
   return !current || !!current.stages()
 }
 
-/** Write a stable list into the instanced pick attribute, then draw from the
- * count on the GPU. Only the current view and a few integers per stand page
- * cross the queue. A hidden survey cannot overwrite another survey's list. */
-export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, stands: readonly Bank[]) {
+type Layers = { undergrowth: Mesh; kind: Uint8Array }
+
+// The sort worker takes ownership of the species table immediately after
+// installation. Save a bit per record, including open trees and tall shrubs
+// whose range byte alone does not identify which material they need.
+function rangesFor(spans: Uint8Array, kind?: Uint8Array) {
+  if (!kind || !spans.length) return { bytes: spans, offset: 0, trees: spans.length }
+  if (kind.length !== spans.length) throw Error('Mismatched canopy layers')
+  const offset = Math.ceil(spans.length / 4)
+  const bits = new Uint32Array(offset + Math.ceil(spans.length / 32))
+  const bytes = new Uint8Array(bits.buffer)
+  bytes.set(spans)
+  let trees = 0
+  for (let i = 0; i < kind.length; ++i) {
+    if (kind[i]) ++trees
+    else bits[offset + (i >>> 5)] |= 1 << (i & 31)
+  }
+  return { bytes, offset, trees }
+}
+
+/** Write each stable list into its own part of one instanced pick buffer.
+ * A single scan produces both draw counts without a CPU readback. Only the
+ * current view and a few integers per stand page cross the queue. */
+export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, stands: readonly Bank[], layers?: Layers) {
   const engine = gpu(mesh.getScene().getEngine()), device = engine._device
   const coat = canopyOf(mesh.getScene())
   let current = programs.get(device)
@@ -54,14 +74,16 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
   const words = new Uint32Array(data.buffer), pageTable = words.subarray(header)
   const manager = engine._bufferManager, usage = GPUBufferUsage
   const total = spans.length, indices = mesh.subMeshes[0].indexCount
-  const ranges = manager.createBuffer(total ? spans : 4, usage.STORAGE | usage.COPY_DST, label + ' • ranges')
-  const blocks = manager.createBuffer(Math.max(1, pages) * (pageSize / 32) * 8, usage.STORAGE, label + ' • masks')
-  const args = manager.createBuffer(20, usage.STORAGE | usage.INDIRECT | usage.COPY_SRC, label + ' • draw')
+  const undergrowth = layers?.undergrowth
+  const { bytes, offset, trees } = rangesFor(spans, layers?.kind)
+  // Unused fourth components of the clip planes, in words and records.
+  data[11] = offset
+  data[15] = trees
+  const ranges = manager.createBuffer(total ? bytes : 4, usage.STORAGE | usage.COPY_DST, label + ' • ranges')
+  const blocks = manager.createBuffer(Math.max(1, pages) * (pageSize / 32) * 16, usage.STORAGE, label + ' • masks')
+  const args = manager.createBuffer(40, usage.STORAGE | usage.INDIRECT | usage.COPY_SRC, label + ' • draw')
   const picks = manager.createBuffer(Math.max(1, total) * 4, usage.STORAGE | usage.VERTEX | usage.COPY_SRC, label + ' • picks')
   const listed = new Buffer(engine, picks, true, 1, false, true)
-  mesh.setVerticesBuffer(listed.createVertexBuffer('pick', 0, 1, 1, true))
-  mesh.forcedInstanceCount = Math.min(1, total)
-  mesh.setEnabled(total > 0)
 
   // Each queued view owns its constants until submission. Its compute and
   // indirect draw are in command order and can reuse the same output.
@@ -76,22 +98,33 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
   }
   let serial = -1, count = 0, previous: Eye | undefined, pending: Eye | undefined
   const views: ReturnType<typeof input>[] = []
-  let passId: number | undefined
-  const before = mesh.onBeforeRenderObservable.add(() => {
-    // A covered surface rehearses one triangle, even when a previous
-    // view in the same render pass has already published its full list.
-    const part = mesh.subMeshes[0]
-    // WebGPU initializes the command to zero. Never draw a guessed ID
-    // while compiling, and catch a pose staged before a survey was shown
-    // even when the camera has not ticked again since then.
-    const next = part.indexCount === indices ? engine.currentRenderPassId : undefined
-    if (next !== undefined && pending && program.stages()) picker.update(pending)
-    if (next === undefined) mesh.forcedInstanceCount = 1
-    if (next === passId) return
-    if (passId !== undefined) part.setIndirectDrawBuffer(null, 0, passId)
-    passId = next
-    if (passId !== undefined) part.setIndirectDrawBuffer(args, 0, passId)
-  })
+  function bind(layer: Mesh, first: number, byteOffset: number) {
+    // An empty second list still needs a legal vertex offset for warmup.
+    layer.setVerticesBuffer(listed.createVertexBuffer('pick', first < total ? first : 0, 1, 1, true))
+    layer.forcedInstanceCount = Math.min(1, total)
+    layer.setEnabled(total > 0)
+    let passId: number | undefined
+    const before = layer.onBeforeRenderObservable.add(() => {
+      // A covered surface rehearses one triangle, even when a previous
+      // view in the same render pass has already published both lists.
+      const part = layer.subMeshes[0]
+      // WebGPU initializes commands to zero. Either layer can be the first
+      // draw to observe that the kernels are ready after a camera change.
+      const next = part.indexCount === indices ? engine.currentRenderPassId : undefined
+      if (next !== undefined && pending && program.stages()) picker.update(pending)
+      if (next === undefined) layer.forcedInstanceCount = 1
+      if (next === passId) return
+      if (passId !== undefined) part.setIndirectDrawBuffer(null, 0, passId)
+      passId = next
+      if (passId !== undefined) part.setIndirectDrawBuffer(args, byteOffset, passId)
+    })
+    return () => {
+      before.remove()
+      if (passId !== undefined) layer.subMeshes[0]?.setIndirectDrawBuffer(null, 0, passId)
+    }
+  }
+  const clearTrees = bind(mesh, 0, 0)
+  const clearUndergrowth = undergrowth && bind(undergrowth, trees, 20)
   const picker = {
     prepared: program.prepared,
     args, picks,
@@ -138,10 +171,11 @@ export function canopyGPU(mesh: Mesh, records: RawTexture, spans: Uint8Array, st
       // Babylon needs an instance path even when the GPU count will be 0.
       // The geometry audit reads the exact indirect args after submission.
       mesh.forcedInstanceCount = Math.max(1, candidates)
+      if (undergrowth) undergrowth.forcedInstanceCount = Math.max(1, Math.min(candidates, total - trees))
     },
     dispose() {
-      before.remove()
-      if (passId !== undefined) mesh.subMeshes[0]?.setIndirectDrawBuffer(null, 0, passId)
+      clearTrees()
+      clearUndergrowth?.()
       listed.dispose()
       for (const b of [ranges, blocks, args, ...views.map(v => v.view)]) manager.releaseBuffer(b)
     },
