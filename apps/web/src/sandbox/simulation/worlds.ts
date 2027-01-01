@@ -54,6 +54,8 @@ export function siteFor(mission:string,lot=0):{seed:number,place:Place,globe:tru
 }
 export type Environment={
   offset_m:[number,number],water:boolean,obstruction:boolean,wave_speed_m_s:number,
+  /** Depth of still inland water. ground_m is its free surface. Absent at sea and on land. */
+  pool_m?:number,
   structure_ceiling_m?:number,
   speed_m_s:number,relative_air_m_s:[number,number,number],wind_m_s:[number,number,number],steady_m_s:[number,number,number],
   /** Without gusts, ten metres above the ground, east and south. */

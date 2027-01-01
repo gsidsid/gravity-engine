@@ -351,13 +351,13 @@ async function startAt(setup:Setup,station:Flight):Promise<Tick>{
    const read=(state:State)=>atmosphere(setup,state,body(pose).nose,0,0,undefined,undefined,kit)
    const probe=read(high)
    if(!probe.environment||probe.ground_m===undefined||probe.support_m===undefined)throw Error('Surface survey unavailable')
-   return {at,pose,read,ground:probe.ground_m,gear:probe.support_m,water:probe.environment.water}
+   return {at,pose,read,ground:probe.ground_m,gear:probe.support_m,water:probe.environment.water,pool:probe.environment.pool_m}
  }
  const [east,south]=startOffset(setup)
  if(!stand&&Math.hypot(east,south)>=returning)throw Error('Invalid landing coordinates')
  let site=point(stand?.x??east,stand?.z??south)
  if(park&&!stand){
-   if(site.water)throw Error('This point is over water. Choose an air start or a dry landing site.')
+   if(site.water&&!site.pool)throw Error('This point is over water. Choose an air start or a dry landing site.')
    const found=await dryGround(world,site.ground,east,south)
    site=point(...found.offset_m)
  }
@@ -371,7 +371,7 @@ async function startAt(setup:Setup,station:Flight):Promise<Tick>{
  const arrival=site.at(start)
  if(final)arrival.velocity_m_s=add(arrival.velocity_m_s,sub(scale(body(site.pose).nose,92),scale(unit(arrival.position_m),3)))
  if(water){
-   if(!site.water)throw Error('Choose open water for a ditching approach.')
+   if(!site.water||site.pool)throw Error('Choose open water for a ditching approach.')
    const up=unit(arrival.position_m)
    const along=unit(cross(up,body(site.pose).right))
    arrival.velocity_m_s=add(arrival.velocity_m_s,sub(scale(along,36),scale(up,1.5)))
