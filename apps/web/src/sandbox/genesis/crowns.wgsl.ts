@@ -207,7 +207,13 @@ fn plant() {
   if (coverage <= 0. || height <= 0.) { return; }
   let i = clamp(i32(detail.w + .5),0,${natives.length-1});
   let genes = i >= ${grown};
+#ifdef CANOPY_TREES
+  let tree = true;
+#elif defined(CANOPY_UNDERSTORY)
+  let tree = false;
+#else
   let tree = select(i < 4 && origin.w >= 4.5,PlantKinds.kindForm[i].w > .5,genes);
+#endif
   // Keep the bank's original height and waterline, normal, wind and
   // pitch. A threefold width matches the overlapping cutout coverage.
   // A taller or square clump would cover too much of the water.
@@ -636,7 +642,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let plane = fragmentInputs.plane;
   let dx = dpdx(plane.xy);
   let dy = dpdy(plane.xy);
+#ifdef CANOPY_TREES
+  let tree = true;
+#elif defined(CANOPY_UNDERSTORY)
+  let tree = false;
+#else
   let tree = vec4f(fragmentInputs.nearby).w > .5;
+#endif
   let cover = select(fragmentInputs.own.y,plane.w,tree);
   if ((tree || fragmentInputs.own.x < 0.) && cover < 1. && cardMask(screen) >= cover) { discard; }
   var surface: Crown;

@@ -18,8 +18,8 @@ test('an unresolved crown keeps its actual profile, stem, light and seasonal pig
 
 if (process.argv.includes('--gpu')) test('zoom preserves snow, open fronds and vertical views, with continuous coverage of measured and unmeasured crowns', async () => {
   const samples = await withGPU(async () => {
-    const { exercise } = await import('/tests/gpu-crowns-browser.mjs')
-    return exercise(window.fixture,undefined,true)
+    const { layered } = await import('/tests/gpu-crowns-browser.mjs')
+    return layered(window.fixture,undefined,true)
   })
   const mean = (rows,key) => rows.reduce((sum,s) => sum + s[key],0) / rows.length
   const group = samples['bank.group'], other = samples['bank.other']
@@ -82,7 +82,7 @@ if (process.argv.includes('--gpu')) test('snow and hoar switch to the prepared p
 if (process.argv.includes('--gpu')) test('the clear canopy preserves all three plant outputs on the same driver', async () => {
   const count = await withGPU(async () => {
     const { fixture } = window
-    const { exercise: crowns } = await import('/tests/gpu-crowns-browser.mjs')
+    const { layered: crowns } = await import('/tests/gpu-crowns-browser.mjs')
     const { exercise: limbs } = await import('/tests/gpu-limbs-browser.mjs')
     const clear = { ...fixture, fragment: opts => fixture.fragment({
       ...opts, defines: [...opts.defines, '#define CLEAR_CROWNS'],
@@ -113,7 +113,7 @@ if (process.argv.includes('--gpu')) test('half-width foliage signals preserve co
     const { fixture } = window
     const { halfPrecision } = await import('/src/gpu/device.ts')
     if (!halfPrecision(fixture.engine)) return
-    const { exercise: crowns } = await import('/tests/gpu-crowns-browser.mjs')
+    const { layered: crowns } = await import('/tests/gpu-crowns-browser.mjs')
     const { exercise: limbs } = await import('/tests/gpu-limbs-browser.mjs')
     const packed = { ...fixture, fragment: opts => fixture.fragment({
       ...opts, defines: [...opts.defines, '#define PACKED_FOLIAGE'],

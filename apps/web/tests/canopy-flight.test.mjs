@@ -25,6 +25,8 @@ const hooks = registerHooks({
   },
 })
 const { woods } = await import('./canopy-fixture.mjs')
+const { woods: assemble } = await import('../src/sandbox/genesis/woods.ts')
+const { canopyLayers, canopyName, crownMaterial } = await import('../src/sandbox/genesis/crownMaterial.ts')
 const { grove } = await import('../src/sandbox/genesis/grove.ts')
 // A separate visit for the shared sheet. The other tests deliberately
 // keep their drawing worker pending to exercise asynchronous arrivals.
@@ -380,4 +382,76 @@ test('zoom admits more distant branches without going beyond the close grove', (
   look(0.16, 1080)
   assert.ok(ordinary >= 16 && shrubReach(heath, 0.42) > ordinary)
   assert.equal(shrubReach(heath, 1.6), 47)
+})
+
+test('trees and understory share a live survey before its species mask transfers to the sorter', (t) => {
+  const { engine, scene, mesh, material } = chart(t)
+  const original = globalThis.Worker
+  let sorted, linked, copied, records, releases = 0, stopped = 0
+  globalThis.Worker = class {
+    postMessage(job, transfer) {
+      if (job.survey) sorted = structuredClone(job, { transfer }).survey.kind
+    }
+    terminate() { stopped++ }
+  }
+  t.after(() => {
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  const [trees, understory] = canopyLayers.map((layer, i) => {
+    const name = canopyName(layer), part = i ? new Mesh(name,scene) : mesh
+    part.material = crownMaterial(scene, ['#define WOODLAND'], name, 'crowns', layer)
+    return { mesh: part, mat: part.material }
+  })
+  assert.deepEqual(trees.mat.options.defines, ['#define WOODLAND','#define CANOPY_TREES'])
+  assert.deepEqual(understory.mat.options.defines, ['#define WOODLAND','#define CANOPY_UNDERSTORY'])
+  const reed = natives.findIndex(s => s.id === 'reed')
+  const types = [[0,4.5], [0,4.49], [3,9], [7,2], [palm,3], [reed,1]]
+  const patch = (x,n) => {
+    const trees = new Float32Array(8*n)
+    for (let i = 0; i < n; ++i) {
+      const [species, height] = types[i % types.length]
+      trees.set([x+i/32,0,0,height,.5,.25,.75,species], 8*i)
+    }
+    return { x, z: 0, yMin: 0, yMax: 12, trees }
+  }
+  const near = { ...patch(0,6), added: 3, bank: Uint8Array.of(0,0,0,2,0,0) }
+  const raw = near.trees.slice()
+  const forest = assemble(scene, [near,patch(384,4096)], mesh, trees.mat, () => material, world,
+    () => .25, undefined, undefined, (root, source, spans, stands, layers) => {
+      assert.equal(root, mesh)
+      assert.equal(layers.undergrowth, understory.mesh)
+      assert.deepEqual(stands.map(s => [s.start,s.end]), [[0,6],[6,4102]])
+      records = source
+      linked = layers.kind
+      copied = linked.slice()
+      mesh.forcedInstanceCount = spans.length
+      return { update() {}, dispose() { releases++ } }
+    }, understory)
+  assert.equal(linked.byteLength, 0)
+  assert.deepEqual(copied, sorted)
+  assert.deepEqual([...copied.slice(0,6)], [3,0,1,0,2,0])
+  assert.equal(forest.stats.candidates, 4102)
+  const textures = trees.mat.getActiveTextures()
+  assert.equal(textures.length, 5)
+  assert.ok(textures.includes(records) && textures.every(t => understory.mat.hasTexture(t)))
+  let uploads = 0
+  engine.updateTextureData = (target, row) => {
+    assert.equal(target, records.getInternalTexture())
+    assert.equal(row[3], uploads++ ? 4.5 : 0)
+    assert.deepEqual([...row.slice(28,32)], [2.5,4.25,.75,7.25])
+  }
+  forest.hide([0])
+  forest.hide([])
+  assert.equal(uploads, 2)
+  assert.deepEqual(near.trees, raw)
+  forest.last()
+  assert.deepEqual(scene.meshes.slice(-2), [mesh,understory.mesh])
+  assert.ok(trees.mat.uniqueId < understory.mat.uniqueId)
+  understory.mesh.dispose()
+  assert.equal(mesh.isEnabled(), false)
+  mesh.dispose()
+  forest.dispose()
+  assert.equal(releases, 1)
+  assert.equal(stopped, 2)
 })

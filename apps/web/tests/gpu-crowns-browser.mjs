@@ -21,7 +21,9 @@ function body(oak, seed) {
   return data
 }
 
-export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }, probe, profiles = false) {
+export const layered = (fixture, probe, profiles) => exercise(fixture, probe, profiles, true)
+
+export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }, probe, profiles = false, split = false) {
   const size = 96, seed = .42
   const kind = id => natives.findIndex(s => s.id === id)
   const texel = (...v) => RawTexture.CreateRGBATexture(Uint8Array.from(v),1,1,scene,false,false,1)
@@ -41,13 +43,16 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     pick: new VertexBuffer(engine, new Float32Array(4), 'pick', false, false, 1),
   }
   const index = engine.createIndexBuffer([0,1,2,0,2,3])
-  const program = await fragment({
+  const compile = (...defines) => fragment({
     name: 'Tree crowns', vertexShader: crowns.vertexSource, source: crowns.fragmentSource, shaderLanguage: ShaderLanguage.WGSL,
     width: size, height: size, attributeNames: Object.keys(buffers), samplers: Object.keys(textures),
-    defines: ['#define WOODLAND'], outputs: ['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
+    defines: ['#define WOODLAND', ...defines], outputs: ['rgba16float','rgba8unorm','rgba8unorm','rgba8unorm'],
   })
+  const trees = split ? await compile('#define CANOPY_TREES') : await compile()
+  const understory = split ? await compile('#define CANOPY_UNDERSTORY') : trees
   const rows = {}
   for (const id of probe ? [probe.id] : ['spruce','larch','oak','palm','reed']) {
+    const program = id === 'reed' ? understory : trees
     const modes = ['side','overhead','snow','wet','wind','gone']
     if (id !== 'reed') modes.push('middle','far','branch','exchange')
     if (id === 'larch' || id === 'oak') modes.push('winter')
@@ -167,7 +172,7 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
   }
   for (const buf of Object.values(buffers)) buf.dispose()
   for (const t of new Set(Object.values(textures))) t.dispose()
-  program.dispose()
+  for (const program of new Set([trees,understory])) program.dispose()
   engine._releaseBuffer(index)
   return rows
 }

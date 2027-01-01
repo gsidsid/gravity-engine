@@ -104,11 +104,18 @@ export function studyWoods(world: number) {
 }
 
 export type Woods = ReturnType<typeof woods>
+export type Projection = { mesh: Mesh; mat: ShaderMaterial }
 export function woods(...args: Parameters<typeof growingWoods>) {
   return finish(growingWoods(...args))
 }
 
-export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh, form: 'limbs' | 'boughs') => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world), previous?: readonly Stand[], cards = canopyGPU) {
+export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial,
+  make: (mesh: Mesh, form: 'limbs' | 'boughs') => ShaderMaterial, world: number, dry: Dryness = () => 0,
+  study = studyWoods(world), previous?: readonly Stand[], cards = canopyGPU, understory?: Projection) {
+  // The two draws have different programs but share all records, weather
+  // and replacement slots. Keep their order on every chart, even at handoff.
+  const projections: Projection[] = [{ mesh: canopy, mat: painted }]
+  if (understory) projections.push(understory)
   let source = previous && residents.get(previous)
   previous = undefined
   if (source && (source.world !== world || source.scene !== scene || source.handoff)) source = undefined
@@ -126,14 +133,14 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const firstMean = study.habits
   const common = picture(firstMean ?? firstHabits(), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
   common.name = 'Woods • habits'
-  painted.setTexture('bodies', bodies).setTexture('habits', common)
+  for (const { mat } of projections) mat.setTexture('bodies', bodies).setTexture('habits', common)
   yield
   const limbs = source?.limbs ?? new RawTexture(null, most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
   limbs.name = 'Woods • branches'
   const table = new Float32Array(limbRoom * 3 * 4)
   const roots = new RawTexture(table, limbRoom, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   roots.name = 'Woods • roots'
-  painted.setTexture('roots', roots)
+  for (const { mat } of projections) mat.setTexture('roots', roots)
 
   yield
   // One card for each tree, in the order of the plant records.
@@ -183,13 +190,15 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const plot = new Uint16Array(rows * across * 2)
   const plots = new RawTexture(plot, across, rows, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_SHORT)
   plots.name = 'Woods • slots'
-  painted.setTexture('records', records).setTexture('plots', plots)
+  for (const { mat } of projections) mat.setTexture('records', records).setTexture('plots', plots)
+  yield
   const plan: Survey = {
     kind, bodies: bodyRoom - 200, limbs: limbRoom - 2 * batch,
     stands: stands.map(({ x, z, yMin, yMax }, i) => ({ x, z, yMin, yMax, start: first[i], end: first[i + 1] ?? total })),
   }
-  const picker = cards(canopy, records, spans, plan.stands)
-  yield
+  // Pack the split before kind transfers to the sorter. Once the picker
+  // owns live GPU buffers, finish installing its disposal hooks in this slice.
+  const picker = cards(canopy, records, spans, plan.stands, understory && { undergrowth: understory.mesh, kind })
   // Only expensive branch growth needs an asynchronous survey. The pick
   // list stays on the GPU for both sparse and dense landscapes.
   // Choose once for the entire surveyed chart, before transferring kind.
@@ -722,16 +731,19 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     },
     /** Draws the cards after everything that can hide them. */
     last() {
-      const at = scene.meshes.indexOf(canopy)
-      if (at >= 0) scene.meshes.push(...scene.meshes.splice(at, 1))
-      // The sandbox draws in the order of material numbers.
-      if (canopy.material) canopy.material.uniqueId = scene.getUniqueId()
+      for (const { mesh } of projections) {
+        const at = scene.meshes.indexOf(mesh)
+        if (at >= 0) scene.meshes.push(...scene.meshes.splice(at, 1))
+        // The sandbox draws in the order of material numbers.
+        if (mesh.material) mesh.material.uniqueId = scene.getUniqueId()
+      }
     },
     dispose() {
       if (disposed) return
       disposed = true
       study.stop()
       if (sorter) { sorter.onmessage = null; sorter.terminate() }
+      if (understory) for (const { mesh } of projections) if (!mesh.isDisposed()) mesh.setEnabled(false)
       picker.dispose()
       for (const r of rings) r.stream.dispose()
       residents.delete(stands)
@@ -751,6 +763,6 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   // A cancelled replacement can lose its root while deadwood is being
   // prepared, before the land has taken ownership of this assembly.
   // Release the pending claim even when growth.dispose never runs.
-  canopy.onDisposeObservable.addOnce(() => result.dispose())
+  for (const { mesh } of projections) mesh.onDisposeObservable.addOnce(() => result.dispose())
   return result
 }

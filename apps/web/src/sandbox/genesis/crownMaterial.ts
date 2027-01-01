@@ -22,6 +22,12 @@ import { herbs, stockShader, timber } from './stock.wgsl.ts'
 const plantDefines = (defines: readonly string[]) =>
   defines.filter(flag => /^#define (WOODLAND|BADLANDS|MEADOW|MARSH)$/.test(flag))
 
+// Rehearse the same two pipelines, in the same order, even when launching
+// above an empty shoreline. A single unspecialized draw still accepts both.
+export const canopyLayers = ['trees', 'understory'] as const
+export type CanopyLayer = typeof canopyLayers[number]
+export const canopyName = (layer?: CanopyLayer) => layer === 'understory' ? 'Canopy • understory' : 'Canopy'
+
 const stems = { attributes: ['position', 'own', 'profile', 'treeNormal'], textures: ['roots'] }
 const branches = { source: limbs, attributes: ['corner', 'plot'], textures: ['roots', 'limbs', 'sprigs'] }
 const forms = {
@@ -35,9 +41,10 @@ const forms = {
   boughs: branches,
 }
 
-export function crownMaterial(scene: Scene, flags: readonly string[], name: string, form: keyof typeof forms) {
+export function crownMaterial(scene: Scene, flags: readonly string[], name: string, form: keyof typeof forms, layer?: CanopyLayer) {
   const defines = plantDefines(flags)
   if (form === 'boughs') defines.push('#define BOUGHS_ONLY')
+  if (form === 'crowns' && layer) defines.push(layer === 'trees' ? '#define CANOPY_TREES' : '#define CANOPY_UNDERSTORY')
   const { source, attributes, textures } = forms[form]
   const Material = form === 'crowns' || source === limbs ? CrownWeather : ShaderMaterial
   if (Material === CrownWeather && halfPrecision(scene.getEngine())) defines.push('#define PACKED_FOLIAGE')
@@ -63,9 +70,9 @@ export function crownMaterial(scene: Scene, flags: readonly string[], name: stri
 /** A warm, treeless launch may cross a wooded chart within seconds. Exercise
  * the identical draw with one zero-height record. No atlas, branch worker,
  * compute scan or lighting update is needed for this survey. */
-export function emptyCanopy(root: TransformNode, flags: readonly string[], cover: RawTexture) {
+export function emptyCanopy(root: TransformNode, flags: readonly string[], cover: RawTexture, layer?: CanopyLayer) {
   const scene = root.getScene()
-  const mat = crownMaterial(scene, flags, 'Canopy', 'crowns')
+  const mat = crownMaterial(scene, flags, canopyName(layer), 'crowns', layer)
   const records = RawTexture.CreateRGBATexture(new Float32Array(8), 2, 1, scene, false, false,
     Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   const plots = new RawTexture(new Uint16Array(2), 1, 1, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false,

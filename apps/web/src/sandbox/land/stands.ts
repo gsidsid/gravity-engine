@@ -35,8 +35,8 @@ import { shrubReach } from '../genesis/kinds'
 import { draw as drawSprigs, sprigCover } from '../genesis/sprigmap'
 import { frost, lawn } from '../genesis/lawn'
 import { CrownWeather } from '../genesis/crownWeather.ts'
-import { crownMaterial, emptyCanopy } from '../genesis/crownMaterial.ts'
-import { growingWoods, studyWoods } from '../genesis/woods'
+import { canopyLayers, canopyName, crownMaterial, emptyCanopy, type CanopyLayer } from '../genesis/crownMaterial.ts'
+import { growingWoods, studyWoods, type Projection } from '../genesis/woods'
 import { longest, tipped } from '../genesis/fallen'
 import type { Felled } from '../simulation/schema'
 import { stood } from '../simulation/trees'
@@ -266,18 +266,18 @@ export function* stands(
   let arrival = hire && site && patches.some((p) => p.added !== undefined) ? 0 : 1
   let elapsed = hire && site && patches.some((p) => p.advancing) ? 0 : settling
   const progress = new Vector2(arrival, elapsed)
-  let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
+  const projections: Projection[] = []
   let branchMaterial: ShaderMaterial | undefined
   const groveMeshes: GroveMeshes = {}
   // One layout per authored layer. The six near trees vary by instance data,
   // and all three tuft meshes use the same layer, weather and contact inputs.
-  const layers = new Map<number, ShaderMaterial>()
-  function material(name: string, layer: number) {
-    const held = layers.get(layer)
+  const layers = new Map<number | CanopyLayer, ShaderMaterial>()
+  function material(name: string, layer: number, projection?: CanopyLayer) {
+    const held = layers.get(projection ?? layer)
     if (held) return held
     let mat: ShaderMaterial
     if (layer < 3) {
-      mat = crownMaterial(scene, common.defines, name, layer === 0 ? 'crowns' : 'crossed')
+      mat = crownMaterial(scene, common.defines, name, layer === 0 ? 'crowns' : 'crossed', projection)
       mat.setTexture('atlas', atlas)
       if (layer !== 0) mat.setTexture('relief', relief)
       if (layer < 2) mat.setVector2('planting', progress)
@@ -307,10 +307,10 @@ export function* stands(
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     materials.push(mat)
-    layers.set(layer, mat)
+    layers.set(projection ?? layer, mat)
     return mat
   }
-  function layer(name: string, index: number, species = 0) {
+  function layer(name: string, index: number, species = 0, projection?: CanopyLayer) {
     const mesh = new Mesh(name, scene)
     const { positions, indices, traits, normals } = shape(index, species, lively)
     mesh.setVerticesData('position', positions)
@@ -322,8 +322,8 @@ export function* stands(
     mesh.alwaysSelectAsActiveMesh = true
     mesh.isVisible = false
     mesh.metadata = { skipRadiance: true }
-    const mat = material(name, index === 7 || index === 8 ? 3 : index)
-    if (index === 0) painted = { mesh, mat }
+    const mat = material(name, index === 7 || index === 8 ? 3 : index, projection)
+    if (index === 0) projections.push({ mesh, mat })
     if (index === 1) branchMaterial = mat
     if (index === 6 && lively) groveMeshes.timber ??= mesh
     mesh.material = mat
@@ -372,7 +372,8 @@ export function* stands(
     }
   }
   // Unique trees bring their own table of records, in `woods.ts`.
-  if (trees && hire) layer('Canopy', 0)
+  if (trees && hire) for (const projection of canopyLayers) layer(canopyName(projection), 0, 0, projection)
+  const [painted, understory] = projections
   const branches = trees ? layer('Branch layers', 1) : undefined
   const grass = trees ? layer('Understory', 2) : undefined
   if (trees) yield
@@ -456,11 +457,14 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
-  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, (_, form) => rootedPlant(crownMaterial(scene, common.defines, 'Trees from branches', form)), 4101, dry, study, inherited) : undefined
+  const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat,
+    (_, form) => rootedPlant(crownMaterial(scene, common.defines, 'Trees from branches', form)),
+    4101, dry, study, inherited, undefined, understory) : undefined
   if (shelf && scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
     const shore = approachingLand(root, data)
     const approach: LaunchPlant[] = []
-    if (!trees && data.globe) approach.push({ material: emptyCanopy(root, common.defines, cover), triangle: canopyTriangle })
+    if (!trees && data.globe) for (const projection of canopyLayers)
+      approach.push({ material: emptyCanopy(root, common.defines, cover, projection), triangle: canopyTriangle })
     if (shore) {
       if (turf?.field) approach.push({ material: turf.field, triangle: fieldTriangle })
       if (wild) approach.push({ material: wild.material, triangle: limbTriangle })
@@ -474,9 +478,11 @@ export function* stands(
   }
   inherited = undefined
   if (wild) {
-    if (painted?.mat instanceof CrownWeather) painted.mat.prepare([painted.mesh])
+    for (const { mesh, mat } of projections) {
+      if (mat instanceof CrownWeather) mat.prepare([mesh])
+      laden.push(mat)
+    }
     if (wild.material instanceof CrownWeather) wild.material.prepare(wild.meshes)
-    laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
     wild.last()
     ;(window as unknown as { __woods: unknown }).__woods = wild.stats

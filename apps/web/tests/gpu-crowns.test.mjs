@@ -40,9 +40,9 @@ function difference([a,b,c], [normal,base,meta]) {
   return { shared, edges, kinds, peak, mean: mean(sum/8), degrees: mean(turn), maxDegrees: +worst.toFixed(5) }
 }
 
-function verify(rows) {
+function verify(rows, reference) {
   if (option('--save')) writeFileSync(option('--save'),gzipSync(JSON.stringify(rows)))
-  const control = option('--compare') && JSON.parse(gunzipSync(readFileSync(option('--compare'))))
+  const control = reference ?? (option('--compare') && JSON.parse(gunzipSync(readFileSync(option('--compare')))))
   if (control) assert.deepEqual(Object.keys(rows),Object.keys(control))
   const counts = {}, changes = {}
   for (const [name,row] of Object.entries(rows)) {
@@ -60,7 +60,7 @@ function verify(rows) {
     if (control[name].some((data,i) => data !== row[i]))
       changes[name] = difference(decode(control[name]),[normal,base,meta])
   }
-  if (option('--save') || control) console.log(JSON.stringify({ counts, changes }))
+  if (option('--save') || (control && !reference)) console.log(JSON.stringify({ counts, changes }))
   // --compare is reserved for paired captures on this same driver. A single
   // lost pixel in a distant crown is visible even if the full field is black.
   for (const [name,d] of Object.entries(changes)) {
@@ -94,6 +94,14 @@ if (process.argv.includes('--gpu')) {
   if (!paired) test('crown noise preserves every wrapped cell and seed across all four lanes', async () => {
     const mismatch = await withGPU(async () => (await import('/tests/gpu-crown-noise-browser.mjs')).checkCrownNoise(window.fixture))
     assert.equal(mismatch,-1)
+  })
+  if (!paired) test('separate tree and understory programs match the mixed draw through wind, winter and handover', async () => {
+    const [mixed,split] = await withGPU(async () => {
+      const { exercise, layered } = await import('/tests/gpu-crowns-browser.mjs')
+      return [await exercise(window.fixture),await layered(window.fixture)]
+    })
+    assert.ok(split['reed.wind'] && split['palm.side'] && split['oak.body'] && split['spruce.snow'])
+    verify(split,mixed)
   })
   if (!paired || grown) test('individual groves keep their bark, shapes, wind and shedding', async () => {
     verify(await withGPU(async () => (await import('/tests/gpu-grown-browser.mjs')).exercise(window.fixture)))

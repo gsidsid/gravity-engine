@@ -13,7 +13,7 @@ import { cameraStream } from '../src/sandbox/visibility/stream.ts'
 import { createRadiance } from '../src/sandbox/view/radiance.ts'
 import { landingPending, prepareLanding, prepareSeedHeads } from '../src/sandbox/renderer/landing.ts'
 import { canopyTriangle } from '../src/sandbox/renderer/shore.ts'
-import { emptyCanopy } from '../src/sandbox/genesis/crownMaterial.ts'
+import { canopyLayers, canopyName, emptyCanopy } from '../src/sandbox/genesis/crownMaterial.ts'
 import { contactAttributes, contactStride } from '../src/sandbox/renderer/contactStreams.ts'
 import { installGpuProfile } from '../scripts/flight-gpu-profile.mjs'
 
@@ -169,12 +169,15 @@ export async function exerciseLanding({ scene, engine, canvas, device, FreeCamer
   scene.onAfterRenderObservable.add(() => { canvas.dataset.shadows = 'ready' })
   prepareLanding(ground, patch.material)
   const cover = RawTexture.CreateRGBATexture(new Uint8Array(4),1,1,scene,false,false,1)
-  const stand = new Mesh('stand',scene)
-  stand.parent = ground
-  stand.setEnabled(false)
-  stand.metadata = { skipRadiance: true }
-  stand.material = emptyCanopy(ground, ['#define BADLANDS','#define GRADED_SITE','#define SHORE 100.'], cover)
-  prepareSeedHeads(ground, stand, canopyTriangle)
+  const stands = canopyLayers.map(layer => {
+    const stand = new Mesh(canopyName(layer),scene)
+    stand.parent = ground
+    stand.setEnabled(false)
+    stand.metadata = { skipRadiance: true }
+    stand.material = emptyCanopy(ground, ['#define BADLANDS','#define GRADED_SITE','#define SHORE 100.'], cover, layer)
+    return stand
+  })
+  prepareSeedHeads(ground, stands[1], canopyTriangle, [{ material: stands[0].material, triangle: canopyTriangle }])
   const fence = launchFence(device.queue, done => engine.onEndFrameObservable.addOnce(done))
   const records = () => trace.pipelines.filter(p => p.material === patch.material.name)
   async function draw(live = false) {
@@ -190,16 +193,22 @@ export async function exerciseLanding({ scene, engine, canvas, device, FreeCamer
   try {
     while (!pipe.ready()) await new Promise(done => setTimeout(done, 10))
     let published = false
-    for (let i = 0; i < 120 && !published; i++) published = await draw()
+    // Each variant links asynchronously on its own submission. The 64 px
+    // fixture can draw hundreds of frames during one cold Metal compile.
+    const deadline = performance.now() + 10_000
+    while (!published && performance.now() < deadline) published = await draw()
     const covered = records().map(({ id, kind, first }) => ({ id, kind, first }))
-    const canopy = trace.pipelines.filter(p => p.material === 'Canopy').map(({id,first}) => ({id,first}))
+    const names = canopyLayers.map(canopyName)
+    const canopy = trace.pipelines.filter(p => names.includes(p.material)).map(({id,first,material}) => ({id,first,material}))
     delete canvas.dataset.launch
     await draw(true)
     await draw(true)
     patch.setEnabled(true)
-    canopyTriangle(stand)
-    stand.material = emptyCanopy(ground, ['#define BADLANDS','#define SHORE 41.'], cover)
-    stand.setEnabled(true)
+    for (const [i,stand] of stands.entries()) {
+      canopyTriangle(stand)
+      stand.material = emptyCanopy(ground, ['#define BADLANDS','#define SHORE 41.'], cover, canopyLayers[i])
+      stand.setEnabled(true)
+    }
     await scene.whenReadyAsync()
     const before = trace.submitted
     await draw(true)
@@ -207,7 +216,7 @@ export async function exerciseLanding({ scene, engine, canvas, device, FreeCamer
       .flatMap(item => item.buffers.flatMap(b => b.passes ?? []))
       .flatMap(pass => Object.entries(pass.materials ?? {}))
     const live = prefix => [...new Set(used.filter(([name]) => name.startsWith(prefix)).flatMap(([, row]) => row.pipelines ?? []))]
-    return { published, covered, live: live('Contact ecology / '), canopy, stand: live('Canopy / ') }
+    return { published, covered, live: live('Contact ecology / '), canopy, stands: names.map(name => live(name + ' / ')) }
   } finally {
     cube.dispose()
     pipe.dispose()
