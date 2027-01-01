@@ -921,6 +921,36 @@ fn drawing(input: &str) -> Result<Rc<World>, String> {
     key.resolve()
 }
 
+/// Highest contact surface under each part of a proposed air start. Rows
+/// give east, south, two half spans and the top of the part above sea level,
+/// in metres. A part underneath a bridge need not be raised to the road.
+/// Negative infinity means the part has only terrain beneath it.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn launch_roofs(input: &str, footprints: &[f64]) -> Result<Vec<f64>, String> {
+    let (parts, tail) = footprints.as_chunks::<5>();
+    if !tail.is_empty() || parts.len() > 2048 || input.len() > 160 {
+        return Err("invalid launch footprints".into());
+    }
+    let key: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let edge = CELL_M * f64::from(key.extent());
+    if !key.port
+        || !parts.iter().all(|&[x, z, dx, dz, top]| {
+            x.abs() <= edge
+                && z.abs() <= edge
+                && (0. ..=128.).contains(&dx)
+                && (0. ..=128.).contains(&dz)
+                && top.is_finite()
+        })
+    {
+        return Err("launch footprint outside port".into());
+    }
+    let w = key.resolve()?;
+    Ok(parts
+        .iter()
+        .map(|&[x, z, dx, dz, top]| w.facilities.roof_below(x, z, dx, dz, top))
+        .collect())
+}
+
 /// The road plan of a port as numbers, for `lay_roads` in another thread.
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn planned_roads(input: &str) -> Result<Vec<f64>, String> {
@@ -1909,6 +1939,24 @@ mod tests {
         }
         assert!(tile(&key, -2, 256, 0).is_err());
         assert!(tile(&key, -1, 100, 0).is_err());
+    }
+
+    #[test]
+    fn a_launch_can_clear_the_range_gate_floor_and_still_hit_a_pier() {
+        let site = r#"{"theme":"alpine","seed":7,"port":true}"#;
+        let floor = [-823., -320., 4., 5., 274.];
+        let pier = [-823., -130., 0., 0., 274.];
+        let high = [-823., -320., 4., 5., 920.];
+        let rows = [floor, pier, high];
+        assert_eq!(
+            launch_roofs(site, rows.as_flattened()).unwrap(),
+            [227., 556., 556.]
+        );
+        assert!(launch_roofs(site, &floor[..4]).is_err());
+        assert!(launch_roofs(site, &[-823., -320., -1., 5., 274.]).is_err());
+        assert!(launch_roofs(site, &[-823., -320., 4., 5., f64::NAN]).is_err());
+        assert!(launch_roofs(site, &vec![0.; 5 * 2049]).is_err());
+        assert!(launch_roofs(r#"{"theme":"dune","seed":77}"#, &floor).is_err());
     }
 
     #[test]
