@@ -17,7 +17,8 @@
 //! and overload times are illustrative coefficients for this vehicle. They
 //! are not material qualification data, a shock solver or an impact model.
 //! At each step boundary the host applies returned thrust and RCS fractions
-//! to the *next* command. A failed drive still permits unpowered flight.
+//! to the *next* command. Designs with explicit engines fail only when
+//! no bank remains. Legacy designs can glide with their drive offline.
 
 use gravity_environment::Thermal;
 use gravity_spatial::Vec3;
@@ -28,7 +29,7 @@ const COLD: f64 = 295.;
 const SIGMA: f64 = 5.670_374_419e-8;
 use crate::airframe::{PARTS_LIMIT, design};
 use crate::descent::{LIFT_EXHAUST, VENTRAL_N};
-use crate::harm::{Blow, Frame, Harm, Hit, Level, Load, Mark};
+use crate::harm::{Blow, Frame, Harm, Hit, Level, Load, Mark, System};
 
 use crate::sandbox::{Drive, EXHAUST};
 const LATENT: f64 = 12_000_000.;
@@ -54,6 +55,8 @@ struct Hardware {
     thrust_fraction: f64,
     rcs_fraction: f64,
     failed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failure: Option<System>,
     /// In the order of the parts of the airframe. Left out while the craft is as built.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     parts: Vec<Level>,
@@ -132,6 +135,7 @@ impl Default for Hardware {
             thrust_fraction: 1.,
             rcs_fraction: 1.,
             failed: false,
+            failure: None,
             parts: vec![],
             marks: vec![],
             shed: 0.,
@@ -177,7 +181,7 @@ impl Hardware {
 
     // Regenerate all indicators from physical state, also on a zero-time
     // checkpoint read. A stale UI cache cannot repair a part or bypass a trip.
-    fn refresh(&mut self, reserve: [f64; 4]) {
+    fn refresh(&mut self, reserve: [f64; 4], frame: &Frame) {
         for (part, left) in [
             &mut self.nose,
             &mut self.cabin,
@@ -194,8 +198,18 @@ impl Hardware {
                 left
             };
         }
-        self.failed =
-            self.nose.integrity == 0. || self.cabin.integrity == 0. || self.pod.integrity == 0.;
+        self.failure = if self.nose.integrity == 0. {
+            Some(System::Hull)
+        } else if self.cabin.integrity == 0. {
+            Some(System::Cockpit)
+        } else if self.pod.integrity == 0. {
+            Some(System::Tank)
+        } else if frame.powered() && self.drive.integrity == 0. {
+            Some(System::Engine)
+        } else {
+            None
+        };
+        self.failed = self.failure.is_some();
         self.thrust_fraction = if self.failed {
             0.
         } else {
@@ -295,6 +309,17 @@ impl Input {
         Ok(())
     }
 
+    fn apply_hits(&self, harm: &mut Harm, frame: &Frame) -> Result<(), String> {
+        if !self.hits.is_empty() && !(self.dry_kg.is_finite() && self.dry_kg > 0.) {
+            return Err("hits need the dry mass of the craft".into());
+        }
+        for hit in &self.hits {
+            hit.check(frame)?;
+            harm.hit(frame, hit, self.dry_kg);
+        }
+        Ok(())
+    }
+
     fn advance(&self) -> Result<Hardware, String> {
         self.validate()?;
         let known = self.parts.as_ref().map(|p| design(p.get())).transpose()?;
@@ -304,8 +329,14 @@ impl Input {
         state.check()?;
         let reserve = state.nodes().map(|p| p.integrity);
         let mut harm = Harm::new(frame, &state.parts, &state.marks, reserve)?;
-        state.refresh(harm.reserve(frame));
+        state.refresh(harm.reserve(frame), frame);
         if self.step_s == 0. || state.failed {
+            // A cast can start at a closing contact. Accept its measured
+            // impulse exactly once even if no thermal interval elapsed.
+            if !state.failed && !self.hits.is_empty() {
+                self.apply_hits(&mut harm, frame)?;
+                state.refresh(harm.reserve(frame), frame);
+            }
             return Ok(state.with(harm, frame));
         }
 
@@ -383,7 +414,7 @@ impl Input {
                 state.cabin.temp_k = forward.core_k;
                 state.pod.temp_k = aft.core_k;
                 state.drive.temp_k = aft.skin_k;
-                state.refresh([1.; 4]);
+                state.refresh([1.; 4], frame);
                 let load = Load {
                     heat: [before, state.nodes().map(|p| p.heat)],
                     airborne,
@@ -391,7 +422,7 @@ impl Input {
                     dt,
                 };
                 harm.advance(frame, &on, &load);
-                state.refresh(harm.reserve(frame));
+                state.refresh(harm.reserve(frame), frame);
                 left -= dt;
                 if left <= 0. || state.failed {
                     break;
@@ -409,17 +440,11 @@ impl Input {
                 support_m: self.support_m,
             };
             harm.strike(frame, up.map_or(0., |up| axis.dot(&up)), &blow);
-            state.refresh(harm.reserve(frame));
+            state.refresh(harm.reserve(frame), frame);
         }
         if !self.hits.is_empty() {
-            if !(self.dry_kg.is_finite() && self.dry_kg > 0.) {
-                return Err("hits need the dry mass of the craft".into());
-            }
-            for hit in &self.hits {
-                hit.check(frame)?;
-                harm.hit(frame, hit, self.dry_kg);
-            }
-            state.refresh(harm.reserve(frame));
+            self.apply_hits(&mut harm, frame)?;
+            state.refresh(harm.reserve(frame), frame);
         }
         state.check()?;
         Ok(state.with(harm, frame))

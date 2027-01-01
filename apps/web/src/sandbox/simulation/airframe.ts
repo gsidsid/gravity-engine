@@ -7,6 +7,8 @@ import type {Pose,Quat,Triple} from './schema.ts'
 // nose, +Y up, +Z right. The wings and fins come from the functions that draw
 // them, so a hull that is redrawn in the yard also flies differently.
 export type Part={points_m:Triple[],lifting?:boolean,
+  /** Installation and relative dry mass. Omit both for an uninstrumented hull. */
+  system?:'hull'|'cockpit'|'tank'|'engine'|'fairing',mass_share?:number,
   /** Part that it hangs on. The others are joined where they touch. */on?:number,
   hinge?:{ends_m:[Triple,Triple],travel_rad:[number,number],rate_rad_s:number}}
 export type Patch={offset_m:Triple,normal:Triple,area_m2:number,radius_m:number,rating_pa:number}
@@ -56,7 +58,11 @@ function body(shape:HullShape):Part[]{
     })
   }
   const cuts=[-9.32,-7.6,-4.5,0,4,7.4,9.3,10.6,11.4,11.883]
-  return cuts.slice(1).map((x,i)=>({points_m:[...ring(cuts[i]),...ring(x)]}))
+  // Structural bays from the exhausts to the radome. The two nose
+  // fairings can be stripped without opening the pressure cabin.
+  const occupants=['engine','engine','tank','tank','hull','cockpit','cockpit','fairing','fairing'] as const
+  const dry=[9,11,13,13,12,10,6,3,1]
+  return cuts.slice(1).map((x,i)=>({points_m:[...ring(cuts[i]),...ring(x)],system:occupants[i],mass_share:dry[i]}))
 }
 /** Wings hang on the pod, fins on the engine bay. `first` is the number of the first foil. */
 const stems=[2,2,1,1]
@@ -72,8 +78,9 @@ function foils(shape:HullShape,first:number):Part[]{
     const faces=(edge:typeof lead,size=1,gap=0)=>edge.flatMap(({x,y,z,half})=>[-1,1].map(k=>
       point(x-gap,y+k*half*size*main*n[0],z+k*half*size*main*n[1])))
     const [a,b]=hinge.map(p=>point(...p))
-    fixed.push({points_m:[...faces(lead,.6),...faces(deep),...faces(rear)],lifting:true,on:stems[fixed.length]})
-    turned.push({points_m:[...faces(flap[0],.95,.01),...faces(flap[1],.5)],lifting:true,on:first+turned.length,
+    const wing=fixed.length<2
+    fixed.push({points_m:[...faces(lead,.6),...faces(deep),...faces(rear)],lifting:true,mass_share:wing?8:1.5,on:stems[fixed.length]})
+    turned.push({points_m:[...faces(flap[0],.95,.01),...faces(flap[1],.5)],lifting:true,mass_share:wing?1:.5,on:first+turned.length,
       hinge:{ends_m:[a,b],travel_rad:[-travel,travel],rate_rad_s:rate}})
   }
   return [...fixed,...turned]

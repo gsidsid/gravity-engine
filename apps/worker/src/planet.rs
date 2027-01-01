@@ -552,6 +552,8 @@ pub(crate) struct Sensors {
     pub offset_m: [f64; 2],
     pub water: bool,
     pub obstruction: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structure_ceiling_m: Option<f64>,
     pub wave_speed_m_s: f64,
     pub speed_m_s: f64,
     pub relative_air_m_s: [f64; 3],
@@ -651,6 +653,27 @@ impl World {
     /// Include an overhead span only once the top of the actual hull
     /// reaches its underside. Height and crown are both radial metres.
     pub fn support_for(&self, r: Vec3, seconds: f64, crown: f64) -> Result<Ground, String> {
+        self.column(r, seconds, crown, false)
+    }
+
+    /// A flight that sweeps every attached part against the buildings
+    /// still needs terrain and genuine landing surfaces beneath its feet.
+    pub(super) fn support_floor(
+        &self,
+        r: Vec3,
+        seconds: f64,
+        crown: f64,
+    ) -> Result<Ground, String> {
+        self.column(r, seconds, crown, true)
+    }
+
+    fn column(
+        &self,
+        r: Vec3,
+        seconds: f64,
+        crown: f64,
+        floor_only: bool,
+    ) -> Result<Ground, String> {
         let d = self.planet.definition();
         let rot = d.spin_rad_s * seconds;
         let body = rotate(r, -rot);
@@ -693,12 +716,16 @@ impl World {
             // Solid service structures have vertical sides. Classify them
             // separately so a slow collision cannot become a safe landing.
             if self.key.port {
-                let roof =
-                    self.facilities
-                        .roof_below(east, south, 0., 0., r.norm() - d.radius_m + crown);
+                let altitude = r.norm() - d.radius_m;
+                let roof = self
+                    .facilities
+                    .roof_below(east, south, 0., 0., altitude + crown);
                 if roof > g.height {
-                    g.height = roof;
-                    g.obstruction = !self.facilities.deck_surface(east, south, roof);
+                    let deck = self.facilities.deck_surface(east, south, roof);
+                    if !floor_only || deck && altitude >= roof {
+                        g.height = roof;
+                        g.obstruction = !deck;
+                    }
                 }
             }
         }
@@ -733,6 +760,7 @@ impl World {
             weather,
             water: g.water,
             obstruction: g.obstruction,
+            structure_ceiling_m: self.key.port.then(|| self.facilities.peak()),
             offset_m: g.offset,
             wave_speed_m_s: g.speed,
             speed_m_s: (velocity - deck).norm(),

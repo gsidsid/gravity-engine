@@ -1,6 +1,6 @@
 //! Air loads on a craft that is given as convex parts. The parts are compiled
 //! once and kept by their text, so a caller can send them with every request.
-use crate::harm::{Frame, Shape};
+use crate::harm::{Frame, Shape, System};
 use gravity_aero::hull::{Block, Condition, HINGES, Hinge, Hull, Loss, Reading};
 use gravity_assembly::{Form, Pose};
 use gravity_environment::Air;
@@ -27,6 +27,10 @@ struct Part {
     /// The part before this one that it hangs on. Otherwise it is joined where it touches.
     #[serde(default)]
     on: Option<usize>,
+    /// The occupant of this part. Independent of its thermal station.
+    system: Option<System>,
+    /// Relative dry mass. Omit on every part to infer from exposed area.
+    mass_share: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +72,9 @@ pub(crate) struct Design {
     summary: Summary,
     /// The parts that were last seen missing, and what the air finds without them.
     bare: RefCell<Option<(Vec<usize>, Rc<Loss>)>>,
+    // A group keeps its exposed faces until it breaks again. Keep these
+    // separate so debris sampling does not evict the parent every step.
+    detached: RefCell<Vec<(u32, Loss)>>,
 }
 
 thread_local! {
@@ -141,10 +148,19 @@ impl Design {
         if (parts.iter().enumerate()).any(|(i, p)| p.on.is_some_and(|on| on >= i)) {
             return Err("a part must hang on one before it".into());
         }
+        if parts.iter().any(|p| p.mass_share.is_some())
+            && !parts
+                .iter()
+                .all(|p| p.mass_share.is_some_and(|w| (1e-9..=1e9).contains(&w)))
+        {
+            return Err("supply positive mass shares for every part or none".into());
+        }
         let shapes = parts.iter().map(|p| Shape {
             points_m: p.points_m.clone(),
             foil: p.lifting,
             on: p.on,
+            system: p.system,
+            mass_share: p.mass_share,
         });
         let shapes = shapes.collect();
         let blocks: Vec<Block> = parts
@@ -176,6 +192,7 @@ impl Design {
                 rest_m2: 0.,
             },
             bare: RefCell::default(),
+            detached: RefCell::default(),
         };
         made.summary = made.measure()?;
         Ok(made)
@@ -298,6 +315,52 @@ impl Design {
         );
         *bare = Some((lost, loss.clone()));
         Ok(Some(loss))
+    }
+
+    /// The intact part geometry with everything *except* this group gone.
+    /// This exposes the fracture faces and retains lift, stall and the
+    /// velocity due to spin about the new mass centre. Body axes throughout.
+    pub(crate) fn detached_load(
+        &self,
+        parts: &[usize],
+        center_m: Vec3,
+        mut air: Air,
+        relative_m_s: Vec3,
+        spin_rad_s: Vec3,
+    ) -> Result<(Vec3, Vec3), String> {
+        let n = self.frame.count();
+        if parts.is_empty() || parts.iter().any(|&i| i >= n) {
+            return Err("unknown detached airframe part".into());
+        }
+        let mask = parts.iter().fold(0u32, |bits, &i| bits | (1u32 << i));
+        let mut cache = self.detached.borrow_mut();
+        let index = cache
+            .iter()
+            .position(|(known, _)| *known == mask)
+            .unwrap_or_else(|| {
+                let missing = (0..n)
+                    .filter(|&i| mask & (1u32 << i) == 0)
+                    .map(|i| i as u32 + 1)
+                    .collect();
+                if cache.len() == n {
+                    cache.remove(0);
+                }
+                cache.push((mask, self.hull.lose(&missing)));
+                cache.len() - 1
+            });
+        air.velocity_m_s = Vec3::zeros();
+        let now = Condition {
+            loss: Some(&cache[index].1),
+            turns_rad: &[],
+        };
+        let load = self
+            .hull
+            .read([&air; 3], relative_m_s, spin_rad_s, center_m, now)?
+            .load;
+        if !load.force_n.norm().is_finite() || !load.torque_nm.norm().is_finite() {
+            return Err("invalid detached air load".into());
+        }
+        Ok((load.force_n, load.torque_nm))
     }
 
     /// Force and torque in body axes, for air at the probes in the same axes.

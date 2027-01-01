@@ -6,6 +6,8 @@ import type { SurfaceMark } from './sandbox/avionics/waypoint'
 import type { PartMenu } from './sandbox/flightdeck/panel'
 import type { Switches } from './sandbox/flightdeck/regulation'
 import { switchForKey, type Contact } from './sandbox/flightdeck/selectors'
+import { runwayStart } from './sandbox/simulation/rollout'
+import { runwayMark } from './sandbox/flightdeck/runway'
 import {airframe} from './sandbox/transmission'
 import { Arrivals } from './sandbox/berths/landing'
 import { finalApproach } from './sandbox/berths/final'
@@ -181,6 +183,8 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
  const mission=setup.mission
  const craft=tick?.craft,fuel=craft?.state.fuel_kg??setup.fuel,air=airAt(tick)
  const hit=stopped(tick)
+ const linedUp=!!tick&&hit&&canDepart(tick)&&!!runwayStart(tick,1,false)
+ const rolling=air?.rollout&&tick?runwayMark(air,tick.setup):undefined
  const flight=view==='flight',map=view==='map',yard=view==='hangar',study=view==='entry'
  const planning=map||local
  const surfaceMap=map&&!!tick&&reference(tick)==='surface'
@@ -196,7 +200,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
  const actualRate=tick?stepRate(tick,rate,manual,steering,program):rate
  const velocity=air&&craft?mag(surfaceVelocity(craft.state)):craft?.speed_m_s??0
  const clearance=craft?Math.max(0,craft.altitude_m-(air?.ground_m??0)-(air?.support_m??0)):0
- const status=hit?'Ended':!active?'Paused':power?'Thrusting':tick?.systems?.lift?'Lifting':'Coasting'
+ const status=hit?'Ended':!active?'Paused':air?.rollout?air.rollout.braking?'Braking':'Rolling':power?'Thrusting':tick?.systems?.lift?'Lifting':'Coasting'
  const controls={active,coupled,localDraft,rate,assist,steering,program,manual,view,local,planning,throttle:throttle/100,cam,spec}
  const control=useRef(controls)
  control.current=controls
@@ -350,6 +354,20 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    release();cancel();speed(1);grounded('');waitingToLift(true)
    if(!departure.begin(live))sendDepart()
  }
+ function takeoffRoll(source:'Space'|'EngineSwitch'|'EngineButton',launch=false){
+   const live=latest.current
+   if(!live?.systems||!linedUp||!ready||restarting.current||departure.active||lifting.current||!worker.current)return
+   const switches=requested.current??live.systems.switches
+   const settings=launch?{...switches,brake:false}:switches
+   const power=launch?1:control.current.throttle||.65
+   if(!runwayStart(live,power,settings.brake))return
+   // Send brake release and power as one command, including when a
+   // lights or parking brake change is still awaiting its reply.
+   if(!worker.current.send({kind:'depart',roll:{throttle:power,settings}}))return
+   takeControl();speed(1);grounded('');waitingToLift(true)
+   lifting.current=true;requested.current=settings;invalidate()
+   held.current.add(source);firing();adjust(Math.round(100*power))
+ }
  function reset(s:Setup=setup){
    s=restartSetup(s)
    if(!s.vehicle)s={...s,vehicle:'kestrel'}
@@ -484,6 +502,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    sound.current?.cue('lock')
  }
  function engage(source:'Space'|'EngineSwitch'|'EngineButton'){
+   if(linedUp){takeoffRoll(source);return}
    if(hit||!fuel||!ready)return
    takeControl()
    // An early manual burn abandons the scheduled guidance, never delays a
@@ -586,7 +605,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
          pendingJump.current=undefined;travel(false);restarting.current=false;foresee()
          explain(reply.message);return
        }
-       if(lifting.current){lifting.current=false;departure.cancel();waitingToLift(false);grounded(reply.message);return}
+       if(lifting.current){lifting.current=false;departure.cancel();waitingToLift(false);requested.current=undefined;stop();grounded(reply.message);return}
        fail(reply.message);freeze();return
      }
      if(reply.kind!=='tick')return
@@ -636,7 +655,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      if(stopped(s)||s.craft.state.fuel_kg<=0&&(prior?.craft.state.fuel_kg??0)>0){
        if(!stopped(prior)&&stopped(s))sound.current?.cue(s.air?.landed?'success':'warning')
        cancel()
-       if(stopped(s)){
+       if(stopped(s)&&!lifting.current){
          freeze()
          if(c.planning){
            if(ui.current)ui.current.navigate(stops.ship)
@@ -890,6 +909,11 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    if(hit&&flight&&!departing&&e.code==='KeyL'&&tick&&canDepart(tick)){
      sound.current?.click();flip('lights');return
    }
+   if(linedUp&&flight&&!departing&&!panel){
+     if(e.code==='KeyB'){sound.current?.click();flip('brake');return}
+     if(e.code==='Space'){engage('Space');return}
+     if(e.code==='Enter'&&!(e.target instanceof HTMLButtonElement)){switchBurn();return}
+   }
    if((!flight&&!map)||hit)return
    if(planning&&!surfaceMap&&(e.code.startsWith('Shift')||e.code.startsWith('Control')))return
    if([...axes,'Space','ShiftLeft','ShiftRight','ControlLeft','ControlRight'].includes(e.code)){
@@ -979,6 +1003,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
     </div>}
    </div>
    {(flight||map)&&tick&&!hit&&!panel&&<FlightReadout data={deck.sample(tick)} alerts={alerts} local={local} silence={silence}/>}
+   {flying&&!hit&&!panel&&rolling&&<output className="runway-mark" data-short={air!.rollout!.remaining_m<300}>{rolling}</output>}
    {(flying||map)&&tick&&!hit&&!panel&&<WaypointHud tick={tick} map={map} surface={surfaceMap} pin={surfacePin}
       center={position=>position?ui.current?.plot.center(position):ui.current?.plot.look('ship')} clear={()=>placePin(undefined)}/>}
    {flying&&<Arrivals setup={restarting.current?setup:tick?.setup??setup} tick={tick} open={panel==='ports'} automatic={coupled}
@@ -1027,7 +1052,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
       <button className={'valve'+(power?' live':'')} aria-label="Main engine" aria-pressed={!!power}
        onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);engage('EngineButton')}}
        onLostPointerCapture={()=>up('EngineButton')} onPointerUp={()=>up('EngineButton')} onPointerCancel={()=>up('EngineButton')}
-       onClick={e=>{if(!e.detail)switchBurn()}} disabled={hit||!fuel||!tick?.hardware?.thrust_fraction}><Flame/></button>
+       onClick={e=>{if(!e.detail)switchBurn()}} disabled={hit&&(!linedUp||departing||tick?.systems?.switches.brake)||!fuel||!tick?.hardware?.thrust_fraction}><Flame/></button>
       <Key className="assist" label="Stabilization" active={assist} onClick={()=>{takeControl();sas(!assist)}}><LocateFixed/></Key>
       {target&&!issued&&<Key className="align" label="Align with cue" active={steering} onClick={togglePoint}><Compass/></Key>}
      </div>
@@ -1050,7 +1075,8 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    {yard&&<Workshop value={draft} edit={edit} launch={()=>reset(draft)}><HullEditor value={draft.hull} change={hull=>edit({...draft,hull})}/></Workshop>}
    {study&&<EntryLab present={f=>ui.current?.entry(f)} exportFile={s=>output(s,'entry-study')} fly={()=>reset(nextSetup(setup,'entry'))}/>}
    {departError&&hit&&<div role="alert" className="notice">{departError}</div>}
-   {hit&&tick&&flight&&<Result t={tick} departing={departing} depart={canDepart(tick)?depart:undefined} restart={()=>reset()} restore={saved?restore:undefined}/>}
+   {hit&&tick&&flight&&<Result t={tick} departing={departing} depart={canDepart(tick)?depart:undefined}
+     takeoff={linedUp?()=>takeoffRoll('EngineSwitch',true):undefined} restart={()=>reset()} restore={saved?restore:undefined}/>}
    {notice&&<div className="notice" role="status" data-kind={notice}>
      {notice==='saved'?<SaveIcon/>:notice==='complete'||notice==='goal'?<Check/>:notice==='window'?<Flame/>:<TriangleAlert/>}{notices[notice]}</div>}
 

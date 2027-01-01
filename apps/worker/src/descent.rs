@@ -14,6 +14,7 @@
 //!
 //! Touchdown requires 5 m/s or less and a locked landing axis within 15°
 //! of the ground normal. Missions without a support kit use axial contact.
+mod rollout;
 mod support;
 use crate::airframe::{self, Airframe, Loads};
 use crate::planet::{Sensors, WeatherLevel, World, WorldKey};
@@ -80,6 +81,12 @@ struct Input {
     throttle: f64,
     #[serde(default)]
     support: Option<support::Input>,
+    #[serde(default)]
+    wheels: Option<rollout::Command>,
+    /// The caller also sweeps the attached convex airframe against
+    /// individual structures. Only decks and terrain support the feet.
+    #[serde(default)]
+    structures: bool,
     step_s: f64,
     #[serde(default)]
     pad: Option<[f64; 3]>,
@@ -109,6 +116,8 @@ struct Output {
     thrust_n: f64,
     failed: bool,
     landed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rollout: Option<rollout::Contact>,
     crashed: bool,
     /// Contact height above the sphere under the craft.
     ground_m: f64,
@@ -329,6 +338,7 @@ struct Descent<'a> {
     weather: WeatherLevel,
     limits: (f64, f64, f64),
     frame: Option<Airframe>,
+    structures: bool,
     slender: Option<f64>,
 }
 
@@ -356,7 +366,11 @@ impl Descent<'_> {
     /// Contact height above the sphere and the outward normal under a point.
     fn surface(&self, r: Vec3, elapsed: f64) -> Result<(f64, Vec3), String> {
         if let Some(world) = &self.world {
-            let g = world.support_for(r, self.epoch + elapsed, self.kit.height(-r))?;
+            let g = if self.structures {
+                world.support_floor(r, self.epoch + elapsed, self.kit.height(-r))?
+            } else {
+                world.support_for(r, self.epoch + elapsed, self.kit.height(-r))?
+            };
             return Ok((g.height + self.kit.height(r), g.normal));
         }
         let (height, normal) = match &self.site {
@@ -552,7 +566,10 @@ impl Descent<'_> {
     /// One smooth trial. No propellant or heat is committed by the solver's
     /// intermediate stages. The outer loop splits at exhaustion and events.
     fn trial(&self, s: Snapshot, dt: f64) -> Result<Snapshot, String> {
-        let lit = self.powered(s)?;
+        self.trial_powered(s, dt, self.powered(s)?)
+    }
+
+    fn trial_powered(&self, s: Snapshot, dt: f64, lit: bool) -> Result<Snapshot, String> {
         let flow = self.flow(lit);
         let drive = if lit {
             self.nose * self.command + self.kit.lift_axis * self.kit.lift_n
@@ -642,13 +659,24 @@ impl Descent<'_> {
             return Ok(None);
         }
         if let Some(world) = &self.world {
+            let contact = (SURFACE_EPS, self.kit.bound(), |r| self.kit.height(r));
+            if self.structures {
+                return world.sweep_floor(
+                    [p, q],
+                    [v, w],
+                    self.epoch + a.elapsed,
+                    dt,
+                    self.limits.1,
+                    contact,
+                );
+            }
             return world.sweep(
                 [p, q],
                 [v, w],
                 self.epoch + a.elapsed,
                 dt,
                 self.limits.1,
-                (SURFACE_EPS, self.kit.bound(), |r| self.kit.height(r)),
+                contact,
             );
         }
         // A cubic through both ends, relative to `p` to keep precision.
@@ -760,8 +788,22 @@ impl Descent<'_> {
 
     fn run(&self, q: &Input) -> Result<Output, String> {
         let mut s = self.launch(q)?;
+        let mut rollout = None;
         for _ in 0..1024 {
-            if s.elapsed >= q.step_s || self.ground(s)? || s.failed() {
+            if s.failed() {
+                break;
+            }
+            if self.ground(s)?
+                || (s.elapsed == 0. && q.wheels.as_ref().is_some_and(|w| w.prior.is_some()))
+            {
+                rollout = self.rollout(q, &mut s)?;
+                // If the tyres unloaded above the pavement, finish the
+                // same input in the air, including any propellant limit.
+                if rollout.is_some() || self.ground(s)? || s.failed() {
+                    break;
+                }
+            }
+            if s.elapsed >= q.step_s {
                 break;
             }
             let left = q.step_s - s.elapsed;
@@ -775,13 +817,14 @@ impl Descent<'_> {
             return Err("descent step budget exceeded".into());
         }
         let ground = self.ground(s)?;
-        let (height, _) = self.surface(s.body.r_m, s.elapsed)?;
+        let stroke = rollout.map_or(0., |v| v.stroke_m);
+        let height = self.surface(s.body.r_m, s.elapsed)?.0 - stroke;
         // Rounding moves a point sideways too, which matters on a slope. The
         // wider margin there leaves a craft that already rests on it alone.
         let margin = if height > 0. { 1e-7 } else { 2e-9 };
         // An obstruction has a vertical wall. Do not lift a side impact
         // onto its roof, either here or during a checkpoint re-evaluation.
-        let wall = if ground {
+        let wall = if ground && !self.structures {
             self.world
                 .as_ref()
                 .map(|w| {
@@ -842,6 +885,7 @@ impl Descent<'_> {
             .transpose()?;
         let impact_speed = environment.map_or_else(|| w.norm(), |e| e.speed_m_s);
         let landed = ground
+            && rollout.is_none()
             && !wall
             && !failed
             && self.kit.ready
@@ -881,10 +925,17 @@ impl Descent<'_> {
                 .map_or_else(|| w.norm(), |e| Vec3::from(e.relative_air_m_s).norm()),
             vertical_m_s,
             horizontal_m_s: (w - up * vertical_m_s).norm(),
-            thrust_n: if self.powered(s)? { self.command } else { 0. },
-            support_m: q.support.as_ref().map(|_| self.kit.height(s.body.r_m)),
+            thrust_n: if self.powered(s)? || rollout.is_some() && s.fuel > 0. {
+                self.command
+            } else {
+                0.
+            },
+            support_m: q
+                .support
+                .as_ref()
+                .map(|_| self.kit.height(s.body.r_m) - stroke),
             ventral_n: q.support.as_ref().map(|_| self.kit.lift_n).map(|n| {
-                if ground || failed || s.fuel <= 0. {
+                if ground && rollout.is_none() || failed || s.fuel <= 0. {
                     0.
                 } else {
                     n
@@ -892,7 +943,8 @@ impl Descent<'_> {
             }),
             failed,
             landed,
-            crashed: ground && !failed && !landed,
+            crashed: ground && !failed && !landed && rollout.is_none(),
+            rollout,
             ground_m: ground_m - self.kit.height(s.body.r_m),
             tilt_deg,
             on_pad,
@@ -965,6 +1017,7 @@ pub(super) fn run(input: &str) -> Result<String, String> {
     Descent {
         pull,
         frame,
+        structures: q.structures && q.world.is_some_and(|w| w.port),
         slender: q.slender_drag,
         world,
         weather: q.weather,

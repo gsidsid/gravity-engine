@@ -12,7 +12,7 @@ export const selectors:Record<Contact, {label:string,legend:string,tip:string,ke
   level: { label:'Level attitude', legend:'Level', tip:'Keep the wings level. Powered lift engines can steady the ship even with RCS empty.', key:'U' },
   hold: { label:'Altitude hold', legend:'Alt hold', tip:'Hold altitude with lift from the main tank when flight mode is active.', key:'O' },
   rcs: { label:'RCS jets', legend:'RCS jets', tip:'Maneuvering jets use one RCS reserve for rotation and trim.', key:'N' },
-  brake: { label:'Velocity brake', legend:'Brake', tip:'Reduce drift on release using lift vectoring and RCS trim.', key:'B' },
+  brake: { label:'Velocity brake', legend:'Brake', tip:'Apply wheel brakes on the runway. In flight, reduce drift with lift vectoring and RCS trim.', key:'B' },
   down: { label:'Landing gear', legend:'Gear', tip:'Extend or retract all four landing trucks.', key:'G' },
   lights: { label:'Landing lights', legend:'Lights', tip:'Illuminate the touchdown area.', key:'L' },
 }
@@ -46,7 +46,7 @@ export function indications(t: Tick, override?: Override) {
   const mode = (id:'level'|'hold') => {
     if (final) return lamp(s[id], 'Auto', true)
     if (!s[id]) return lamp(false)
-    if (override || !state.active || t.air?.landed) return lamp(true, 'Armed', true)
+    if (override || !state.active || t.air?.landed || t.air?.rollout) return lamp(true, 'Armed', true)
     if (id === 'level' && t.actuators?.balance && t.actuators.ventral > 0 && fuelKg > 0)
       return lamp(true, 'Lift')
     if (id === 'hold') {
@@ -67,6 +67,7 @@ export function indications(t: Tick, override?: Override) {
     rcs: lamp(s.rcs, trimKg <= 0 ? 'Empty' : !s.rcs ? 'Off' : blocked ? 'Fault' :
       (trimKg < .05 ? '<0.1' : trimKg.toFixed(1)) + ' kg', s.rcs && blocked),
     brake: final ? lamp(s.brake, 'Auto', true) : !s.brake ? lamp(false) :
+      t.air?.rollout ? lamp(true, 'Wheels') :
       override || t.air?.landed ? lamp(true, 'Armed', true) : blocked ? lamp(true, state.lift > 0 && fuelKg > 0 ? 'Lift' : 'No RCS', true) : lamp(true),
     down: lamp(s.down, extension, !!moving || final && !s.down, !gear || gear.locked),
     lights: lamp(s.lights),

@@ -1,5 +1,5 @@
 import {type CSSProperties,type ReactNode} from 'react'
-import {Box,Check,Fuel,Play,RotateCcw,Rocket,Telescope,TriangleAlert,Shield,ArrowUpFromLine} from 'lucide-react'
+import {Box,Check,Fuel,Play,RotateCcw,Rocket,Telescope,TriangleAlert,Shield,ArrowUpFromLine,PlaneTakeoff} from 'lucide-react'
 import {PODS,pretty,type Setup,type Tick,type NodeSpec} from '../simulation/schema'
 import {mainExhaust} from '../avionics/propellant'
 import {reference} from '../simulation/neighborhood'
@@ -45,12 +45,14 @@ export const emptyNode=(t=0,local=false,flight?:Tick):NodeSpec=>{
  const delay=!local?180:kind==='surface'?(flight!.craft.altitude_m<500?2.7:8):kind==='station'?28:20
  return {scope:local?'local':'orbit',dv:[0,0,0],delay,at:t+delay,throttle:local&&kind==='station'?.12:1}
 }
-export function Result({t,restart,restore,depart,departing}:{t:Tick,departing?:boolean,restart:()=>void,restore?:()=>void,depart?:()=>void}){
+export function Result({t,restart,restore,depart,departing,takeoff}:{t:Tick,departing?:boolean,restart:()=>void,restore?:()=>void,depart?:()=>void,takeoff?:()=>void}){
  const safe=t.air?.landed
  return <section role="status" aria-label={safe?'Touchdown':t.air?.failed?'Hull failure':'Impact'} className={'outcome'+(safe?' safe':'')}>
    {safe?<Check/>:<TriangleAlert/>}
    <span>{t.air?.failed?pretty(t.air.thermal.skin_k)+' K':pretty(t.air?.environment?.speed_m_s??t.air?.airspeed_m_s??t.craft.speed_m_s,2)+' m/s'}</span>
-   {depart&&<button type="button" className="depart" disabled={departing} onClick={depart}><ArrowUpFromLine size={17}/>{departing?'Preparing lift':'Lift off'}</button>}
+   {takeoff&&<button type="button" className="depart" disabled={departing} onClick={takeoff}
+     title="Release the brake and hold full power. Pull back with S to rotate. Enter cuts power."><PlaneTakeoff size={17}/>Takeoff roll</button>}
+   {depart&&<button type="button" className="depart" disabled={departing} onClick={depart}><ArrowUpFromLine size={17}/>{departing&&!takeoff?'Preparing lift':'Lift off'}</button>}
    <Key label="Restart flight" onClick={restart}><RotateCcw/></Key>
    {restore&&<Key label="Restore checkpoint" onClick={restore}><Play/></Key>}
  </section>

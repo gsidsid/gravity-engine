@@ -5,6 +5,7 @@ import type { LandingPart } from '../undercarriage'
 import { pretty, type Tick } from '../simulation/schema'
 import type { Switches } from './regulation'
 import { contacts, selectors, flightEnvelope, indications, type Contact, type Override } from './selectors'
+import { runwayStart } from '../simulation/rollout'
 
 export type PartMenu={part:LandingPart|'hull',x:number,y:number}
 type Props={
@@ -60,7 +61,7 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
   const s=state.switches,inAir=clearanceM!==undefined
   const active=state.active&&!stopped, envelope=flightEnvelope(t)
   const fault=state.limited||!t.craft.state.fuel_kg&&active||trimKg<=0||bank.brake.lamp==='wait'&&!override
-  const prompt=stopped?'PARKED':state.limited?'LIFT LIMIT':trimKg<=0?'RCS DEPLETED':!s.rcs?'RCS OFF':
+  const prompt=stopped?'PARKED':t.air?.rollout?'RUNWAY':state.limited?'LIFT LIMIT':trimKg<=0?'RCS DEPLETED':!s.rcs?'RCS OFF':
     override?'AUTO':active?(s.hold?'ALT HOLD':'FLIGHT'):inAir?'MANUAL':'ORBIT'
   const primary=target?.part==='gear'?'down':target?.part==='lights'?'lights':target?.part==='lift'?'hold':undefined
   const row=(id:Contact,quick=false)=>{
@@ -73,7 +74,7 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
     return <button type="button" className={quick?'flight-key':'flight-contact'} key={id} title={title}
         data-primary={!quick&&primary===id} data-lamp={lamp} data-contact={id}
         aria-label={quick?'Toggle '+(id==='rcs'?label:label[0].toLowerCase()+label.slice(1)):label} aria-description={title}
-        aria-keyshortcuts={key} aria-pressed={selected} disabled={disabled||stopped&&id!=='lights'}
+        aria-keyshortcuts={key} aria-pressed={selected} disabled={disabled||stopped&&id!=='lights'&&!(id==='brake'&&runwayStart(t,1,false))}
         onClick={()=>flip(id)}>
         <i/>{quick?<span>{legend}</span>:<>{label}{keyboard(key)}</>}<b>{status}</b>
       </button>

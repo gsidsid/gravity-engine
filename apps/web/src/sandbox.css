@@ -199,6 +199,10 @@ b,strong {font-weight:500}
 .replay .key:last-child{margin-left:auto}
 .outcome{gap:13px;left:50%;top:23%;translate:-50%;color:#ff996b;filter:drop-shadow(0 2px 4px #000)}
 .outcome.safe{color:var(--ice)}
+.outcome:has(.depart){width:max-content;max-width:calc(100% - 28px);justify-content:center;flex-wrap:wrap}
+.runway-mark{position:absolute;top:21%;left:50%;translate:-50%;white-space:nowrap;pointer-events:none;letter-spacing:.06em;font-size:.8rem;
+ color:var(--ice);background:var(--sheet);padding:5px 10px;border-radius:4px;font-variant-numeric:tabular-nums}
+.runway-mark[data-short=true]{color:var(--warm)}
 .outcome span {font-size:.9375rem}
 .notice{display:flex;align-items:center;gap:9px;white-space:nowrap;left:50%;top:17%;translate:-50%;color:var(--warm)}
 .notice:is([data-kind=saved],[data-kind=complete],[data-kind=goal]) {color:var(--ice)}

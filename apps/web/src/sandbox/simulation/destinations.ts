@@ -1,7 +1,8 @@
 import { flightStands, selectedStand, type Stand } from '../berths/operations.ts'
 import { startChart } from './chartTransfer.ts'
 import { noonLongitude,usualMinutes } from './sun.ts'
-import { homeSeed } from './home.ts'
+import { homeSeed, ports } from './home.ts'
+import { thresholdFinal } from '../flightdeck/runway.ts'
 import { preset, validStart, type Mission, type Setup, type Start } from './schema.ts'
 import { mostDays, portOf, siteFor, type Place } from './worlds.ts'
 
@@ -52,6 +53,8 @@ export function firstStand(d:Destination) {
 export type Placement = {place: Place, start: Start, height: number, stand?: string, day?: number, heading?: number, minutes?:number, weather?:number}
 export function placeShip(p:Placement, previous?:Setup): Setup | undefined {
   const site = atPlace(p.place)
+ if (p.start==='final' && (p.stand!==undefined ||
+    !ports.some(port=>samePlace(p.place,thresholdFinal(port.layout,port.place,p.heading===180).place)))) return
   if (p.start==='landed' && site.kind==='Ocean') return
   if (p.day!==undefined && !(Number.isInteger(p.day) && p.day>=0 && p.day<=mostDays)) return
   const s:Setup = {...preset(site.mission),place:p.place,seed:homeSeed,globe:true,
