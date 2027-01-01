@@ -407,7 +407,18 @@ impl Descent<'_> {
             v_m_s: s.velocity_m_s.into(),
             mass_kg: q.dry_kg + s.fuel_kg + thermal.coating_kg,
         };
-        if !(100. ..=1e8).contains(&q.dry_kg)
+        // A wreck can retain only a light fragment. Re-reading its
+        // instruments on restore must use its true surviving mass.
+        // The one-kilogram lower bound matches the orbital state reader.
+        // No powered or nonzero-duration step can use that allowance.
+        let observation = matches!(q.drive, Drive::Kestrel)
+            && q.step_s == 0.
+            && q.throttle == 0.
+            && q.thermal.is_some()
+            && q.support.is_some()
+            && self.frame.is_none();
+        let min_dry = if observation { 1. } else { 100. };
+        if !(min_dry..=1e8).contains(&q.dry_kg)
             || !(0. ..=1e8).contains(&s.fuel_kg)
             || !(0. ..=500.).contains(&q.shield_kg)
             || !(0. ..=q.shield_kg).contains(&thermal.coating_kg)
@@ -1085,6 +1096,26 @@ mod tests {
         let a = std::f64::consts::FRAC_1_SQRT_2;
         q["support"] = json!({"attitude_xyzw":[a,a,0.,0.],"belly":true,"extension":1.0,"ventral":0.0,"trim_n":[0.,0.,0.]});
         q
+    }
+
+    #[test]
+    fn a_light_fragment_can_be_read_but_never_flown() {
+        let mut q = level(4.1, 0.);
+        q["drive"] = json!("kestrel");
+        tick(&mut q, 0., 0.);
+        q["dry_kg"] = json!(89.);
+        assert_eq!(tick(&mut q, 0., 0.)["state"], q["state"]);
+        for (field, value) in [
+            ("step_s", json!(0.001)),
+            ("throttle", json!(0.01)),
+            ("dry_kg", json!(0.99)),
+            ("drive", json!("standard")),
+            ("thermal", Value::Null),
+        ] {
+            let mut invalid = q.clone();
+            invalid[field] = value;
+            assert!(run(&invalid.to_string()).unwrap_err().contains("mass"));
+        }
     }
 
     #[test]
