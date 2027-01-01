@@ -9,7 +9,7 @@
    Away from the windscreen, lay the plate below the fuel strip. */
 .flight-bank{position:absolute;inset:0;z-index:4;pointer-events:none;transform-origin:center}
 .flight-bank>div{
-  position:absolute;top:calc(var(--cap) + 85px);right:var(--edge);width:412px;height:54px;
+  position:absolute;top:calc(var(--cap) + 85px);right:var(--edge);width:25.75rem;height:max(54px,2.6rem);
   display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;padding:4px;
   border-radius:6px;border:1px solid #9eb4bb80;
   background:linear-gradient(#354551ed,#0b141bf0 8%,#06111bf0 92%,#22323d);
@@ -48,12 +48,15 @@
   right:auto;left:calc((100% - var(--bank-width))/2);top:var(--bank-top);
   width:var(--bank-width);height:var(--bank-height);border:none;padding:0;gap:0;background:none;box-shadow:none
 }
-[data-overhead] .flight-key{background:none;border:0;box-shadow:none}
-[data-overhead] .flight-key>*{visibility:hidden}
+/* The physical bank always has six columns, even if the browser's
+   default text size activates a compact layout. Its hidden legends
+   must not enlarge the transparent hit targets past the faces. */
+[data-overhead] .flight-key{min-height:0;background:none;border:0;box-shadow:none}
+[data-overhead] .flight-key>*{display:none}
 [data-overhead] .flight-key:hover:enabled{background:#c3f4ff10;box-shadow:inset 0 0 0 1px #bae9e855}
 [data-overhead] .flight-key:active:enabled{background:#97fcf828;box-shadow:inset 0 3px 7px #000a}
 .flight:not(.local,[data-overhead]) .flight-readout{top:calc(var(--cap) + 48px)}
-.flight:not(.local,[data-overhead]) .flight-actions{right:calc(var(--edge) + 280px)}
+.flight:not(.local,[data-overhead]) .flight-actions{right:calc(var(--edge) + 17.5rem)}
 .flight:not(.local,[data-overhead]) .flight-alerts{top:calc(var(--cap) + 147px)}
 .flight[data-looking]:not(.local,[data-overhead]) .flight-alerts{top:auto;bottom:24%}
 .flight-switchboard .flight-contact[data-lamp=wait] b{color:var(--warm)}
@@ -89,14 +92,14 @@
 .flight-switchboard footer {border-top:1px solid #cae5e52e;padding-top:11px}
 .flight-instruction{font:400 .73rem/1.38 'Inter Variable',sans-serif;color:#b9cbd2;margin-top:7px}
 @media(max-width:70em){
-  .flight-bank>div{width:378px}
-  .flight:not(.local,[data-overhead]) .flight-actions{right:calc(var(--edge) + 258px)}
+  .flight-bank>div{width:23.625rem}
+  .flight:not(.local,[data-overhead]) .flight-actions{right:calc(var(--edge) + 16.125rem)}
   .flight-actions .strip-meter{display:none}
 }
 @media(max-width:56em){
-  .flight-bank>div{width:359px}
+  .flight-bank>div{width:22.44rem}
   .flight-key,.flight-key b{font-size:.605rem}
-  .flight:not(.local,[data-overhead]) .flight-actions{right:calc(var(--edge) + 208px)}
+  .flight:not(.local,[data-overhead]) .flight-actions{right:calc(var(--edge) + 13rem)}
   .flight-actions span+span{display:none}
 }
 @media(max-width:48em){
@@ -106,8 +109,10 @@
   .flight-switchboard{max-height:calc(100dvh - var(--cap) - 143px);top:calc(var(--cap) + 128px)}
 }
 @media(36em < width <= 56em) and (max-height:40em){
-  .flight-bank>div{width:198px;height:99px;grid-template-columns:repeat(3,minmax(0,1fr))}
-  .flight:not(.local) .flight-alerts{left:var(--edge);translate:none;top:calc(var(--cap) + 130px);max-width:40%}
+  .flight:not([data-overhead]) .flight-bank>div{
+    width:12.375rem;height:max(99px,4.4rem);grid-template-columns:repeat(3,minmax(0,1fr))
+  }
+  .flight:not(.local,[data-overhead]) .flight-alerts{left:var(--edge);translate:none;top:calc(var(--cap) + 130px);max-width:48%}
 }
 @media(max-width:36em){
   .flight:not(.local,[data-overhead]) .flight-actions{top:calc(var(--cap) + 37px);left:var(--edge);right:auto;height:29px}
@@ -116,10 +121,16 @@
   .flight-actions .flight-systems-button{min-width:30px;justify-content:center}
   .arrival-controls{left:calc(var(--edge) + 36px)}
   .flight:not(.local,[data-overhead]) .flight-readout{top:calc(var(--cap) + 108px)}
-  .flight-bank>div{top:calc(var(--cap) + 142px);left:50%;translate:-50%;right:auto;width:min(96%,374px);gap:2px;padding:3px}
+  .flight:not([data-overhead]) .flight-bank>div{top:calc(var(--cap) + 142px);left:50%;translate:-50%;right:auto;width:min(96%,23.375rem);gap:2px;padding:3px}
   .flight-key,.flight-key b{font-size:clamp(.535rem,2.6vw,.65rem)}
-  .flight:not(.local) .flight-alerts{top:calc(var(--cap) + 202px)}
+  .flight:not(.local) .flight-alerts{top:calc(var(--cap) + 148px + max(54px,2.6rem))}
   .flight-switchboard{top:calc(var(--cap) + 72px);left:9px;right:auto;max-height:calc(100dvh - var(--cap) - 81px)}
+}
+@media(max-width:22em){
+  .flight:not([data-overhead]) .flight-bank>div{
+    height:max(95px,4.4rem);grid-template-columns:repeat(3,minmax(0,1fr))
+  }
+  .flight:not(.local,[data-overhead]) .flight-alerts{top:calc(var(--cap) + 148px + max(95px,4.4rem))}
 }
 @media(max-height:36em){.flight-switchboard:not([data-part]){top:7px;max-height:calc(100dvh - 14px)}}
 @media(forced-colors:active) {

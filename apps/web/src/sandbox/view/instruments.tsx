@@ -52,7 +52,9 @@ export function Result({t,restart,restore,depart,departing,takeoff}:{t:Tick,depa
  const cause=failure?{cockpit:'Cockpit breached',tank:'Fuel tank ruptured',hull:'Hull failure',engine:'All engines lost'}[failure]:
    t.air?.ditching?.capsized?(grounded?'Struck bottom':'Capsized'):t.air?.failed?'Thermal failure':undefined
  const afloat=safe&&t.air?.ditching?.settled&&!grounded
- return <section role="status" aria-label={afloat?'Splashdown':safe?'Touchdown':cause??'Impact'} className={'outcome'+(safe?' safe':'')}>
+ const impact=t.air?.crashed||t.craft.impact
+ const outcome=afloat?'Splashdown':safe?'Touchdown':impact&&failure?'Impact · '+cause:cause??'Impact'
+ return <section role="status" aria-label={outcome} className={'outcome'+(safe?' safe':'')}>
    {safe?<Check/>:<TriangleAlert/>}
    <span>{afloat?'Splashdown':safe&&grounded?'Shallow water landing':cause??(pretty(t.air?.environment?.speed_m_s??t.air?.airspeed_m_s??t.craft.speed_m_s,2)+' m/s')}</span>
    {takeoff&&<button type="button" className="depart" disabled={departing} onClick={takeoff}

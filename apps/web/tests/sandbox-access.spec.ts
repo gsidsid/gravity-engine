@@ -87,6 +87,24 @@ for (const [width, height] of [
             ? '.world-panel :is(header button, form button, form select, form input, .world-legend button)'
             : '.hud :is(button, input, [role=slider]):not(#bearing *, #node *, #maneuver-path *, .loft-plot *)'
         expect(await unreachable(page, scope), screen).toEqual([])
+        if (screen === 'flight') {
+          const fuel = (await page.locator('.flight-readout').boundingBox())!
+          const systems = (await page.locator('.flight-actions').boundingBox())!
+          expect(systems.x + systems.width, 'flight systems cover the fuel gauge').toBeLessThanOrEqual(fuel.x)
+        }
+        if (screen === 'cockpit') {
+          // A compact HUD can stack switches. The painted overhead panel
+          // always has six faces, and each one must still operate its own key.
+          const controls = page.locator('main[data-overhead] .flight-bank>div')
+          await expect(controls).toBeVisible()
+          const faces = await controls.evaluate(el => {
+            const r = el.getBoundingClientRect()
+            return Array.from({ length: 6 }, (_, i) =>
+              document.elementFromPoint(r.x + r.width * (i + .5) / 6, r.y + r.height / 2)
+                ?.closest('button')?.dataset.contact)
+          })
+          expect(faces).toEqual(['level','hold','rcs','brake','down','lights'])
+        }
         const cut = await page
           .locator('.hud :is(span, b, time, em, label, small, h3, .rows div)')
           .evaluateAll((nodes) =>
